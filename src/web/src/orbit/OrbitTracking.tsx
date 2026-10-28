@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { isLost, usePoll } from "../polling/usePoll";
+import { PassPanel } from "../passes/PassPanel";
+import type { PassesAnswer } from "../passes/passesApi";
+import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
@@ -17,8 +19,14 @@ const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
 const TRACK_POLL_MS = 60_000;
 
-/** Orbit Tracking: the globe with BALKAN-2-SIM on it, its orbit card and the orbit data badge. */
-export function OrbitTracking() {
+type OrbitTrackingProps = {
+  passes: Poll<PassesAnswer>;
+  /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
+  nowMs: number;
+};
+
+/** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
+export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
@@ -95,6 +103,7 @@ export function OrbitTracking() {
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
       </span>
       <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
+      <PassPanel answer={passes.latest} stale={isLost(passes)} nowMs={nowMs} stations={stations} />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">
           <OrbitDataBadge current={elementSet} />

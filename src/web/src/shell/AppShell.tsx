@@ -1,6 +1,7 @@
 import { formatSimClock } from "../clock/formatSimClock";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
+import { usePasses } from "../passes/usePasses";
 import { isLost, usePoll } from "../polling/usePoll";
 import "./AppShell.css";
 
@@ -38,6 +39,9 @@ export function AppShell() {
   const clock = useSimClock();
   const flightDynamicsHealth = usePoll("/api/fd/health", HEALTH_POLL_MS, parseHealth);
   const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
+  const passes = usePasses();
+  // Pass times count against the Sim Clock, or browser time while it is connecting or lost.
+  const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
 
   return (
     <>
@@ -66,7 +70,7 @@ export function AppShell() {
         </nav>
 
         <main className="main">
-          <OrbitTracking />
+          <OrbitTracking passes={passes} nowMs={nowMs} />
           <header className="topbar">
             <div className="glass spacecraft">
               <b>BALKAN-2-SIM</b>

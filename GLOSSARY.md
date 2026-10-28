@@ -44,6 +44,18 @@ _Avoid_: link simulator, proxy, RF bridge
 The ground function that predicts the spacecraft's orbit and derives passes, eclipses and ground tracks for planning.
 _Avoid_: FDS (in prose), orbit service, propagator
 
+**Pass**:
+One stretch of time during which the spacecraft is above a ground station's elevation mask, from AOS to LOS. Only during a pass can that station talk to it.
+_Avoid_: contact window, overflight, visibility
+
+**AOS**:
+Acquisition of signal: the moment a pass starts, when the spacecraft rises above the station's elevation mask.
+_Avoid_: rise, rise time
+
+**LOS**:
+Loss of signal: the moment a pass ends, when the spacecraft sets below the station's elevation mask.
+_Avoid_: set, set time
+
 **Look angles**:
 Where the spacecraft is in a ground station's sky: its elevation above the horizon, its azimuth clockwise from north, and its range from the antenna.
 _Avoid_: pointing angles, alt-az (in prose)

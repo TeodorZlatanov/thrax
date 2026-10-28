@@ -17,6 +17,7 @@ from thrax.flight_dynamics.tests.fakes import (
     RECORDED_EPOCH,
     FakeCelesTrak,
     FakeSimClock,
+    no_passes,
 )
 
 THE_SIX_STATIONS = [
@@ -41,7 +42,10 @@ def catalogue_with(tmp_path: Path, change) -> Path:
 def test_flight_dynamics_serves_the_six_stations_with_a_source_for_every_value(tmp_path):
     clock = FakeSimClock(RECORDED_EPOCH + timedelta(hours=1))
     app = create_app(
-        celestrak=FakeCelesTrak(RECORDED_ELEMENT_SET), store_folder=tmp_path, sim_clock=clock
+        celestrak=FakeCelesTrak(RECORDED_ELEMENT_SET),
+        store_folder=tmp_path,
+        sim_clock=clock,
+        pass_finder=no_passes,
     )
 
     with TestClient(app) as client:
@@ -88,5 +92,6 @@ def test_flight_dynamics_does_not_start_with_a_bad_catalogue(tmp_path):
             celestrak=FakeCelesTrak(RECORDED_ELEMENT_SET),
             store_folder=tmp_path,
             sim_clock=FakeSimClock(RECORDED_EPOCH),
+            pass_finder=no_passes,
             station_catalogue=catalogue_with(tmp_path, drop_name),
         )

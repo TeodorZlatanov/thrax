@@ -1,0 +1,156 @@
+/* The mock's pass panel: right side, full height, Surface strong because it carries text. */
+.pass-panel {
+  position: absolute;
+  z-index: 1;
+  top: 104px;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  width: var(--pass-panel-width);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
+}
+
+.pass-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.pass-panel h2 {
+  margin: var(--space-3) 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.pass-problem {
+  margin: 0 0 var(--space-3);
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.pass-empty {
+  margin: var(--space-8) var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.pass-list {
+  flex: 1;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  transition: opacity var(--duration-color);
+}
+
+.pass-list.stale {
+  opacity: 0.55;
+}
+
+.pass-row {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--divider);
+}
+
+.pass-row-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pass-aos {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pass-row-values {
+  display: flex;
+  gap: var(--space-4);
+  margin: var(--space-2) 0;
+  font-size: 11px;
+}
+
+.pass-row-values div {
+  display: flex;
+  gap: 5px;
+}
+
+.pass-row-values dt {
+  color: var(--muted);
+}
+
+.pass-row-values dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.pass-directions {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.pass-progress {
+  height: 4px;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.pass-progress i {
+  display: block;
+  height: 100%;
+  background: var(--nominal);
+}
+
+.pass-row.skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.pass-row.skeleton span {
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.pass-row.skeleton span:nth-child(2) {
+  width: 70%;
+}
+
+.pass-row.skeleton span:nth-child(3) {
+  width: 40%;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pass-row.skeleton span {
+    animation: none;
+  }
+}

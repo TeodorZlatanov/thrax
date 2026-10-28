@@ -1,0 +1,165 @@
+import threading
+import time
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from thrax.astro.passes import PassStation, find_passes
+from thrax.astro.propagation import Orbit
+from thrax.flight_dynamics.app import create_app
+from thrax.flight_dynamics.stations import load_station_catalogue
+from thrax.flight_dynamics.tests.fakes import (
+    RECORDED_ELEMENT_SET,
+    RECORDED_EPOCH,
+    FakeCelesTrak,
+    FakeSimClock,
+    element_set_with_epoch,
+)
+
+AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
+DAY = timedelta(hours=24)
+
+
+def flight_dynamics(store, clock, celestrak=None, **options):
+    app = create_app(
+        celestrak=celestrak or FakeCelesTrak(RECORDED_ELEMENT_SET),
+        store_folder=store,
+        sim_clock=clock,
+        **options,
+    )
+    return TestClient(app)
+
+
+def passes_when_ready(client, *, epoch: str | None = None) -> dict:
+    """Ask for the passes until the background prediction (from `epoch`, if given) is in."""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        answer = client.get("/passes").json()
+        if answer["kind"] == "passes" and epoch in (None, answer["element_set_epoch"]):
+            return answer
+        time.sleep(0.05)
+    raise AssertionError(f"no prediction in 20 s; last answer {answer}")
+
+
+def utc(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+def test_the_list_holds_the_passes_ending_after_now_and_starting_within_24_hours(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = passes_when_ready(client)
+
+    listed = answer["passes"]
+    assert answer["sim_clock_utc"] == "2026-10-28T00:00:01.327680Z"
+    assert answer["element_set_epoch"] == "2026-10-27T23:00:01.327680Z"
+    assert {each["station_id"] for each in listed} == {
+        "plana", "svalbard", "punta-arenas", "hartebeesthoek", "dubbo", "satnogs-4111",
+    }  # fmt: skip
+    assert [each["aos"] for each in listed] == sorted(each["aos"] for each in listed)
+    for each in listed:
+        assert utc(each["los"]) > AN_HOUR_AFTER_EPOCH
+        assert utc(each["aos"]) <= AN_HOUR_AFTER_EPOCH + DAY
+        assert each["duration_s"] == pytest.approx(
+            (utc(each["los"]) - utc(each["aos"])).total_seconds()
+        )
+        assert each["id"].startswith(each["station_id"] + "-")
+
+
+def test_each_pass_is_the_one_astro_finds(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = passes_when_ready(client)
+
+    plana = next(station for station in load_station_catalogue() if station.id == "plana")
+    (expected,) = find_passes(
+        Orbit(RECORDED_ELEMENT_SET),
+        [PassStation(plana.position(), plana.elevation_mask.degrees)],
+        start=AN_HOUR_AFTER_EPOCH,
+        end=AN_HOUR_AFTER_EPOCH + DAY,
+    )
+    first = next(each for each in answer["passes"] if each["station_id"] == "plana")
+    assert abs((utc(first["aos"]) - expected[0].aos).total_seconds()) < 0.2
+    assert first["max_elevation_deg"] == pytest.approx(expected[0].max_elevation_deg, abs=1e-3)
+    assert first["aos_compass"] == "E"
+    assert first["los_compass"] == "NE"
+
+
+def test_a_pass_in_progress_is_listed_and_the_look_angles_agree(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        first = passes_when_ready(client)["passes"][0]
+    middle = utc(first["aos"]) + (utc(first["los"]) - utc(first["aos"])) / 2
+
+    with flight_dynamics(tmp_path, FakeSimClock(middle)) as client:
+        listed = passes_when_ready(client)["passes"]
+        seen = client.get("/look-angles").json()["stations"]
+
+    assert listed[0]["station_id"] == first["station_id"]
+    assert abs((utc(listed[0]["aos"]) - utc(first["aos"])).total_seconds()) < 0.2
+    above = {each["station_id"] for each in seen if each["above_mask"]}
+    assert first["station_id"] in above
+
+
+def test_each_station_has_its_first_pass_after_the_24_hours(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = passes_when_ready(client)
+
+    list_end = AN_HOUR_AFTER_EPOCH + DAY
+    for station in answer["after_24_hours"]:
+        later = station["next_pass"]
+        assert later is not None
+        assert later["station_id"] == station["station_id"]
+        assert utc(later["aos"]) > list_end
+        assert utc(later["aos"]) < list_end + timedelta(hours=12)
+
+
+def test_a_pass_leaves_the_list_once_the_sim_clock_is_past_its_los(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+    with flight_dynamics(tmp_path, clock) as client:
+        first = passes_when_ready(client)["passes"][0]
+        clock.utc = utc(first["los"]) + timedelta(seconds=1)
+        after = client.get("/passes").json()["passes"]
+
+    assert first["id"] not in [each["id"] for each in after]
+
+
+def test_before_the_first_prediction_finishes_the_answer_is_computing(tmp_path):
+    release = threading.Event()
+
+    def slow_finder(*arguments, **options):
+        release.wait(10)
+        return find_passes(*arguments, **options)
+
+    with flight_dynamics(
+        tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH), pass_finder=slow_finder
+    ) as client:
+        computing = client.get("/passes").json()
+        release.set()
+        ready = passes_when_ready(client)
+
+    assert computing == {"kind": "computing", "sim_clock_utc": "2026-10-28T00:00:01.327680Z"}
+    assert ready["passes"]
+
+
+def test_with_no_element_set_the_passes_say_there_is_no_orbit_data(tmp_path):
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET)
+    celestrak.failing = True
+
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH), celestrak) as client:
+        answer = client.get("/passes").json()
+
+    assert answer["kind"] == "no_orbit_data"
+
+
+def test_a_new_element_set_leads_to_new_passes(tmp_path):
+    newer = element_set_with_epoch(RECORDED_EPOCH + timedelta(hours=3))
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET, newer)
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+
+    with flight_dynamics(
+        tmp_path, clock, celestrak, check_every=timedelta(milliseconds=50)
+    ) as client:
+        passes_when_ready(client, epoch="2026-10-27T23:00:01.327680Z")
+        clock.advance(timedelta(hours=2))
+        answer = passes_when_ready(client, epoch="2026-10-28T02:00:01.327680Z")
+
+    assert answer["passes"]

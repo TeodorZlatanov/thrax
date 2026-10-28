@@ -57,6 +57,10 @@ python = "./.venv"
 [tool.pytest.ini_options]
 testpaths = ["src/thrax"]
 addopts = ["--import-mode=importlib"]
+filterwarnings = [
+  # Skyfield's find_events sets an array's dtype in place, which NumPy 2.5 deprecates.
+  "ignore:Setting the dtype on a NumPy array:DeprecationWarning:skyfield",
+]
 
 [tool.importlinter]
 root_package = "thrax"

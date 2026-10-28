@@ -78,3 +78,27 @@ button {
   padding: 5px 10px;
   font-size: 12px;
 }
+
+/* Status chips: the status colour at 14% with a 35% border; grey without a status. */
+.chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.chip.nominal {
+  border-color: rgba(56, 224, 140, 0.35);
+  background: rgba(56, 224, 140, 0.14);
+  color: var(--nominal);
+}
+
+.chip.warning {
+  border-color: rgba(255, 193, 85, 0.35);
+  background: rgba(255, 193, 85, 0.14);
+  color: var(--warning);
+}

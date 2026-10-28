@@ -16,6 +16,8 @@ const MAX_ZOOM = 1.8;
 const DRAG_DEGREES_PER_PIXEL = 0.22;
 // Room under the top bar, so the globe sits in the space left below it.
 const TOP_BAR_OFFSET = 30;
+// The pass panel covers this much of the right side, so the globe centres in what is left.
+const PASS_PANEL_WIDTH = 340;
 // The size of the invisible button over each station dot.
 const STATION_BUTTON_PX = 22;
 
@@ -39,7 +41,7 @@ function clamp(value: number, low: number, high: number): number {
 
 function globeViewFor(size: { width: number; height: number }, view: ViewState): GlobeView {
   return {
-    centreX: size.width / 2,
+    centreX: (size.width - PASS_PANEL_WIDTH) / 2,
     centreY: size.height / 2 + TOP_BAR_OFFSET,
     radius: Math.min(size.height * 0.4, size.width * 0.3) * view.zoom,
     centreLongitude: view.centreLongitude,

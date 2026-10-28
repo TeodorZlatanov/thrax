@@ -9,6 +9,7 @@ from thrax.flight_dynamics.tests.fakes import (
     RECORDED_EPOCH,
     FakeCelesTrak,
     FakeSimClock,
+    no_passes,
 )
 
 AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
@@ -17,7 +18,10 @@ THREE_HOURS_20 = timedelta(hours=3, minutes=20)
 
 def flight_dynamics(store, clock):
     app = create_app(
-        celestrak=FakeCelesTrak(RECORDED_ELEMENT_SET), store_folder=store, sim_clock=clock
+        celestrak=FakeCelesTrak(RECORDED_ELEMENT_SET),
+        store_folder=store,
+        sim_clock=clock,
+        pass_finder=no_passes,
     )
     return TestClient(app)
 

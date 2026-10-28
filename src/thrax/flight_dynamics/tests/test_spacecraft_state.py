@@ -14,13 +14,16 @@ from thrax.flight_dynamics.tests.fakes import (
     FakeCelesTrak,
     FakeSimClock,
     element_set_with_epoch,
+    no_passes,
 )
 
 AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
 
 
 def flight_dynamics(store, celestrak, clock):
-    return TestClient(create_app(celestrak=celestrak, store_folder=store, sim_clock=clock))
+    return TestClient(
+        create_app(celestrak=celestrak, store_folder=store, sim_clock=clock, pass_finder=no_passes)
+    )
 
 
 def test_the_state_is_where_astro_puts_the_stored_element_set_at_sim_clock_time(tmp_path):

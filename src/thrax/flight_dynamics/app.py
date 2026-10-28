@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncGenerator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,12 +16,14 @@ from pydantic import BaseModel
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.ground_track import ground_track, orbit_path
-from thrax.astro.look_angles import look_angles
+from thrax.astro.look_angles import compass_point, look_angles
+from thrax.astro.passes import find_passes
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
+from thrax.flight_dynamics.pass_predictions import PassFinder, PassPredictions, StationPass
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
 from thrax.flight_dynamics.stations import (
     STATION_CATALOGUE_FILE,
@@ -29,6 +32,7 @@ from thrax.flight_dynamics.stations import (
 )
 
 CHECK_EVERY = timedelta(minutes=5)
+PASS_LIST_SPAN = timedelta(hours=24)
 TRACK_STEP = timedelta(seconds=30)
 
 LookAhead = Annotated[
@@ -149,6 +153,63 @@ class LookAnglesNow(BaseModel):
     stations: list[StationLookAngles]
 
 
+class PassSummary(BaseModel):
+    """One pass as the pass panel lists it; azimuths in degrees clockwise from north."""
+
+    id: str
+    station_id: str
+    aos: datetime
+    los: datetime
+    duration_s: float
+    max_elevation_deg: float
+    max_elevation_utc: datetime
+    aos_azimuth_deg: float
+    aos_compass: str
+    los_azimuth_deg: float
+    los_compass: str
+
+
+class StationNextPass(BaseModel):
+    """A station's first pass after the listed 24 hours, None if none within the prediction."""
+
+    station_id: str
+    next_pass: PassSummary | None
+
+
+class PassList(BaseModel):
+    """The passes still to end within 24 hours of the Sim Clock time, soonest AOS first."""
+
+    kind: Literal["passes"] = "passes"
+    sim_clock_utc: datetime
+    element_set_epoch: datetime
+    passes: list[PassSummary]
+    after_24_hours: list[StationNextPass]
+
+
+class PassesComputing(BaseModel):
+    """The first pass prediction is still running."""
+
+    kind: Literal["computing"] = "computing"
+    sim_clock_utc: datetime
+
+
+def _pass_summary(station_pass: StationPass) -> PassSummary:
+    found = station_pass.found
+    return PassSummary(
+        id=station_pass.id,
+        station_id=station_pass.station.id,
+        aos=found.aos,
+        los=found.los,
+        duration_s=(found.los - found.aos).total_seconds(),
+        max_elevation_deg=found.max_elevation_deg,
+        max_elevation_utc=found.max_elevation_utc,
+        aos_azimuth_deg=found.aos_azimuth_deg,
+        aos_compass=compass_point(found.aos_azimuth_deg),
+        los_azimuth_deg=found.los_azimuth_deg,
+        los_compass=compass_point(found.los_azimuth_deg),
+    )
+
+
 def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
     if attempt is None:
         return None
@@ -162,14 +223,17 @@ def create_app(
     sim_clock: SimClockSource,
     check_every: timedelta = CHECK_EVERY,
     station_catalogue: Path = STATION_CATALOGUE_FILE,
+    pass_finder: PassFinder = find_passes,
 ) -> FastAPI:
     """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
 
-    On start it fetches if the rate limit allows, and then re-checks every `check_every`. A bad
+    On start it fetches if the rate limit allows, and then re-checks every `check_every`. Pass
+    predictions start in the background after that, and are checked on the same beat. A bad
     station catalogue raises StationCatalogueError here, so the service never runs with it.
     """
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
+    predictions = PassPredictions(stations.stations, finder=pass_finder)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
@@ -180,10 +244,29 @@ def create_app(
                 # Keep serving what is stored; the attempt is on record and the next check retries.
                 logger.exception("Element set refresh failed")
 
+        async def predict() -> None:
+            current = orbit_data.current
+            if current is None:
+                return
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    predictor,
+                    predictions.update_if_due,
+                    current.orbit,
+                    current.element_set.epoch,
+                    sim_clock.read().utc,
+                )
+            except Exception:
+                # Keep serving the last prediction; the next check tries again.
+                logger.exception("Pass prediction failed")
+
+        # Its own thread, so shutdown can leave a prediction running rather than wait a second.
+        predictor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pass-prediction")
         await refresh()
 
         async def check_periodically() -> None:
             while True:
+                await predict()
                 await asyncio.sleep(check_every.total_seconds())
                 await refresh()
 
@@ -194,6 +277,7 @@ def create_app(
             checker.cancel()
             with suppress(asyncio.CancelledError):
                 await checker
+            predictor.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="Thrax Flight Dynamics", lifespan=lifespan)
 
@@ -312,6 +396,46 @@ def create_app(
                     altitude_km=p.altitude_km,
                 )
                 for p in ring
+            ],
+        )
+
+    @app.get("/passes")
+    def passes() -> PassList | PassesComputing | NoOrbitData:
+        """Return the passes that end after the Sim Clock time and start within 24 hours of it.
+
+        It takes no look-ahead: the pass panel stays live during a preview. Each station's first
+        pass after those 24 hours comes too, for the panel's empty message.
+        """
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        prediction = predictions.latest
+        if prediction is None:
+            return PassesComputing(sim_clock_utc=now)
+        list_end = now + PASS_LIST_SPAN
+        listed = [
+            each
+            for each in prediction.passes
+            if each.found.los > now and each.found.aos <= list_end
+        ]
+        after = {}
+        for each in prediction.passes:
+            if each.found.aos > list_end:
+                after.setdefault(each.station.id, each)
+        return PassList(
+            sim_clock_utc=now,
+            element_set_epoch=prediction.element_set_epoch,
+            passes=[_pass_summary(each) for each in listed],
+            after_24_hours=[
+                StationNextPass(
+                    station_id=station.id,
+                    next_pass=_pass_summary(after[station.id]) if station.id in after else None,
+                )
+                for station in stations.stations
             ],
         )
 

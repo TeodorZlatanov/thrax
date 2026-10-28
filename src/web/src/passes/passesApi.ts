@@ -1,0 +1,84 @@
+import type { NoOrbitData } from "../orbit/flightDynamicsApi";
+
+/** One pass as `GET /api/fd/passes` lists it; azimuths in degrees clockwise from north. */
+export type PassSummary = {
+  id: string;
+  station_id: string;
+  aos: string;
+  los: string;
+  duration_s: number;
+  max_elevation_deg: number;
+  max_elevation_utc: string;
+  aos_azimuth_deg: number;
+  aos_compass: string;
+  los_azimuth_deg: number;
+  los_compass: string;
+};
+
+/** `GET /api/fd/passes`: the passes still to end within 24 hours of the Sim Clock time. */
+export type PassList = {
+  kind: "passes";
+  sim_clock_utc: string;
+  element_set_epoch: string;
+  passes: PassSummary[];
+  /** Each station's first pass after the 24 hours, for the empty message. */
+  after_24_hours: { station_id: string; next_pass: PassSummary | null }[];
+};
+
+/** `GET /api/fd/passes` while Flight Dynamics' first prediction is still running. */
+export type PassesComputing = { kind: "computing"; sim_clock_utc: string };
+
+/** Every answer `GET /api/fd/passes` gives. */
+export type PassesAnswer = PassList | PassesComputing | NoOrbitData;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isPass(value: unknown): value is PassSummary {
+  if (!isRecord(value)) return false;
+  const strings = [
+    "id",
+    "station_id",
+    "aos",
+    "los",
+    "max_elevation_utc",
+    "aos_compass",
+    "los_compass",
+  ];
+  const numbers = ["duration_s", "max_elevation_deg", "aos_azimuth_deg", "los_azimuth_deg"];
+  return (
+    strings.every((name) => typeof value[name] === "string") &&
+    numbers.every((name) => Number.isFinite(value[name]))
+  );
+}
+
+/** Check the shape of a passes response; throws when it isn't one. */
+export function parsePasses(body: unknown): PassesAnswer {
+  const fail = () => {
+    throw new Error("Flight Dynamics sent an unexpected passes response");
+  };
+  if (!isRecord(body)) return fail();
+  if (body.kind === "no_orbit_data" && typeof body.next_fetch_at === "string") {
+    return body as NoOrbitData;
+  }
+  if (body.kind === "computing" && typeof body.sim_clock_utc === "string") {
+    return body as PassesComputing;
+  }
+  if (
+    body.kind !== "passes" ||
+    typeof body.sim_clock_utc !== "string" ||
+    !Array.isArray(body.passes) ||
+    !body.passes.every(isPass) ||
+    !Array.isArray(body.after_24_hours) ||
+    !body.after_24_hours.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.station_id === "string" &&
+        (entry.next_pass === null || isPass(entry.next_pass)),
+    )
+  ) {
+    return fail();
+  }
+  return body as PassList;
+}

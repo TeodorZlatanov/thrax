@@ -49,3 +49,8 @@ class FakeSimClock:
 
     def read(self) -> ClockTime:
         return ClockTime(utc=self.utc, source="sim" if self.answering else "fallback")
+
+
+def no_passes(orbit, stations, **window) -> list[list]:
+    """A pass finder that finds nothing at once, for tests that aren't about passes."""
+    return [[] for _ in stations]

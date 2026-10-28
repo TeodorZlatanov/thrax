@@ -20,10 +20,10 @@
   cursor: grabbing;
 }
 
-/* The mock's zoom control, bottom right, with Follow added to it. */
+/* The mock's zoom control, bottom right left of the pass panel, with Follow added to it. */
 .globe-controls {
   position: absolute;
-  right: var(--space-6);
+  right: calc(var(--space-6) + var(--pass-panel-width) + var(--space-4));
   bottom: var(--space-6);
   display: flex;
   flex-direction: column;
@@ -61,11 +61,11 @@
 }
 
 /* The bottom row: readouts on the left, the look-ahead slider centred in the space left before
-   the zoom control (62 px wide) on the right. */
+   the zoom control (62 px wide) and the pass panel on the right. */
 .orbit-tracking-bottom {
   position: absolute;
   left: var(--space-6);
-  right: calc(var(--space-6) + 62px + var(--space-4));
+  right: calc(var(--space-6) + var(--pass-panel-width) + var(--space-4) + 62px + var(--space-4));
   bottom: var(--space-6);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -83,6 +83,21 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
+}
+
+/* Below 1500 px the readouts and the slider don't fit side by side next to the pass panel, so
+   the slider moves above the readouts. */
+@media (max-width: 1500px) {
+  .orbit-tracking-bottom {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .orbit-tracking-bottom .look-ahead {
+    order: -1;
+    justify-self: start;
+    align-items: flex-start;
+  }
 }
 
 /* The mock's orbit card; labels use muted, not faint, per the design brief. */
