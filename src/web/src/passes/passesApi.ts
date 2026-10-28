@@ -127,3 +127,27 @@ export function parseLookAngles(body: unknown): LookAnglesNow | NoOrbitData {
   }
   return body as LookAnglesNow;
 }
+
+/** `GET /api/fd/passes/{id}`: one pass with its ground track from AOS to LOS. */
+export type PassDetail = PassSummary & {
+  kind: "pass";
+  ground_track: { utc: string; latitude_deg: number; longitude_deg: number }[];
+};
+
+/** Check the shape of a one-pass response; throws when it isn't one. */
+export function parsePassDetail(body: unknown): PassDetail {
+  if (
+    !isPass(body) ||
+    (body as Record<string, unknown>).kind !== "pass" ||
+    !Array.isArray((body as Record<string, unknown>).ground_track) ||
+    !((body as Record<string, unknown>).ground_track as unknown[]).every(
+      (point) =>
+        isRecord(point) &&
+        Number.isFinite(point.latitude_deg) &&
+        Number.isFinite(point.longitude_deg),
+    )
+  ) {
+    throw new Error("Flight Dynamics sent an unexpected pass response");
+  }
+  return body as PassDetail;
+}

@@ -1,10 +1,12 @@
 import threading
 import time
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 import pytest
 from fastapi.testclient import TestClient
 
+from thrax.astro.ground_track import ground_track
 from thrax.astro.passes import PassStation, find_passes
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.app import create_app
@@ -163,3 +165,27 @@ def test_a_new_element_set_leads_to_new_passes(tmp_path):
         answer = passes_when_ready(client, epoch="2026-10-28T02:00:01.327680Z")
 
     assert answer["passes"]
+
+
+def test_one_pass_comes_with_its_ground_track_from_aos_to_los_every_10_s(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        listed = passes_when_ready(client)["passes"][0]
+        detail = client.get(f"/passes/{listed['id']}").json()
+
+    track = [utc(point["utc"]) for point in detail["ground_track"]]
+    assert detail["kind"] == "pass"
+    assert {key: detail[key] for key in listed} == listed
+    assert track[0] == utc(listed["aos"])
+    assert track[-1] == utc(listed["los"])
+    assert all(later - earlier <= timedelta(seconds=10) for earlier, later in pairwise(track))
+    expected = ground_track(Orbit(RECORDED_ELEMENT_SET), [track[1]])[0]
+    assert detail["ground_track"][1]["latitude_deg"] == pytest.approx(expected.latitude_deg)
+    assert detail["ground_track"][1]["longitude_deg"] == pytest.approx(expected.longitude_deg)
+
+
+def test_an_unknown_pass_answers_404(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        passes_when_ready(client)
+        answer = client.get("/passes/plana-20990101T000000Z")
+
+    assert answer.status_code == 404

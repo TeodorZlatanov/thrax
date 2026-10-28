@@ -33,6 +33,7 @@ from thrax.flight_dynamics.stations import (
 
 CHECK_EVERY = timedelta(minutes=5)
 PASS_LIST_SPAN = timedelta(hours=24)
+PASS_TRACK_STEP = timedelta(seconds=10)
 TRACK_STEP = timedelta(seconds=30)
 
 LookAhead = Annotated[
@@ -185,6 +186,13 @@ class PassList(BaseModel):
     element_set_epoch: datetime
     passes: list[PassSummary]
     after_24_hours: list[StationNextPass]
+
+
+class PassDetail(PassSummary):
+    """One pass with its ground track from AOS to LOS, for the highlight on the globe."""
+
+    kind: Literal["pass"] = "pass"
+    ground_track: list[TrackPoint]
 
 
 class PassesComputing(BaseModel):
@@ -437,6 +445,32 @@ def create_app(
                     next_pass=_pass_summary(after[station.id]) if station.id in after else None,
                 )
                 for station in stations.stations
+            ],
+        )
+
+    @app.get("/passes/{pass_id}", responses={404: {"description": "No such pass"}})
+    def one_pass(pass_id: str) -> PassDetail:
+        """Return one pass from the latest prediction, with its ground track every 10 s."""
+        current = orbit_data.current
+        prediction = predictions.latest
+        listed = prediction.passes if prediction else []
+        found = next((each for each in listed if each.id == pass_id), None)
+        if current is None or found is None:
+            raise HTTPException(status_code=404, detail=f"No pass {pass_id}")
+        aos, los = found.found.aos, found.found.los
+        steps = int((los - aos) / PASS_TRACK_STEP)
+        times = [aos + PASS_TRACK_STEP * index for index in range(steps + 1)]
+        if times[-1] < los:
+            times.append(los)
+        try:
+            under = ground_track(current.orbit, times)
+        except PropagationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        return PassDetail(
+            **_pass_summary(found).model_dump(),
+            ground_track=[
+                TrackPoint(utc=when, latitude_deg=p.latitude_deg, longitude_deg=p.longitude_deg)
+                for when, p in zip(times, under, strict=True)
             ],
         )
 

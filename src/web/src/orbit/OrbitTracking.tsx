@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { PassPanel } from "../passes/PassPanel";
-import { type PassesAnswer, parseLookAngles } from "../passes/passesApi";
+import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
 import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
@@ -21,6 +21,8 @@ const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
 const TRACK_POLL_MS = 60_000;
 const LOOK_ANGLES_POLL_MS = 1000;
+// A pass's track only changes with a new element set, which arrives every few hours.
+const PASS_DETAIL_POLL_MS = 60_000;
 
 type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
@@ -91,6 +93,32 @@ export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProp
   const contactKey = lookAheadMinutes > 0 ? "" : inContact.map((pass) => pass.station_id).join(" ");
   const contacts = useMemo(() => (contactKey === "" ? [] : contactKey.split(" ")), [contactKey]);
 
+  const [chosenPassId, setChosenPassId] = useState<string | null>(null);
+  // A pass that leaves the list (its LOS, or a recompute that moves its AOS) closes its row.
+  const selectedPassId =
+    chosenPassId !== null && passList?.passes.some((pass) => pass.id === chosenPassId)
+      ? chosenPassId
+      : null;
+  const passDetailPoll = usePoll(
+    selectedPassId === null ? null : `/api/fd/passes/${encodeURIComponent(selectedPassId)}`,
+    PASS_DETAIL_POLL_MS,
+    parsePassDetail,
+  );
+  const passDetail = passDetailPoll.latest;
+  const selectedPass = useMemo(
+    () =>
+      passDetail && passDetail.id === selectedPassId
+        ? {
+            stationId: passDetail.station_id,
+            track: passDetail.ground_track.map((point): [number, number] => [
+              point.longitude_deg,
+              point.latitude_deg,
+            ]),
+          }
+        : null,
+    [passDetail, selectedPassId],
+  );
+
   const changeLookAhead = useCallback((minutes: number) => setLookAheadMinutes(minutes), []);
 
   const changeLayers = (next: LayerSettings) => {
@@ -114,6 +142,7 @@ export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProp
         stations={stations}
         layers={drawnLayers}
         contacts={contacts}
+        selectedPass={selectedPass}
         follow={follow}
         onFollowChange={changeFollow}
         stationNextPass={(stationId) => stationNextPassLine(passes.latest, stationId, nowMs)}
@@ -129,6 +158,8 @@ export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProp
         stations={stations}
         lookAngles={lookAngles}
         lookAnglesStale={inContact.length > 0 && isLost(lookAnglesPoll)}
+        selectedPassId={selectedPassId}
+        onSelectPass={setChosenPassId}
       />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">

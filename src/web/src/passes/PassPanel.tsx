@@ -33,17 +33,35 @@ type PassPanelProps = {
   lookAngles: LookAnglesNow | null;
   /** Whether the look angles have stopped arriving. */
   lookAnglesStale: boolean;
+  /** The expanded row's pass, highlighted on the globe; null when none is. */
+  selectedPassId: string | null;
+  onSelectPass: (passId: string | null) => void;
 };
 
 function stationName(stations: readonly GroundStation[], id: string): string {
   return stations.find((station) => station.id === id)?.name ?? id;
 }
 
-function PassRow({ pass, name, nowMs }: { pass: PassSummary; name: string; nowMs: number }) {
+type PassRowProps = {
+  pass: PassSummary;
+  name: string;
+  nowMs: number;
+  expanded: boolean;
+  onToggle: () => void;
+};
+
+function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
   const inProgress = isInProgress(pass, nowMs);
+  const detailId = `pass-detail-${pass.id}`;
   return (
-    <li className={`pass-row${inProgress ? " in-progress" : ""}`}>
-      <div className="pass-row-head">
+    <li className={`pass-row${inProgress ? " in-progress" : ""}${expanded ? " expanded" : ""}`}>
+      <button
+        type="button"
+        className="pass-row-head"
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        onClick={onToggle}
+      >
         <span className="pass-station">{name}</span>
         {inProgress && <span className="chip nominal">IN PROGRESS</span>}
         <span className="pass-aos">
@@ -52,7 +70,7 @@ function PassRow({ pass, name, nowMs }: { pass: PassSummary; name: string; nowMs
             {formatPassTime(pass.aos, nowMs)}
           </time>
         </span>
-      </div>
+      </button>
       <dl className="pass-row-values">
         <div>
           <dt>LOS</dt>
@@ -80,6 +98,26 @@ function PassRow({ pass, name, nowMs }: { pass: PassSummary; name: string; nowMs
           Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
         </span>
       </p>
+      {expanded && (
+        <dl id={detailId} className="pass-row-detail">
+          <div>
+            <dt>AOS azimuth</dt>
+            <dd className="mono">
+              {pass.aos_azimuth_deg.toFixed(1)}° {pass.aos_compass}
+            </dd>
+          </div>
+          <div>
+            <dt>LOS azimuth</dt>
+            <dd className="mono">
+              {pass.los_azimuth_deg.toFixed(1)}° {pass.los_compass}
+            </dd>
+          </div>
+          <div>
+            <dt>Max El at</dt>
+            <dd className="mono">{formatPassTime(pass.max_elevation_utc, Date.parse(pass.aos))}</dd>
+          </div>
+        </dl>
+      )}
     </li>
   );
 }
@@ -219,6 +257,8 @@ function PassListBody({
   filter,
   lookAngles,
   lookAnglesStale,
+  selectedPassId,
+  onSelectPass,
 }: PassListBodyProps) {
   if (answer === null || answer.kind === "computing") {
     return (
@@ -265,6 +305,8 @@ function PassListBody({
             pass={pass}
             name={stationName(stations, pass.station_id)}
             nowMs={nowMs}
+            expanded={pass.id === selectedPassId}
+            onToggle={() => onSelectPass(pass.id === selectedPassId ? null : pass.id)}
           />
         ))}
       </ol>

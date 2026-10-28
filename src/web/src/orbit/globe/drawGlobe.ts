@@ -47,7 +47,12 @@ export type GlobeScene = {
   layers: LayerSettings;
   /** The ids of the stations in a pass right now. */
   contacts: readonly string[];
+  /** The pass expanded in the pass panel: its station and its ground track from AOS to LOS. */
+  selectedPass: GlobeSelectedPass | null;
 };
+
+/** A pass to highlight: its station, and the points under the spacecraft as [lon, lat]. */
+export type GlobeSelectedPass = { stationId: string; track: [number, number][] };
 
 /** Scatter fixed stars over the background canvas; drawn once per size. */
 export function drawStars(context: CanvasRenderingContext2D, width: number, height: number) {
@@ -151,6 +156,14 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
     context.beginPath();
     path({ type: "LineString", coordinates: scene.track.future });
     context.strokeStyle = `rgba(${colour}, 0.4)`;
+    context.stroke();
+  }
+
+  if (layers.groundTrack && scene.selectedPass) {
+    context.lineWidth = 2;
+    context.beginPath();
+    path({ type: "LineString", coordinates: scene.selectedPass.track });
+    context.strokeStyle = "#6cc4ff";
     context.stroke();
   }
 
@@ -297,6 +310,7 @@ function drawStations(
   view: GlobeView,
   stations: readonly GroundStation[],
   showNames: boolean,
+  selectedStationId: string | null,
 ) {
   context.font = STATION_LABEL_FONT;
   const labels: { x: number; y: number; width: number }[] = [];
@@ -322,6 +336,14 @@ function drawStations(
     context.beginPath();
     context.arc(point.x, point.y, 3.5, 0, 2 * Math.PI);
     context.fill();
+    if (station.id === selectedStationId) {
+      // The selected pass's station gets the Border strong ring.
+      context.strokeStyle = "rgba(150, 200, 255, 0.42)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(point.x, point.y, 11, 0, 2 * Math.PI);
+      context.stroke();
+    }
     if (showNames && point.facing > STATION_NAME_MIN_FACING) {
       const name = station.name.toUpperCase();
       const width = context.measureText(name).width;
@@ -379,7 +401,13 @@ export function drawGlobe(
   drawSphere(context, view);
   drawSurface(context, view, scene);
   if (layers.groundStations) {
-    drawStations(context, view, scene.stations, layers.stationNames);
+    drawStations(
+      context,
+      view,
+      scene.stations,
+      layers.stationNames,
+      scene.selectedPass?.stationId ?? null,
+    );
     drawContactLines(context, view, scene);
   }
   if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);

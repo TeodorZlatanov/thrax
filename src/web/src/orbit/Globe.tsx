@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
-import { type GlobeSun, drawGlobe, drawStars, stationIsShown } from "./globe/drawGlobe";
+import {
+  type GlobeSelectedPass,
+  type GlobeSun,
+  drawGlobe,
+  drawStars,
+  stationIsShown,
+} from "./globe/drawGlobe";
 import { type GlobeView, projectAboveEarth } from "./globe/projection";
 import type { Ring, SplitTrack } from "./globe/track";
 import type { LayerSettings } from "./layers";
@@ -33,6 +39,7 @@ type GlobeProps = {
   layers: LayerSettings;
   /** The ids of the stations in a pass right now, joined to the spacecraft by a line. */
   contacts: readonly string[];
+  selectedPass: GlobeSelectedPass | null;
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
   /** The "Next pass" line for a station's card. */
@@ -73,6 +80,7 @@ export function Globe({
   stations,
   layers,
   contacts,
+  selectedPass,
   follow,
   onFollowChange,
   stationNextPass,
@@ -137,7 +145,17 @@ export function Globe({
       footprintRadiusDeg: state.footprint_radius_deg,
       stale,
     };
-    const scene = { spacecraft, track, ring, stale, sun, stations, layers, contacts };
+    const scene = {
+      spacecraft,
+      track,
+      ring,
+      stale,
+      sun,
+      stations,
+      layers,
+      contacts,
+      selectedPass,
+    };
     drawGlobe(context, size, globeView, scene);
   }, [
     size,
@@ -152,6 +170,7 @@ export function Globe({
     stations,
     layers,
     contacts,
+    selectedPass,
   ]);
 
   useEffect(() => {

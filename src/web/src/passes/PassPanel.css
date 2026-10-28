@@ -155,11 +155,58 @@
   border-top: 1px solid var(--divider);
 }
 
+.pass-row {
+  position: relative;
+}
+
+.pass-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pass-row.expanded {
+  background: rgba(108, 196, 255, 0.06);
+}
+
+/* The row's button holds the head; its click area stretches over the whole row. */
 .pass-row-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pass-row-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.pass-row-detail {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--divider);
+  font-size: 11px;
+}
+
+.pass-row-detail dt {
+  color: var(--muted);
+}
+
+.pass-row-detail dd {
+  margin: 2px 0 0;
   font-weight: 500;
 }
 
