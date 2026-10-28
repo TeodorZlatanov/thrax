@@ -51,8 +51,8 @@ export type GlobeScene = {
   selectedPass: GlobeSelectedPass | null;
 };
 
-/** A pass to highlight: its station, and the points under the spacecraft as [lon, lat]. */
-export type GlobeSelectedPass = { stationId: string; track: [number, number][] };
+/** A pass to highlight: its id, its station, and the points under the spacecraft as [lon, lat]. */
+export type GlobeSelectedPass = { id: string; stationId: string; track: [number, number][] };
 
 /** Scatter fixed stars over the background canvas; drawn once per size. */
 export function drawStars(context: CanvasRenderingContext2D, width: number, height: number) {

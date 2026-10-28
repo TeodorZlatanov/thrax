@@ -109,6 +109,7 @@ export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProp
     () =>
       passDetail && passDetail.id === selectedPassId
         ? {
+            id: passDetail.id,
             stationId: passDetail.station_id,
             track: passDetail.ground_track.map((point): [number, number] => [
               point.longitude_deg,

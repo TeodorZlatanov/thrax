@@ -111,6 +111,21 @@ export function Globe({
     setView(shownView);
   }
 
+  // A newly expanded pass may be on the far side, so the globe turns to the middle of its track,
+  // which is about where it climbs highest. That stops following, as a drag does.
+  const selectedPassId = selectedPass?.id ?? null;
+  const facedPassRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedPass || facedPassRef.current === selectedPass.id) {
+      facedPassRef.current = selectedPassId;
+      return;
+    }
+    facedPassRef.current = selectedPass.id;
+    const [longitude, latitude] = selectedPass.track[Math.floor(selectedPass.track.length / 2)];
+    setView((current) => ({ ...current, centreLongitude: longitude, centreLatitude: latitude }));
+    if (follow) onFollowChange(false);
+  }, [selectedPassId, selectedPass, follow, onFollowChange]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
