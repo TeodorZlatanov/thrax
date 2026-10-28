@@ -1,0 +1,48 @@
+/* The mock's pill, centred in the top bar between the spacecraft selector and the clock. */
+.pass-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 auto;
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius-card);
+  background: rgba(220, 236, 255, 0.18);
+  backdrop-filter: blur(16px) saturate(1.25);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-hover);
+}
+
+.pass-pill:hover {
+  background: rgba(220, 236, 255, 0.26);
+}
+
+.pass-pill svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.pass-pill.nominal svg {
+  color: var(--nominal);
+}
+
+.pass-pill.warning {
+  color: var(--warning);
+}
+
+.pass-pill-separator {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.pass-pill-detail {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

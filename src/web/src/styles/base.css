@@ -131,3 +131,8 @@ button {
   background: var(--nominal);
   box-shadow: 0 0 10px var(--nominal);
 }
+
+.status-dot.info {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}

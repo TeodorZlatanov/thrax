@@ -1,7 +1,11 @@
 import { formatSimClock } from "../clock/formatSimClock";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
+import { PassNotices } from "../passes/PassNotices";
+import { passStatus } from "../passes/passStatus";
+import { PassStatusPill } from "../passes/PassStatusPill";
 import { usePasses } from "../passes/usePasses";
+import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import "./AppShell.css";
 
@@ -42,6 +46,8 @@ export function AppShell() {
   const passes = usePasses();
   // Pass times count against the Sim Clock, or browser time while it is connecting or lost.
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
+  const stationsLoad = useStations();
+  const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations);
 
   return (
     <>
@@ -70,12 +76,14 @@ export function AppShell() {
         </nav>
 
         <main className="main">
-          <OrbitTracking passes={passes} nowMs={nowMs} />
+          <OrbitTracking passes={passes} nowMs={nowMs} stationsLoad={stationsLoad} />
+          <PassNotices answer={passes.latest} nowMs={nowMs} stations={stationsLoad.stations} />
           <header className="topbar">
             <div className="glass spacecraft">
               <b>BALKAN-2-SIM</b>
               <small>6U · NORAD 69024 (shadowed)</small>
             </div>
+            <PassStatusPill status={status} />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">
               <svg
                 viewBox="0 0 24 24"

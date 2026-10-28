@@ -10,6 +10,7 @@ import {
   savePassFilter,
 } from "./passFilter";
 import "./PassPanel.css";
+import { PASS_CARD_ID, PASS_PANEL_ID } from "./PassStatusPill";
 import {
   formatCountdown,
   formatDuration,
@@ -99,7 +100,7 @@ function SkeletonRows() {
 
 function NextAosCard({ pass, name, nowMs }: { pass: PassSummary; name: string; nowMs: number }) {
   return (
-    <section className="pass-card idle" aria-label="Next pass">
+    <section id={PASS_CARD_ID} tabIndex={-1} className="pass-card idle" aria-label="Next pass">
       <div className="pass-card-head">
         <span className="pass-card-state">
           <span aria-hidden="true">○ </span>No contact
@@ -143,7 +144,12 @@ function CurrentPassCard({
   lookAnglesStale,
 }: CurrentPassCardProps) {
   return (
-    <section className="pass-card current" aria-label="Pass in progress">
+    <section
+      id={PASS_CARD_ID}
+      tabIndex={-1}
+      className="pass-card current"
+      aria-label="Pass in progress"
+    >
       {passes.map((pass) => {
         // Only angles from during this pass count; older ones belong to another time.
         const fromThisPass =
@@ -320,7 +326,12 @@ export function PassPanel(props: PassPanelProps) {
   };
 
   return (
-    <aside className="pass-panel" aria-labelledby="pass-panel-title">
+    <aside
+      id={PASS_PANEL_ID}
+      tabIndex={-1}
+      className="pass-panel"
+      aria-labelledby="pass-panel-title"
+    >
       <div className="pass-panel-head">
         <span className="muted">Pass Monitor</span>
         {stale ? (

@@ -15,7 +15,7 @@ import { MapLayersPanel } from "./MapLayersPanel";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
 import "./OrbitTracking.css";
-import { useStations } from "./useStations";
+import type { StationsLoad } from "./useStations";
 
 const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
@@ -26,10 +26,11 @@ type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
+  stationsLoad: StationsLoad;
 };
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
-export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
+export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProps) {
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
@@ -39,7 +40,7 @@ export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
   );
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const [follow, setFollow] = useState(readFollowPreference);
-  const { stations, status: stationsStatus } = useStations();
+  const { stations, status: stationsStatus } = stationsLoad;
   const [layers, setLayers] = useState(readLayerSettings);
   const drawnLayers = useMemo(() => layersToDraw(layers), [layers]);
 
