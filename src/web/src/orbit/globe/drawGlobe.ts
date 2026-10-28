@@ -27,6 +27,7 @@ export type GlobeSpacecraft = {
   longitudeDeg: number;
   latitudeDeg: number;
   altitudeKm: number;
+  footprintRadiusDeg: number;
   stale: boolean;
 };
 
@@ -130,6 +131,22 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
     path(night);
     context.fillStyle = "rgba(2, 12, 42, 0.36)";
     context.fill();
+  }
+
+  const { spacecraft } = scene;
+  if (layers.footprint && spacecraft) {
+    const footprint = geoCircle()
+      .center([spacecraft.longitudeDeg, spacecraft.latitudeDeg])
+      .radius(spacecraft.footprintRadiusDeg)();
+    context.beginPath();
+    path(footprint);
+    context.fillStyle = spacecraft.stale ? "rgba(255, 193, 85, 0.1)" : "rgba(130, 215, 255, 0.12)";
+    context.fill();
+    context.setLineDash([3, 4]);
+    context.strokeStyle = spacecraft.stale ? "rgba(255, 193, 85, 0.6)" : "rgba(170, 230, 255, 0.6)";
+    context.lineWidth = 1;
+    context.stroke();
+    context.setLineDash([]);
   }
 
   // The mock's display texture: faint scan lines across the disc.

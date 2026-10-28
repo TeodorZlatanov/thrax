@@ -35,6 +35,8 @@ export type SpacecraftState = {
   altitude_km: number;
   speed_km_per_s: number;
   element_set_epoch: string;
+  /** The circle of Earth that can see the spacecraft, as an angle at the Earth's centre. */
+  footprint_radius_deg: number;
   subsolar_latitude_deg: number;
   subsolar_longitude_deg: number;
 };
@@ -95,7 +97,13 @@ export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitDa
   if (body.kind === "no_orbit_data" && typeof body.next_fetch_at === "string") {
     return body as NoOrbitDataState;
   }
-  const numbers = ["latitude_deg", "longitude_deg", "altitude_km", "speed_km_per_s"];
+  const numbers = [
+    "latitude_deg",
+    "longitude_deg",
+    "altitude_km",
+    "speed_km_per_s",
+    "footprint_radius_deg",
+  ];
   if (
     body.kind !== "spacecraft_state" ||
     !numbers.every((name) => Number.isFinite(body[name])) ||

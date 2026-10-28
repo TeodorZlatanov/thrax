@@ -3,7 +3,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
+from thrax.astro.footprint import footprint_radius_deg
+from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.propagation import Orbit
 from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.app import create_app
@@ -97,3 +98,17 @@ def test_with_no_element_set_the_answer_still_says_where_the_sun_is(tmp_path):
     assert state["sim_clock_utc"] == "2026-10-28T00:00:01.327680Z"
     assert state["subsolar_latitude_deg"] == pytest.approx(sun.latitude_deg)
     assert state["subsolar_longitude_deg"] == pytest.approx(sun.longitude_deg)
+
+
+def test_the_state_carries_the_footprint_radius_for_the_altitude_above_the_sphere(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        state = client.get("/spacecraft-state").json()
+
+    teme = Orbit(RECORDED_ELEMENT_SET).state_at(AN_HOUR_AFTER_EPOCH)
+    above_sphere = spherical_position(teme_to_earth_fixed(teme.position_km, AN_HOUR_AFTER_EPOCH))
+    assert state["footprint_radius_deg"] == pytest.approx(
+        footprint_radius_deg(altitude_km=above_sphere.altitude_km)
+    )
+    assert 21 < state["footprint_radius_deg"] < 23

@@ -111,6 +111,7 @@ export function Globe({ state, stale, sun, stations, layers, follow, onFollowCha
       longitudeDeg: state.longitude_deg,
       latitudeDeg: state.latitude_deg,
       altitudeKm: state.altitude_km,
+      footprintRadiusDeg: state.footprint_radius_deg,
       stale,
     };
     drawGlobe(context, size, globeView, { spacecraft, sun, stations, layers });

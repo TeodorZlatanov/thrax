@@ -12,7 +12,8 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
+from thrax.astro.footprint import footprint_radius_deg
+from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
@@ -71,6 +72,7 @@ class SpacecraftState(BaseModel):
     altitude_km: float
     speed_km_per_s: float
     element_set_epoch: datetime
+    footprint_radius_deg: float
     subsolar_latitude_deg: float
     subsolar_longitude_deg: float
 
@@ -191,7 +193,10 @@ def create_app(
             teme = current.orbit.state_at(clock_time.utc)
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
-        position = geodetic_position(teme_to_earth_fixed(teme.position_km, clock_time.utc))
+        earth_fixed = teme_to_earth_fixed(teme.position_km, clock_time.utc)
+        position = geodetic_position(earth_fixed)
+        # The footprint formula's Earth is a sphere, so its altitude is measured above the sphere.
+        altitude_above_sphere = spherical_position(earth_fixed).altitude_km
         return SpacecraftState(
             sim_clock_utc=clock_time.utc,
             clock_source=clock_time.source,
@@ -200,6 +205,7 @@ def create_app(
             altitude_km=position.altitude_km,
             speed_km_per_s=teme.velocity_km_per_s.magnitude(),
             element_set_epoch=current.element_set.epoch,
+            footprint_radius_deg=footprint_radius_deg(altitude_km=altitude_above_sphere),
             subsolar_latitude_deg=sun.latitude_deg,
             subsolar_longitude_deg=sun.longitude_deg,
         )
