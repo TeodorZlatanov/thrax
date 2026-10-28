@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from "react";
+
+import type { SpacecraftState } from "./flightDynamicsApi";
+import { formatLatitude, formatLongitude } from "./formatPosition";
+import { drawGlobe, drawStars } from "./globe/drawGlobe";
+import type { GlobeView } from "./globe/projection";
+
+// Before the first position arrives, the globe faces the mock's opening view.
+const OPENING_CENTRE = { longitude: 28, latitude: 24 };
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 1.8;
+// Degrees the globe turns per pixel dragged, at zoom 1.
+const DRAG_DEGREES_PER_PIXEL = 0.22;
+// Room under the top bar, so the globe sits in the space left below it.
+const TOP_BAR_OFFSET = 30;
+
+type ViewState = { centreLongitude: number; centreLatitude: number; zoom: number };
+
+type GlobeProps = {
+  state: SpacecraftState | null;
+  stale: boolean;
+  follow: boolean;
+  onFollowChange: (follow: boolean) => void;
+};
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
+  // Draw at device resolution, capped at 2x as in the mock, so lines stay crisp.
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const context = canvas.getContext("2d");
+  context?.setTransform(scale, 0, 0, scale, 0, 0);
+  return context;
+}
+
+/** The Earth in the mock's style, with BALKAN-2-SIM on it, which the operator can turn and zoom. */
+export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const starsRef = useRef<HTMLCanvasElement>(null);
+  const globeRef = useRef<HTMLCanvasElement>(null);
+  const dragRef = useRef<{ x: number; y: number; start: ViewState } | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [view, setView] = useState<ViewState>({
+    centreLongitude: OPENING_CENTRE.longitude,
+    centreLatitude: OPENING_CENTRE.latitude,
+    zoom: 1,
+  });
+  const [framedSpacecraft, setFramedSpacecraft] = useState(false);
+
+  // While following, and once on the first position, the view turns to face the spacecraft.
+  const faceSpacecraft = state !== null && (follow || !framedSpacecraft);
+  const shownView: ViewState =
+    faceSpacecraft && state
+      ? { ...view, centreLongitude: state.longitude_deg, centreLatitude: state.latitude_deg }
+      : view;
+
+  if (state && !framedSpacecraft) {
+    setFramedSpacecraft(true);
+    setView(shownView);
+  }
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const canvas = starsRef.current;
+    if (!canvas || size.width === 0) return;
+    const context = sharpCanvas(canvas, size.width, size.height);
+    if (context) drawStars(context, size.width, size.height);
+  }, [size]);
+
+  useEffect(() => {
+    const canvas = globeRef.current;
+    if (!canvas || size.width === 0) return;
+    const context = sharpCanvas(canvas, size.width, size.height);
+    if (!context) return;
+    const globeView: GlobeView = {
+      centreX: size.width / 2,
+      centreY: size.height / 2 + TOP_BAR_OFFSET,
+      radius: Math.min(size.height * 0.4, size.width * 0.3) * shownView.zoom,
+      centreLongitude: shownView.centreLongitude,
+      centreLatitude: shownView.centreLatitude,
+    };
+    const spacecraft = state && {
+      longitudeDeg: state.longitude_deg,
+      latitudeDeg: state.latitude_deg,
+      altitudeKm: state.altitude_km,
+      stale,
+    };
+    drawGlobe(context, size, globeView, spacecraft);
+  }, [size, shownView.centreLongitude, shownView.centreLatitude, shownView.zoom, state, stale]);
+
+  useEffect(() => {
+    const canvas = globeRef.current;
+    if (!canvas) return;
+    // A passive listener can't stop the page from scrolling, so this one is attached by hand.
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setView((current) => ({
+        ...current,
+        zoom: clamp(current.zoom * (event.deltaY < 0 ? 1.08 : 0.93), MIN_ZOOM, MAX_ZOOM),
+      }));
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const startDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    // Turning the globe by hand ends Follow; otherwise the next position would turn it back.
+    if (follow) onFollowChange(false);
+    setView(shownView);
+    dragRef.current = { x: event.clientX, y: event.clientY, start: shownView };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const degreesPerPixel = DRAG_DEGREES_PER_PIXEL / drag.start.zoom;
+    setView({
+      ...drag.start,
+      centreLongitude: drag.start.centreLongitude - (event.clientX - drag.x) * degreesPerPixel,
+      centreLatitude: clamp(
+        drag.start.centreLatitude + (event.clientY - drag.y) * degreesPerPixel,
+        -85,
+        85,
+      ),
+    });
+  };
+  const endDrag = () => {
+    dragRef.current = null;
+  };
+
+  const zoomBy = (factor: number) =>
+    setView((current) => ({ ...current, zoom: clamp(current.zoom * factor, MIN_ZOOM, MAX_ZOOM) }));
+  const resetView = () => {
+    setView({ ...shownView, zoom: 1 });
+    if (state) onFollowChange(true);
+  };
+
+  const description = state
+    ? `Globe with BALKAN-2-SIM over ${formatLatitude(state.latitude_deg)}, ${formatLongitude(state.longitude_deg)}`
+    : "Globe; BALKAN-2-SIM's position is not known yet";
+
+  return (
+    <div ref={containerRef} className="globe">
+      <canvas ref={starsRef} className="globe-layer" aria-hidden="true" />
+      <canvas
+        ref={globeRef}
+        className="globe-layer globe-surface"
+        role="img"
+        aria-label={description}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      />
+      <div className="glass globe-controls">
+        <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.15)}>
+          +
+        </button>
+        <button
+          type="button"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => zoomBy(1 / 1.15)}
+        >
+          −
+        </button>
+        <button type="button" aria-label="Reset view" title="Reset view" onClick={resetView}>
+          ⟲
+        </button>
+        {state && (
+          <button
+            type="button"
+            className="follow"
+            aria-pressed={follow}
+            title="Keep the spacecraft in the centre"
+            onClick={() => onFollowChange(!follow)}
+          >
+            Follow
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

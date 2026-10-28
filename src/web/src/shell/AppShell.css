@@ -1,0 +1,182 @@
+.shell {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  height: 100vh;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
+  background: linear-gradient(180deg, var(--rail-top), var(--rail-bottom));
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: var(--shadow-rail);
+  z-index: 10;
+}
+
+.rail-logo {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: #cfe3ff;
+}
+
+.rail-logo svg {
+  width: 30px;
+  height: 30px;
+}
+
+.rail hr {
+  width: 46px;
+  margin: var(--space-2) 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rail-item {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: #dbe7f7;
+  cursor: pointer;
+  transition:
+    background var(--duration-color),
+    color var(--duration-color);
+}
+
+.rail-item svg {
+  width: 28px;
+  height: 28px;
+}
+
+.rail-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.rail-item.active {
+  background: linear-gradient(160deg, #7096c9, #3c5d90);
+  color: #fff;
+  box-shadow: var(--shadow-rail-active);
+}
+
+/* The mock's sky behind the globe. */
+.main {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 55% 42% at 80% 6%,
+      rgba(236, 246, 255, 0.9),
+      rgba(170, 215, 255, 0.38) 38%,
+      transparent 72%
+    ),
+    radial-gradient(ellipse 95% 85% at 58% 42%, #1f72d8 0%, #1153ad 38%, #08306f 74%, #041840 100%);
+}
+
+.topbar {
+  position: absolute;
+  z-index: 1;
+  top: 20px;
+  left: var(--space-6);
+  right: var(--space-6);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.spacecraft {
+  padding: 14px 18px;
+  min-width: 310px;
+}
+
+.spacecraft b {
+  display: block;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.spacecraft small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.clock svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.clock b {
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.clock.lost {
+  border-color: rgba(255, 193, 85, 0.5);
+}
+
+.clock.lost b,
+.clock-lost {
+  color: var(--warning);
+}
+
+.clock-lost {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live {
+  padding: 2px 7px;
+  border: 1px solid rgba(56, 224, 140, 0.4);
+  border-radius: var(--radius-input);
+  background: rgba(56, 224, 140, 0.1);
+  color: var(--nominal);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.services-down {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 11, 28, 0.88);
+}
+
+.services-down-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 440px;
+  padding: var(--space-6);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.services-down-panel code {
+  font-family: var(--font-mono);
+  color: var(--accent);
+}

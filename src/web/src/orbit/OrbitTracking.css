@@ -1,0 +1,160 @@
+.orbit-tracking {
+  position: absolute;
+  inset: 0;
+}
+
+.globe,
+.globe-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.globe-surface {
+  cursor: grab;
+  touch-action: none;
+}
+
+.globe-surface:active {
+  cursor: grabbing;
+}
+
+/* The mock's zoom control, bottom right, with Follow added to it. */
+.globe-controls {
+  position: absolute;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1);
+}
+
+.globe-controls button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  font-size: 18px;
+  cursor: pointer;
+  transition: background var(--duration-hover);
+}
+
+.globe-controls button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.globe-controls .follow {
+  width: auto;
+  padding: 0 var(--space-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.globe-controls .follow[aria-pressed="true"] {
+  background: rgba(108, 196, 255, 0.14);
+  color: var(--accent);
+}
+
+.orbit-tracking-bottom {
+  position: absolute;
+  left: var(--space-6);
+  bottom: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+/* The mock's orbit card; labels use muted, not faint, per the design brief. */
+.orbit-card {
+  padding: var(--space-4) 20px;
+  background: rgba(6, 22, 54, 0.55);
+}
+
+.orbit-card dl {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: var(--space-3) 28px;
+}
+
+.orbit-card dt {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.orbit-card dd {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.orbit-card-status {
+  margin-top: var(--space-3);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.orbit-card.stale {
+  border-color: rgba(255, 193, 85, 0.5);
+}
+
+.orbit-card.stale dd,
+.orbit-card.stale .orbit-card-status {
+  color: var(--warning);
+}
+
+.orbit-data-badge {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: 560px;
+  padding: 10px 14px;
+  background: var(--surface-strong);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.orbit-data-badge .status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--dot-color);
+  box-shadow: 0 0 10px var(--dot-color);
+}
+
+.orbit-data-badge.level-nominal {
+  --dot-color: var(--nominal);
+}
+
+.orbit-data-badge.level-warning {
+  --dot-color: var(--warning);
+  border-color: rgba(255, 193, 85, 0.5);
+}
+
+.orbit-data-badge.level-alarm {
+  --dot-color: var(--alarm);
+  border-color: rgba(255, 107, 122, 0.55);
+}
+
+.orbit-data-badge.level-inactive {
+  --dot-color: var(--inactive);
+}
+
+.orbit-data-badge p + p {
+  margin-top: 2px;
+}
+
+.badge-line.tone-level {
+  color: var(--dot-color);
+}
+
+.badge-line.tone-warning {
+  color: var(--warning);
+}

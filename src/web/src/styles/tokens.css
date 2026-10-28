@@ -1,0 +1,46 @@
+/* Design tokens from docs/blueprint/design-brief.md, extracted from the design mock. */
+:root {
+  --text: #e8f3ff;
+  --muted: rgba(200, 224, 255, 0.66);
+  --faint: rgba(200, 224, 255, 0.4); /* decoration only, never text */
+  --background: #030b1c;
+  --surface: rgba(6, 24, 58, 0.55);
+  --surface-strong: rgba(5, 18, 44, 0.82);
+  --border: rgba(150, 200, 255, 0.22);
+  --border-strong: rgba(150, 200, 255, 0.42);
+  --divider: rgba(150, 200, 255, 0.12);
+  --accent: #6cc4ff;
+  --accent-deep: #2f8cff;
+  --nominal: #38e08c;
+  --warning: #ffc155;
+  --alarm: #ff6b7a;
+  --inactive: #8094b0;
+  --rail-top: #1b2535;
+  --rail-bottom: #121a26;
+
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-tag: 6px;
+  --radius-input: 8px;
+  --radius-button: 10px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+  --radius-pill: 999px;
+
+  --shadow-panel: 0 12px 40px rgba(0, 10, 40, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-rail: 6px 0 30px rgba(0, 0, 0, 0.45);
+  --shadow-rail-active:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px rgba(40, 110, 220, 0.35);
+
+  --duration-hover: 150ms;
+  --duration-color: 200ms;
+  --duration-enter: 350ms;
+}
