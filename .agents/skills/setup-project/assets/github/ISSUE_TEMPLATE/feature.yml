@@ -1,0 +1,74 @@
+name: Feature
+description: New behaviour, or a significant change to existing behaviour
+title: "[FEATURE] <Area>: "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What should exist, and why, in one paragraph.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: The user need, business reason, or technical gap.
+    validations:
+      required: true
+  - type: textarea
+    id: user_story
+    attributes:
+      label: User story
+      placeholder: As a <role>, I want <capability> so that <outcome>.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      value: |
+        In:
+        -
+
+        Out:
+        -
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Each one a check someone can verify. Include tests, docs, and migrations where they apply.
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: The part of the product, as in docs/agents/git-conventions.md.
+    validations:
+      required: true
+  - type: textarea
+    id: data_access
+    attributes:
+      label: Data and access
+      description: Does it store new data, or change who can see or change existing data? Who, and what. Write "none" when it doesn't.
+    validations:
+      required: true
+  - type: input
+    id: blueprint
+    attributes:
+      label: Blueprint IDs
+      description: The features, screens, and data items it touches in docs/blueprint/ (F3, S2, D5), if any.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, and why not.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Where the change lands in the code (file:line), constraints, related issues, blueprint IDs.

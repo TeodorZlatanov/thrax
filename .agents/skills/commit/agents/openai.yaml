@@ -1,0 +1,3 @@
+interface:
+  display_name: "Commit"
+  short_description: "Commit in the project format, one logical change at a time"

@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "thrax"
+version = "0.1.0"
+description = "Mission control platform for BALKAN-2-SIM, operated by Thrax Orbital."
+requires-python = "==3.14.*"
+dependencies = [
+  "fastapi>=0.161.1",
+  "granian>=2.8.5",
+  "httpx2>=2.16.0",
+  "numpy>=2.5.4",
+  "sgp4>=2.27",
+]
+
+[dependency-groups]
+dev = [
+  "granian[reload]>=2.8.5",
+  "import-linter>=2.15",
+  "jupyterlab>=4.5.11",
+  "pytest>=9.1.1",
+  "ruff>=0.17.2",
+  "skyfield>=1.55",
+  "ty>=0.0.91",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/thrax"]
+
+[tool.uv]
+# A compromised release is usually caught within days; never install anything younger.
+exclude-newer = "5 days"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src"]
+extend-exclude = [".agents", "reference"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D"]
+ignore = ["D100", "D104", "D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["D"]
+
+[tool.ty.environment]
+python = "./.venv"
+
+[tool.pytest.ini_options]
+testpaths = ["src/thrax"]
+addopts = ["--import-mode=importlib"]
+
+[tool.importlinter]
+root_package = "thrax"
+
+# Services talk to each other over HTTP and UDP only (docs/adr, blueprint tech.md).
+[[tool.importlinter.contracts]]
+name = "Services are independent"
+type = "independence"
+modules = ["thrax.sim", "thrax.flight_dynamics"]
+
+# astro is the shared maths; it knows nothing about the services that use it.
+[[tool.importlinter.contracts]]
+name = "astro depends on no service"
+type = "forbidden"
+source_modules = ["thrax.astro"]
+forbidden_modules = ["thrax.sim", "thrax.flight_dynamics"]

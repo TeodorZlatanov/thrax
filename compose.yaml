@@ -1,0 +1,97 @@
+# Local development in Docker. Start it with ./manage.py up; ./manage.py help lists the rest.
+#
+# The repo is mounted at /workspace and every container runs as your user, so files it writes
+# stay yours. Installed packages (node_modules, .venv) and caches (.cache) are written into the
+# repo, gitignored, by the containers only: the host never runs a package's install scripts.
+# Every port is bound to 127.0.0.1, so nothing is reachable from another machine.
+name: thrax
+
+# The two Playwright browsers for agent browser testing (profile: browsers).
+include:
+  - tools/browsers/compose.yaml
+
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: dev.Dockerfile
+  image: thrax-dev
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  volumes:
+    - .:/workspace
+  # Containment for code from third-party packages: no capabilities, no privilege escalation,
+  # nothing written outside the repo and /tmp, and no fork bombs.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  pids_limit: 4096
+  init: true
+  profiles: [dev]
+
+x-app: &app
+  <<: *dev
+  depends_on: { deps: { condition: service_completed_successfully } }
+  restart: unless-stopped
+
+services:
+  # Installs exactly what the lockfiles say, then exits; the app services wait for it.
+  deps:
+    <<: *dev
+    command: ["sh", "-c", "uv sync --frozen && pnpm install --frozen-lockfile"]
+
+  # The toolbox: ./manage.py run|uv|pnpm ... and the editor's dev container (.devcontainer.json).
+  # Its home is a volume, so the editor's server survives restarts on a read-only root.
+  toolbox:
+    <<: *dev
+    environment:
+      HOME: /home/dev
+    volumes:
+      - .:/workspace
+      - toolbox-home:/home/dev
+    command: ["sleep", "infinity"]
+
+  # The Live Mission clock state lives in its own volume, so it survives a rebuild.
+  sim:
+    <<: *app
+    command: ["python", "-m", "thrax.sim"]
+    environment: { THRAX_RELOAD: "1", THRAX_SIM_STATE: /var/lib/thrax/sim-state }
+    volumes:
+      - .:/workspace
+      - sim-state:/var/lib/thrax/sim-state
+
+  # Every element set ever fetched lives in its own volume; nothing in it is ever deleted.
+  flight_dynamics:
+    <<: *app
+    command: ["python", "-m", "thrax.flight_dynamics"]
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
+      THRAX_SIM_CLOCK_URL: http://sim:8001/clock
+    volumes:
+      - .:/workspace
+      - orbit-data:/var/lib/thrax/orbit-data
+
+  web:
+    <<: *app
+    command: ["pnpm", "--filter", "thrax-web", "dev", "--host", "0.0.0.0", "--port", "5173"]
+
+  # One local address for the UI and every API.
+  caddy:
+    image: caddy:2.11-alpine
+    profiles: [dev]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:8080:8080"]
+    cap_drop: [ALL]
+    # The caddy binary carries this file capability; exec fails without it in the bounding set.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/data, /config]
+    depends_on: [sim, flight_dynamics, web]
+    restart: unless-stopped
+
+volumes:
+  toolbox-home:
+  sim-state:
+  orbit-data:

@@ -1,0 +1,23 @@
+name: Docs
+description: Documentation that is missing, wrong, or hard to follow
+title: "[DOCS] <Area>: "
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page, file, or section (a link or path), or where you looked and found nothing.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: What you were trying to do, and where the docs let you down.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+      description: The correct information, if you know it.

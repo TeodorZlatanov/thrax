@@ -1,0 +1,3 @@
+interface:
+  display_name: "Docker Dev"
+  short_description: "Run the app and its tools in Docker; packages at least 5 days old"

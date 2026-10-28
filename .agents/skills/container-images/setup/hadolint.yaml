@@ -1,0 +1,10 @@
+# Each ignored rule says why. Base images are pinned by digest, so:
+# DL3005: the runtime stage upgrades the distribution's packages on purpose. A
+#   digest-pinned base is frozen at its build date, and the security updates
+#   published since are what the scanner would otherwise fail on.
+# DL3008, DL3018: pinning apt or apk package versions breaks on every point
+#   release of the base and buys nothing once the base itself is pinned.
+ignored:
+  - DL3005
+  - DL3008
+  - DL3018

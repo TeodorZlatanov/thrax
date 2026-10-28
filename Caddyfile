@@ -1,0 +1,16 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	handle_path /api/sim/* {
+		reverse_proxy sim:8001
+	}
+	handle_path /api/fd/* {
+		reverse_proxy flight_dynamics:8002
+	}
+	handle {
+		reverse_proxy web:5173
+	}
+}

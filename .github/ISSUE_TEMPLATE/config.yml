@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Exploitable security vulnerability (private disclosure)
+    url: "https://github.com/TeodorZlatanov/thrax/security/advisories/new"
+    about: Never file an exploitable vulnerability as a public issue. Report it privately.

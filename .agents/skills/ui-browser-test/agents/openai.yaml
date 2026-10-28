@@ -1,0 +1,3 @@
+interface:
+  display_name: "UI Browser Test"
+  short_description: "Test the running app in two real browsers, case by case"

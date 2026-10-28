@@ -1,0 +1,29 @@
+# container-structure-test spec for one image: .docker/prod/tests/<name>.yaml.
+# It pins what the image must be, so a Dockerfile change that breaks it fails CI.
+schemaVersion: "2.0.0"
+
+metadataTest:
+  user: "10001:10001"
+  workdir: /app
+  exposedPorts: ["8000"]
+  cmd: ["node", "dist/server.js"]
+  labels:
+    - key: org.opencontainers.image.source
+      value: https://github.com/OWNER/REPO
+
+fileExistenceTests:
+  - name: the app
+    path: /app/dist/server.js
+    shouldExist: true
+  - name: no compiler
+    path: /usr/bin/gcc
+    shouldExist: false
+  - name: no secrets file
+    path: /app/.env
+    shouldExist: false
+
+commandTests:
+  - name: runs as the unprivileged user
+    command: id
+    args: ["-u"]
+    expectedOutput: ['^10001\s*$']

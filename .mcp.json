@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "type": "http",
+      "url": "http://localhost:8931/mcp"
+    },
+    "playwright-b": {
+      "type": "http",
+      "url": "http://localhost:8932/mcp"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Format the staged files, then run the full check, all inside the toolbox container.
+# Enabled by `git config core.hooksPath .githooks` (./manage.py hooks does it).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+[ -n "$staged" ] || exit 0
+
+./manage.py format
+# Re-stage what the formatter changed in the files being committed.
+printf '%s\n' "$staged" | while IFS= read -r f; do [ -f "$f" ] && git add -- "$f"; done
+
+./manage.py check

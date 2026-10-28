@@ -1,0 +1,39 @@
+# Thrax
+
+Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, ground stations and space weather are real; everything onboard is simulated. Each formula is built first, test-first against a library reference where one exists.
+
+## Read first
+
+- `GLOSSARY.md`: the project's language. Use its terms; avoid the ones it lists under _Avoid_.
+- `docs/adr/`: decisions that are hard to reverse (the hybrid Simulator, Yamcs as the core, the canvas globe).
+- `docs/blueprint/` (local only, not in git): what is being built now and in what order.
+
+## Layout
+
+- `src/thrax/`: one Python package, one process per service (`python -m thrax.<service>`).
+  - `astro`: shared orbit and physics maths
+  - `sim`: the Simulator, which owns the true position and the Sim Clock
+  - `flight_dynamics`: pass and eclipse prediction
+  - `stations` (the Ground Station Emulator) and `ops`, in later milestones
+- Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
+- `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
+- `operations/`: flight Procedures and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
+
+## Agent skills
+
+Installed from agent-kit into `.agents/skills/` (`.claude/skills` links to it). The user runs `/skill-guide` to choose a skill.
+
+- **Commands**: how to install, run, lint, typecheck, and test. See `docs/agents/commands.md`.
+- **Conventions**: before editing a file, read every rule in `.agents/rules/` whose `paths:` match it (Claude Code loads them itself). New and changed code follows them; untouched code is cleaned up only in its own commit. Commits, pull requests, and issues follow `docs/agents/git-conventions.md`, through the `commit`, `/open-pr`, and `create-issue` skills.
+- **Packages**: no version younger than five days is installed; the package managers enforce it from the project's config. Package commands, the app, and its tests run in Docker through `./manage.py`, never on the host (`docker-dev`). The editor's dev container is the same toolbox (`.devcontainer.json`).
+- **Issue tracker**: GitHub issues on TeodorZlatanov/thrax (run `gh` as TeodorZlatanov). See `docs/agents/issue-tracker.md`.
+- **Domain docs**: single context. See `docs/agents/domain.md`.
+- **Design**: UI work follows the signed-off `docs/blueprint/design-brief.md`; `code-review` adds an Interface axis (`ui-review`) when a diff touches UI.
+- **Browser testing**: two Playwright MCP browsers in Docker test the running app (`ui-browser-test`). See `docs/agents/browser-testing.md`.
+- **CI and releases**: `.github/workflows/ci.yml` runs the full check on every pull request, and **All checks passed** is the required check (`ci-pipeline`).
+- **Token use**: start each task in a fresh session (`/clear`); between phases prefer `/handoff` and a fresh session to compacting one long session again. Search code with `rg`, or `ast-grep` for code shapes (a call, a function signature), and read the lines you need, not whole files.
+- **Blueprint**: whole product, one milestone at a time; local only; signed off with a date, no name. Work that adds or changes features, screens, stored data, roles, or integrations needs a 6/6 `check-blueprint` before it is broken into tasks or built. See `docs/agents/blueprint.md`.
+
+## Compact instructions
+
+When compacting, keep: the task and its acceptance criteria, decisions made and why, files changed or about to change (paths), commands that failed and how they were fixed, and open questions. Drop: full file contents and command output that can be re-read, and exploration that led nowhere.

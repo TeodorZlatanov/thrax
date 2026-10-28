@@ -1,0 +1,79 @@
+name: Bug
+description: Something that worked, or should work, doesn't
+title: "[BUG] <Area>: "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One sentence on what is wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: Error messages, logs, screenshots. Redact secrets and personal data.
+    validations:
+      required: true
+  - type: dropdown
+    id: regression
+    attributes:
+      label: Is it a regression?
+      options:
+        - "yes, it used to work (say when below)"
+        - "no, it never worked"
+        - don't know
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often
+      options: [every time, sometimes, once]
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - critical (data loss, outage, security)
+        - high (a core feature is broken)
+        - medium (a workaround exists)
+        - low (cosmetic)
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: The part of the product, as in docs/agents/git-conventions.md.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Version or commit, browser or OS, and where (local, staging, production). For a regression, the last version that worked.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Suspected cause, related issues, where in the code it might live (file:line).

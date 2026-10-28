@@ -1,0 +1,62 @@
+name: Security hardening
+description: A weakness, hardening gap, vulnerable dependency, or audit finding that is safe to discuss publicly
+title: "[SECURITY] <Area>: "
+body:
+  - type: markdown
+    attributes:
+      value: "**Not for exploitable vulnerabilities.** Report those privately (see the link on the new issue page)."
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One sentence on the weakness.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - authentication or sessions
+        - authorization or permissions
+        - input validation or injection
+        - data exposure or personal data
+        - secrets or cryptography
+        - dependency or supply chain
+        - browser hardening (CSP, headers, cookies)
+        - logging and audit
+        - other
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options: [critical, high, medium, low, informational]
+    validations:
+      required: true
+  - type: input
+    id: affected
+    attributes:
+      label: Affected parts
+      description: The area, endpoints, packages, or versions involved.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What an attacker could do, and to whom.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Steps, file:line references, advisories. Redact anything sensitive.
+    validations:
+      required: true
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: Suggested fix

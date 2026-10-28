@@ -1,0 +1,3 @@
+interface:
+  display_name: "UI Motion"
+  short_description: "Build an animation, and fix dropped frames"

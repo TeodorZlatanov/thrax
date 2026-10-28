@@ -1,0 +1,46 @@
+name: Tech debt
+description: Code that works but is hard to change, risky, outdated, or slow to build on
+title: "[DEBT] <Area>: "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong with the code as it is, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: What it costs
+      description: What it slows down, breaks, or puts at risk today, with an example (a bug it caused, a change that took too long).
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The shape of the fix, and what stays the same for users (usually everything).
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Done when
+      value: |
+        - [ ] behaviour unchanged, proven by the existing tests (or new ones added first)
+        - [ ]
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: The part of the product, as in docs/agents/git-conventions.md.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Files involved (file:line), related issues, a rough size.

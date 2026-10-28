@@ -1,0 +1,62 @@
+# Two Playwright MCP servers: headless browsers a coding agent drives against the dev UI.
+# Profile: browsers. Start, stop, and reset them with tools/browsers/browsers.sh.
+#
+# Two fully separate browsers, each with its own cookies and localStorage, so a test can be two
+# users at once ("A shares, B sees it"). Tabs in one browser can't do that: a second login
+# replaces the first. Single-user work uses the first one.
+#
+# Claude Code connects through .mcp.json and Codex through .codex/config.toml, both on /mcp.
+
+x-mcp-playwright: &mcp-playwright
+  build:
+    context: .
+    dockerfile: mcp-playwright.Dockerfile
+  profiles: [browsers]
+  restart: unless-stopped
+  # It renders arbitrary web content and headless chromium runs without its own sandbox here, so
+  # the container boundary is the containment.
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  pids_limit: 4096
+  # Lets the browser reach an app running on the host as http://host.docker.internal:<port>.
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  environment:
+    # "local_port:service:port" pairs: the browser opens the app on its own localhost, for logins
+    # that only accept a localhost origin. Empty when the app is reached by service name.
+    FORWARD_PORTS: "8080:caddy:8080"
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  mcp-playwright:
+    <<: *mcp-playwright
+    # The persistent profile keeps cookies and localStorage, so a login survives restarts.
+    # Add "--allowed-origins", "<app origin>" when the browser holds a session that is also valid
+    # outside development: every other origin is then refused.
+    command: ["--port", "8931", "--host", "0.0.0.0", "--browser", "chromium", "--headless", "--user-data-dir", "/profile"]
+    # Loopback only: the MCP server has no authentication, so anything that can reach the port
+    # can drive the browser.
+    ports:
+      - "127.0.0.1:8931:8931"
+    volumes:
+      - pw-profile-a:/profile
+
+  mcp-playwright-b:
+    <<: *mcp-playwright
+    # The listen port and the published port must be the same number: the server's DNS-rebind guard
+    # derives its allowed host from the listen port, so a mismatch gets every request refused. Each
+    # project uses its own pair (8931/8932, else the next free pair), so several can run at once.
+    command: ["--port", "8932", "--host", "0.0.0.0", "--browser", "chromium", "--headless", "--user-data-dir", "/profile"]
+    ports:
+      - "127.0.0.1:8932:8932"
+    volumes:
+      - pw-profile-b:/profile
+
+volumes:
+  pw-profile-a:
+  pw-profile-b:

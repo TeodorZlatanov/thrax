@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea to discuss
+    url: "<the repository's Discussions page, or delete this entry>"
+    about: Questions and open-ended ideas go to Discussions; issues are for work to do.
+  - name: Exploitable security vulnerability (private disclosure)
+    url: "<the private channel, e.g. https://github.com/OWNER/REPO/security/advisories/new or mailto:security@example.com>"
+    about: Never file an exploitable vulnerability as a public issue. Report it privately.

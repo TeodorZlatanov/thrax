@@ -1,0 +1,45 @@
+name: Task
+description: One slice of planned work, small enough to build and review in one go (usually filed by /create-tasks)
+title: "[TASK] <Area>: "
+body:
+  - type: textarea
+    id: build
+    attributes:
+      label: What to build
+      description: The behaviour this task makes work end to end, from the user's side, not a list of layers.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checks someone can verify, including the tests that prove it.
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: input
+    id: blocked_by
+    attributes:
+      label: Blocked by
+      description: "Issues that must be done first (also set as native blocked-by links), or: none"
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Spec and blueprint
+      description: The spec or parent issue, the plan.md stage, and the blueprint IDs it covers (F3, S2, D5).
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: The part of the product, as in docs/agents/git-conventions.md.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Where it lands in the code (file:line), seams to test at, constraints.

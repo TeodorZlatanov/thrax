@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI Avoid Generic"
+  short_description: "Anti-slop gate during UI work, and audits"
+  default_prompt: "Apply $ui-avoid-generic as a passive quality gate to this design task while preserving the product's specific direction."

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Build Spec"
+  short_description: "Implement the result of /write-spec and /create-tasks in code."
+policy:
+  allow_implicit_invocation: false

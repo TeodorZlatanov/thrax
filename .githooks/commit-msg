@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Reject commit messages that don't follow docs/agents/git-conventions.md.
+exec "$(git rev-parse --show-toplevel)/.agents/hooks/check-commit-msg.sh" "$1"

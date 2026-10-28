@@ -1,0 +1,48 @@
+# Local development in Docker. Start it with ./dev.sh up; ./dev.sh help lists the rest.
+#
+# The repo is mounted at /app and every container runs as your user, so files it writes stay
+# yours. Installed packages (node_modules, .venv) and caches (.cache) are written into the repo,
+# gitignored, by the containers only: the host never runs a package's install scripts.
+#
+# The two app services are examples: keep the ones that fit the stack, rename them, and set
+# their commands and ports.
+
+x-dev: &dev
+  build:
+    context: .docker/dev
+    dockerfile: dev.Dockerfile
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  volumes:
+    - .:/app
+  # Containment for code from third-party packages: no capabilities, no privilege escalation,
+  # nothing written outside the repo and /tmp, and no fork bombs.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  pids_limit: 4096
+  init: true
+  profiles: [dev]
+
+services:
+  # Installs exactly what the lockfiles say, then exits; the app services wait for it. It is
+  # also the toolbox that ./dev.sh pnpm|uv|npm|run ... uses.
+  deps:
+    <<: *dev
+    command: ["sh", "-c", "[ ! -f uv.lock ] || uv sync --frozen; [ ! -f pnpm-lock.yaml ] || pnpm install --frozen-lockfile; [ ! -f package-lock.json ] || npm ci"]
+
+  # Example: a Node dev server. It must listen on 0.0.0.0 inside the container.
+  web:
+    <<: *dev
+    command: ["pnpm", "dev", "--host", "0.0.0.0", "--port", "5173"]
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: { deps: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  # Example: a Python API with reload.
+  api:
+    <<: *dev
+    command: ["uv", "run", "--frozen", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: { deps: { condition: service_completed_successfully } }
+    restart: unless-stopped

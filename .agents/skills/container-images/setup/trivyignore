@@ -1,0 +1,5 @@
+# Accepted scanner findings. One CVE per line, with an expiry so nothing is
+# ignored forever, and a comment above it saying why it can't be fixed yet:
+#
+# The fix needs base image 1.2 (not published yet); the code path is unused.
+# CVE-2026-00000 exp:2026-12-31

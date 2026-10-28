@@ -1,0 +1,5 @@
+interface:
+  display_name: "Setup Project"
+  short_description: "Adapt agent-kit to this repo"
+policy:
+  allow_implicit_invocation: false

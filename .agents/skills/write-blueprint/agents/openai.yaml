@@ -1,0 +1,5 @@
+interface:
+  display_name: "Write Blueprint"
+  short_description: "Draft the six pre-build documents"
+policy:
+  allow_implicit_invocation: false

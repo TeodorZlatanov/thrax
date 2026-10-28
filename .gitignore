@@ -1,0 +1,22 @@
+# Written by the containers, never by the host
+.venv/
+node_modules/
+.cache/
+dist/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Local-only planning documents and tasks
+docs/blueprint/
+.scratch/
+
+# Browser testing output
+.playwright-mcp/
+qa/

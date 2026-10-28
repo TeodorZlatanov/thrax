@@ -1,0 +1,47 @@
+# Codex execpolicy rules: confirm before package installs, the backstop to the five-day minimum
+# package age that pnpm, npm, and uv enforce from the project's config.
+# Copy to .codex/rules/packages.rules. In a project whose local dev runs in Docker, change the
+# decisions for adding packages to "forbidden": they belong in the toolbox (./dev.sh ...).
+# Thrax runs in Docker: every package command goes through ./manage.py.
+
+prefix_rule(
+    pattern = ["pnpm", ["add", "update", "up", "dlx", "create"]],
+    decision = "forbidden",
+    justification = "Adds or runs packages: they must be at least 5 days old (minimumReleaseAge in pnpm-workspace.yaml).",
+)
+
+prefix_rule(
+    pattern = ["npm", ["install", "i", "add", "update", "exec", "create", "init"]],
+    decision = "forbidden",
+    justification = "Adds or runs packages: they must be at least 5 days old (min-release-age in .npmrc).",
+)
+
+prefix_rule(
+    pattern = ["npx"],
+    decision = "forbidden",
+    justification = "Runs the newest version of a package, which may be younger than 5 days: pin an older version.",
+)
+
+prefix_rule(
+    pattern = ["uv", ["add", "lock", "pip"]],
+    decision = "forbidden",
+    justification = "Adds or upgrades packages: they must be at least 5 days old (exclude-newer in pyproject.toml).",
+)
+
+prefix_rule(
+    pattern = ["uvx"],
+    decision = "forbidden",
+    justification = "Runs the newest version of a package, which may be younger than 5 days: pin an older version.",
+)
+
+prefix_rule(
+    pattern = ["pip", "install"],
+    decision = "forbidden",
+    justification = "pip can't hold back versions newer than 5 days: prefer uv.",
+)
+
+prefix_rule(
+    pattern = ["pip3", "install"],
+    decision = "forbidden",
+    justification = "pip can't hold back versions newer than 5 days: prefer uv.",
+)

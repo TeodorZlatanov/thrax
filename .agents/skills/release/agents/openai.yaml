@@ -1,0 +1,5 @@
+interface:
+  display_name: "Release"
+  short_description: "Cut a version, let the release workflow publish it, write the notes"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,3 @@
+interface:
+  display_name: "CI Pipeline"
+  short_description: "Fix red CI runs and change workflows safely"

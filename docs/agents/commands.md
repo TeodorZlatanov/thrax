@@ -1,0 +1,30 @@
+# Commands
+
+The exact commands for working in this repo. Skills read this instead of guessing: `build-task` and `test-first` for typecheck and single test runs, `code-review` and `lessons-learned` for the check that should already exist, `debug` for a fast loop.
+
+**Toolbox:** `./manage.py`
+
+When the toolbox isn't `none`, every command below runs through it, and installing on the host is refused.
+
+| Job | Command | Notes |
+|---|---|---|
+| Install dependencies | `./manage.py uv sync` and `./manage.py pnpm install` | `./manage.py up` also installs from the lockfiles first |
+| Add a package | `./manage.py uv add <name>`, `./manage.py run sh -c 'cd src/web && pnpm add <name>'` | Five-day minimum enforced by `pyproject.toml` and `pnpm-workspace.yaml` |
+| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
+| Lint | `./manage.py run ruff check` and `./manage.py pnpm --filter thrax-web lint` | |
+| Format | `./manage.py format` | ruff for Python, oxfmt for the web app |
+| Typecheck | `./manage.py run ty check` and `./manage.py pnpm --filter thrax-web typecheck` | |
+| Import contracts | `./manage.py run lint-imports` | The service boundaries from `pyproject.toml` |
+| Test, everything | `./manage.py run pytest -q` and `./manage.py pnpm --filter thrax-web test` | A few seconds each |
+| Test, one file | `./manage.py run pytest src/thrax/sim/tests/test_clock.py` or `./manage.py run sh -c 'cd src/web && pnpm exec vitest run src/clock/formatSimClock.test.ts'` | |
+| Build | `./manage.py pnpm --filter thrax-web build` | The Python services run from source |
+| Full check (what CI and the pre-commit hook run) | `./manage.py check` | Format check, lint, typecheck, import contracts and tests for Python and web, in one container |
+| Check the CI workflows (actionlint, zizmor) | `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 && docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9 --offline .github` | Before pushing a change to `.github/` |
+| Production images: build, then lint, test, scan | none | Thrax runs only locally |
+| Deploy, and roll back | none | Local only |
+
+## Gotchas
+
+- Run `./manage.py hooks` once per clone, so git uses the hooks in `.githooks/`.
+- The editor's dev container is the `toolbox` service (`.devcontainer.json`). `./manage.py` commands work the same from the host or inside it.
+- Never run `uv`, `pnpm` or `npm` on the host. The package guard refuses it; go through `./manage.py`.

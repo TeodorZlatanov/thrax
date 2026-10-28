@@ -1,0 +1,18 @@
+default_permissions = "thrax-workspace"
+
+[permissions.thrax-workspace]
+description = "Edit this repository while keeping local secrets unreadable."
+extends = ":workspace"
+
+[permissions.thrax-workspace.filesystem.":workspace_roots"]
+".env" = "deny"
+
+[mcp_servers.playwright]
+url = "http://localhost:8931/mcp"
+required = false
+startup_timeout_sec = 5
+
+[mcp_servers.playwright-b]
+url = "http://localhost:8932/mcp"
+required = false
+startup_timeout_sec = 5

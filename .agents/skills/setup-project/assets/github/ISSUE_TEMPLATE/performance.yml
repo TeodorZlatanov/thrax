@@ -1,0 +1,44 @@
+name: Performance
+description: Something is slow, heavy, or won't scale
+title: "[PERFORMANCE] <Area>: "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One sentence on what is slow.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current measurement
+      description: Numbers (p50/p95 latency, query time, bundle size, memory), and how they were measured.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Who is affected, and how much
+      description: Which users or jobs, how often, and what they experience (a slow page, a timeout, a cost).
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Target
+      description: The number that would be good enough, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: Data size, steps, environment.
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: Suspected cause
+      description: Profiling evidence, file:line.

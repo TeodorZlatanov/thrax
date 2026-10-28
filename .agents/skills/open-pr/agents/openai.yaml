@@ -1,0 +1,5 @@
+interface:
+  display_name: "Open PR"
+  short_description: "Open or update the pull request in the project format"
+policy:
+  allow_implicit_invocation: false
