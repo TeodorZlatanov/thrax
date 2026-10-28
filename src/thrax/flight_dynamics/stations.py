@@ -5,6 +5,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from thrax.astro.frames import GeodeticPosition
+
 STATION_CATALOGUE_FILE = Path(__file__).with_name("stations.yaml")
 
 
@@ -63,6 +65,14 @@ class GroundStation(_Strict):
     altitude: StationAltitude
     elevation_mask: ElevationMask
     bands: Bands
+
+    def position(self) -> GeodeticPosition:
+        """Return the antenna's position in the form the `astro` maths takes."""
+        return GeodeticPosition(
+            latitude_deg=self.location.latitude_deg,
+            longitude_deg=self.location.longitude_deg,
+            altitude_km=self.altitude.metres / 1000,
+        )
 
 
 def load_station_catalogue(path: Path = STATION_CATALOGUE_FILE) -> list[GroundStation]:

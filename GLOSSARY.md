@@ -44,6 +44,14 @@ _Avoid_: link simulator, proxy, RF bridge
 The ground function that predicts the spacecraft's orbit and derives passes, eclipses and ground tracks for planning.
 _Avoid_: FDS (in prose), orbit service, propagator
 
+**Look angles**:
+Where the spacecraft is in a ground station's sky: its elevation above the horizon, its azimuth clockwise from north, and its range from the antenna.
+_Avoid_: pointing angles, alt-az (in prose)
+
+**Elevation mask**:
+The lowest elevation at which a ground station can use the spacecraft. Below it, terrain, buildings or radio noise get in the way.
+_Avoid_: minimum elevation, horizon mask, min_horizon (except for the SatNOGS field)
+
 ## Operations
 
 **Procedure**:

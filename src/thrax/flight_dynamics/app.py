@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.ground_track import ground_track, orbit_path
+from thrax.astro.look_angles import look_angles
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
@@ -127,6 +128,25 @@ class Track(BaseModel):
     step_s: int
     ground_track: list[TrackPoint]
     orbit_path: list[OrbitPathPoint]
+
+
+class StationLookAngles(BaseModel):
+    """The spacecraft as one station sees it, and whether it is above that station's mask."""
+
+    station_id: str
+    elevation_deg: float
+    azimuth_deg: float
+    range_km: float
+    above_mask: bool
+
+
+class LookAnglesNow(BaseModel):
+    """The spacecraft from every station at the Sim Clock time."""
+
+    kind: Literal["look_angles"] = "look_angles"
+    sim_clock_utc: datetime
+    element_set_epoch: datetime
+    stations: list[StationLookAngles]
 
 
 def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
@@ -293,6 +313,40 @@ def create_app(
                 )
                 for p in ring
             ],
+        )
+
+    @app.get("/look-angles")
+    def look_angles_now() -> LookAnglesNow | NoOrbitData:
+        """Return the elevation, azimuth and range from each station at the Sim Clock time.
+
+        It takes no look-ahead: a pass in progress is followed live, even during a preview.
+        """
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        try:
+            teme = current.orbit.state_at(now)
+        except PropagationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        spacecraft = teme_to_earth_fixed(teme.position_km, now)
+        seen_from = []
+        for station in stations.stations:
+            angles = look_angles(station.position(), spacecraft)
+            seen_from.append(
+                StationLookAngles(
+                    station_id=station.id,
+                    elevation_deg=angles.elevation_deg,
+                    azimuth_deg=angles.azimuth_deg,
+                    range_km=angles.range_km,
+                    above_mask=angles.elevation_deg > station.elevation_mask.degrees,
+                )
+            )
+        return LookAnglesNow(
+            sim_clock_utc=now, element_set_epoch=current.element_set.epoch, stations=seen_from
         )
 
     return app
