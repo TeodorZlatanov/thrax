@@ -1,4 +1,4 @@
-import { geoGraticule10, geoOrthographic, geoPath } from "d3-geo";
+import { geoCircle, geoGraticule10, geoOrthographic, geoPath } from "d3-geo";
 import type { FeatureCollection, MultiPolygon, Polygon } from "geojson";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
@@ -30,9 +30,13 @@ export type GlobeSpacecraft = {
   stale: boolean;
 };
 
+/** Where the Sun is overhead, in degrees. */
+export type GlobeSun = { latitudeDeg: number; longitudeDeg: number };
+
 /** Everything the globe draws besides the Earth itself. */
 export type GlobeScene = {
   spacecraft: GlobeSpacecraft | null;
+  sun: GlobeSun | null;
   stations: readonly GroundStation[];
   layers: LayerSettings;
 };
@@ -86,7 +90,8 @@ function drawSphere(context: CanvasRenderingContext2D, view: GlobeView) {
   context.fill();
 }
 
-function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, layers: LayerSettings) {
+function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: GlobeScene) {
+  const { layers, sun } = scene;
   const { centreX: x, centreY: y, radius } = view;
   context.save();
   context.beginPath();
@@ -115,6 +120,17 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, layers:
   context.strokeStyle = "rgba(170, 220, 255, 0.38)";
   context.lineWidth = 0.9;
   context.stroke();
+
+  if (layers.dayNight && sun) {
+    // Night is the hemisphere centred on the point opposite the Sun.
+    const night = geoCircle()
+      .center([sun.longitudeDeg + 180, -sun.latitudeDeg])
+      .radius(90)();
+    context.beginPath();
+    path(night);
+    context.fillStyle = "rgba(2, 12, 42, 0.36)";
+    context.fill();
+  }
 
   // The mock's display texture: faint scan lines across the disc.
   context.fillStyle = "rgba(0, 20, 64, 0.2)";
@@ -262,7 +278,7 @@ export function drawGlobe(
   const { layers } = scene;
   context.clearRect(0, 0, size.width, size.height);
   drawSphere(context, view);
-  drawSurface(context, view, layers);
+  drawSurface(context, view, scene);
   if (layers.groundStations) drawStations(context, view, scene.stations, layers.stationNames);
   if (scene.spacecraft) drawSpacecraft(context, view, scene.spacecraft);
 }

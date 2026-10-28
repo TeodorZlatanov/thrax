@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
 from thrax.astro.propagation import PropagationError
+from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
@@ -70,6 +71,16 @@ class SpacecraftState(BaseModel):
     altitude_km: float
     speed_km_per_s: float
     element_set_epoch: datetime
+    subsolar_latitude_deg: float
+    subsolar_longitude_deg: float
+
+
+class NoOrbitDataState(NoOrbitData):
+    """The state before any element set: when Thrax will retry, and where the Sun is overhead."""
+
+    sim_clock_utc: datetime
+    subsolar_latitude_deg: float
+    subsolar_longitude_deg: float
 
 
 class StationCatalogue(BaseModel):
@@ -159,15 +170,22 @@ def create_app(
         )
 
     @app.get("/spacecraft-state")
-    def spacecraft_state() -> SpacecraftState | NoOrbitData:
-        """Return the predicted position and speed now, or when Thrax will retry CelesTrak."""
+    def spacecraft_state() -> SpacecraftState | NoOrbitDataState:
+        """Return the predicted position and speed now, or when Thrax will retry CelesTrak.
+
+        Both answers say where the Sun is overhead, since the day/night line needs no orbit.
+        """
         clock_time = sim_clock.read()
+        sun = subsolar_point(clock_time.utc)
         current = orbit_data.current
         if current is None:
             attempt = orbit_data.last_attempt()
-            return NoOrbitData(
+            return NoOrbitDataState(
                 last_attempt=_last_attempt_model(attempt),
                 next_fetch_at=next_fetch_at(attempt, clock_time.utc),
+                sim_clock_utc=clock_time.utc,
+                subsolar_latitude_deg=sun.latitude_deg,
+                subsolar_longitude_deg=sun.longitude_deg,
             )
         try:
             teme = current.orbit.state_at(clock_time.utc)
@@ -182,6 +200,8 @@ def create_app(
             altitude_km=position.altitude_km,
             speed_km_per_s=teme.velocity_km_per_s.magnitude(),
             element_set_epoch=current.element_set.epoch,
+            subsolar_latitude_deg=sun.latitude_deg,
+            subsolar_longitude_deg=sun.longitude_deg,
         )
 
     return app

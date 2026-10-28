@@ -35,6 +35,15 @@ export type SpacecraftState = {
   altitude_km: number;
   speed_km_per_s: number;
   element_set_epoch: string;
+  subsolar_latitude_deg: number;
+  subsolar_longitude_deg: number;
+};
+
+/** `GET /api/fd/spacecraft-state` before any element set: no position, but the Sun still. */
+export type NoOrbitDataState = NoOrbitData & {
+  sim_clock_utc: string;
+  subsolar_latitude_deg: number;
+  subsolar_longitude_deg: number;
 };
 
 /** Where a ground station value was taken from; no URL for Thrax's own defaults. */
@@ -79,10 +88,12 @@ export function parseElementSet(body: unknown): CurrentElementSet | NoOrbitData 
 }
 
 /** Check the shape of a spacecraft-state response; throws when it isn't one. */
-export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitData {
+export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitDataState {
   if (!isRecord(body)) fail("spacecraft-state response");
+  const sun = ["subsolar_latitude_deg", "subsolar_longitude_deg"];
+  if (!sun.every((name) => Number.isFinite(body[name]))) fail("spacecraft-state response");
   if (body.kind === "no_orbit_data" && typeof body.next_fetch_at === "string") {
-    return body as NoOrbitData;
+    return body as NoOrbitDataState;
   }
   const numbers = ["latitude_deg", "longitude_deg", "altitude_km", "speed_km_per_s"];
   if (

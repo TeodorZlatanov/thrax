@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { isLost, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState } from "./flightDynamicsApi";
@@ -23,6 +23,16 @@ export function OrbitTracking() {
   const latest = statePoll.latest;
   const state = latest?.kind === "spacecraft_state" ? latest : null;
   const stale = isLost(statePoll);
+  const sunLatitude = latest?.subsolar_latitude_deg;
+  const sunLongitude = latest?.subsolar_longitude_deg;
+  // One object per Sun position, so the globe redraws only when the Sun has moved.
+  const sun = useMemo(
+    () =>
+      sunLatitude === undefined || sunLongitude === undefined
+        ? null
+        : { latitudeDeg: sunLatitude, longitudeDeg: sunLongitude },
+    [sunLatitude, sunLongitude],
+  );
   // A "no orbit data" answer from the state endpoint is newer than the minute-old badge poll.
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
@@ -36,6 +46,7 @@ export function OrbitTracking() {
       <Globe
         state={state}
         stale={stale}
+        sun={sun}
         stations={stations}
         layers={ALL_LAYERS_ON}
         follow={follow}
