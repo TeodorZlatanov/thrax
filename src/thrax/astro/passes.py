@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 from thrax.astro.frames import GeodeticPosition, teme_to_earth_fixed
 from thrax.astro.look_angles import LookAngles, look_angles
 from thrax.astro.propagation import Orbit
+from thrax.astro.search import PRECISION_S, crossing
 from thrax.astro.vector import Vector
 
 SAMPLE_STEP = timedelta(seconds=30)
-_PRECISION_S = 0.1
 _GOLDEN = (math.sqrt(5) - 1) / 2
 
 
@@ -115,8 +115,8 @@ def _pass_over_stretch(
 ) -> Pass:
     cut_at_start = first == 0
     cut_at_end = last == len(times) - 1
-    aos = times[0] if cut_at_start else _crossing(times[first - 1], times[first], height)
-    los = times[-1] if cut_at_end else _crossing(times[last], times[last + 1], height)
+    aos = times[0] if cut_at_start else crossing(times[first - 1], times[first], height)
+    los = times[-1] if cut_at_end else crossing(times[last], times[last + 1], height)
     highest = max(range(first, last + 1), key=lambda index: samples[index].elevation_deg)
     peak_time = _highest_point(
         max(aos, times[max(highest - 1, 0)]),
@@ -157,8 +157,8 @@ def _passes_between_samples(
         peak_time = _highest_point(times[index - 1], times[index + 1], height)
         if height(peak_time) <= 0:
             continue
-        aos = _crossing(times[index - 1], peak_time, height)
-        los = _crossing(peak_time, times[index + 1], height)
+        aos = crossing(times[index - 1], peak_time, height)
+        los = crossing(peak_time, times[index + 1], height)
         found.append(
             Pass(
                 aos=aos,
@@ -174,18 +174,6 @@ def _passes_between_samples(
     return found
 
 
-def _crossing(low: datetime, high: datetime, height: Callable[[datetime], float]) -> datetime:
-    """Return the time within 0.1 s where `height` changes sign between `low` and `high`."""
-    rising = height(low) <= 0
-    while (high - low).total_seconds() > _PRECISION_S:
-        middle = low + (high - low) / 2
-        if (height(middle) <= 0) == rising:
-            low = middle
-        else:
-            high = middle
-    return low + (high - low) / 2
-
-
 def _highest_point(low: datetime, high: datetime, height: Callable[[datetime], float]) -> datetime:
     """Return the time of the maximum of `height` between `low` and `high`, within 0.1 s.
 
@@ -194,7 +182,7 @@ def _highest_point(low: datetime, high: datetime, height: Callable[[datetime], f
     span = high - low
     left, right = high - span * _GOLDEN, low + span * _GOLDEN
     left_height, right_height = height(left), height(right)
-    while (high - low).total_seconds() > _PRECISION_S:
+    while (high - low).total_seconds() > PRECISION_S:
         if left_height < right_height:
             low, left, left_height = left, right, right_height
             right = low + (high - low) * _GOLDEN

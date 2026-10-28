@@ -64,6 +64,18 @@ _Avoid_: pointing angles, alt-az (in prose)
 The lowest elevation at which a ground station can use the spacecraft. Below it, terrain, buildings or radio noise get in the way.
 _Avoid_: minimum elevation, horizon mask, min_horizon (except for the SatNOGS field)
 
+**Eclipse**:
+One stretch of time during which the spacecraft is in the Earth's shadow, from entry (going into the shadow) to exit (coming out). Its solar panels give no power then.
+_Avoid_: shadow pass, night (for the spacecraft), occultation
+
+**Sunlit**:
+Not in eclipse: the spacecraft can see the Sun. It says nothing about the ground below, which may be in night.
+_Avoid_: daylight, in the sun, illuminated (in prose)
+
+**Beta angle**:
+The angle between the orbit's plane and the direction of the Sun. It sets how long each eclipse lasts, and past a critical value there are none.
+_Avoid_: solar beta, sun angle
+
 ## Operations
 
 **Procedure**:
