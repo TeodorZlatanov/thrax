@@ -1,12 +1,14 @@
 import { formatSimClock } from "../clock/formatSimClock";
+import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
 import { PassNotices } from "../passes/PassNotices";
 import { passStatus } from "../passes/passStatus";
+import { parsePasses } from "../passes/passesApi";
 import { PassStatusPill } from "../passes/PassStatusPill";
-import { usePasses } from "../passes/usePasses";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
+import { usePredictionPoll } from "../polling/usePredictionPoll";
 import "./AppShell.css";
 
 const HEALTH_POLL_MS = 2000;
@@ -43,8 +45,9 @@ export function AppShell() {
   const clock = useSimClock();
   const flightDynamicsHealth = usePoll("/api/fd/health", HEALTH_POLL_MS, parseHealth);
   const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
-  const passes = usePasses();
-  // Pass times count against the Sim Clock, or browser time while it is connecting or lost.
+  const passes = usePredictionPoll("/api/fd/passes", parsePasses);
+  const eclipses = usePredictionPoll("/api/fd/eclipses", parseEclipses);
+  // Pass and eclipse times count against the Sim Clock, or browser time while it is connecting or lost.
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
   const stationsLoad = useStations();
   const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations);
@@ -76,7 +79,12 @@ export function AppShell() {
         </nav>
 
         <main className="main">
-          <OrbitTracking passes={passes} nowMs={nowMs} stationsLoad={stationsLoad} />
+          <OrbitTracking
+            passes={passes}
+            eclipses={eclipses}
+            nowMs={nowMs}
+            stationsLoad={stationsLoad}
+          />
           <PassNotices answer={passes.latest} nowMs={nowMs} stations={stationsLoad.stations} />
           <header className="topbar">
             <div className="glass spacecraft">

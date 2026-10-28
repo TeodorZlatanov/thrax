@@ -33,15 +33,20 @@ def flight_dynamics(store, clock, celestrak=None, **options):
     return TestClient(app)
 
 
-def passes_when_ready(client, *, epoch: str | None = None) -> dict:
-    """Ask for the passes until the background prediction (from `epoch`, if given) is in."""
+def answer_when_ready(client, path: str, kind: str, *, epoch: str | None = None) -> dict:
+    """Ask `path` until the background prediction (from `epoch`, if given) is in."""
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        answer = client.get("/passes").json()
-        if answer["kind"] == "passes" and epoch in (None, answer["element_set_epoch"]):
+        answer = client.get(path).json()
+        if answer["kind"] == kind and epoch in (None, answer["element_set_epoch"]):
             return answer
         time.sleep(0.05)
     raise AssertionError(f"no prediction in 20 s; last answer {answer}")
+
+
+def passes_when_ready(client, *, epoch: str | None = None) -> dict:
+    """Ask for the passes until the background prediction (from `epoch`, if given) is in."""
+    return answer_when_ready(client, "/passes", "passes", epoch=epoch)
 
 
 def utc(text: str) -> datetime:

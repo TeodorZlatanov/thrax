@@ -78,6 +78,13 @@
   pointer-events: auto;
 }
 
+.orbit-tracking-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
 .orbit-tracking-readouts {
   display: flex;
   flex-direction: column;

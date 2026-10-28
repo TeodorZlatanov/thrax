@@ -8,6 +8,7 @@ from thrax.flight_dynamics.tests.fakes import (
     RECORDED_EPOCH,
     FakeCelesTrak,
     FakeSimClock,
+    no_eclipses,
     no_passes,
 )
 
@@ -18,6 +19,7 @@ def test_health_reports_ok(tmp_path):
         store_folder=tmp_path,
         sim_clock=FakeSimClock(RECORDED_EPOCH + timedelta(hours=1)),
         pass_finder=no_passes,
+        eclipse_finder=no_eclipses,
     )
 
     with TestClient(app) as client:

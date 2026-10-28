@@ -1,19 +1,22 @@
-"""The pass predictions (D4): a week of passes over every station, kept in memory."""
+"""The predictions (D4): a week of passes over every station, and of eclipses, kept in memory."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from thrax.astro.eclipse import Eclipse, find_eclipses
 from thrax.astro.passes import Pass, PassStation, find_passes
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.stations import GroundStation
 
 PREDICTION_SPAN = timedelta(days=7)
 RECOMPUTE_WHEN_LEFT = timedelta(days=6)
-# Starting before the Sim Clock gives a pass already in progress its real AOS.
-LOOK_BACK = timedelta(minutes=30)
+# Starting before the Sim Clock gives a pass already in progress its real AOS, and an eclipse
+# (about 35 minutes long) already under way its real entry.
+LOOK_BACK = timedelta(hours=1)
 
 PassFinder = Callable[..., list[list[Pass]]]
+EclipseFinder = Callable[..., list[Eclipse]]
 
 
 @dataclass(frozen=True)
@@ -27,12 +30,16 @@ class StationPass:
 
 @dataclass(frozen=True)
 class Prediction:
-    """Every whole pass between `start` and `end`, soonest AOS first, from one element set."""
+    """Every whole pass and eclipse between `start` and `end`, soonest first, from one element set.
+
+    Passes and eclipses cut by the window's edges are left out.
+    """
 
     element_set_epoch: datetime
     start: datetime
     end: datetime
     passes: Sequence[StationPass]
+    eclipses: Sequence[Eclipse]
 
 
 def pass_id(station: GroundStation, aos: datetime) -> str:
@@ -40,17 +47,24 @@ def pass_id(station: GroundStation, aos: datetime) -> str:
     return f"{station.id}-{aos:%Y%m%dT%H%M%SZ}"
 
 
-class PassPredictions:
+class Predictions:
     """Keeps the latest prediction, and recomputes it when it no longer serves.
 
     `update_if_due` blocks for about a second, so the service calls it off the event loop. Readers
     see either the old prediction or the new one, never a half-built one.
     """
 
-    def __init__(self, stations: Sequence[GroundStation], finder: PassFinder = find_passes) -> None:
-        """Predict for these stations, with `finder` doing the search (a fake in tests)."""
+    def __init__(
+        self,
+        stations: Sequence[GroundStation],
+        *,
+        pass_finder: PassFinder = find_passes,
+        eclipse_finder: EclipseFinder = find_eclipses,
+    ) -> None:
+        """Predict for these stations, with the finders doing the searches (fakes in tests)."""
         self._stations = list(stations)
-        self._finder = finder
+        self._pass_finder = pass_finder
+        self._eclipse_finder = eclipse_finder
         self._latest: Prediction | None = None
 
     @property
@@ -68,7 +82,7 @@ class PassPredictions:
         ):
             return
         start, end = now - LOOK_BACK, now + PREDICTION_SPAN
-        found = self._finder(
+        found = self._pass_finder(
             orbit,
             [
                 PassStation(station.position(), station.elevation_mask.degrees)
@@ -88,4 +102,9 @@ class PassPredictions:
             start=start,
             end=end,
             passes=sorted(passes, key=lambda station_pass: station_pass.found.aos),
+            eclipses=[
+                eclipse
+                for eclipse in self._eclipse_finder(orbit, start=start, end=end)
+                if not (eclipse.cut_at_start or eclipse.cut_at_end)
+            ],
         )

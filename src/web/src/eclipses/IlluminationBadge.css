@@ -1,0 +1,40 @@
+/* The orbit data badge's shape and surface. Sunlit and eclipse are facts, not health, so no
+   status colour; amber only for stale. */
+.illumination-badge {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface-strong);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.illumination-badge .light-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.illumination-badge .illumination-lead {
+  font-variant-numeric: tabular-nums;
+}
+
+.illumination-badge .illumination-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.illumination-badge.predicting .illumination-lead {
+  color: var(--muted);
+}
+
+.illumination-badge.stale {
+  border-color: rgba(255, 193, 85, 0.5);
+}
+
+.illumination-badge.stale,
+.illumination-badge.stale .illumination-detail,
+.illumination-badge.stale .light-icon {
+  color: var(--warning);
+}

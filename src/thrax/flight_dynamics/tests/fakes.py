@@ -54,3 +54,8 @@ class FakeSimClock:
 def no_passes(orbit, stations, **window) -> list[list]:
     """A pass finder that finds nothing at once, for tests that aren't about passes."""
     return [[] for _ in stations]
+
+
+def no_eclipses(orbit, **window) -> list:
+    """An eclipse finder that finds nothing at once, for tests that aren't about eclipses."""
+    return []

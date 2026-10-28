@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
+import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
+import { IlluminationBadge } from "../eclipses/IlluminationBadge";
+import { illuminationBadge } from "../eclipses/illumination";
 import { PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
 import { passesInProgress } from "../passes/passTimes";
@@ -26,13 +29,14 @@ const PASS_DETAIL_POLL_MS = 60_000;
 
 type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
+  eclipses: Poll<EclipsesAnswer>;
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
   stationsLoad: StationsLoad;
 };
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
-export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProps) {
+export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTrackingProps) {
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
@@ -164,7 +168,10 @@ export function OrbitTracking({ passes, nowMs, stationsLoad }: OrbitTrackingProp
       />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">
-          <OrbitDataBadge current={elementSet} />
+          <div className="orbit-tracking-badges">
+            <OrbitDataBadge current={elementSet} />
+            <IlluminationBadge view={illuminationBadge(eclipses.latest, isLost(eclipses), nowMs)} />
+          </div>
           {state && <OrbitCard state={state} stale={stale} />}
         </div>
         <LookAheadSlider minutes={lookAheadMinutes} onChange={changeLookAhead} />

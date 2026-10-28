@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
+from thrax.astro.eclipse import find_eclipses
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.ground_track import ground_track, orbit_path
@@ -23,7 +24,7 @@ from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
-from thrax.flight_dynamics.pass_predictions import PassFinder, PassPredictions, StationPass
+from thrax.flight_dynamics.predictions import EclipseFinder, PassFinder, Predictions, StationPass
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
 from thrax.flight_dynamics.stations import (
     STATION_CATALOGUE_FILE,
@@ -32,7 +33,7 @@ from thrax.flight_dynamics.stations import (
 )
 
 CHECK_EVERY = timedelta(minutes=5)
-PASS_LIST_SPAN = timedelta(hours=24)
+LIST_SPAN = timedelta(hours=24)
 PASS_TRACK_STEP = timedelta(seconds=10)
 TRACK_STEP = timedelta(seconds=30)
 
@@ -195,8 +196,25 @@ class PassDetail(PassSummary):
     ground_track: list[TrackPoint]
 
 
-class PassesComputing(BaseModel):
-    """The first pass prediction is still running."""
+class EclipseSummary(BaseModel):
+    """One eclipse: when the spacecraft goes into the Earth's shadow and comes out."""
+
+    entry: datetime
+    exit: datetime
+    duration_s: float
+
+
+class EclipseList(BaseModel):
+    """The eclipses still to end within 24 hours of the Sim Clock time, soonest first."""
+
+    kind: Literal["eclipses"] = "eclipses"
+    sim_clock_utc: datetime
+    element_set_epoch: datetime
+    eclipses: list[EclipseSummary]
+
+
+class PredictionsComputing(BaseModel):
+    """The first prediction of passes and eclipses is still running."""
 
     kind: Literal["computing"] = "computing"
     sim_clock_utc: datetime
@@ -233,16 +251,19 @@ def create_app(
     check_every: timedelta = CHECK_EVERY,
     station_catalogue: Path = STATION_CATALOGUE_FILE,
     pass_finder: PassFinder = find_passes,
+    eclipse_finder: EclipseFinder = find_eclipses,
 ) -> FastAPI:
     """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
 
-    On start it fetches if the rate limit allows, and then re-checks every `check_every`. Pass
-    predictions start in the background after that, and are checked on the same beat. A bad
+    On start it fetches if the rate limit allows, and then re-checks every `check_every`. Pass and
+    eclipse predictions start in the background after that, and are checked on the same beat. A bad
     station catalogue raises StationCatalogueError here, so the service never runs with it.
     """
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
-    predictions = PassPredictions(stations.stations, finder=pass_finder)
+    predictions = Predictions(
+        stations.stations, pass_finder=pass_finder, eclipse_finder=eclipse_finder
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
@@ -267,10 +288,10 @@ def create_app(
                 )
             except Exception:
                 # Keep serving the last prediction; the next check tries again.
-                logger.exception("Pass prediction failed")
+                logger.exception("Prediction failed")
 
         # Its own thread, so shutdown can leave a prediction running rather than wait a second.
-        predictor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pass-prediction")
+        predictor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prediction")
         await refresh()
 
         async def check_periodically() -> None:
@@ -409,7 +430,7 @@ def create_app(
         )
 
     @app.get("/passes")
-    def passes() -> PassList | PassesComputing | NoOrbitData:
+    def passes() -> PassList | PredictionsComputing | NoOrbitData:
         """Return the passes that end after the Sim Clock time and start within 24 hours of it.
 
         It takes no look-ahead: the pass panel stays live during a preview. Each station's first
@@ -424,8 +445,8 @@ def create_app(
             )
         prediction = predictions.latest
         if prediction is None:
-            return PassesComputing(sim_clock_utc=now)
-        list_end = now + PASS_LIST_SPAN
+            return PredictionsComputing(sim_clock_utc=now)
+        list_end = now + LIST_SPAN
         listed = [
             each
             for each in prediction.passes
@@ -445,6 +466,37 @@ def create_app(
                     next_pass=_pass_summary(after[station.id]) if station.id in after else None,
                 )
                 for station in stations.stations
+            ],
+        )
+
+    @app.get("/eclipses")
+    def eclipses() -> EclipseList | PredictionsComputing | NoOrbitData:
+        """Return the eclipses that end after the Sim Clock time and start within 24 hours of it.
+
+        It takes no look-ahead: the illumination badge stays live during a preview.
+        """
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        prediction = predictions.latest
+        if prediction is None:
+            return PredictionsComputing(sim_clock_utc=now)
+        list_end = now + LIST_SPAN
+        return EclipseList(
+            sim_clock_utc=now,
+            element_set_epoch=prediction.element_set_epoch,
+            eclipses=[
+                EclipseSummary(
+                    entry=each.entry,
+                    exit=each.exit,
+                    duration_s=(each.exit - each.entry).total_seconds(),
+                )
+                for each in prediction.eclipses
+                if each.exit > now and each.entry <= list_end
             ],
         )
 

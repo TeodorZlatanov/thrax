@@ -25,11 +25,11 @@ export type PassList = {
   after_24_hours: { station_id: string; next_pass: PassSummary | null }[];
 };
 
-/** `GET /api/fd/passes` while Flight Dynamics' first prediction is still running. */
-export type PassesComputing = { kind: "computing"; sim_clock_utc: string };
+/** `GET /api/fd/passes` or `/eclipses` while Flight Dynamics' first prediction is still running. */
+export type PredictionsComputing = { kind: "computing"; sim_clock_utc: string };
 
 /** Every answer `GET /api/fd/passes` gives. */
-export type PassesAnswer = PassList | PassesComputing | NoOrbitData;
+export type PassesAnswer = PassList | PredictionsComputing | NoOrbitData;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -63,7 +63,7 @@ export function parsePasses(body: unknown): PassesAnswer {
     return body as NoOrbitData;
   }
   if (body.kind === "computing" && typeof body.sim_clock_utc === "string") {
-    return body as PassesComputing;
+    return body as PredictionsComputing;
   }
   if (
     body.kind !== "passes" ||

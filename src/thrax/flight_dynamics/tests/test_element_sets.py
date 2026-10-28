@@ -10,6 +10,7 @@ from thrax.flight_dynamics.tests.fakes import (
     FakeCelesTrak,
     FakeSimClock,
     element_set_with_epoch,
+    no_eclipses,
     no_passes,
 )
 
@@ -24,6 +25,7 @@ def flight_dynamics(store, celestrak, clock, **options):
             store_folder=store,
             sim_clock=clock,
             pass_finder=no_passes,
+            eclipse_finder=no_eclipses,
             **options,
         )
     )
