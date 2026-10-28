@@ -5,7 +5,8 @@ import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynam
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
 import { ringAt, splitTrack } from "./globe/track";
-import { ALL_LAYERS_ON } from "./layers";
+import { type LayerSettings, layersToDraw, readLayerSettings, saveLayerSettings } from "./layers";
+import { MapLayersPanel } from "./MapLayersPanel";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
 import "./OrbitTracking.css";
@@ -20,7 +21,9 @@ export function OrbitTracking() {
   const statePoll = usePoll("/api/fd/spacecraft-state", STATE_POLL_MS, parseSpacecraftState);
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const [follow, setFollow] = useState(readFollowPreference);
-  const { stations } = useStations();
+  const { stations, status: stationsStatus } = useStations();
+  const [layers, setLayers] = useState(readLayerSettings);
+  const drawnLayers = useMemo(() => layersToDraw(layers), [layers]);
 
   const latest = statePoll.latest;
   const state = latest?.kind === "spacecraft_state" ? latest : null;
@@ -50,6 +53,11 @@ export function OrbitTracking() {
   // A "no orbit data" answer from the state endpoint is newer than the minute-old badge poll.
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
+  const changeLayers = (next: LayerSettings) => {
+    setLayers(next);
+    saveLayerSettings(next);
+  };
+
   const changeFollow = (next: boolean) => {
     setFollow(next);
     saveFollowPreference(next);
@@ -64,13 +72,14 @@ export function OrbitTracking() {
         track={track}
         ring={ring}
         stations={stations}
-        layers={ALL_LAYERS_ON}
+        layers={drawnLayers}
         follow={follow}
         onFollowChange={changeFollow}
       />
       <span className="visually-hidden" role="status">
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
       </span>
+      <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
       <div className="orbit-tracking-bottom">
         <OrbitDataBadge current={elementSet} />
         {state && <OrbitCard state={state} stale={stale} />}
