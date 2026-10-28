@@ -1,4 +1,4 @@
-# Written by the containers, never by the host
+# Docker volume mount points (.venv, node_modules, .cache) and tool caches, written by the containers
 .venv/
 node_modules/
 .cache/

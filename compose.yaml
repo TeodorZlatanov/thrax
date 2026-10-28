@@ -1,8 +1,9 @@
 # Local development in Docker. Start it with ./manage.py up; ./manage.py help lists the rest.
 #
 # The repo is mounted at /workspace and every container runs as your user, so files it writes
-# stay yours. Installed packages (node_modules, .venv) and caches (.cache) are written into the
-# repo, gitignored, by the containers only: the host never runs a package's install scripts.
+# stay yours. Installed packages (.venv, node_modules) and caches (.cache) live in Docker volumes
+# mounted over their paths in the repo, so the host only sees empty folders and never runs a
+# package's install scripts. `docker compose down -v` deletes them; `./manage.py up` reinstalls.
 # Every port is bound to 127.0.0.1, so nothing is reachable from another machine.
 name: thrax
 
@@ -18,6 +19,10 @@ x-dev: &dev
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   volumes:
     - .:/workspace
+    - venv:/workspace/.venv
+    - node-modules:/workspace/node_modules
+    - web-node-modules:/workspace/src/web/node_modules
+    - cache:/workspace/.cache
   # Containment for code from third-party packages: no capabilities, no privilege escalation,
   # nothing written outside the repo and /tmp, and no fork bombs.
   cap_drop: [ALL]
@@ -48,6 +53,10 @@ services:
     volumes:
       - .:/workspace
       - toolbox-home:/home/dev
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
     command: ["sleep", "infinity"]
 
   # The Live Mission clock state lives in its own volume, so it survives a rebuild.
@@ -58,6 +67,10 @@ services:
     volumes:
       - .:/workspace
       - sim-state:/var/lib/thrax/sim-state
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
 
   # Every element set ever fetched lives in its own volume; nothing in it is ever deleted.
   flight_dynamics:
@@ -70,6 +83,10 @@ services:
     volumes:
       - .:/workspace
       - orbit-data:/var/lib/thrax/orbit-data
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
 
   web:
     <<: *app
@@ -92,6 +109,10 @@ services:
     restart: unless-stopped
 
 volumes:
+  venv:
+  node-modules:
+  web-node-modules:
+  cache:
   toolbox-home:
   sim-state:
   orbit-data:

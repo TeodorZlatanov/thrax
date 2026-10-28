@@ -27,4 +27,5 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 
 - Run `./manage.py hooks` once per clone, so git uses the hooks in `.githooks/`.
 - The editor's dev container is the `toolbox` service (`.devcontainer.json`). `./manage.py` commands work the same from the host or inside it.
+- `.venv`, `node_modules` and `.cache` are Docker volumes, so they look empty on the host. An editor outside the dev container can't see the installed packages. `docker compose --profile dev down -v` deletes them (and the clock and orbit data); `./manage.py up` reinstalls.
 - Never run `uv`, `pnpm` or `npm` on the host. The package guard refuses it; go through `./manage.py`.
