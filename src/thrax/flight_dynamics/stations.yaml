@@ -1,0 +1,154 @@
+# The six ground stations Thrax Orbital plans contacts with (D2). Every value names its Provenance.
+# A station's location is "approximate" when its operator doesn't publish the antenna's position.
+# Flight Dynamics reads this file at start and refuses to run if any value is missing or invalid.
+
+stations:
+  - id: plana
+    name: Plana
+    location:
+      latitude_deg: 42.487
+      longitude_deg: 23.408
+      approximate: true
+      source:
+        name: "DEIMS-SDR, Plana site record (the teleport's own position isn't published)"
+        url: https://deims.org/05c9ad4d-a09b-4a04-be64-e8ab5ac15b70
+    altitude:
+      metres: 1100
+      approximate: true
+      source:
+        name: "SatNOGS Network, station 4111, about 3 km away"
+        url: https://network.satnogs.org/stations/4111/
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "Thrax default (PRD F4)"
+    bands:
+      names: [X]
+      source:
+        name: "CORDIS, InnoSpaceComm results: EnduroSat's station at Plana teleport"
+        url: https://cordis.europa.eu/article/id/396064-minisatellites-calling-ground-control-cheaply
+
+  - id: svalbard
+    name: Svalbard
+    location:
+      latitude_deg: 78.2298
+      longitude_deg: 15.4078
+      approximate: false
+      source:
+        name: "Wikipedia, Svalbard Satellite Station"
+        url: https://en.wikipedia.org/wiki/Svalbard_Satellite_Station
+    altitude:
+      metres: 450
+      approximate: true
+      source:
+        name: "Wikipedia, Svalbard Satellite Station (400 to 500 m)"
+        url: https://en.wikipedia.org/wiki/Svalbard_Satellite_Station
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "Thrax default (PRD F4)"
+    bands:
+      names: [C, L, S, X, K]
+      source:
+        name: "Wikipedia, Svalbard Satellite Station"
+        url: https://en.wikipedia.org/wiki/Svalbard_Satellite_Station
+
+  - id: punta-arenas
+    name: Punta Arenas
+    location:
+      latitude_deg: -52.9356
+      longitude_deg: -70.8733
+      approximate: true
+      source:
+        name: "FCC filing 0962-EX-CN-2026, KSAT Punta Arenas (another filing differs by 2 km)"
+        url: https://fcc.report/ELS/k2-space-corporation/0962-EX-CN-2026/412767.pdf
+    altitude:
+      metres: 0
+      approximate: true
+      source:
+        name: "Thrax assumption: not published, taken as sea level"
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "Thrax default (PRD F4)"
+    bands:
+      names: []
+      source:
+        name: "Not published by KSAT for this site"
+        url: https://www.ksat.no/news/news-archive/2017/inauguration-of-chilean-satellite-ground-station-punta-arenas
+
+  - id: hartebeesthoek
+    name: Hartebeesthoek
+    location:
+      latitude_deg: -25.8872
+      longitude_deg: 27.7077
+      approximate: false
+      source:
+        name: "USGS Landsat ground station list, SANSA"
+        url: https://landsat.usgs.gov/JSA
+    altitude:
+      metres: 1555
+      approximate: false
+      source:
+        name: "IGS site log, HARK"
+        url: https://files.igs.org/pub/station/finallog/hark9912.log
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "Thrax default (PRD F4)"
+    bands:
+      names: []
+      source:
+        name: "Not published on the USGS station list"
+        url: https://landsat.usgs.gov/JSA
+
+  - id: dubbo
+    name: Dubbo
+    location:
+      latitude_deg: -32.2569
+      longitude_deg: 148.6011
+      approximate: true
+      source:
+        name: "Wikipedia, Dubbo (the town; the Pivotel teleport's position isn't published)"
+        url: https://en.wikipedia.org/wiki/Dubbo
+    altitude:
+      metres: 275
+      approximate: true
+      source:
+        name: "Wikipedia, Dubbo (the town)"
+        url: https://en.wikipedia.org/wiki/Dubbo
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "Thrax default (PRD F4)"
+    bands:
+      names: []
+      source:
+        name: "Not published by SES for the Dubbo gateway"
+        url: https://www.ses.com/press-release/enhanced-regional-connectivity-new-satellite-ground-station-dubbo-nsw
+
+  - id: satnogs-4111
+    name: SatNOGS Plyachka
+    location:
+      latitude_deg: 42.48304
+      longitude_deg: 23.445813
+      approximate: false
+      source:
+        name: "SatNOGS Network API, station 4111 (read 2026-10-28)"
+        url: https://network.satnogs.org/stations/4111/
+    altitude:
+      metres: 1100
+      approximate: false
+      source:
+        name: "SatNOGS Network API, station 4111 (read 2026-10-28)"
+        url: https://network.satnogs.org/stations/4111/
+    elevation_mask:
+      degrees: 5
+      source:
+        name: "SatNOGS Network API, station 4111's min_horizon (read 2026-10-28)"
+        url: https://network.satnogs.org/stations/4111/
+    bands:
+      names: [UHF]
+      source:
+        name: "SatNOGS Network API, station 4111 (helical, 400 to 470 MHz)"
+        url: https://network.satnogs.org/stations/4111/

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { SpacecraftState } from "./flightDynamicsApi";
+import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
-import { drawGlobe, drawStars } from "./globe/drawGlobe";
-import type { GlobeView } from "./globe/projection";
+import { drawGlobe, drawStars, stationIsShown } from "./globe/drawGlobe";
+import { type GlobeView, projectAboveEarth } from "./globe/projection";
+import type { LayerSettings } from "./layers";
+import { StationCard } from "./StationCard";
 
 // Before the first position arrives, the globe faces the mock's opening view.
 const OPENING_CENTRE = { longitude: 28, latitude: 24 };
@@ -19,12 +21,24 @@ type ViewState = { centreLongitude: number; centreLatitude: number; zoom: number
 type GlobeProps = {
   state: SpacecraftState | null;
   stale: boolean;
+  stations: readonly GroundStation[];
+  layers: LayerSettings;
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
 };
 
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
+}
+
+function globeViewFor(size: { width: number; height: number }, view: ViewState): GlobeView {
+  return {
+    centreX: size.width / 2,
+    centreY: size.height / 2 + TOP_BAR_OFFSET,
+    radius: Math.min(size.height * 0.4, size.width * 0.3) * view.zoom,
+    centreLongitude: view.centreLongitude,
+    centreLatitude: view.centreLatitude,
+  };
 }
 
 function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
@@ -38,7 +52,7 @@ function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
 }
 
 /** The Earth in the mock's style, with BALKAN-2-SIM on it, which the operator can turn and zoom. */
-export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
+export function Globe({ state, stale, stations, layers, follow, onFollowChange }: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const starsRef = useRef<HTMLCanvasElement>(null);
   const globeRef = useRef<HTMLCanvasElement>(null);
@@ -50,6 +64,8 @@ export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
     zoom: 1,
   });
   const [framedSpacecraft, setFramedSpacecraft] = useState(false);
+  const [openStationId, setOpenStationId] = useState<string | null>(null);
+  const stationButtonsRef = useRef(new Map<string, HTMLButtonElement>());
 
   // While following, and once on the first position, the view turns to face the spacecraft.
   const faceSpacecraft = state !== null && (follow || !framedSpacecraft);
@@ -85,21 +101,28 @@ export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
     if (!canvas || size.width === 0) return;
     const context = sharpCanvas(canvas, size.width, size.height);
     if (!context) return;
-    const globeView: GlobeView = {
-      centreX: size.width / 2,
-      centreY: size.height / 2 + TOP_BAR_OFFSET,
-      radius: Math.min(size.height * 0.4, size.width * 0.3) * shownView.zoom,
+    const globeView = globeViewFor(size, {
       centreLongitude: shownView.centreLongitude,
       centreLatitude: shownView.centreLatitude,
-    };
+      zoom: shownView.zoom,
+    });
     const spacecraft = state && {
       longitudeDeg: state.longitude_deg,
       latitudeDeg: state.latitude_deg,
       altitudeKm: state.altitude_km,
       stale,
     };
-    drawGlobe(context, size, globeView, spacecraft);
-  }, [size, shownView.centreLongitude, shownView.centreLatitude, shownView.zoom, state, stale]);
+    drawGlobe(context, size, globeView, { spacecraft, stations, layers });
+  }, [
+    size,
+    shownView.centreLongitude,
+    shownView.centreLatitude,
+    shownView.zoom,
+    state,
+    stale,
+    stations,
+    layers,
+  ]);
 
   useEffect(() => {
     const canvas = globeRef.current;
@@ -148,6 +171,29 @@ export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
     if (state) onFollowChange(true);
   };
 
+  const closeStationCard = useCallback(() => {
+    setOpenStationId((openId) => {
+      if (openId) stationButtonsRef.current.get(openId)?.focus();
+      return null;
+    });
+  }, []);
+
+  // Each visible station gets a real button over its dot, so a keyboard can reach it too.
+  const globeView = globeViewFor(size, shownView);
+  const shownStations =
+    layers.groundStations && size.width > 0
+      ? stations.flatMap((station) => {
+          const point = projectAboveEarth(
+            station.location.longitude_deg,
+            station.location.latitude_deg,
+            1,
+            globeView,
+          );
+          return stationIsShown(point.facing) ? [{ station, x: point.x, y: point.y }] : [];
+        })
+      : [];
+  const openStation = shownStations.find(({ station }) => station.id === openStationId);
+
   const description = state
     ? `Globe with BALKAN-2-SIM over ${formatLatitude(state.latitude_deg)}, ${formatLongitude(state.longitude_deg)}`
     : "Globe; BALKAN-2-SIM's position is not known yet";
@@ -165,6 +211,29 @@ export function Globe({ state, stale, follow, onFollowChange }: GlobeProps) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       />
+      {shownStations.map(({ station, x, y }) => (
+        <button
+          key={station.id}
+          ref={(button) => {
+            if (button) stationButtonsRef.current.set(station.id, button);
+            else stationButtonsRef.current.delete(station.id);
+          }}
+          type="button"
+          className="station-button"
+          aria-label={`${station.name} ground station`}
+          aria-expanded={station.id === openStationId}
+          style={{ left: x, top: y }}
+          onClick={() => setOpenStationId(station.id)}
+        />
+      ))}
+      {openStation && (
+        <StationCard
+          station={openStation.station}
+          x={openStation.x}
+          y={openStation.y}
+          onClose={closeStationCard}
+        />
+      )}
       <div className="glass globe-controls">
         <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.15)}>
           +

@@ -158,3 +158,86 @@
 .badge-line.tone-warning {
   color: var(--warning);
 }
+
+/* An invisible button over each station dot, so the stations take clicks and keyboard focus. */
+.station-button {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+}
+
+.station-card {
+  position: absolute;
+  z-index: 2;
+  width: 360px;
+  padding: var(--space-4);
+  background: var(--surface-strong);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.station-card h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.station-card dl {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.station-card dd {
+  white-space: nowrap;
+}
+
+.station-card dt {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.station-card .station-card-bands {
+  grid-column: 1 / -1;
+}
+
+.station-card h3 {
+  margin-top: var(--space-4);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.station-card-sources {
+  margin-top: var(--space-1);
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.station-card-sources li + li {
+  margin-top: var(--space-1);
+}
+
+.station-card-source-label {
+  color: var(--muted);
+}
+
+.station-card a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.station-card a:hover,
+.station-card a:focus-visible {
+  text-decoration: underline;
+}

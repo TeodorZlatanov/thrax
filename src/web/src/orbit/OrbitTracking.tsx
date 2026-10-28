@@ -4,9 +4,11 @@ import { isLost, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
+import { ALL_LAYERS_ON } from "./layers";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
 import "./OrbitTracking.css";
+import { useStations } from "./useStations";
 
 const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
@@ -16,6 +18,7 @@ export function OrbitTracking() {
   const statePoll = usePoll("/api/fd/spacecraft-state", STATE_POLL_MS, parseSpacecraftState);
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const [follow, setFollow] = useState(readFollowPreference);
+  const { stations } = useStations();
 
   const latest = statePoll.latest;
   const state = latest?.kind === "spacecraft_state" ? latest : null;
@@ -30,7 +33,14 @@ export function OrbitTracking() {
 
   return (
     <div className="orbit-tracking">
-      <Globe state={state} stale={stale} follow={follow} onFollowChange={changeFollow} />
+      <Globe
+        state={state}
+        stale={stale}
+        stations={stations}
+        layers={ALL_LAYERS_ON}
+        follow={follow}
+        onFollowChange={changeFollow}
+      />
       <span className="visually-hidden" role="status">
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
       </span>

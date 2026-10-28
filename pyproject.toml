@@ -12,6 +12,7 @@ dependencies = [
   "granian>=2.8.5",
   "httpx2>=2.16.0",
   "numpy>=2.5.4",
+  "pyyaml>=6.0.3",
   "sgp4>=2.27",
 ]
 
@@ -24,6 +25,7 @@ dev = [
   "ruff>=0.17.2",
   "skyfield>=1.55",
   "ty>=0.0.91",
+  "types-pyyaml>=6.0.12.20260906",
 ]
 
 [tool.hatch.build.targets.wheel]

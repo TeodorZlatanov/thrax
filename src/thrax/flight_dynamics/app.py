@@ -18,6 +18,11 @@ from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
+from thrax.flight_dynamics.stations import (
+    STATION_CATALOGUE_FILE,
+    GroundStation,
+    load_station_catalogue,
+)
 
 CHECK_EVERY = timedelta(minutes=5)
 
@@ -67,6 +72,12 @@ class SpacecraftState(BaseModel):
     element_set_epoch: datetime
 
 
+class StationCatalogue(BaseModel):
+    """The ground stations, as read from the catalogue at start."""
+
+    stations: list[GroundStation]
+
+
 def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
     if attempt is None:
         return None
@@ -79,11 +90,14 @@ def create_app(
     store_folder: Path,
     sim_clock: SimClockSource,
     check_every: timedelta = CHECK_EVERY,
+    station_catalogue: Path = STATION_CATALOGUE_FILE,
 ) -> FastAPI:
     """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
 
-    On start it fetches if the rate limit allows, and then re-checks every `check_every`.
+    On start it fetches if the rate limit allows, and then re-checks every `check_every`. A bad
+    station catalogue raises StationCatalogueError here, so the service never runs with it.
     """
+    stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
 
     @asynccontextmanager
@@ -116,6 +130,11 @@ def create_app(
     def health() -> dict[str, str]:
         """Report that the service is up."""
         return {"status": "ok"}
+
+    @app.get("/stations")
+    def ground_stations() -> StationCatalogue:
+        """Return the ground stations with the source of every value."""
+        return stations
 
     @app.get("/element-set")
     def current_element_set() -> CurrentElementSet | NoOrbitData:

@@ -10,8 +10,11 @@ export type GlobeView = {
   centreLatitude: number;
 };
 
-/** A point projected onto the canvas, and whether the viewer can see it. */
-export type ScreenPoint = { x: number; y: number; visible: boolean };
+/**
+ * A point projected onto the canvas, and whether the viewer can see it. `facing` runs from 1 at
+ * the centre of the disc to 0 on the limb and below 0 on the far side.
+ */
+export type ScreenPoint = { x: number; y: number; visible: boolean; facing: number };
 
 /**
  * Project a point at `radiusRatio` Earth radii from the centre (1 is the surface) with the
@@ -38,5 +41,6 @@ export function projectAboveEarth(
     x: view.centreX + view.radius * radiusRatio * x,
     y: view.centreY - view.radius * radiusRatio * y,
     visible: towardsViewer > 0 || radiusRatio * Math.hypot(x, y) > 1,
+    facing: towardsViewer,
   };
 }

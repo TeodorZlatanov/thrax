@@ -31,7 +31,7 @@ The simulated software running on the spacecraft: modes, safe mode, onboard faul
 _Avoid_: flight software, FSW, firmware
 
 **Provenance**:
-The real source (datasheet, publication or dataset) that a spacecraft parameter's value was taken from.
+The real source (datasheet, publication or dataset) that a spacecraft or ground station value was taken from.
 _Avoid_: reference, citation
 
 ## Ground

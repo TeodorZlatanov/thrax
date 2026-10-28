@@ -37,6 +37,24 @@ export type SpacecraftState = {
   element_set_epoch: string;
 };
 
+/** Where a ground station value was taken from; no URL for Thrax's own defaults. */
+export type Provenance = { name: string; url: string | null };
+
+/** One ground station from `GET /api/fd/stations`, every value with its Provenance. */
+export type GroundStation = {
+  id: string;
+  name: string;
+  location: {
+    latitude_deg: number;
+    longitude_deg: number;
+    approximate: boolean;
+    source: Provenance;
+  };
+  altitude: { metres: number; approximate: boolean; source: Provenance };
+  elevation_mask: { degrees: number; source: Provenance };
+  bands: { names: string[]; source: Provenance };
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -75,4 +93,38 @@ export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitDa
     fail("spacecraft-state response");
   }
   return body as SpacecraftState;
+}
+
+function isProvenance(value: unknown): value is Provenance {
+  return isRecord(value) && typeof value.name === "string";
+}
+
+function isGroundStation(value: unknown): value is GroundStation {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
+    return false;
+  }
+  const { location, altitude, elevation_mask: mask, bands } = value;
+  return (
+    isRecord(location) &&
+    Number.isFinite(location.latitude_deg) &&
+    Number.isFinite(location.longitude_deg) &&
+    isProvenance(location.source) &&
+    isRecord(altitude) &&
+    Number.isFinite(altitude.metres) &&
+    isProvenance(altitude.source) &&
+    isRecord(mask) &&
+    Number.isFinite(mask.degrees) &&
+    isProvenance(mask.source) &&
+    isRecord(bands) &&
+    Array.isArray(bands.names) &&
+    isProvenance(bands.source)
+  );
+}
+
+/** Check the shape of the stations response; throws when it isn't one. */
+export function parseStations(body: unknown): GroundStation[] {
+  if (!isRecord(body) || !Array.isArray(body.stations) || !body.stations.every(isGroundStation)) {
+    fail("stations response");
+  }
+  return body.stations;
 }

@@ -12,7 +12,12 @@ const view: GlobeView = {
 
 describe("projectAboveEarth", () => {
   it("puts the point facing the viewer at the centre of the globe", () => {
-    expect(projectAboveEarth(23, 42, 1, view)).toEqual({ x: 500, y: 400, visible: true });
+    expect(projectAboveEarth(23, 42, 1, view)).toEqual({
+      x: 500,
+      y: 400,
+      visible: true,
+      facing: 1,
+    });
   });
 
   it("hides a point on the far side of the Earth", () => {

@@ -4,6 +4,8 @@ import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import landTopology from "world-atlas/land-110m.json";
 
+import type { GroundStation } from "../flightDynamicsApi";
+import type { LayerSettings } from "../layers";
 import { type GlobeView, projectAboveEarth } from "./projection";
 
 /** The land outline, bundled with the app so the globe needs no network. */
@@ -15,6 +17,10 @@ const GRATICULE = geoGraticule10();
 
 const EARTH_RADIUS_KM = 6378.137;
 const LABEL_FONT = "600 11px Inter, system-ui, sans-serif";
+const STATION_LABEL_FONT = "600 10px Inter, system-ui, sans-serif";
+// The mock hides a station just before the limb, and its name a little earlier.
+const STATION_MIN_FACING = 0.05;
+const STATION_NAME_MIN_FACING = 0.25;
 
 /** The spacecraft as the globe draws it. */
 export type GlobeSpacecraft = {
@@ -22,6 +28,13 @@ export type GlobeSpacecraft = {
   latitudeDeg: number;
   altitudeKm: number;
   stale: boolean;
+};
+
+/** Everything the globe draws besides the Earth itself. */
+export type GlobeScene = {
+  spacecraft: GlobeSpacecraft | null;
+  stations: readonly GroundStation[];
+  layers: LayerSettings;
 };
 
 /** Scatter fixed stars over the background canvas; drawn once per size. */
@@ -73,7 +86,7 @@ function drawSphere(context: CanvasRenderingContext2D, view: GlobeView) {
   context.fill();
 }
 
-function drawSurface(context: CanvasRenderingContext2D, view: GlobeView) {
+function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, layers: LayerSettings) {
   const { centreX: x, centreY: y, radius } = view;
   context.save();
   context.beginPath();
@@ -87,11 +100,13 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView) {
     .clipAngle(90);
   const path = geoPath(projection, context);
 
-  context.beginPath();
-  path(GRATICULE);
-  context.strokeStyle = "rgba(180, 225, 255, 0.13)";
-  context.lineWidth = 0.8;
-  context.stroke();
+  if (layers.graticule) {
+    context.beginPath();
+    path(GRATICULE);
+    context.strokeStyle = "rgba(180, 225, 255, 0.13)";
+    context.lineWidth = 0.8;
+    context.stroke();
+  }
 
   context.beginPath();
   path(LAND);
@@ -187,15 +202,67 @@ function drawSpacecraft(
   drawTag(context, point.x + 14, point.y - 30, label, spacecraft.stale);
 }
 
-/** Draw the Earth as the mock does, with the spacecraft on it when there is one. */
+/** Whether a station faces the viewer enough to draw, and to be clicked. */
+export function stationIsShown(facing: number): boolean {
+  return facing > STATION_MIN_FACING;
+}
+
+function drawStations(
+  context: CanvasRenderingContext2D,
+  view: GlobeView,
+  stations: readonly GroundStation[],
+  showNames: boolean,
+) {
+  context.font = STATION_LABEL_FONT;
+  const labels: { x: number; y: number; width: number }[] = [];
+  const overlaps = (x: number, y: number, width: number) =>
+    labels.some(
+      (label) => x < label.x + label.width && label.x < x + width && Math.abs(y - label.y) < 12,
+    );
+  for (const station of stations) {
+    const point = projectAboveEarth(
+      station.location.longitude_deg,
+      station.location.latitude_deg,
+      1,
+      view,
+    );
+    if (!stationIsShown(point.facing)) continue;
+    // Accent, not a status colour: there is no station status until milestone 2.
+    context.strokeStyle = "rgba(108, 196, 255, 0.35)";
+    context.lineWidth = 1.2;
+    context.beginPath();
+    context.arc(point.x, point.y, 7, 0, 2 * Math.PI);
+    context.stroke();
+    context.fillStyle = "#6cc4ff";
+    context.beginPath();
+    context.arc(point.x, point.y, 3.5, 0, 2 * Math.PI);
+    context.fill();
+    if (showNames && point.facing > STATION_NAME_MIN_FACING) {
+      const name = station.name.toUpperCase();
+      const width = context.measureText(name).width;
+      // Stations a few km apart would print their names on top of each other; the later one
+      // moves down a line, as the mock does for Sofia and Plovdiv.
+      const x = point.x + 9;
+      const y = [point.y + 4, point.y + 17].find((candidate) => !overlaps(x, candidate, width));
+      if (y === undefined) continue;
+      labels.push({ x, y, width });
+      context.fillStyle = "rgba(225, 242, 255, 0.85)";
+      context.fillText(name, x, y);
+    }
+  }
+}
+
+/** Draw the Earth as the mock does, with the stations and the spacecraft on it. */
 export function drawGlobe(
   context: CanvasRenderingContext2D,
   size: { width: number; height: number },
   view: GlobeView,
-  spacecraft: GlobeSpacecraft | null,
+  scene: GlobeScene,
 ) {
+  const { layers } = scene;
   context.clearRect(0, 0, size.width, size.height);
   drawSphere(context, view);
-  drawSurface(context, view);
-  if (spacecraft) drawSpacecraft(context, view, spacecraft);
+  drawSurface(context, view, layers);
+  if (layers.groundStations) drawStations(context, view, scene.stations, layers.stationNames);
+  if (scene.spacecraft) drawSpacecraft(context, view, scene.spacecraft);
 }
