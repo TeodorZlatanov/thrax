@@ -3,10 +3,11 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from thrax.astro.eclipse import shadow
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.propagation import Orbit
-from thrax.astro.sun import subsolar_point
+from thrax.astro.sun import subsolar_point, sun_position
 from thrax.flight_dynamics.app import create_app
 from thrax.flight_dynamics.tests.fakes import (
     RECORDED_ELEMENT_SET,
@@ -122,3 +123,29 @@ def test_the_state_carries_the_footprint_radius_for_the_altitude_above_the_spher
         footprint_radius_deg(altitude_km=above_sphere.altitude_km)
     )
     assert 21 < state["footprint_radius_deg"] < 23
+
+
+@pytest.mark.parametrize("offset_s", [0, 1800, 3600])
+def test_the_state_says_whether_the_spacecraft_is_sunlit_at_its_own_time(tmp_path, offset_s):
+    clock = FakeSimClock(RECORDED_EPOCH + timedelta(hours=1))
+    at = clock.utc + timedelta(seconds=offset_s)
+    expected = not shadow(
+        Orbit(RECORDED_ELEMENT_SET).state_at(at).position_km, sun_position(at)
+    ).in_eclipse
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        state = client.get("/spacecraft-state", params={"offset_s": offset_s}).json()
+
+    assert state["sunlit"] is expected
+
+
+def test_over_an_orbit_the_state_is_sunlit_and_in_eclipse_by_turns(tmp_path):
+    clock = FakeSimClock(RECORDED_EPOCH + timedelta(hours=1))
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        answers = {
+            client.get("/spacecraft-state", params={"offset_s": minutes * 60}).json()["sunlit"]
+            for minutes in range(0, 95, 5)
+        }
+
+    assert answers == {True, False}

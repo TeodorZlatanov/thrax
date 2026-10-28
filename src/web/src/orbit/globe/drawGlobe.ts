@@ -7,7 +7,7 @@ import landTopology from "world-atlas/land-110m.json";
 import type { GroundStation } from "../flightDynamicsApi";
 import type { LayerSettings } from "../layers";
 import { type GlobeView, projectAboveEarth } from "./projection";
-import type { Ring, SplitTrack } from "./track";
+import type { Ring, SplitTrack, TrackRun } from "./track";
 
 /** The land outline, bundled with the app so the globe needs no network. */
 const LAND = feature(
@@ -146,17 +146,20 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
   }
 
   if (layers.groundTrack && scene.track) {
-    // Dashes are kept for the parts in eclipse (Stage 4), so the track is solid.
     const colour = scene.stale ? "255, 193, 85" : "200, 240, 255";
     context.lineWidth = 1.2;
-    context.beginPath();
-    path({ type: "LineString", coordinates: scene.track.past });
-    context.strokeStyle = `rgba(${colour}, 0.18)`;
-    context.stroke();
-    context.beginPath();
-    path({ type: "LineString", coordinates: scene.track.future });
-    context.strokeStyle = `rgba(${colour}, 0.4)`;
-    context.stroke();
+    const drawRuns = (runs: readonly TrackRun[], opacity: number) => {
+      context.strokeStyle = `rgba(${colour}, ${opacity})`;
+      for (const run of runs) {
+        context.setLineDash(run.inEclipse ? [4, 4] : []);
+        context.beginPath();
+        path({ type: "LineString", coordinates: run.points });
+        context.stroke();
+      }
+      context.setLineDash([]);
+    };
+    drawRuns(scene.track.past, 0.18);
+    drawRuns(scene.track.future, 0.4);
   }
 
   if (layers.groundTrack && scene.selectedPass) {

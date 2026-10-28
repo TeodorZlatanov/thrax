@@ -19,6 +19,7 @@ export function OrbitCard({ state, stale }: OrbitCardProps) {
     ["LON", formatLongitude(state.longitude_deg)],
     ["ALT", formatAltitude(state.altitude_km)],
     ["VELOCITY", formatSpeed(state.speed_km_per_s)],
+    ["LIGHT", state.sunlit ? "Sunlit" : "Eclipse"],
   ];
   return (
     <section

@@ -19,7 +19,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isEclipse(value: unknown): value is EclipseSummary {
+/** Whether a value has the shape of one eclipse. */
+export function isEclipse(value: unknown): value is EclipseSummary {
   return (
     isRecord(value) &&
     typeof value.entry === "string" &&

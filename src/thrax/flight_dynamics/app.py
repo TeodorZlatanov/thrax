@@ -13,14 +13,14 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from thrax.astro.eclipse import find_eclipses
+from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.ground_track import ground_track, orbit_path
 from thrax.astro.look_angles import compass_point, look_angles
 from thrax.astro.passes import find_passes
 from thrax.astro.propagation import PropagationError
-from thrax.astro.sun import subsolar_point
+from thrax.astro.sun import subsolar_point, sun_position
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
@@ -86,6 +86,7 @@ class SpacecraftState(BaseModel):
     longitude_deg: float
     altitude_km: float
     speed_km_per_s: float
+    sunlit: bool
     element_set_epoch: datetime
     footprint_radius_deg: float
     subsolar_latitude_deg: float
@@ -123,6 +124,14 @@ class OrbitPathPoint(BaseModel):
     altitude_km: float
 
 
+class EclipseSummary(BaseModel):
+    """One eclipse: when the spacecraft goes into the Earth's shadow and comes out."""
+
+    entry: datetime
+    exit: datetime
+    duration_s: float
+
+
 class Track(BaseModel):
     """Where the spacecraft has been and will go: one orbit either side, and the orbit's ring."""
 
@@ -134,6 +143,8 @@ class Track(BaseModel):
     step_s: int
     ground_track: list[TrackPoint]
     orbit_path: list[OrbitPathPoint]
+    # The eclipses over the ground track's span, cut at its ends.
+    eclipses: list[EclipseSummary]
 
 
 class StationLookAngles(BaseModel):
@@ -196,14 +207,6 @@ class PassDetail(PassSummary):
     ground_track: list[TrackPoint]
 
 
-class EclipseSummary(BaseModel):
-    """One eclipse: when the spacecraft goes into the Earth's shadow and comes out."""
-
-    entry: datetime
-    exit: datetime
-    duration_s: float
-
-
 class EclipseList(BaseModel):
     """The eclipses still to end within 24 hours of the Sim Clock time, soonest first."""
 
@@ -234,6 +237,14 @@ def _pass_summary(station_pass: StationPass) -> PassSummary:
         aos_compass=compass_point(found.aos_azimuth_deg),
         los_azimuth_deg=found.los_azimuth_deg,
         los_compass=compass_point(found.los_azimuth_deg),
+    )
+
+
+def _eclipse_summary(eclipse: Eclipse) -> EclipseSummary:
+    return EclipseSummary(
+        entry=eclipse.entry,
+        exit=eclipse.exit,
+        duration_s=(eclipse.exit - eclipse.entry).total_seconds(),
     )
 
 
@@ -381,6 +392,7 @@ def create_app(
             longitude_deg=position.longitude_deg,
             altitude_km=position.altitude_km,
             speed_km_per_s=teme.velocity_km_per_s.magnitude(),
+            sunlit=not shadow(teme.position_km, sun_position(at)).in_eclipse,
             element_set_epoch=current.element_set.epoch,
             footprint_radius_deg=footprint_radius_deg(altitude_km=altitude_above_sphere),
             subsolar_latitude_deg=sun.latitude_deg,
@@ -407,6 +419,9 @@ def create_app(
         try:
             under = ground_track(current.orbit, times)
             ring = orbit_path(current.orbit, at=now, step=TRACK_STEP)
+            # Found over the span itself, not taken from the prediction, so they hold for any
+            # preview time and before the first prediction is ready.
+            in_shadow = find_eclipses(current.orbit, start=times[0], end=times[-1])
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return Track(
@@ -427,6 +442,7 @@ def create_app(
                 )
                 for p in ring
             ],
+            eclipses=[_eclipse_summary(each) for each in in_shadow],
         )
 
     @app.get("/passes")
@@ -490,11 +506,7 @@ def create_app(
             sim_clock_utc=now,
             element_set_epoch=prediction.element_set_epoch,
             eclipses=[
-                EclipseSummary(
-                    entry=each.entry,
-                    exit=each.exit,
-                    duration_s=(each.exit - each.entry).total_seconds(),
-                )
+                _eclipse_summary(each)
                 for each in prediction.eclipses
                 if each.exit > now and each.entry <= list_end
             ],

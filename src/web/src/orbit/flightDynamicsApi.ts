@@ -1,3 +1,5 @@
+import { type EclipseSummary, isEclipse } from "../eclipses/eclipsesApi";
+
 /** The last request Flight Dynamics made to CelesTrak. */
 export type FetchAttempt = {
   at: string;
@@ -36,6 +38,8 @@ export type SpacecraftState = {
   longitude_deg: number;
   altitude_km: number;
   speed_km_per_s: number;
+  /** Whether the spacecraft is out of the Earth's shadow at the state's own time. */
+  sunlit: boolean;
   element_set_epoch: string;
   /** The circle of Earth that can see the spacecraft, as an angle at the Earth's centre. */
   footprint_radius_deg: number;
@@ -64,6 +68,8 @@ export type Track = {
   ground_track: TrackPoint[];
   /** One orbit from `computed_for_utc` at `step_s`, ending one period on; the Earth held still. */
   orbit_path: { latitude_deg: number; longitude_deg: number; altitude_km: number }[];
+  /** The eclipses over the ground track's span, cut at its ends. */
+  eclipses: EclipseSummary[];
 };
 
 /** Where a ground station value was taken from; no URL for Thrax's own defaults. */
@@ -126,6 +132,7 @@ export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitDa
   if (
     body.kind !== "spacecraft_state" ||
     !numbers.every((name) => Number.isFinite(body[name])) ||
+    typeof body.sunlit !== "boolean" ||
     typeof body.element_set_epoch !== "string"
   ) {
     fail("spacecraft-state response");
@@ -188,7 +195,9 @@ export function parseTrack(body: unknown): Track | NoOrbitData {
     body.orbit_path.length < 2 ||
     !body.orbit_path.every((point) =>
       finite(point, ["latitude_deg", "longitude_deg", "altitude_km"]),
-    )
+    ) ||
+    !Array.isArray(body.eclipses) ||
+    !body.eclipses.every(isEclipse)
   ) {
     fail("track response");
   }

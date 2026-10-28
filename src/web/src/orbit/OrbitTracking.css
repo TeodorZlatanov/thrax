@@ -115,7 +115,7 @@
 
 .orbit-card dl {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(5, auto);
   gap: var(--space-3) 28px;
 }
 

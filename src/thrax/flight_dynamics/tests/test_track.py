@@ -4,7 +4,9 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from thrax.astro.eclipse import shadow
 from thrax.astro.propagation import Orbit
+from thrax.astro.sun import sun_position
 from thrax.flight_dynamics.app import create_app
 from thrax.flight_dynamics.tests.fakes import (
     RECORDED_ELEMENT_SET,
@@ -100,3 +102,38 @@ def test_a_newly_stored_epoch_is_used_by_the_next_track(tmp_path):
         track = client.get("/track").json()
 
     assert track["element_set_epoch"] == "2026-10-28T02:00:01.327680Z"
+
+
+def test_the_track_carries_the_eclipses_over_its_span(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        track = client.get("/track").json()
+
+    times = times_of(track)
+    eclipses = [
+        (datetime.fromisoformat(each["entry"]), datetime.fromisoformat(each["exit"]))
+        for each in track["eclipses"]
+    ]
+    # Two orbits of about 95 minutes, with an eclipse of about 35 minutes in each.
+    assert len(eclipses) in (2, 3)
+    for entry, leave in eclipses:
+        assert times[0] <= entry < leave <= times[-1]
+    orbit = Orbit(RECORDED_ELEMENT_SET)
+    entry, leave = eclipses[1]
+    middle = entry + (leave - entry) / 2
+    assert shadow(orbit.state_at(middle).position_km, sun_position(middle)).in_eclipse
+    assert not shadow(
+        orbit.state_at(leave + timedelta(seconds=1)).position_km,
+        sun_position(leave + timedelta(seconds=1)),
+    ).in_eclipse
+
+
+def test_a_previewed_track_carries_the_eclipses_of_its_own_time(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        track = client.get("/track", params={"offset_s": 6 * 3600}).json()
+
+    first_entry = datetime.fromisoformat(track["eclipses"][0]["entry"])
+    assert first_entry >= AN_HOUR_AFTER_EPOCH + timedelta(hours=6) - PERIOD

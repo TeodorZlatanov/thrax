@@ -67,7 +67,7 @@ export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTr
     const utcMs = Date.parse(state.sim_clock_utc) + state.offset_s * 1000;
     const marker = { utcMs, longitudeDeg: state.longitude_deg, latitudeDeg: state.latitude_deg };
     return {
-      track: splitTrack(trackAnswer.ground_track, marker),
+      track: splitTrack(trackAnswer.ground_track, marker, trackAnswer.eclipses),
       ring: ringAt(trackAnswer, utcMs),
     };
   }, [state, trackAnswer]);

@@ -26,34 +26,106 @@ const track: Track = {
     longitude_deg: longitude,
     altitude_km: 500,
   })),
+  eclipses: [],
 };
 
 describe("splitTrack", () => {
   it("splits the track at the marker, which ends the past and starts the future", () => {
     const marker = { utcMs: T0 + 40_000, longitudeDeg: 1.3, latitudeDeg: 0 };
 
-    const { past, future } = splitTrack(track.ground_track, marker);
+    const { past, future } = splitTrack(track.ground_track, marker, []);
 
     expect(past).toEqual([
-      [-2, 0],
-      [-1, 0],
-      [0, 0],
-      [1, 0],
-      [1.3, 0],
+      {
+        inEclipse: false,
+        points: [
+          [-2, 0],
+          [-1, 0],
+          [0, 0],
+          [1, 0],
+          [1.3, 0],
+        ],
+      },
     ]);
     expect(future).toEqual([
-      [1.3, 0],
-      [2, 0],
+      {
+        inEclipse: false,
+        points: [
+          [1.3, 0],
+          [2, 0],
+        ],
+      },
     ]);
   });
 
   it("keeps the whole track in the past when the marker is past its end", () => {
     const marker = { utcMs: T0 + 90_000, longitudeDeg: 3, latitudeDeg: 0 };
 
-    const { past, future } = splitTrack(track.ground_track, marker);
+    const { past, future } = splitTrack(track.ground_track, marker, []);
 
-    expect(past.at(-1)).toEqual([3, 0]);
-    expect(future).toEqual([[3, 0]]);
+    expect(past.at(-1)?.points.at(-1)).toEqual([3, 0]);
+    expect(future).toEqual([{ inEclipse: false, points: [[3, 0]] }]);
+  });
+
+  it("cuts the track at eclipse entry and exit, at points put in between the samples", () => {
+    const marker = { utcMs: T0, longitudeDeg: 0, latitudeDeg: 0 };
+    const eclipse = {
+      entry: new Date(T0 - 45_000).toISOString(),
+      exit: new Date(T0 + 15_000).toISOString(),
+      duration_s: 60,
+    };
+
+    const { past, future } = splitTrack(track.ground_track, marker, [eclipse]);
+
+    expect(past).toEqual([
+      {
+        inEclipse: false,
+        points: [
+          [-2, 0],
+          [-1.5, 0],
+        ],
+      },
+      {
+        inEclipse: true,
+        points: [
+          [-1.5, 0],
+          [-1, 0],
+          [0, 0],
+        ],
+      },
+    ]);
+    expect(future).toEqual([
+      {
+        inEclipse: true,
+        points: [
+          [0, 0],
+          [0.5, 0],
+        ],
+      },
+      {
+        inEclipse: false,
+        points: [
+          [0.5, 0],
+          [1, 0],
+          [2, 0],
+        ],
+      },
+    ]);
+  });
+
+  it("interpolates across the antimeridian the short way", () => {
+    const points = [point(0, 179), point(30, -179)];
+    const marker = { utcMs: T0 - 1000, longitudeDeg: 179, latitudeDeg: 0 };
+    const eclipse = {
+      entry: new Date(T0 + 15_000).toISOString(),
+      exit: new Date(T0 + 99_000).toISOString(),
+      duration_s: 84,
+    };
+
+    const { future } = splitTrack(points, marker, [eclipse]);
+
+    expect(future[0].points.at(-1)?.[0]).toBeCloseTo(180);
+    expect(future[1]).toEqual({ inEclipse: true, points: [future[0].points.at(-1), [-179, 0]] });
   });
 });
 
