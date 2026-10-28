@@ -48,6 +48,20 @@ export type NoOrbitDataState = NoOrbitData & {
   subsolar_longitude_deg: number;
 };
 
+/** A point of the ground track: where the spacecraft is overhead at that time. */
+export type TrackPoint = { utc: string; latitude_deg: number; longitude_deg: number };
+
+/** `GET /api/fd/track`: one orbit either side of `computed_for_utc`, and the orbit's ring. */
+export type Track = {
+  kind: "track";
+  computed_for_utc: string;
+  element_set_epoch: string;
+  step_s: number;
+  ground_track: TrackPoint[];
+  /** One orbit from `computed_for_utc` at `step_s`, ending one period on; the Earth held still. */
+  orbit_path: { latitude_deg: number; longitude_deg: number; altitude_km: number }[];
+};
+
 /** Where a ground station value was taken from; no URL for Thrax's own defaults. */
 export type Provenance = { name: string; url: string | null };
 
@@ -146,4 +160,32 @@ export function parseStations(body: unknown): GroundStation[] {
     fail("stations response");
   }
   return body.stations;
+}
+
+/** Check the shape of a track response; throws when it isn't one. */
+export function parseTrack(body: unknown): Track | NoOrbitData {
+  if (!isRecord(body)) fail("track response");
+  if (body.kind === "no_orbit_data" && typeof body.next_fetch_at === "string") {
+    return body as NoOrbitData;
+  }
+  const finite = (point: unknown, names: string[]) =>
+    isRecord(point) && names.every((name) => Number.isFinite(point[name]));
+  if (
+    body.kind !== "track" ||
+    typeof body.computed_for_utc !== "string" ||
+    typeof body.element_set_epoch !== "string" ||
+    !Number.isFinite(body.step_s) ||
+    !Array.isArray(body.ground_track) ||
+    !body.ground_track.every(
+      (point) => finite(point, ["latitude_deg", "longitude_deg"]) && typeof point.utc === "string",
+    ) ||
+    !Array.isArray(body.orbit_path) ||
+    body.orbit_path.length < 2 ||
+    !body.orbit_path.every((point) =>
+      finite(point, ["latitude_deg", "longitude_deg", "altitude_km"]),
+    )
+  ) {
+    fail("track response");
+  }
+  return body as Track;
 }

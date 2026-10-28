@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
+from thrax.astro.ground_track import ground_track, orbit_path
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
@@ -27,6 +28,7 @@ from thrax.flight_dynamics.stations import (
 )
 
 CHECK_EVERY = timedelta(minutes=5)
+TRACK_STEP = timedelta(seconds=30)
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +91,33 @@ class StationCatalogue(BaseModel):
     """The ground stations, as read from the catalogue at start."""
 
     stations: list[GroundStation]
+
+
+class TrackPoint(BaseModel):
+    """A point of the ground track: where the spacecraft is overhead at that time."""
+
+    utc: datetime
+    latitude_deg: float
+    longitude_deg: float
+
+
+class OrbitPathPoint(BaseModel):
+    """A point of the orbit path, with the Earth held still at the track's time."""
+
+    latitude_deg: float
+    longitude_deg: float
+    altitude_km: float
+
+
+class Track(BaseModel):
+    """Where the spacecraft has been and will go: one orbit either side, and the orbit's ring."""
+
+    kind: Literal["track"] = "track"
+    computed_for_utc: datetime
+    element_set_epoch: datetime
+    step_s: int
+    ground_track: list[TrackPoint]
+    orbit_path: list[OrbitPathPoint]
 
 
 def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
@@ -208,6 +237,41 @@ def create_app(
             footprint_radius_deg=footprint_radius_deg(altitude_km=altitude_above_sphere),
             subsolar_latitude_deg=sun.latitude_deg,
             subsolar_longitude_deg=sun.longitude_deg,
+        )
+
+    @app.get("/track")
+    def track() -> Track | NoOrbitData:
+        """Return the ground track one orbit either side of now, and the orbit path from now."""
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        steps_per_orbit = int(current.orbit.period() / TRACK_STEP)
+        times = [now + TRACK_STEP * k for k in range(-steps_per_orbit, steps_per_orbit + 1)]
+        try:
+            under = ground_track(current.orbit, times)
+            ring = orbit_path(current.orbit, at=now, step=TRACK_STEP)
+        except PropagationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        return Track(
+            computed_for_utc=now,
+            element_set_epoch=current.element_set.epoch,
+            step_s=int(TRACK_STEP.total_seconds()),
+            ground_track=[
+                TrackPoint(utc=when, latitude_deg=p.latitude_deg, longitude_deg=p.longitude_deg)
+                for when, p in zip(times, under, strict=True)
+            ],
+            orbit_path=[
+                OrbitPathPoint(
+                    latitude_deg=p.latitude_deg,
+                    longitude_deg=p.longitude_deg,
+                    altitude_km=p.altitude_km,
+                )
+                for p in ring
+            ],
         )
 
     return app

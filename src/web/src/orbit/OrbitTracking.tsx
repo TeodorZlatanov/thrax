@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 
 import { isLost, usePoll } from "../polling/usePoll";
-import { parseElementSet, parseSpacecraftState } from "./flightDynamicsApi";
+import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
+import { ringAt, splitTrack } from "./globe/track";
 import { ALL_LAYERS_ON } from "./layers";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
@@ -12,6 +13,7 @@ import { useStations } from "./useStations";
 
 const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
+const TRACK_POLL_MS = 60_000;
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, its orbit card and the orbit data badge. */
 export function OrbitTracking() {
@@ -23,6 +25,18 @@ export function OrbitTracking() {
   const latest = statePoll.latest;
   const state = latest?.kind === "spacecraft_state" ? latest : null;
   const stale = isLost(statePoll);
+  // A new element set changes the whole track, so it is fetched again at once.
+  const trackPoll = usePoll("/api/fd/track", TRACK_POLL_MS, parseTrack, state?.element_set_epoch);
+  const trackAnswer = trackPoll.latest?.kind === "track" ? trackPoll.latest : null;
+  const { track, ring } = useMemo(() => {
+    if (!state || !trackAnswer) return { track: null, ring: null };
+    const utcMs = Date.parse(state.sim_clock_utc);
+    const marker = { utcMs, longitudeDeg: state.longitude_deg, latitudeDeg: state.latitude_deg };
+    return {
+      track: splitTrack(trackAnswer.ground_track, marker),
+      ring: ringAt(trackAnswer, utcMs),
+    };
+  }, [state, trackAnswer]);
   const sunLatitude = latest?.subsolar_latitude_deg;
   const sunLongitude = latest?.subsolar_longitude_deg;
   // One object per Sun position, so the globe redraws only when the Sun has moved.
@@ -47,6 +61,8 @@ export function OrbitTracking() {
         state={state}
         stale={stale}
         sun={sun}
+        track={track}
+        ring={ring}
         stations={stations}
         layers={ALL_LAYERS_ON}
         follow={follow}

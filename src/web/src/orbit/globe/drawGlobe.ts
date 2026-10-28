@@ -7,6 +7,7 @@ import landTopology from "world-atlas/land-110m.json";
 import type { GroundStation } from "../flightDynamicsApi";
 import type { LayerSettings } from "../layers";
 import { type GlobeView, projectAboveEarth } from "./projection";
+import type { Ring, SplitTrack } from "./track";
 
 /** The land outline, bundled with the app so the globe needs no network. */
 const LAND = feature(
@@ -37,6 +38,10 @@ export type GlobeSun = { latitudeDeg: number; longitudeDeg: number };
 /** Everything the globe draws besides the Earth itself. */
 export type GlobeScene = {
   spacecraft: GlobeSpacecraft | null;
+  track: SplitTrack | null;
+  ring: Ring | null;
+  /** Whether the track and ring are from a Flight Dynamics that has stopped answering. */
+  stale: boolean;
   sun: GlobeSun | null;
   stations: readonly GroundStation[];
   layers: LayerSettings;
@@ -131,6 +136,20 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
     path(night);
     context.fillStyle = "rgba(2, 12, 42, 0.36)";
     context.fill();
+  }
+
+  if (layers.groundTrack && scene.track) {
+    // Dashes are kept for the parts in eclipse (Stage 4), so the track is solid.
+    const colour = scene.stale ? "255, 193, 85" : "200, 240, 255";
+    context.lineWidth = 1.2;
+    context.beginPath();
+    path({ type: "LineString", coordinates: scene.track.past });
+    context.strokeStyle = `rgba(${colour}, 0.18)`;
+    context.stroke();
+    context.beginPath();
+    path({ type: "LineString", coordinates: scene.track.future });
+    context.strokeStyle = `rgba(${colour}, 0.4)`;
+    context.stroke();
   }
 
   const { spacecraft } = scene;
@@ -235,6 +254,37 @@ function drawSpacecraft(
   drawTag(context, point.x + 14, point.y - 30, label, spacecraft.stale);
 }
 
+function drawRing(context: CanvasRenderingContext2D, view: GlobeView, ring: Ring, stale: boolean) {
+  const at = (index: number) => {
+    const point = ring.points[index];
+    const radiusRatio = (EARTH_RADIUS_KM + point.altitudeKm) / EARTH_RADIUS_KM;
+    return projectAboveEarth(point.longitudeDeg, point.latitudeDeg, radiusRatio, view);
+  };
+  const glow = stale ? "255, 193, 85" : "150, 215, 255";
+  const line = stale ? "255, 210, 140" : "235, 248, 255";
+  // The last point is one period on, back where the ring started, so it closes the loop.
+  const steps = ring.points.length - 1;
+  // The mock's trail: brightest just behind the spacecraft, fading back round the orbit.
+  let previous = at(ring.trailStart);
+  for (let back = 1; back <= steps; back++) {
+    const index = (((ring.trailStart - back) % steps) + steps) % steps;
+    const current = at(back === steps ? ring.trailStart : index);
+    if (previous.visible && current.visible) {
+      const alpha = 0.12 + 0.88 * Math.pow(1 - back / steps, 2.4);
+      context.beginPath();
+      context.moveTo(previous.x, previous.y);
+      context.lineTo(current.x, current.y);
+      context.strokeStyle = `rgba(${glow}, ${alpha * 0.25})`;
+      context.lineWidth = 7;
+      context.stroke();
+      context.strokeStyle = `rgba(${line}, ${alpha})`;
+      context.lineWidth = 2;
+      context.stroke();
+    }
+    previous = current;
+  }
+}
+
 /** Whether a station faces the viewer enough to draw, and to be clicked. */
 export function stationIsShown(facing: number): boolean {
   return facing > STATION_MIN_FACING;
@@ -297,5 +347,6 @@ export function drawGlobe(
   drawSphere(context, view);
   drawSurface(context, view, scene);
   if (layers.groundStations) drawStations(context, view, scene.stations, layers.stationNames);
+  if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);
   if (scene.spacecraft) drawSpacecraft(context, view, scene.spacecraft);
 }

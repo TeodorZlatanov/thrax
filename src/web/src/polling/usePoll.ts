@@ -20,9 +20,15 @@ export function isLost(poll: Poll<unknown>): boolean {
 
 /**
  * Poll `url` every `everyMs`, checking each answer with `parse` (which throws on a bad shape).
- * `parse` must be a stable function, such as one defined at module level.
+ * `parse` must be a stable function, such as one defined at module level. A change of
+ * `refreshKey` asks again at once, for an answer known to be out of date.
  */
-export function usePoll<T>(url: string, everyMs: number, parse: (body: unknown) => T): Poll<T> {
+export function usePoll<T>(
+  url: string,
+  everyMs: number,
+  parse: (body: unknown) => T,
+  refreshKey?: string,
+): Poll<T> {
   const [poll, setPoll] = useState<Poll<T>>(() => {
     const now = Date.now();
     return { latest: null, lastAnswerAtMs: now, checkedAtMs: now };
@@ -61,7 +67,7 @@ export function usePoll<T>(url: string, everyMs: number, parse: (body: unknown) 
       unmounted.abort();
       clearInterval(timer);
     };
-  }, [url, everyMs, parse]);
+  }, [url, everyMs, parse, refreshKey]);
 
   return poll;
 }

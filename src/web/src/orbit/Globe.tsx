@@ -4,6 +4,7 @@ import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
 import { type GlobeSun, drawGlobe, drawStars, stationIsShown } from "./globe/drawGlobe";
 import { type GlobeView, projectAboveEarth } from "./globe/projection";
+import type { Ring, SplitTrack } from "./globe/track";
 import type { LayerSettings } from "./layers";
 import { StationCard } from "./StationCard";
 
@@ -22,6 +23,8 @@ type GlobeProps = {
   state: SpacecraftState | null;
   stale: boolean;
   sun: GlobeSun | null;
+  track: SplitTrack | null;
+  ring: Ring | null;
   stations: readonly GroundStation[];
   layers: LayerSettings;
   follow: boolean;
@@ -53,7 +56,17 @@ function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
 }
 
 /** The Earth in the mock's style, with BALKAN-2-SIM on it, which the operator can turn and zoom. */
-export function Globe({ state, stale, sun, stations, layers, follow, onFollowChange }: GlobeProps) {
+export function Globe({
+  state,
+  stale,
+  sun,
+  track,
+  ring,
+  stations,
+  layers,
+  follow,
+  onFollowChange,
+}: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const starsRef = useRef<HTMLCanvasElement>(null);
   const globeRef = useRef<HTMLCanvasElement>(null);
@@ -114,7 +127,8 @@ export function Globe({ state, stale, sun, stations, layers, follow, onFollowCha
       footprintRadiusDeg: state.footprint_radius_deg,
       stale,
     };
-    drawGlobe(context, size, globeView, { spacecraft, sun, stations, layers });
+    const scene = { spacecraft, track, ring, stale, sun, stations, layers };
+    drawGlobe(context, size, globeView, scene);
   }, [
     size,
     shownView.centreLongitude,
@@ -123,6 +137,8 @@ export function Globe({ state, stale, sun, stations, layers, follow, onFollowCha
     state,
     stale,
     sun,
+    track,
+    ring,
     stations,
     layers,
   ]);
