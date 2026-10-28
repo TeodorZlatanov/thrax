@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { IlluminationBadge } from "../eclipses/IlluminationBadge";
 import { illuminationBadge } from "../eclipses/illumination";
+import { NotesButton } from "../notes/NotesButton";
 import { PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
 import { passesInProgress } from "../passes/passTimes";
@@ -166,6 +167,7 @@ export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTr
         selectedPassId={selectedPassId}
         onSelectPass={setChosenPassId}
       />
+      <NotesButton />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">
           <div className="orbit-tracking-badges">

@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+import { BUNDLED_NOTES, MISSING_NOTE } from "./notes";
+import "./NotesDrawer.css";
+
+// The drawer's own heading is an H2, so a note's `##` sections sit under it as H3.
+const NOTE_HEADINGS = { h1: "h3", h2: "h3", h3: "h4", h4: "h5" } as const;
+
+type NotesDrawerProps = {
+  open: boolean;
+  onClose: () => void;
+  /** The control that opened the drawer, which gets focus back when it closes. */
+  returnFocusTo: React.RefObject<HTMLElement | null>;
+};
+
+/**
+ * The notes drawer (S2): a modal dialog from the right edge with the notes behind Orbit
+ * Tracking. The native dialog makes the screen behind it inert, keeps focus inside, and closes
+ * on Esc; a click on the backdrop closes it too.
+ */
+export function NotesDrawer({ open, onClose, returnFocusTo }: NotesDrawerProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  // Kept while the page is open, so the drawer reopens on the note last read.
+  const [noteId, setNoteId] = useState(BUNDLED_NOTES[0].id);
+  const note = BUNDLED_NOTES.find((entry) => entry.id === noteId) ?? BUNDLED_NOTES[0];
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (open && !element.open) element.showModal();
+    if (!open && element.open) element.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="notes-drawer"
+      aria-labelledby="notes-drawer-title"
+      onClose={() => {
+        onClose();
+        returnFocusTo.current?.focus();
+      }}
+      onClick={(event) => {
+        // The panel fills the dialog, so only a click on the backdrop lands on the dialog itself.
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <div className="notes-panel">
+        <header className="notes-head">
+          <h2 id="notes-drawer-title">Notes</h2>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close notes"
+            onClick={() => dialog.current?.close()}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </header>
+        <nav aria-label="Notes on this screen">
+          <ul className="notes-list">
+            {BUNDLED_NOTES.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  aria-current={entry.id === note.id ? "true" : undefined}
+                  onClick={() => setNoteId(entry.id)}
+                >
+                  {entry.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <p className="notes-notebook mono">Notebook: {note.notebook}</p>
+        <article className="note" aria-label={note.title} tabIndex={0}>
+          {note.body === null ? (
+            <p className="note-missing">{MISSING_NOTE}</p>
+          ) : (
+            <Markdown remarkPlugins={[remarkGfm]} components={NOTE_HEADINGS}>
+              {note.body}
+            </Markdown>
+          )}
+        </article>
+      </div>
+    </dialog>
+  );
+}
