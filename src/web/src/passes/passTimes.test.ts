@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { PassSummary } from "./passesApi";
 import {
+  formatCountdown,
   formatDuration,
+  formatLaterAos,
   formatPassTime,
   isInProgress,
+  nextPass,
   passProgress,
+  passesInProgress,
   passesStillToEnd,
 } from "./passTimes";
 
@@ -68,5 +72,56 @@ describe("a pass's time", () => {
   it("is halfway through at the midpoint", () => {
     expect(passProgress(plana, NOW + 291_000)).toBeCloseTo(0.5);
     expect(passProgress(plana, NOW - 5000)).toBe(0);
+  });
+});
+
+describe("formatCountdown", () => {
+  it("gives minutes and seconds under an hour", () => {
+    expect(formatCountdown(462_000)).toBe("7:42");
+    expect(formatCountdown(5_000)).toBe("0:05");
+  });
+
+  it("gives hours above an hour", () => {
+    expect(formatCountdown(5_025_000)).toBe("1:23:45");
+  });
+
+  it("rounds up, so it reads 0:00 only at the moment itself", () => {
+    expect(formatCountdown(400)).toBe("0:01");
+    expect(formatCountdown(0)).toBe("0:00");
+    expect(formatCountdown(-3000)).toBe("0:00");
+  });
+});
+
+describe("the next pass and the passes in progress", () => {
+  const plana = pass("2026-10-28T14:00:00Z", "2026-10-28T14:09:42Z");
+  const dubbo = { ...pass("2026-10-28T14:05:00Z", "2026-10-28T14:12:00Z"), station_id: "dubbo" };
+  const later = pass("2026-10-28T15:30:00Z", "2026-10-28T15:38:00Z");
+  const passes = [plana, dubbo, later];
+
+  it("finds every pass in progress, earliest AOS first", () => {
+    const at = Date.parse("2026-10-28T14:06:00Z");
+
+    expect(passesInProgress(passes, at)).toEqual([plana, dubbo]);
+    expect(passesInProgress(passes, at, (id) => id === "dubbo")).toEqual([dubbo]);
+  });
+
+  it("finds the next AOS after now, not a pass already in progress", () => {
+    expect(nextPass(passes, NOW)).toEqual(dubbo);
+    expect(nextPass(passes, NOW, (id) => id === "plana")).toEqual(later);
+    expect(nextPass(passes, Date.parse(later.aos))).toBeNull();
+  });
+
+  it("switches exactly at AOS", () => {
+    const aos = Date.parse(dubbo.aos);
+
+    expect(nextPass(passes, aos - 1)).toEqual(dubbo);
+    expect(passesInProgress(passes, aos - 1)).toEqual([plana]);
+    expect(passesInProgress(passes, aos)).toEqual([plana, dubbo]);
+  });
+
+  it("gives a later day's AOS with its date", () => {
+    expect(formatLaterAos(pass("2026-10-30T03:14:05Z", "2026-10-30T03:20:00Z"))).toBe(
+      "30 Oct 03:14 UTC",
+    );
   });
 });

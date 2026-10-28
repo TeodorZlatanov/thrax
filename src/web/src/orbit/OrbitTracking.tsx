@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { PassPanel } from "../passes/PassPanel";
 import type { PassesAnswer } from "../passes/passesApi";
+import { stationNextPassLine } from "../passes/stationNextPass";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
@@ -98,6 +99,7 @@ export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
         layers={drawnLayers}
         follow={follow}
         onFollowChange={changeFollow}
+        stationNextPass={(stationId) => stationNextPassLine(passes.latest, stationId, nowMs)}
       />
       <span className="visually-hidden" role="status">
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}

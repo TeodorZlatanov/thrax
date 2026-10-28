@@ -1,12 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { GroundStation, Provenance } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
+
+// The screen's free space, matching the layout in OrbitTracking.css and PassPanel.css.
+const TOP_BAR_ROOM = 104;
+const EDGE_GAP = 24;
+const PASS_PANEL_ROOM = 24 + 340 + 16;
 
 type StationCardProps = {
   station: GroundStation;
   x: number;
   y: number;
+  /** The station's next pass, or the one in progress, as one line. */
+  nextPass: string;
   onClose: () => void;
 };
 
@@ -26,14 +33,31 @@ function Source({ label, source }: { label: string; source: Provenance }) {
 }
 
 /** A station's card: where it is, what it can hear, and where each value came from. */
-export function StationCard({ station, x, y, onClose }: StationCardProps) {
+export function StationCard({ station, x, y, nextPass, onClose }: StationCardProps) {
   const cardRef = useRef<HTMLElement>(null);
   const headingId = `station-card-${station.id}`;
   const { location, altitude, elevation_mask: mask, bands } = station;
   const approximate = (flag: boolean) => (flag ? " (approximate)" : "");
 
+  const [position, setPosition] = useState({ left: x + 16, top: y - 16 });
+
+  // Keep the card inside the screen's free space: below the top bar, above the bottom edge, and
+  // left of the pass panel. Measured after layout, since its height depends on its text.
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    const screen = card?.offsetParent;
+    if (!card || !(screen instanceof HTMLElement)) return;
+    const right = screen.clientWidth - PASS_PANEL_ROOM - card.offsetWidth;
+    const bottom = screen.clientHeight - EDGE_GAP - card.offsetHeight;
+    setPosition({
+      left: Math.max(EDGE_GAP, Math.min(x + 16, right)),
+      top: Math.max(TOP_BAR_ROOM, Math.min(y - 16, bottom)),
+    });
+  }, [x, y, station.id]);
+
   useEffect(() => {
-    cardRef.current?.focus();
+    // The card is placed inside the screen, so focusing it must not scroll the page.
+    cardRef.current?.focus({ preventScroll: true });
   }, [station.id]);
 
   useEffect(() => {
@@ -64,7 +88,7 @@ export function StationCard({ station, x, y, onClose }: StationCardProps) {
       role="dialog"
       aria-labelledby={headingId}
       tabIndex={-1}
-      style={{ left: x + 16, top: y - 16 }}
+      style={position}
     >
       <h2 id={headingId}>{station.name}</h2>
       <dl>
@@ -87,6 +111,10 @@ export function StationCard({ station, x, y, onClose }: StationCardProps) {
         <div className="station-card-bands">
           <dt>BANDS</dt>
           <dd>{bands.names.length > 0 ? bands.names.join(", ") : "Not published"}</dd>
+        </div>
+        <div className="station-card-wide">
+          <dt>NEXT PASS</dt>
+          <dd className="mono">{nextPass}</dd>
         </div>
       </dl>
       <h3>Sources</h3>

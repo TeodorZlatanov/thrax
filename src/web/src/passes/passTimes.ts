@@ -37,3 +37,39 @@ export function passProgress(pass: PassSummary, nowMs: number): number {
   const fraction = (nowMs - aos) / (Date.parse(pass.los) - aos);
   return Math.min(1, Math.max(0, fraction));
 }
+
+/** A countdown in whole seconds, rounded up: "7:42" under an hour, "1:23:45" above. */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
+
+/** The passes in progress at `nowMs`, earliest AOS first, among those `shows` keeps. */
+export function passesInProgress(
+  passes: readonly PassSummary[],
+  nowMs: number,
+  shows: (stationId: string) => boolean = () => true,
+): PassSummary[] {
+  return passes.filter((pass) => shows(pass.station_id) && isInProgress(pass, nowMs));
+}
+
+/** The first pass with its AOS after `nowMs`, among those `shows` keeps; null if none. */
+export function nextPass(
+  passes: readonly PassSummary[],
+  nowMs: number,
+  shows: (stationId: string) => boolean = () => true,
+): PassSummary | null {
+  return passes.find((pass) => shows(pass.station_id) && Date.parse(pass.aos) > nowMs) ?? null;
+}
+
+/** A pass's AOS as a short date and time for messages about later days: "30 Oct 03:14 UTC". */
+export function formatLaterAos(pass: PassSummary): string {
+  const when = new Date(pass.aos);
+  const month = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  return `${when.getUTCDate()} ${month} ${when.toISOString().slice(11, 16)} UTC`;
+}

@@ -33,6 +33,8 @@ type GlobeProps = {
   layers: LayerSettings;
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
+  /** The "Next pass" line for a station's card. */
+  stationNextPass: (stationId: string) => string;
 };
 
 function clamp(value: number, low: number, high: number): number {
@@ -70,6 +72,7 @@ export function Globe({
   layers,
   follow,
   onFollowChange,
+  stationNextPass,
 }: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const starsRef = useRef<HTMLCanvasElement>(null);
@@ -266,6 +269,7 @@ export function Globe({
           station={openStation.station}
           x={openStation.x}
           y={openStation.y}
+          nextPass={stationNextPass(openStation.station.id)}
           onClose={closeStationCard}
         />
       )}
