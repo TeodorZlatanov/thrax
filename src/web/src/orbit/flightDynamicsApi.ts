@@ -29,6 +29,8 @@ export type NoOrbitData = {
 export type SpacecraftState = {
   kind: "spacecraft_state";
   sim_clock_utc: string;
+  /** Seconds past the Sim Clock time that the position is for: above 0 while previewing. */
+  offset_s: number;
   clock_source: "sim" | "fallback";
   latitude_deg: number;
   longitude_deg: number;
@@ -54,6 +56,8 @@ export type TrackPoint = { utc: string; latitude_deg: number; longitude_deg: num
 /** `GET /api/fd/track`: one orbit either side of `computed_for_utc`, and the orbit's ring. */
 export type Track = {
   kind: "track";
+  sim_clock_utc: string;
+  offset_s: number;
   computed_for_utc: string;
   element_set_epoch: string;
   step_s: number;
@@ -112,6 +116,7 @@ export function parseSpacecraftState(body: unknown): SpacecraftState | NoOrbitDa
     return body as NoOrbitDataState;
   }
   const numbers = [
+    "offset_s",
     "latitude_deg",
     "longitude_deg",
     "altitude_km",

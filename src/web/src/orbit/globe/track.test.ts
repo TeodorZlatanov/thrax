@@ -15,6 +15,8 @@ function point(secondsFromT0: number, longitude: number) {
 
 const track: Track = {
   kind: "track",
+  sim_clock_utc: new Date(T0).toISOString(),
+  offset_s: 0,
   computed_for_utc: new Date(T0).toISOString(),
   element_set_epoch: "2026-10-27T23:00:01Z",
   step_s: 30,

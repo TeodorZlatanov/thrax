@@ -7,9 +7,9 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from thrax.astro.footprint import footprint_radius_deg
@@ -29,6 +29,11 @@ from thrax.flight_dynamics.stations import (
 
 CHECK_EVERY = timedelta(minutes=5)
 TRACK_STEP = timedelta(seconds=30)
+
+LookAhead = Annotated[
+    int,
+    Query(ge=0, le=86_400, description="Seconds past the Sim Clock time to answer for, up to 24 h"),
+]
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +69,11 @@ class NoOrbitData(BaseModel):
 
 
 class SpacecraftState(BaseModel):
-    """Where BALKAN-2-SIM is predicted to be at the current Sim Clock time."""
+    """Where BALKAN-2-SIM is predicted to be `offset_s` after the current Sim Clock time."""
 
     kind: Literal["spacecraft_state"] = "spacecraft_state"
     sim_clock_utc: datetime
+    offset_s: int
     clock_source: ClockSource
     latitude_deg: float
     longitude_deg: float
@@ -83,6 +89,7 @@ class NoOrbitDataState(NoOrbitData):
     """The state before any element set: when Thrax will retry, and where the Sun is overhead."""
 
     sim_clock_utc: datetime
+    offset_s: int
     subsolar_latitude_deg: float
     subsolar_longitude_deg: float
 
@@ -113,6 +120,8 @@ class Track(BaseModel):
     """Where the spacecraft has been and will go: one orbit either side, and the orbit's ring."""
 
     kind: Literal["track"] = "track"
+    sim_clock_utc: datetime
+    offset_s: int
     computed_for_utc: datetime
     element_set_epoch: datetime
     step_s: int
@@ -201,13 +210,16 @@ def create_app(
         )
 
     @app.get("/spacecraft-state")
-    def spacecraft_state() -> SpacecraftState | NoOrbitDataState:
-        """Return the predicted position and speed now, or when Thrax will retry CelesTrak.
+    def spacecraft_state(offset_s: LookAhead = 0) -> SpacecraftState | NoOrbitDataState:
+        """Return the predicted position and speed, or when Thrax will retry CelesTrak.
 
-        Both answers say where the Sun is overhead, since the day/night line needs no orbit.
+        The answer is for the Sim Clock time plus `offset_s`, which previews the future while the
+        clock itself runs on. Both answers say where the Sun is overhead, since the day/night
+        line needs no orbit.
         """
         clock_time = sim_clock.read()
-        sun = subsolar_point(clock_time.utc)
+        at = clock_time.utc + timedelta(seconds=offset_s)
+        sun = subsolar_point(at)
         current = orbit_data.current
         if current is None:
             attempt = orbit_data.last_attempt()
@@ -215,19 +227,21 @@ def create_app(
                 last_attempt=_last_attempt_model(attempt),
                 next_fetch_at=next_fetch_at(attempt, clock_time.utc),
                 sim_clock_utc=clock_time.utc,
+                offset_s=offset_s,
                 subsolar_latitude_deg=sun.latitude_deg,
                 subsolar_longitude_deg=sun.longitude_deg,
             )
         try:
-            teme = current.orbit.state_at(clock_time.utc)
+            teme = current.orbit.state_at(at)
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
-        earth_fixed = teme_to_earth_fixed(teme.position_km, clock_time.utc)
+        earth_fixed = teme_to_earth_fixed(teme.position_km, at)
         position = geodetic_position(earth_fixed)
         # The footprint formula's Earth is a sphere, so its altitude is measured above the sphere.
         altitude_above_sphere = spherical_position(earth_fixed).altitude_km
         return SpacecraftState(
             sim_clock_utc=clock_time.utc,
+            offset_s=offset_s,
             clock_source=clock_time.source,
             latitude_deg=position.latitude_deg,
             longitude_deg=position.longitude_deg,
@@ -240,14 +254,19 @@ def create_app(
         )
 
     @app.get("/track")
-    def track() -> Track | NoOrbitData:
-        """Return the ground track one orbit either side of now, and the orbit path from now."""
-        now = sim_clock.read().utc
+    def track(offset_s: LookAhead = 0) -> Track | NoOrbitData:
+        """Return the ground track one orbit either side, and the orbit path, for a moment.
+
+        The moment is the Sim Clock time plus `offset_s`.
+        """
+        clock_now = sim_clock.read().utc
+        now = clock_now + timedelta(seconds=offset_s)
         current = orbit_data.current
         if current is None:
             attempt = orbit_data.last_attempt()
             return NoOrbitData(
-                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+                last_attempt=_last_attempt_model(attempt),
+                next_fetch_at=next_fetch_at(attempt, clock_now),
             )
         steps_per_orbit = int(current.orbit.period() / TRACK_STEP)
         times = [now + TRACK_STEP * k for k in range(-steps_per_orbit, steps_per_orbit + 1)]
@@ -257,6 +276,8 @@ def create_app(
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return Track(
+            sim_clock_utc=clock_now,
+            offset_s=offset_s,
             computed_for_utc=now,
             element_set_epoch=current.element_set.epoch,
             step_s=int(TRACK_STEP.total_seconds()),

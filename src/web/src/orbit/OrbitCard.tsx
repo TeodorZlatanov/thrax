@@ -1,10 +1,12 @@
 import type { SpacecraftState } from "./flightDynamicsApi";
 import { formatAltitude, formatLatitude, formatLongitude, formatSpeed } from "./formatPosition";
+import { formatLookAhead } from "./lookAhead";
 
 type OrbitCardProps = { state: SpacecraftState; stale: boolean };
 
 function statusLine(state: SpacecraftState, stale: boolean): string {
   if (stale) return "Stale: Flight Dynamics isn't responding. Retrying.";
+  if (state.offset_s > 0) return `Preview at ${formatLookAhead(Math.round(state.offset_s / 60))}`;
   if (state.clock_source === "fallback")
     return "At Flight Dynamics' own UTC: Sim Clock not answering";
   return "At Sim Clock time";

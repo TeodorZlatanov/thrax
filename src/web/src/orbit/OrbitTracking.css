@@ -60,10 +60,25 @@
   color: var(--accent);
 }
 
+/* The bottom row: readouts on the left, the look-ahead slider centred in the space left before
+   the zoom control (62 px wide) on the right. */
 .orbit-tracking-bottom {
   position: absolute;
   left: var(--space-6);
+  right: calc(var(--space-6) + 62px + var(--space-4));
   bottom: var(--space-6);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-6);
+  pointer-events: none;
+}
+
+.orbit-tracking-bottom > * {
+  pointer-events: auto;
+}
+
+.orbit-tracking-readouts {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -169,6 +184,12 @@
   border-radius: var(--radius-pill);
   background: transparent;
   cursor: pointer;
+}
+
+.station-button.on-name {
+  height: 14px;
+  margin: 0;
+  border-radius: var(--radius-tag);
 }
 
 .station-card {
@@ -390,4 +411,50 @@
   .switch span::after {
     transition: none;
   }
+}
+
+/* The look-ahead slider, under the globe in the middle. */
+.look-ahead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-self: center;
+  gap: var(--space-2);
+}
+
+.look-ahead-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-color: rgba(108, 196, 255, 0.5);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.look-ahead-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  font-size: 12px;
+}
+
+.look-ahead-control label {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.look-ahead-control input {
+  width: 180px;
+  accent-color: var(--accent-deep);
+  cursor: pointer;
+}
+
+.look-ahead-value {
+  min-width: 86px;
+  text-align: right;
 }

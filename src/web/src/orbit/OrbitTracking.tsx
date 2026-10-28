@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { isLost, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
@@ -6,6 +6,7 @@ import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
 import { ringAt, splitTrack } from "./globe/track";
 import { type LayerSettings, layersToDraw, readLayerSettings, saveLayerSettings } from "./layers";
+import { LookAheadSlider } from "./LookAheadSlider";
 import { MapLayersPanel } from "./MapLayersPanel";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
@@ -18,7 +19,13 @@ const TRACK_POLL_MS = 60_000;
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, its orbit card and the orbit data badge. */
 export function OrbitTracking() {
-  const statePoll = usePoll("/api/fd/spacecraft-state", STATE_POLL_MS, parseSpacecraftState);
+  const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
+  const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
+  const statePoll = usePoll(
+    `/api/fd/spacecraft-state${lookAhead}`,
+    STATE_POLL_MS,
+    parseSpacecraftState,
+  );
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const [follow, setFollow] = useState(readFollowPreference);
   const { stations, status: stationsStatus } = useStations();
@@ -29,11 +36,17 @@ export function OrbitTracking() {
   const state = latest?.kind === "spacecraft_state" ? latest : null;
   const stale = isLost(statePoll);
   // A new element set changes the whole track, so it is fetched again at once.
-  const trackPoll = usePoll("/api/fd/track", TRACK_POLL_MS, parseTrack, state?.element_set_epoch);
+  const trackPoll = usePoll(
+    `/api/fd/track${lookAhead}`,
+    TRACK_POLL_MS,
+    parseTrack,
+    state?.element_set_epoch,
+  );
   const trackAnswer = trackPoll.latest?.kind === "track" ? trackPoll.latest : null;
   const { track, ring } = useMemo(() => {
     if (!state || !trackAnswer) return { track: null, ring: null };
-    const utcMs = Date.parse(state.sim_clock_utc);
+    // The marker's own time: the Sim Clock, plus the look-ahead while previewing.
+    const utcMs = Date.parse(state.sim_clock_utc) + state.offset_s * 1000;
     const marker = { utcMs, longitudeDeg: state.longitude_deg, latitudeDeg: state.latitude_deg };
     return {
       track: splitTrack(trackAnswer.ground_track, marker),
@@ -52,6 +65,8 @@ export function OrbitTracking() {
   );
   // A "no orbit data" answer from the state endpoint is newer than the minute-old badge poll.
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
+
+  const changeLookAhead = useCallback((minutes: number) => setLookAheadMinutes(minutes), []);
 
   const changeLayers = (next: LayerSettings) => {
     setLayers(next);
@@ -81,8 +96,11 @@ export function OrbitTracking() {
       </span>
       <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
       <div className="orbit-tracking-bottom">
-        <OrbitDataBadge current={elementSet} />
-        {state && <OrbitCard state={state} stale={stale} />}
+        <div className="orbit-tracking-readouts">
+          <OrbitDataBadge current={elementSet} />
+          {state && <OrbitCard state={state} stale={stale} />}
+        </div>
+        <LookAheadSlider minutes={lookAheadMinutes} onChange={changeLookAhead} />
       </div>
     </div>
   );

@@ -38,17 +38,21 @@ export function StationCard({ station, x, y, onClose }: StationCardProps) {
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      // Esc closes the card only, not a look-ahead preview behind it.
+      event.preventDefault();
+      onClose();
     };
     const closeOnClickElsewhere = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (cardRef.current?.contains(target) || target?.closest(".station-button")) return;
       onClose();
     };
-    document.addEventListener("keydown", closeOnEscape);
+    // Capture runs before the look-ahead slider's own Esc listener on the document.
+    document.addEventListener("keydown", closeOnEscape, { capture: true });
     document.addEventListener("pointerdown", closeOnClickElsewhere);
     return () => {
-      document.removeEventListener("keydown", closeOnEscape);
+      document.removeEventListener("keydown", closeOnEscape, { capture: true });
       document.removeEventListener("pointerdown", closeOnClickElsewhere);
     };
   }, [onClose]);

@@ -16,6 +16,8 @@ const MAX_ZOOM = 1.8;
 const DRAG_DEGREES_PER_PIXEL = 0.22;
 // Room under the top bar, so the globe sits in the space left below it.
 const TOP_BAR_OFFSET = 30;
+// The size of the invisible button over each station dot.
+const STATION_BUTTON_PX = 22;
 
 type ViewState = { centreLongitude: number; centreLatitude: number; zoom: number };
 
@@ -211,6 +213,14 @@ export function Globe({
           return stationIsShown(point.facing) ? [{ station, x: point.x, y: point.y }] : [];
         })
       : [];
+  // Stations a few km apart share a dot on screen. The later one's button sits on its name
+  // instead, which the globe draws a line lower, so a pointer can still reach each station.
+  const stationButtons = shownStations.map((shown, index) => ({
+    ...shown,
+    onName: shownStations
+      .slice(0, index)
+      .some((earlier) => Math.hypot(earlier.x - shown.x, earlier.y - shown.y) < STATION_BUTTON_PX),
+  }));
   const openStation = shownStations.find(({ station }) => station.id === openStationId);
 
   const description = state
@@ -230,7 +240,7 @@ export function Globe({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       />
-      {shownStations.map(({ station, x, y }) => (
+      {stationButtons.map(({ station, x, y, onName }) => (
         <button
           key={station.id}
           ref={(button) => {
@@ -238,10 +248,14 @@ export function Globe({
             else stationButtonsRef.current.delete(station.id);
           }}
           type="button"
-          className="station-button"
+          className={onName ? "station-button on-name" : "station-button"}
           aria-label={`${station.name} ground station`}
           aria-expanded={station.id === openStationId}
-          style={{ left: x, top: y }}
+          style={
+            onName
+              ? { left: x + 7, top: y + 7, width: station.name.length * 7 + 4 }
+              : { left: x, top: y }
+          }
           onClick={() => setOpenStationId(station.id)}
         />
       ))}
