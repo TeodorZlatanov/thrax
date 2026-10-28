@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
-import type { PassesAnswer, PassList, PassSummary } from "./passesApi";
+import type { LookAnglesNow, PassesAnswer, PassList, PassSummary } from "./passesApi";
 import {
   ALL_STATIONS,
   filterShows,
@@ -28,6 +28,10 @@ type PassPanelProps = {
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
   stations: readonly GroundStation[];
+  /** The latest look angles, polled once a second while a pass is in progress. */
+  lookAngles: LookAnglesNow | null;
+  /** Whether the look angles have stopped arriving. */
+  lookAnglesStale: boolean;
 };
 
 function stationName(stations: readonly GroundStation[], id: string): string {
@@ -123,6 +127,71 @@ function NextAosCard({ pass, name, nowMs }: { pass: PassSummary; name: string; n
   );
 }
 
+type CurrentPassCardProps = {
+  passes: readonly PassSummary[];
+  stations: readonly GroundStation[];
+  nowMs: number;
+  lookAngles: LookAnglesNow | null;
+  lookAnglesStale: boolean;
+};
+
+function CurrentPassCard({
+  passes,
+  stations,
+  nowMs,
+  lookAngles,
+  lookAnglesStale,
+}: CurrentPassCardProps) {
+  return (
+    <section className="pass-card current" aria-label="Pass in progress">
+      {passes.map((pass) => {
+        // Only angles from during this pass count; older ones belong to another time.
+        const fromThisPass =
+          lookAngles !== null && Date.parse(lookAngles.sim_clock_utc) >= Date.parse(pass.aos);
+        const seen = fromThisPass
+          ? lookAngles.stations.find((station) => station.station_id === pass.station_id)
+          : undefined;
+        return (
+          <div key={pass.id} className="pass-card-block">
+            <div className="pass-card-head">
+              <span className="pass-card-state nominal">
+                <span className="status-dot nominal" aria-hidden="true" />
+                Pass in progress
+              </span>
+              <span>{stationName(stations, pass.station_id)}</span>
+            </div>
+            <p className="pass-card-title">
+              LOS in <span className="mono">{formatCountdown(Date.parse(pass.los) - nowMs)}</span>
+            </p>
+            <dl className={`pass-card-stats${lookAnglesStale ? " stale" : ""}`}>
+              <div>
+                <dt>Elevation</dt>
+                <dd className="mono">{seen ? `${seen.elevation_deg.toFixed(1)}°` : "—"}</dd>
+              </div>
+              <div>
+                <dt>Azimuth</dt>
+                <dd className="mono">
+                  {seen ? `${Math.round(seen.azimuth_deg)}° ${seen.azimuth_compass}` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>Range</dt>
+                <dd className="mono">{seen ? `${Math.round(seen.range_km)} km` : "—"}</dd>
+              </div>
+            </dl>
+            <div className="pass-progress" aria-hidden="true">
+              <i style={{ width: `${passProgress(pass, nowMs) * 100}%` }} />
+            </div>
+          </div>
+        );
+      })}
+      {lookAnglesStale && (
+        <p className="pass-card-problem">Look angles stale: Flight Dynamics isn't responding.</p>
+      )}
+    </section>
+  );
+}
+
 function emptyMessage(answer: PassList, filter: PassFilter, stations: readonly GroundStation[]) {
   if (filter.kind === "all") return "No passes in the next 24 hours.";
   const name = stationName(stations, filter.stationId);
@@ -136,7 +205,15 @@ function emptyMessage(answer: PassList, filter: PassFilter, stations: readonly G
 
 type PassListBodyProps = PassPanelProps & { filter: PassFilter };
 
-function PassListBody({ answer, stale, nowMs, stations, filter }: PassListBodyProps) {
+function PassListBody({
+  answer,
+  stale,
+  nowMs,
+  stations,
+  filter,
+  lookAngles,
+  lookAnglesStale,
+}: PassListBodyProps) {
   if (answer === null || answer.kind === "computing") {
     return (
       <>
@@ -158,12 +235,22 @@ function PassListBody({ answer, stale, nowMs, stations, filter }: PassListBodyPr
   if (passes.length === 0) {
     return <p className="pass-empty">{emptyMessage(answer, filter, stations)}</p>;
   }
+  const current = passesInProgress(passes, nowMs);
   const next = nextPass(passes, nowMs);
-  const showNext = next !== null && passesInProgress(passes, nowMs).length === 0;
   return (
     <div className={`pass-panel-body${stale ? " stale" : ""}`}>
-      {showNext && (
-        <NextAosCard pass={next} name={stationName(stations, next.station_id)} nowMs={nowMs} />
+      {current.length > 0 ? (
+        <CurrentPassCard
+          passes={current}
+          stations={stations}
+          nowMs={nowMs}
+          lookAngles={lookAngles}
+          lookAnglesStale={lookAnglesStale}
+        />
+      ) : (
+        next && (
+          <NextAosCard pass={next} name={stationName(stations, next.station_id)} nowMs={nowMs} />
+        )
       )}
       <ol className="pass-list">
         {passes.map((pass) => (

@@ -84,6 +84,34 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
+.pass-card.current {
+  border-color: rgba(56, 224, 140, 0.35);
+  background: linear-gradient(160deg, rgba(56, 224, 140, 0.14), rgba(56, 224, 140, 0.03));
+}
+
+.pass-card-block + .pass-card-block {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid rgba(56, 224, 140, 0.2);
+}
+
+.pass-card-state.nominal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nominal);
+}
+
+.pass-card-stats.stale dd {
+  color: var(--warning);
+}
+
+.pass-card-problem {
+  margin: var(--space-2) 0 0;
+  color: var(--warning);
+  font-size: 12px;
+}
+
 .pass-card-head {
   display: flex;
   justify-content: space-between;

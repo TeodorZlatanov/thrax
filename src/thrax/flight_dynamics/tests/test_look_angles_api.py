@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thrax.astro.frames import teme_to_earth_fixed
-from thrax.astro.look_angles import look_angles
+from thrax.astro.look_angles import compass_point, look_angles
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.app import create_app
 from thrax.flight_dynamics.stations import load_station_catalogue
@@ -41,6 +41,7 @@ def test_the_look_angles_are_astros_from_each_station_at_sim_clock_time(tmp_path
         expected = look_angles(station.position(), spacecraft)
         assert seen["elevation_deg"] == pytest.approx(expected.elevation_deg)
         assert seen["azimuth_deg"] == pytest.approx(expected.azimuth_deg)
+        assert seen["azimuth_compass"] == compass_point(expected.azimuth_deg)
         assert seen["range_km"] == pytest.approx(expected.range_km)
         assert seen["above_mask"] == (expected.elevation_deg > station.elevation_mask.degrees)
 

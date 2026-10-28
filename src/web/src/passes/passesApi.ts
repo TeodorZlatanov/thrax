@@ -82,3 +82,48 @@ export function parsePasses(body: unknown): PassesAnswer {
   }
   return body as PassList;
 }
+
+/** The spacecraft from one station at the Sim Clock time. */
+export type StationLookAngles = {
+  station_id: string;
+  elevation_deg: number;
+  azimuth_deg: number;
+  azimuth_compass: string;
+  range_km: number;
+  above_mask: boolean;
+};
+
+/** `GET /api/fd/look-angles`: the spacecraft from every station at the Sim Clock time. */
+export type LookAnglesNow = {
+  kind: "look_angles";
+  sim_clock_utc: string;
+  element_set_epoch: string;
+  stations: StationLookAngles[];
+};
+
+/** Check the shape of a look-angles response; throws when it isn't one. */
+export function parseLookAngles(body: unknown): LookAnglesNow | NoOrbitData {
+  const fail = () => {
+    throw new Error("Flight Dynamics sent an unexpected look-angles response");
+  };
+  if (!isRecord(body)) return fail();
+  if (body.kind === "no_orbit_data" && typeof body.next_fetch_at === "string") {
+    return body as NoOrbitData;
+  }
+  const numbers = ["elevation_deg", "azimuth_deg", "range_km"];
+  if (
+    body.kind !== "look_angles" ||
+    !Array.isArray(body.stations) ||
+    !body.stations.every(
+      (seen) =>
+        isRecord(seen) &&
+        typeof seen.station_id === "string" &&
+        typeof seen.azimuth_compass === "string" &&
+        typeof seen.above_mask === "boolean" &&
+        numbers.every((name) => Number.isFinite(seen[name])),
+    )
+  ) {
+    return fail();
+  }
+  return body as LookAnglesNow;
+}

@@ -118,3 +118,16 @@ button {
 .select option {
   background: var(--background);
 }
+
+/* The design brief's status dot: always next to a text label, never alone. */
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.status-dot.nominal {
+  background: var(--nominal);
+  box-shadow: 0 0 10px var(--nominal);
+}

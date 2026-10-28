@@ -140,6 +140,7 @@ class StationLookAngles(BaseModel):
     station_id: str
     elevation_deg: float
     azimuth_deg: float
+    azimuth_compass: str
     range_km: float
     above_mask: bool
 
@@ -465,6 +466,7 @@ def create_app(
                     station_id=station.id,
                     elevation_deg=angles.elevation_deg,
                     azimuth_deg=angles.azimuth_deg,
+                    azimuth_compass=compass_point(angles.azimuth_deg),
                     range_km=angles.range_km,
                     above_mask=angles.elevation_deg > station.elevation_mask.degrees,
                 )

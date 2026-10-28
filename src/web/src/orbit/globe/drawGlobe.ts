@@ -45,6 +45,8 @@ export type GlobeScene = {
   sun: GlobeSun | null;
   stations: readonly GroundStation[];
   layers: LayerSettings;
+  /** The ids of the stations in a pass right now. */
+  contacts: readonly string[];
 };
 
 /** Scatter fixed stars over the background canvas; drawn once per size. */
@@ -335,6 +337,36 @@ function drawStations(
   }
 }
 
+/** A solid green line from each station in contact to the spacecraft, when both are in view. */
+function drawContactLines(context: CanvasRenderingContext2D, view: GlobeView, scene: GlobeScene) {
+  const { spacecraft } = scene;
+  if (!spacecraft || spacecraft.stale) return;
+  const radiusRatio = (EARTH_RADIUS_KM + spacecraft.altitudeKm) / EARTH_RADIUS_KM;
+  const above = projectAboveEarth(
+    spacecraft.longitudeDeg,
+    spacecraft.latitudeDeg,
+    radiusRatio,
+    view,
+  );
+  if (!above.visible) return;
+  context.strokeStyle = "rgba(56, 224, 140, 0.9)";
+  context.lineWidth = 1.6;
+  for (const station of scene.stations) {
+    if (!scene.contacts.includes(station.id)) continue;
+    const ground = projectAboveEarth(
+      station.location.longitude_deg,
+      station.location.latitude_deg,
+      1,
+      view,
+    );
+    if (!stationIsShown(ground.facing)) continue;
+    context.beginPath();
+    context.moveTo(ground.x, ground.y);
+    context.lineTo(above.x, above.y);
+    context.stroke();
+  }
+}
+
 /** Draw the Earth as the mock does, with the stations and the spacecraft on it. */
 export function drawGlobe(
   context: CanvasRenderingContext2D,
@@ -346,7 +378,10 @@ export function drawGlobe(
   context.clearRect(0, 0, size.width, size.height);
   drawSphere(context, view);
   drawSurface(context, view, scene);
-  if (layers.groundStations) drawStations(context, view, scene.stations, layers.stationNames);
+  if (layers.groundStations) {
+    drawStations(context, view, scene.stations, layers.stationNames);
+    drawContactLines(context, view, scene);
+  }
   if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);
   if (scene.spacecraft) drawSpacecraft(context, view, scene.spacecraft);
 }

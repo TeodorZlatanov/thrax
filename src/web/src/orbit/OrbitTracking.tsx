@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { PassPanel } from "../passes/PassPanel";
-import type { PassesAnswer } from "../passes/passesApi";
+import { type PassesAnswer, parseLookAngles } from "../passes/passesApi";
+import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
@@ -19,6 +20,7 @@ import { useStations } from "./useStations";
 const STATE_POLL_MS = 1000;
 const ELEMENT_SET_POLL_MS = 60_000;
 const TRACK_POLL_MS = 60_000;
+const LOOK_ANGLES_POLL_MS = 1000;
 
 type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
@@ -75,6 +77,19 @@ export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
   // A "no orbit data" answer from the state endpoint is newer than the minute-old badge poll.
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
+  const passList = passes.latest?.kind === "passes" ? passes.latest : null;
+  const inContact = passList ? passesInProgress(passList.passes, nowMs) : [];
+  // The look angles only matter during a pass, so they are only asked for then.
+  const lookAnglesPoll = usePoll(
+    inContact.length > 0 ? "/api/fd/look-angles" : null,
+    LOOK_ANGLES_POLL_MS,
+    parseLookAngles,
+  );
+  const lookAngles = lookAnglesPoll.latest?.kind === "look_angles" ? lookAnglesPoll.latest : null;
+  // The contact line joins a station to the live position, so it isn't drawn while previewing.
+  const contactKey = lookAheadMinutes > 0 ? "" : inContact.map((pass) => pass.station_id).join(" ");
+  const contacts = useMemo(() => (contactKey === "" ? [] : contactKey.split(" ")), [contactKey]);
+
   const changeLookAhead = useCallback((minutes: number) => setLookAheadMinutes(minutes), []);
 
   const changeLayers = (next: LayerSettings) => {
@@ -97,6 +112,7 @@ export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
         ring={ring}
         stations={stations}
         layers={drawnLayers}
+        contacts={contacts}
         follow={follow}
         onFollowChange={changeFollow}
         stationNextPass={(stationId) => stationNextPassLine(passes.latest, stationId, nowMs)}
@@ -105,7 +121,14 @@ export function OrbitTracking({ passes, nowMs }: OrbitTrackingProps) {
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
       </span>
       <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
-      <PassPanel answer={passes.latest} stale={isLost(passes)} nowMs={nowMs} stations={stations} />
+      <PassPanel
+        answer={passes.latest}
+        stale={isLost(passes)}
+        nowMs={nowMs}
+        stations={stations}
+        lookAngles={lookAngles}
+        lookAnglesStale={inContact.length > 0 && isLost(lookAnglesPoll)}
+      />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">
           <OrbitDataBadge current={elementSet} />

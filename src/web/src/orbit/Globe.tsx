@@ -31,6 +31,8 @@ type GlobeProps = {
   ring: Ring | null;
   stations: readonly GroundStation[];
   layers: LayerSettings;
+  /** The ids of the stations in a pass right now, joined to the spacecraft by a line. */
+  contacts: readonly string[];
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
   /** The "Next pass" line for a station's card. */
@@ -70,6 +72,7 @@ export function Globe({
   ring,
   stations,
   layers,
+  contacts,
   follow,
   onFollowChange,
   stationNextPass,
@@ -134,7 +137,7 @@ export function Globe({
       footprintRadiusDeg: state.footprint_radius_deg,
       stale,
     };
-    const scene = { spacecraft, track, ring, stale, sun, stations, layers };
+    const scene = { spacecraft, track, ring, stale, sun, stations, layers, contacts };
     drawGlobe(context, size, globeView, scene);
   }, [
     size,
@@ -148,6 +151,7 @@ export function Globe({
     ring,
     stations,
     layers,
+    contacts,
   ]);
 
   useEffect(() => {

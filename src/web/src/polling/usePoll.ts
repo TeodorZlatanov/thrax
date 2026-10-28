@@ -21,10 +21,11 @@ export function isLost(poll: Poll<unknown>): boolean {
 /**
  * Poll `url` every `everyMs`, checking each answer with `parse` (which throws on a bad shape).
  * `parse` must be a stable function, such as one defined at module level. A change of
- * `refreshKey` asks again at once, for an answer known to be out of date.
+ * `refreshKey` asks again at once, for an answer known to be out of date. A `url` of null
+ * pauses polling and keeps the last answer.
  */
 export function usePoll<T>(
-  url: string,
+  url: string | null,
   everyMs: number,
   parse: (body: unknown) => T,
   refreshKey?: string,
@@ -35,6 +36,7 @@ export function usePoll<T>(
   });
 
   useEffect(() => {
+    if (url === null) return;
     let cancelled = false;
     let inFlight = false;
     const unmounted = new AbortController();
