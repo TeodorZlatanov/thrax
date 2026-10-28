@@ -1,0 +1,175 @@
+"""HTTP interface of Flight Dynamics."""
+
+import asyncio
+import logging
+import os
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
+from thrax.astro.propagation import PropagationError
+from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
+from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
+from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
+from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
+
+CHECK_EVERY = timedelta(minutes=5)
+
+logger = logging.getLogger(__name__)
+
+
+class LastAttempt(BaseModel):
+    """The last request to CelesTrak."""
+
+    at: datetime
+    outcome: Literal["success", "failure"]
+    message: str
+
+
+class CurrentElementSet(BaseModel):
+    """The element set in use, how old it is, and how the last fetch went."""
+
+    kind: Literal["element_set"] = "element_set"
+    source: Literal["CelesTrak"] = "CelesTrak"
+    catalogue_number: int
+    epoch: datetime
+    fetched_at: datetime
+    age_hours: float
+    staleness: Staleness
+    last_attempt: LastAttempt | None
+    next_fetch_at: datetime
+
+
+class NoOrbitData(BaseModel):
+    """There is no element set yet; says when Thrax will try CelesTrak again."""
+
+    kind: Literal["no_orbit_data"] = "no_orbit_data"
+    last_attempt: LastAttempt | None
+    next_fetch_at: datetime
+
+
+class SpacecraftState(BaseModel):
+    """Where BALKAN-2-SIM is predicted to be at the current Sim Clock time."""
+
+    kind: Literal["spacecraft_state"] = "spacecraft_state"
+    sim_clock_utc: datetime
+    clock_source: ClockSource
+    latitude_deg: float
+    longitude_deg: float
+    altitude_km: float
+    speed_km_per_s: float
+    element_set_epoch: datetime
+
+
+def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
+    if attempt is None:
+        return None
+    return LastAttempt(at=attempt.at, outcome=attempt.outcome, message=attempt.message)
+
+
+def create_app(
+    *,
+    celestrak: CelesTrakSource,
+    store_folder: Path,
+    sim_clock: SimClockSource,
+    check_every: timedelta = CHECK_EVERY,
+) -> FastAPI:
+    """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
+
+    On start it fetches if the rate limit allows, and then re-checks every `check_every`.
+    """
+    orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        async def refresh() -> None:
+            try:
+                await asyncio.to_thread(orbit_data.refresh_if_due, sim_clock.read().utc)
+            except Exception:
+                # Keep serving what is stored; the attempt is on record and the next check retries.
+                logger.exception("Element set refresh failed")
+
+        await refresh()
+
+        async def check_periodically() -> None:
+            while True:
+                await asyncio.sleep(check_every.total_seconds())
+                await refresh()
+
+        checker = asyncio.create_task(check_periodically())
+        try:
+            yield
+        finally:
+            checker.cancel()
+            with suppress(asyncio.CancelledError):
+                await checker
+
+    app = FastAPI(title="Thrax Flight Dynamics", lifespan=lifespan)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        """Report that the service is up."""
+        return {"status": "ok"}
+
+    @app.get("/element-set")
+    def current_element_set() -> CurrentElementSet | NoOrbitData:
+        """Return the element set in use and its staleness, or when Thrax will retry CelesTrak."""
+        now = sim_clock.read().utc
+        attempt = orbit_data.last_attempt()
+        current = orbit_data.current
+        if current is None:
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        newest = current.element_set
+        age = now - newest.epoch
+        return CurrentElementSet(
+            catalogue_number=BALKAN_2_CATALOGUE_NUMBER,
+            epoch=newest.epoch,
+            fetched_at=newest.fetched_at,
+            age_hours=age / timedelta(hours=1),
+            staleness=staleness(age),
+            last_attempt=_last_attempt_model(attempt),
+            next_fetch_at=next_fetch_at(attempt, now),
+        )
+
+    @app.get("/spacecraft-state")
+    def spacecraft_state() -> SpacecraftState | NoOrbitData:
+        """Return the predicted position and speed now, or when Thrax will retry CelesTrak."""
+        clock_time = sim_clock.read()
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt),
+                next_fetch_at=next_fetch_at(attempt, clock_time.utc),
+            )
+        try:
+            teme = current.orbit.state_at(clock_time.utc)
+        except PropagationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        position = geodetic_position(teme_to_earth_fixed(teme.position_km, clock_time.utc))
+        return SpacecraftState(
+            sim_clock_utc=clock_time.utc,
+            clock_source=clock_time.source,
+            latitude_deg=position.latitude_deg,
+            longitude_deg=position.longitude_deg,
+            altitude_km=position.altitude_km,
+            speed_km_per_s=teme.velocity_km_per_s.magnitude(),
+            element_set_epoch=current.element_set.epoch,
+        )
+
+    return app
+
+
+app = create_app(
+    celestrak=CelesTrak(),
+    store_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
+    sim_clock=SimulatorClock(os.environ.get("THRAX_SIM_CLOCK_URL", "http://sim:8001/clock")),
+)

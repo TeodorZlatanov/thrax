@@ -1,0 +1,73 @@
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
+from thrax.astro.propagation import Orbit
+from thrax.flight_dynamics.app import create_app
+from thrax.flight_dynamics.tests.fakes import (
+    RECORDED_ELEMENT_SET,
+    RECORDED_EPOCH,
+    FakeCelesTrak,
+    FakeSimClock,
+    element_set_with_epoch,
+)
+
+AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
+
+
+def flight_dynamics(store, celestrak, clock):
+    return TestClient(create_app(celestrak=celestrak, store_folder=store, sim_clock=clock))
+
+
+def test_the_state_is_where_astro_puts_the_stored_element_set_at_sim_clock_time(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        state = client.get("/spacecraft-state").json()
+
+    teme = Orbit(RECORDED_ELEMENT_SET).state_at(AN_HOUR_AFTER_EPOCH)
+    expected = geodetic_position(teme_to_earth_fixed(teme.position_km, AN_HOUR_AFTER_EPOCH))
+    assert state["kind"] == "spacecraft_state"
+    assert state["sim_clock_utc"] == "2026-10-28T00:00:01.327680Z"
+    assert state["clock_source"] == "sim"
+    assert state["latitude_deg"] == pytest.approx(expected.latitude_deg)
+    assert state["longitude_deg"] == pytest.approx(expected.longitude_deg)
+    assert state["altitude_km"] == pytest.approx(expected.altitude_km)
+    assert state["speed_km_per_s"] == pytest.approx(teme.velocity_km_per_s.magnitude())
+    assert state["element_set_epoch"] == "2026-10-27T23:00:01.327680Z"
+
+
+def test_with_the_sim_clock_unreachable_the_clock_source_is_fallback(tmp_path):
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH, answering=False)
+
+    with flight_dynamics(tmp_path, FakeCelesTrak(RECORDED_ELEMENT_SET), clock) as client:
+        state = client.get("/spacecraft-state").json()
+
+    assert state["clock_source"] == "fallback"
+
+
+def test_a_newly_stored_epoch_is_used_on_the_next_request(tmp_path):
+    newer = element_set_with_epoch(RECORDED_EPOCH + timedelta(hours=3))
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET, newer)
+    clock = FakeSimClock(AN_HOUR_AFTER_EPOCH)
+    with flight_dynamics(tmp_path, celestrak, clock):
+        pass
+
+    clock.advance(timedelta(hours=2))
+    with flight_dynamics(tmp_path, celestrak, clock) as client:
+        state = client.get("/spacecraft-state").json()
+
+    assert state["element_set_epoch"] == "2026-10-28T02:00:01.327680Z"
+
+
+def test_with_no_element_set_the_state_says_there_is_no_orbit_data(tmp_path):
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET)
+    celestrak.failing = True
+
+    with flight_dynamics(tmp_path, celestrak, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        state = client.get("/spacecraft-state").json()
+
+    assert state["kind"] == "no_orbit_data"
+    assert state["next_fetch_at"] == "2026-10-28T02:00:01.327680Z"
