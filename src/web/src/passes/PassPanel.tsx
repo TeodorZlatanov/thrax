@@ -9,7 +9,9 @@ import {
   readPassFilter,
   savePassFilter,
 } from "./passFilter";
+import { LightIcon } from "../eclipses/LightIcon";
 import "./PassPanel.css";
+import { passIllumination, passIlluminationChanges } from "./passIllumination";
 import { PASS_CARD_ID, PASS_PANEL_ID } from "./PassStatusPill";
 import {
   formatCountdown,
@@ -49,6 +51,17 @@ type PassRowProps = {
   expanded: boolean;
   onToggle: () => void;
 };
+
+/** The light during a pass: "Sunlit", "Eclipse", or its changes ("Sunlit → eclipse"). */
+function PassLight({ pass }: { pass: PassSummary }) {
+  const { icon, label } = passIllumination(pass);
+  return (
+    <p className="pass-light">
+      <LightIcon name={icon} size={14} />
+      {label}
+    </p>
+  );
+}
 
 function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
   const inProgress = isInProgress(pass, nowMs);
@@ -90,14 +103,17 @@ function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
           <i style={{ width: `${passProgress(pass, nowMs) * 100}%` }} />
         </div>
       )}
-      <p className="pass-directions">
-        <span aria-hidden="true">
-          {pass.aos_compass} → {pass.los_compass}
-        </span>
-        <span className="visually-hidden">
-          Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
-        </span>
-      </p>
+      <div className="pass-row-foot">
+        <p className="pass-directions">
+          <span aria-hidden="true">
+            {pass.aos_compass} → {pass.los_compass}
+          </span>
+          <span className="visually-hidden">
+            Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
+          </span>
+        </p>
+        <PassLight pass={pass} />
+      </div>
       {expanded && (
         <dl id={detailId} className="pass-row-detail">
           <div>
@@ -116,6 +132,11 @@ function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
             <dt>Max El at</dt>
             <dd className="mono">{formatPassTime(pass.max_elevation_utc, Date.parse(pass.aos))}</dd>
           </div>
+          {passIlluminationChanges(pass).map((line) => (
+            <p key={line} className="pass-row-change mono">
+              {line}
+            </p>
+          ))}
         </dl>
       )}
     </li>
@@ -162,6 +183,7 @@ function NextAosCard({ pass, name, nowMs }: { pass: PassSummary; name: string; n
           <dd className="mono">{formatDuration(pass.duration_s)}</dd>
         </div>
       </dl>
+      <PassLight pass={pass} />
     </section>
   );
 }
@@ -226,6 +248,7 @@ function CurrentPassCard({
             <div className="pass-progress" aria-hidden="true">
               <i style={{ width: `${passProgress(pass, nowMs) * 100}%` }} />
             </div>
+            <PassLight pass={pass} />
           </div>
         );
       })}

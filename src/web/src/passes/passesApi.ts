@@ -13,6 +13,9 @@ export type PassSummary = {
   aos_compass: string;
   los_azimuth_deg: number;
   los_compass: string;
+  sunlit_at_aos: boolean;
+  /** Each eclipse entry (`sunlit` false) or exit (`sunlit` true) between AOS and LOS. */
+  illumination_changes: { utc: string; sunlit: boolean }[];
 };
 
 /** `GET /api/fd/passes`: the passes still to end within 24 hours of the Sim Clock time. */
@@ -49,7 +52,13 @@ function isPass(value: unknown): value is PassSummary {
   const numbers = ["duration_s", "max_elevation_deg", "aos_azimuth_deg", "los_azimuth_deg"];
   return (
     strings.every((name) => typeof value[name] === "string") &&
-    numbers.every((name) => Number.isFinite(value[name]))
+    numbers.every((name) => Number.isFinite(value[name])) &&
+    typeof value.sunlit_at_aos === "boolean" &&
+    Array.isArray(value.illumination_changes) &&
+    value.illumination_changes.every(
+      (change) =>
+        isRecord(change) && typeof change.utc === "string" && typeof change.sunlit === "boolean",
+    )
   );
 }
 

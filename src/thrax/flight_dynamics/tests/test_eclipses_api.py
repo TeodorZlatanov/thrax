@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thrax.astro.eclipse import Eclipse, find_eclipses
+from thrax.astro.passes import Pass
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.app import create_app
 from thrax.flight_dynamics.tests.fakes import (
@@ -21,12 +22,12 @@ AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
 DAY = timedelta(hours=24)
 
 
-def flight_dynamics(store, clock, celestrak=None, **options):
+def flight_dynamics(store, clock, celestrak=None, *, pass_finder=no_passes, **options):
     app = create_app(
         celestrak=celestrak or FakeCelesTrak(RECORDED_ELEMENT_SET),
         store_folder=store,
         sim_clock=clock,
-        pass_finder=no_passes,
+        pass_finder=pass_finder,
         **options,
     )
     return TestClient(app)
@@ -150,3 +151,67 @@ def test_a_new_element_set_leads_to_new_eclipses(tmp_path):
         )
 
     assert answer["eclipses"]
+
+
+def one_pass_over_the_first_station(aos: datetime, los: datetime):
+    def finder(orbit, stations, **window) -> list[list[Pass]]:
+        found = Pass(
+            aos=aos,
+            los=los,
+            max_elevation_utc=aos + (los - aos) / 2,
+            max_elevation_deg=40,
+            aos_azimuth_deg=330,
+            los_azimuth_deg=140,
+            cut_at_start=False,
+            cut_at_end=False,
+        )
+        return [[found]] + [[] for _ in stations[1:]]
+
+    return finder
+
+
+def the_pass(tmp_path, aos, los, *eclipses) -> dict:
+    with flight_dynamics(
+        tmp_path,
+        FakeSimClock(AN_HOUR_AFTER_EPOCH),
+        pass_finder=one_pass_over_the_first_station(aos, los),
+        eclipse_finder=fixed_eclipses(*eclipses),
+    ) as client:
+        (listed,) = answer_when_ready(client, "/passes", "passes")["passes"]
+        detail = client.get(f"/passes/{listed['id']}").json()
+    assert detail["sunlit_at_aos"] == listed["sunlit_at_aos"]
+    assert detail["illumination_changes"] == listed["illumination_changes"]
+    return listed
+
+
+def test_a_pass_wholly_in_eclipse_is_dark_at_aos_with_no_changes(tmp_path):
+    aos = AN_HOUR_AFTER_EPOCH + timedelta(minutes=10)
+    los = aos + timedelta(minutes=8)
+
+    listed = the_pass(tmp_path, aos, los, (aos - timedelta(minutes=5), los + timedelta(minutes=20)))
+
+    assert listed["sunlit_at_aos"] is False
+    assert listed["illumination_changes"] == []
+
+
+def test_a_pass_across_an_entry_changes_once_at_the_entry(tmp_path):
+    aos = AN_HOUR_AFTER_EPOCH + timedelta(minutes=10)
+    los = aos + timedelta(minutes=8)
+    entry = aos + timedelta(minutes=3)
+
+    listed = the_pass(tmp_path, aos, los, (entry, entry + timedelta(minutes=35)))
+
+    assert listed["sunlit_at_aos"] is True
+    assert [
+        (utc(change["utc"]), change["sunlit"]) for change in listed["illumination_changes"]
+    ] == [(entry, False)]
+
+
+def test_a_pass_away_from_any_eclipse_is_sunlit_throughout(tmp_path):
+    aos = AN_HOUR_AFTER_EPOCH + timedelta(minutes=10)
+    los = aos + timedelta(minutes=8)
+
+    listed = the_pass(tmp_path, aos, los, (los + timedelta(minutes=1), los + timedelta(minutes=36)))
+
+    assert listed["sunlit_at_aos"] is True
+    assert listed["illumination_changes"] == []

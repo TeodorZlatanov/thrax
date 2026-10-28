@@ -24,7 +24,14 @@ from thrax.astro.sun import subsolar_point, sun_position
 from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
-from thrax.flight_dynamics.predictions import EclipseFinder, PassFinder, Predictions, StationPass
+from thrax.flight_dynamics.predictions import (
+    EclipseFinder,
+    PassFinder,
+    Prediction,
+    Predictions,
+    StationPass,
+    illumination_over,
+)
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
 from thrax.flight_dynamics.stations import (
     STATION_CATALOGUE_FILE,
@@ -167,6 +174,13 @@ class LookAnglesNow(BaseModel):
     stations: list[StationLookAngles]
 
 
+class IlluminationChangeModel(BaseModel):
+    """An eclipse entry (`sunlit` false) or exit (`sunlit` true) during a pass."""
+
+    utc: datetime
+    sunlit: bool
+
+
 class PassSummary(BaseModel):
     """One pass as the pass panel lists it; azimuths in degrees clockwise from north."""
 
@@ -181,6 +195,8 @@ class PassSummary(BaseModel):
     aos_compass: str
     los_azimuth_deg: float
     los_compass: str
+    sunlit_at_aos: bool
+    illumination_changes: list[IlluminationChangeModel]
 
 
 class StationNextPass(BaseModel):
@@ -223,8 +239,9 @@ class PredictionsComputing(BaseModel):
     sim_clock_utc: datetime
 
 
-def _pass_summary(station_pass: StationPass) -> PassSummary:
+def _pass_summary(station_pass: StationPass, prediction: Prediction) -> PassSummary:
     found = station_pass.found
+    sunlit_at_aos, changes = illumination_over(found.aos, found.los, prediction.eclipses)
     return PassSummary(
         id=station_pass.id,
         station_id=station_pass.station.id,
@@ -237,6 +254,10 @@ def _pass_summary(station_pass: StationPass) -> PassSummary:
         aos_compass=compass_point(found.aos_azimuth_deg),
         los_azimuth_deg=found.los_azimuth_deg,
         los_compass=compass_point(found.los_azimuth_deg),
+        sunlit_at_aos=sunlit_at_aos,
+        illumination_changes=[
+            IlluminationChangeModel(utc=change.utc, sunlit=change.sunlit) for change in changes
+        ],
     )
 
 
@@ -475,11 +496,15 @@ def create_app(
         return PassList(
             sim_clock_utc=now,
             element_set_epoch=prediction.element_set_epoch,
-            passes=[_pass_summary(each) for each in listed],
+            passes=[_pass_summary(each, prediction) for each in listed],
             after_24_hours=[
                 StationNextPass(
                     station_id=station.id,
-                    next_pass=_pass_summary(after[station.id]) if station.id in after else None,
+                    next_pass=(
+                        _pass_summary(after[station.id], prediction)
+                        if station.id in after
+                        else None
+                    ),
                 )
                 for station in stations.stations
             ],
@@ -519,7 +544,7 @@ def create_app(
         prediction = predictions.latest
         listed = prediction.passes if prediction else []
         found = next((each for each in listed if each.id == pass_id), None)
-        if current is None or found is None:
+        if current is None or prediction is None or found is None:
             raise HTTPException(status_code=404, detail=f"No pass {pass_id}")
         aos, los = found.found.aos, found.found.los
         steps = int((los - aos) / PASS_TRACK_STEP)
@@ -531,7 +556,7 @@ def create_app(
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return PassDetail(
-            **_pass_summary(found).model_dump(),
+            **_pass_summary(found, prediction).model_dump(),
             ground_track=[
                 TrackPoint(utc=when, latitude_deg=p.latitude_deg, longitude_deg=p.longitude_deg)
                 for when, p in zip(times, under, strict=True)

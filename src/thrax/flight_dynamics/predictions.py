@@ -42,6 +42,28 @@ class Prediction:
     eclipses: Sequence[Eclipse]
 
 
+@dataclass(frozen=True)
+class IlluminationChange:
+    """An eclipse entry (`sunlit` False) or exit (`sunlit` True) during a pass."""
+
+    utc: datetime
+    sunlit: bool
+
+
+def illumination_over(
+    start: datetime, end: datetime, eclipses: Sequence[Eclipse]
+) -> tuple[bool, list[IlluminationChange]]:
+    """Return whether the spacecraft is sunlit at `start`, and each change up to `end`."""
+    sunlit_at_start = not any(each.entry <= start < each.exit for each in eclipses)
+    changes = [
+        IlluminationChange(when, sunlit)
+        for each in eclipses
+        for when, sunlit in ((each.entry, False), (each.exit, True))
+        if start < when < end
+    ]
+    return sunlit_at_start, sorted(changes, key=lambda change: change.utc)
+
+
 def pass_id(station: GroundStation, aos: datetime) -> str:
     """Return the pass's id: its station and AOS, which a new element set moves by seconds."""
     return f"{station.id}-{aos:%Y%m%dT%H%M%SZ}"

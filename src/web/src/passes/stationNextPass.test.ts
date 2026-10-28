@@ -18,6 +18,8 @@ function pass(stationId: string, aos: string, los: string): PassSummary {
     aos_compass: "NNW",
     los_azimuth_deg: 135,
     los_compass: "SE",
+    sunlit_at_aos: true,
+    illumination_changes: [],
   };
 }
 
