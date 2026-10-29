@@ -71,4 +71,11 @@ describe("layersToDraw", () => {
     expect(drawn.groundStations).toBe(false);
     expect(drawn.stationNames).toBe(false);
   });
+
+  it("draws country names with the borders off", () => {
+    const drawn = layersToDraw({ ...ALL_LAYERS_ON, countryBorders: false });
+
+    expect(drawn.countryBorders).toBe(false);
+    expect(drawn.countryNames).toBe(true);
+  });
 });

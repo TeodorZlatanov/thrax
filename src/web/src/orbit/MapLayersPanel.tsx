@@ -10,6 +10,8 @@ const LAYERS: { layer: keyof LayerSettings; name: string; description: string }[
   { layer: "dayNight", name: "Day/night", description: "The side away from the Sun" },
   { layer: "groundStations", name: "Ground stations", description: "The six stations" },
   { layer: "stationNames", name: "Station names", description: "Names beside the stations" },
+  { layer: "countryBorders", name: "Country borders", description: "Lines between countries" },
+  { layer: "countryNames", name: "Country names", description: "Names where they fit" },
   { layer: "graticule", name: "Graticule", description: "10° latitude and longitude grid" },
 ];
 

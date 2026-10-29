@@ -8,6 +8,8 @@ export type LayerSettings = {
   dayNight: boolean;
   groundStations: boolean;
   stationNames: boolean;
+  countryBorders: boolean;
+  countryNames: boolean;
   graticule: boolean;
 };
 
@@ -19,6 +21,8 @@ export const ALL_LAYERS_ON: LayerSettings = {
   dayNight: true,
   groundStations: true,
   stationNames: true,
+  countryBorders: true,
+  countryNames: true,
   graticule: true,
 };
 

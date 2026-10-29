@@ -315,6 +315,8 @@
   z-index: 1;
   top: 104px;
   left: var(--space-6);
+  /* On a short window the open panel scrolls instead of running off the bottom. */
+  max-height: calc(100% - 104px - var(--space-6));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -344,7 +346,9 @@
 
 .map-layers-panel {
   width: 320px;
+  min-height: 0;
   padding: 18px;
+  overflow-y: auto;
 }
 
 .map-layers-head {

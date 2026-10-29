@@ -7,6 +7,8 @@ import landTopology from "world-atlas/land-110m.json";
 import type { GroundStation } from "../flightDynamicsApi";
 import type { LayerSettings } from "../layers";
 import type { StationStatusKind } from "../../stations/stationStatus";
+import { COUNTRY_BORDERS, COUNTRY_LABEL_POINTS } from "./countries";
+import { type CountryLabelCandidate, type ScreenBox, chooseCountryLabels } from "./countryLabels";
 import { type GlobeView, projectAboveEarth } from "./projection";
 import type { Ring, SplitTrack, TrackRun } from "./track";
 
@@ -20,9 +22,14 @@ const GRATICULE = geoGraticule10();
 const EARTH_RADIUS_KM = 6378.137;
 const LABEL_FONT = "600 11px Inter, system-ui, sans-serif";
 const STATION_LABEL_FONT = "600 10px Inter, system-ui, sans-serif";
+const COUNTRY_LABEL_FONT = "500 10px Inter, system-ui, sans-serif";
+// Room kept clear around a country name, so it doesn't touch a neighbour's.
+const COUNTRY_LABEL_PADDING = 2;
 // The mock hides a station just before the limb, and its name a little earlier.
 const STATION_MIN_FACING = 0.05;
 const STATION_NAME_MIN_FACING = 0.25;
+// Country names near the limb would crowd together as the land foreshortens.
+const COUNTRY_NAME_MIN_FACING = 0.25;
 
 /** The spacecraft as the globe draws it. */
 export type GlobeSpacecraft = {
@@ -137,6 +144,14 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
   context.lineWidth = 0.9;
   context.stroke();
 
+  if (layers.countryBorders) {
+    context.beginPath();
+    path(COUNTRY_BORDERS);
+    context.strokeStyle = "rgba(170, 220, 255, 0.22)";
+    context.lineWidth = 0.6;
+    context.stroke();
+  }
+
   if (layers.dayNight && sun) {
     // Night is the hemisphere centred on the point opposite the Sun.
     const night = geoCircle()
@@ -224,31 +239,14 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
   context.stroke();
 }
 
-function drawTag(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  text: string,
-  stale: boolean,
-) {
-  context.font = LABEL_FONT;
-  const width = context.measureText(text).width + 14;
-  context.fillStyle = "rgba(8, 30, 70, 0.8)";
-  context.strokeStyle = stale ? "rgba(255, 193, 85, 0.7)" : "rgba(160, 215, 255, 0.6)";
-  context.lineWidth = 1;
-  context.beginPath();
-  context.roundRect(x, y, width, 20, 5);
-  context.fill();
-  context.stroke();
-  context.fillStyle = stale ? "#ffc155" : "#eaf5ff";
-  context.fillText(text, x + 7, y + 14);
-}
+/** Where the spacecraft and its name tag land on the canvas, when the viewer can see it. */
+type SpacecraftPlacement = { x: number; y: number; label: string; tag: ScreenBox };
 
-function drawSpacecraft(
+function placeSpacecraft(
   context: CanvasRenderingContext2D,
   view: GlobeView,
   spacecraft: GlobeSpacecraft,
-) {
+): SpacecraftPlacement | null {
   const radiusRatio = (EARTH_RADIUS_KM + spacecraft.altitudeKm) / EARTH_RADIUS_KM;
   const point = projectAboveEarth(
     spacecraft.longitudeDeg,
@@ -256,7 +254,38 @@ function drawSpacecraft(
     radiusRatio,
     view,
   );
-  if (!point.visible) return;
+  if (!point.visible) return null;
+  const label = spacecraft.stale ? "BALKAN-2-SIM · stale" : "BALKAN-2-SIM";
+  context.font = LABEL_FONT;
+  const left = point.x + 14;
+  const top = point.y - 30;
+  const width = context.measureText(label).width + 14;
+  return {
+    x: point.x,
+    y: point.y,
+    label,
+    tag: { left, top, right: left + width, bottom: top + 20 },
+  };
+}
+
+function drawTag(context: CanvasRenderingContext2D, tag: ScreenBox, text: string, stale: boolean) {
+  context.font = LABEL_FONT;
+  context.fillStyle = "rgba(8, 30, 70, 0.8)";
+  context.strokeStyle = stale ? "rgba(255, 193, 85, 0.7)" : "rgba(160, 215, 255, 0.6)";
+  context.lineWidth = 1;
+  context.beginPath();
+  context.roundRect(tag.left, tag.top, tag.right - tag.left, tag.bottom - tag.top, 5);
+  context.fill();
+  context.stroke();
+  context.fillStyle = stale ? "#ffc155" : "#eaf5ff";
+  context.fillText(text, tag.left + 7, tag.top + 14);
+}
+
+function drawSpacecraft(
+  context: CanvasRenderingContext2D,
+  point: SpacecraftPlacement,
+  spacecraft: GlobeSpacecraft,
+) {
   // Stale data is amber in the design brief.
   const glowColour = spacecraft.stale ? "255, 193, 85" : "170, 225, 255";
   const glow = context.createRadialGradient(point.x, point.y, 0, point.x, point.y, 22);
@@ -271,8 +300,7 @@ function drawSpacecraft(
   context.beginPath();
   context.arc(point.x, point.y, 4, 0, 2 * Math.PI);
   context.fill();
-  const label = spacecraft.stale ? "BALKAN-2-SIM · stale" : "BALKAN-2-SIM";
-  drawTag(context, point.x + 14, point.y - 30, label, spacecraft.stale);
+  drawTag(context, point.tag, point.label, spacecraft.stale);
 }
 
 function drawRing(context: CanvasRenderingContext2D, view: GlobeView, ring: Ring, stale: boolean) {
@@ -319,20 +347,27 @@ export function stationIsShown(facing: number): boolean {
   return facing > STATION_MIN_FACING;
 }
 
-function drawStations(
+/** A station drawn on the globe: its dot's position, and its name's when the name fits. */
+type StationPlacement = {
+  station: GroundStation;
+  x: number;
+  y: number;
+  name: { text: string; x: number; y: number; box: ScreenBox } | null;
+};
+
+function placeStations(
   context: CanvasRenderingContext2D,
   view: GlobeView,
   stations: readonly GroundStation[],
-  statuses: ReadonlyMap<string, StationStatusKind>,
   showNames: boolean,
-  selectedStationId: string | null,
-) {
+): StationPlacement[] {
   context.font = STATION_LABEL_FONT;
   const labels: { x: number; y: number; width: number }[] = [];
   const overlaps = (x: number, y: number, width: number) =>
     labels.some(
       (label) => x < label.x + label.width && label.x < x + width && Math.abs(y - label.y) < 12,
     );
+  const placements: StationPlacement[] = [];
   for (const station of stations) {
     const point = projectAboveEarth(
       station.location.longitude_deg,
@@ -341,37 +376,98 @@ function drawStations(
       view,
     );
     if (!stationIsShown(point.facing)) continue;
+    const placement: StationPlacement = { station, x: point.x, y: point.y, name: null };
+    placements.push(placement);
+    if (!showNames || point.facing <= STATION_NAME_MIN_FACING) continue;
+    const text = station.name.toUpperCase();
+    const width = context.measureText(text).width;
+    // Stations a few km apart would print their names on top of each other; the later one
+    // moves down a line, as the mock does for Sofia and Plovdiv.
+    const x = point.x + 9;
+    const y = [point.y + 4, point.y + 17].find((candidate) => !overlaps(x, candidate, width));
+    if (y === undefined) continue;
+    labels.push({ x, y, width });
+    // The box runs from the 10 px name's cap height down to its descenders.
+    placement.name = { text, x, y, box: { left: x, top: y - 9, right: x + width, bottom: y + 3 } };
+  }
+  return placements;
+}
+
+function drawStations(
+  context: CanvasRenderingContext2D,
+  placements: readonly StationPlacement[],
+  statuses: ReadonlyMap<string, StationStatusKind>,
+  selectedStationId: string | null,
+) {
+  context.font = STATION_LABEL_FONT;
+  for (const { station, x, y, name } of placements) {
     const colours = STATION_MARKER_COLOURS[statuses.get(station.id) ?? "unknown"];
     context.strokeStyle = colours.ring;
     context.lineWidth = 1.2;
     context.beginPath();
-    context.arc(point.x, point.y, 7, 0, 2 * Math.PI);
+    context.arc(x, y, 7, 0, 2 * Math.PI);
     context.stroke();
     context.fillStyle = colours.dot;
     context.beginPath();
-    context.arc(point.x, point.y, 3.5, 0, 2 * Math.PI);
+    context.arc(x, y, 3.5, 0, 2 * Math.PI);
     context.fill();
     if (station.id === selectedStationId) {
       // The selected pass's station gets the Border strong ring.
       context.strokeStyle = "rgba(150, 200, 255, 0.42)";
       context.lineWidth = 2;
       context.beginPath();
-      context.arc(point.x, point.y, 11, 0, 2 * Math.PI);
+      context.arc(x, y, 11, 0, 2 * Math.PI);
       context.stroke();
     }
-    if (showNames && point.facing > STATION_NAME_MIN_FACING) {
-      const name = station.name.toUpperCase();
-      const width = context.measureText(name).width;
-      // Stations a few km apart would print their names on top of each other; the later one
-      // moves down a line, as the mock does for Sofia and Plovdiv.
-      const x = point.x + 9;
-      const y = [point.y + 4, point.y + 17].find((candidate) => !overlaps(x, candidate, width));
-      if (y === undefined) continue;
-      labels.push({ x, y, width });
+    if (name) {
       context.fillStyle = "rgba(225, 242, 255, 0.85)";
-      context.fillText(name, x, y);
+      context.fillText(name.text, name.x, name.y);
     }
   }
+}
+
+/** A square of half-width `half` around a point, for keeping country names off a marker. */
+function boxAround(x: number, y: number, half: number): ScreenBox {
+  return { left: x - half, top: y - half, right: x + half, bottom: y + half };
+}
+
+/**
+ * Draw the names of the countries on the side facing the viewer, leaving out a smaller country's
+ * where it would overlap a larger one's or one of the `blocked` boxes.
+ */
+function drawCountryNames(
+  context: CanvasRenderingContext2D,
+  view: GlobeView,
+  blocked: readonly ScreenBox[],
+) {
+  context.font = COUNTRY_LABEL_FONT;
+  const candidates: CountryLabelCandidate[] = [];
+  for (const country of COUNTRY_LABEL_POINTS) {
+    const point = projectAboveEarth(country.longitudeDeg, country.latitudeDeg, 1, view);
+    if (point.facing <= COUNTRY_NAME_MIN_FACING) continue;
+    const halfWidth = context.measureText(country.name).width / 2 + COUNTRY_LABEL_PADDING;
+    const halfHeight = 6 + COUNTRY_LABEL_PADDING;
+    candidates.push({
+      name: country.name,
+      x: point.x,
+      y: point.y,
+      box: {
+        left: point.x - halfWidth,
+        top: point.y - halfHeight,
+        right: point.x + halfWidth,
+        bottom: point.y + halfHeight,
+      },
+      areaSteradians: country.areaSteradians,
+    });
+  }
+  context.save();
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = "rgba(225, 242, 255, 0.55)";
+  for (const label of chooseCountryLabels(candidates, blocked)) {
+    context.fillText(label.name, label.x, label.y);
+  }
+  context.restore();
 }
 
 /** A solid green line from each station in contact to the spacecraft, when both are in view. */
@@ -415,17 +511,22 @@ export function drawGlobe(
   context.clearRect(0, 0, size.width, size.height);
   drawSphere(context, view);
   drawSurface(context, view, scene);
+  const stations = layers.groundStations
+    ? placeStations(context, view, scene.stations, layers.stationNames)
+    : [];
+  const spacecraft = scene.spacecraft && placeSpacecraft(context, view, scene.spacecraft);
+  if (layers.countryNames) {
+    const blocked: ScreenBox[] = stations.flatMap((station) => [
+      boxAround(station.x, station.y, 8),
+      ...(station.name ? [station.name.box] : []),
+    ]);
+    if (spacecraft) blocked.push(boxAround(spacecraft.x, spacecraft.y, 8), spacecraft.tag);
+    drawCountryNames(context, view, blocked);
+  }
   if (layers.groundStations) {
-    drawStations(
-      context,
-      view,
-      scene.stations,
-      scene.stationStatuses,
-      layers.stationNames,
-      scene.selectedPass?.stationId ?? null,
-    );
+    drawStations(context, stations, scene.stationStatuses, scene.selectedPass?.stationId ?? null);
     drawContactLines(context, view, scene);
   }
   if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);
-  if (scene.spacecraft) drawSpacecraft(context, view, scene.spacecraft);
+  if (scene.spacecraft && spacecraft) drawSpacecraft(context, spacecraft, scene.spacecraft);
 }
