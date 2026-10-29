@@ -1,0 +1,87 @@
+"""The downlink link budget: how strong the signal is at a station, and how many Frames it loses."""
+
+import math
+from dataclasses import dataclass
+
+BOLTZMANN_J_PER_K = 1.380649e-23
+FRAME_BITS = 256 * 8
+"""A Frame is 256 octets; one wrong bit loses the whole Frame."""
+
+
+@dataclass(frozen=True)
+class Transmitter:
+    """The spacecraft's downlink radio."""
+
+    frequency_mhz: float
+    power_dbm: float
+    antenna_gain_dbi: float
+    data_rate_bps: float
+
+
+@dataclass(frozen=True)
+class Receiver:
+    """A ground station's receiving system.
+
+    `losses_db` is every loss along the path other than free space: polarisation, atmosphere and
+    ionosphere, pointing and cable, added together.
+    """
+
+    antenna_gain_dbic: float
+    system_noise_temperature_k: float
+    losses_db: float
+    required_eb_n0_db: float
+    implementation_loss_db: float
+
+
+@dataclass(frozen=True)
+class LinkBudget:
+    """Each step of the budget at one range, in dBW, dB and dB-Hz.
+
+    `eb_n0_db` is the signal-to-noise ratio the screens show. `frame_loss_probability` runs
+    from 0 (every Frame decoded) to 1 (none).
+    """
+
+    eirp_dbw: float
+    path_loss_db: float
+    received_power_dbw: float
+    carrier_to_noise_density_db_hz: float
+    eb_n0_db: float
+    link_margin_db: float
+    frame_loss_probability: float
+
+
+def free_space_path_loss_db(range_km: float, frequency_mhz: float) -> float:
+    """Return the free-space path loss in dB; 32.45 dB folds 4π/c into km and MHz."""
+    return 20 * math.log10(range_km) + 20 * math.log10(frequency_mhz) + 32.45
+
+
+def frame_loss_probability(eb_n0_db: float, implementation_loss_db: float) -> float:
+    """Return the probability that at least one bit of a Frame is wrong.
+
+    The bit error rate is a non-coherent discriminator receiver's, ½ e^(-x/2), with x the
+    Eb/N0 less the implementation loss, as a ratio.
+    """
+    x = 10 ** ((eb_n0_db - implementation_loss_db) / 10)
+    bit_error_rate = 0.5 * math.exp(-x / 2)
+    return -math.expm1(FRAME_BITS * math.log1p(-bit_error_rate))
+
+
+def link_budget(range_km: float, transmitter: Transmitter, receiver: Receiver) -> LinkBudget:
+    """Return the link budget from the spacecraft to a station `range_km` away."""
+    eirp_dbw = transmitter.power_dbm - 30 + transmitter.antenna_gain_dbi
+    path_loss_db = free_space_path_loss_db(range_km, transmitter.frequency_mhz)
+    received_power_dbw = eirp_dbw - path_loss_db - receiver.losses_db + receiver.antenna_gain_dbic
+    noise_density_dbw_per_hz = 10 * math.log10(
+        BOLTZMANN_J_PER_K * receiver.system_noise_temperature_k
+    )
+    carrier_to_noise_density_db_hz = received_power_dbw - noise_density_dbw_per_hz
+    eb_n0_db = carrier_to_noise_density_db_hz - 10 * math.log10(transmitter.data_rate_bps)
+    return LinkBudget(
+        eirp_dbw=eirp_dbw,
+        path_loss_db=path_loss_db,
+        received_power_dbw=received_power_dbw,
+        carrier_to_noise_density_db_hz=carrier_to_noise_density_db_hz,
+        eb_n0_db=eb_n0_db,
+        link_margin_db=eb_n0_db - (receiver.required_eb_n0_db + receiver.implementation_loss_db),
+        frame_loss_probability=frame_loss_probability(eb_n0_db, receiver.implementation_loss_db),
+    )
