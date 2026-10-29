@@ -27,7 +27,13 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
-import { parseScheduleReport, SCHEDULE_LIST, SCHEDULE_REPORT_URL } from "./scheduleApi";
+import {
+  deleteValues,
+  parseScheduleReport,
+  SCHEDULE_DELETE,
+  SCHEDULE_LIST,
+  SCHEDULE_REPORT_URL,
+} from "./scheduleApi";
 import {
   parseRunTime,
   reportLine,
@@ -261,9 +267,10 @@ type EntriesProps = {
   rows: readonly ScheduleRow[] | null;
   notice: string | null;
   greyed: boolean;
+  onDelete: (row: ScheduleRow) => void;
 };
 
-function Entries({ rows, notice, greyed }: EntriesProps) {
+function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
   return (
     <section className="glass card schedule-entries" aria-labelledby="schedule-entries-title">
       <div className="card-head">
@@ -301,6 +308,15 @@ function Entries({ rows, notice, greyed }: EntriesProps) {
                     {row.unconfirmed && (
                       <span className="chip neutral">SENT, NOT CONFIRMED YET</span>
                     )}
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={greyed}
+                      aria-label={`Delete ${row.command} at ${row.runAt}`}
+                      onClick={() => onDelete(row)}
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -342,10 +358,14 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
     latestReport &&
     stationAt(latestReport.generationMs, passes, contact.latest?.last_passes ?? [], stations);
 
-  const requestList = async () => {
+  // The Onboard Schedule's own Commands go up at once in contact, or wait in the next-pass queue.
+  const sendScheduleCommand = async (
+    command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
+    values: FormValues,
+  ) => {
     setError(null);
     try {
-      setLastSent(await sendOrQueue(SCHEDULE_LIST, {}, view.sendBlocked === null));
+      setLastSent(await sendOrQueue(command, values, view.sendBlocked === null));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Yamcs refused the Command.");
     }
@@ -365,7 +385,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
             type="button"
             className="button"
             disabled={yamcsLost}
-            onClick={() => void requestList()}
+            onClick={() => void sendScheduleCommand(SCHEDULE_LIST, {})}
           >
             Request list
           </button>
@@ -401,7 +421,14 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
             onClose={() => setAdding(false)}
           />
         )}
-        <Entries rows={rows} notice={notice} greyed={yamcsLost} />
+        <Entries
+          rows={rows}
+          notice={notice}
+          greyed={yamcsLost}
+          onDelete={(row) =>
+            void sendScheduleCommand(SCHEDULE_DELETE, deleteValues(row.apid, row.sequenceCount))
+          }
+        />
       </div>
     </section>
   );

@@ -18,6 +18,7 @@ from thrax.sim.housekeeping import (
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
+    DELETE_BY_REQUEST_ID,
     INSERT,
     SCHEDULING_SERVICE,
     SUMMARY_REPORT,
@@ -417,6 +418,8 @@ class OnboardSoftware:
         kind = (command.service, command.subtype)
         if kind == (SCHEDULING_SERVICE, INSERT):
             return self._accept_insert(command.application_data, utc)
+        if kind == (SCHEDULING_SERVICE, DELETE_BY_REQUEST_ID):
+            return self._accept_delete(command.application_data)
         if kind == (SCHEDULING_SERVICE, SUMMARY_REPORT_ALL):
             return lambda at: self._send(
                 Report(SCHEDULING_SERVICE, SUMMARY_REPORT, summary_report(self._state.schedule), at)
@@ -455,6 +458,26 @@ class OnboardSoftware:
             self._state = replace(self._state, schedule=schedule)
 
         return store
+
+    def _accept_delete(self, data: bytes) -> Callable[[datetime], None]:
+        """Check a delete by request ID: N = 1, then the source ID, APID and sequence count."""
+        if len(data) != 7 or data[0] != 1:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        apid, sequence_count = int.from_bytes(data[3:5]), int.from_bytes(data[5:7])
+        kept = tuple(
+            entry
+            for entry in self._state.schedule
+            if (entry.apid, entry.sequence_count) != (apid, sequence_count)
+        )
+        if len(kept) == len(self._state.schedule):
+            raise CommandRefused(FailureReason.NO_SUCH_ENTRY)
+        return self._set_schedule(kept)
+
+    def _set_schedule(self, schedule: tuple[ScheduleEntry, ...]) -> Callable[[datetime], None]:
+        def run(_: datetime) -> None:
+            self._state = replace(self._state, schedule=schedule)
+
+        return run
 
     def _refuse_in_safe_mode(self) -> None:
         if self._state.mode is OnboardMode.SAFE:

@@ -295,3 +295,24 @@ def test_an_insert_refused_onboard_fails_with_its_reason(uplink):
     attributes = history_once(command_id, "Verifier_Acceptance_Status")
     assert attributes["Verifier_Acceptance_Status"] == "NOK"
     assert attributes["Verifier_Acceptance_Message"] == "its time has passed"
+
+
+def test_an_entry_deleted_through_yamcs_leaves_the_onboard_schedule(uplink):
+    insert_id = queue_command("PING", run_at=datetime.now(UTC) + timedelta(hours=1))
+    release(insert_id)
+    insert, _ = uplink.recvfrom(2048)
+    software = onboard_software()
+    software.receive(insert, datetime.now(UTC))
+    software.take_reports(10_000)
+    sequence_count = history(insert_id)["ccsds-seqcount"]
+
+    delete_id = send_command(
+        "SCHEDULE_DELETE", {"entry_apid": 100, "entry_sequence_count": sequence_count}
+    )
+    delete, _ = uplink.recvfrom(2048)
+    software.receive(delete, datetime.now(UTC))
+    downlink(software)
+
+    attributes = history_once(delete_id, "Verifier_Completion_Status")
+    assert attributes["Verifier_Completion_Status"] == "OK"
+    assert software.state.schedule == ()

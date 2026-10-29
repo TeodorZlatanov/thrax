@@ -116,9 +116,23 @@ export function scheduleRows(
       apid: COMMAND_APID,
       sequenceCount: candidate.sequenceCount,
     }));
+  const deleted = deletedEntries(history);
   return [...reported, ...sentSince]
-    .filter((row) => row.runAtMs > nowMs)
+    .filter((row) => row.runAtMs > nowMs && !deleted.has(`${row.apid}/${row.sequenceCount}`))
     .toSorted((first, second) => first.runAtMs - second.runAtMs);
+}
+
+// The entries a completed SCHEDULE_DELETE took out, as "APID/sequence count": BALKAN-2-SIM has
+// confirmed them gone, so they leave the table before the next list report.
+function deletedEntries(history: readonly HistoryEntry[]): Set<string> {
+  return new Set(
+    history.flatMap((entry) => {
+      if (entry.name !== "SCHEDULE_DELETE" || historyRow(entry).stage !== "COMPLETED") return [];
+      const value = (name: string) =>
+        entry.arguments.find((argument) => argument.name === name)?.value;
+      return [`${value("entry_apid")}/${value("entry_sequence_count")}`];
+    }),
+  );
 }
 
 /** The station whose Pass held `ms`, from the passes predicted and each station's last Pass. */

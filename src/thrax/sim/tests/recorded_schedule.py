@@ -31,3 +31,6 @@ INNER_START = WRAPPER_START + 6 + 5 + 1 + 6
 
 SCHEDULE_LIST = bytes.fromhex("20b20013001864c00000062f0b110000af15c618")
 """SCHEDULE_LIST (TC[11,17]), sequence count 0."""
+
+SCHEDULE_DELETE_PING = bytes.fromhex("20b2001a001864c000000d2f0b0500000100000064000cd579f38d")
+"""SCHEDULE_DELETE (TC[11,5]) of APID 100, sequence count 12: the time-tagged PING's entry."""

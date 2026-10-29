@@ -427,6 +427,19 @@
           <ValidRange minInclusive="1" maxInclusive="60" />
         </ValidRangeSet>
       </IntegerArgumentType>
+      <!-- An Onboard Schedule entry's request ID: the APID and sequence count of its Command. -->
+      <IntegerArgumentType name="request_apid" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="0" maxInclusive="2047" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
+      <IntegerArgumentType name="request_sequence_count" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="0" maxInclusive="16383" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
       <EnumeratedArgumentType name="mode">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -727,6 +740,31 @@
         </BaseMetaCommand>
         <CommandContainer name="SCHEDULE_LIST">
           <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[11,5]: delete by request ID, one at a time; mission control's source ID is 0. -->
+      <MetaCommand name="SCHEDULE_DELETE" shortDescription="Take one entry out of the Onboard Schedule.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="5" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="entry_apid" argumentTypeRef="request_apid" />
+          <Argument name="entry_sequence_count" argumentTypeRef="request_sequence_count" />
+        </ArgumentList>
+        <CommandContainer name="SCHEDULE_DELETE">
+          <EntryList>
+            <FixedValueEntry name="instructions" binaryValue="01" sizeInBits="8" />
+            <FixedValueEntry name="request_source_id" binaryValue="0000" sizeInBits="16" />
+            <ArgumentRefEntry argumentRef="entry_apid" />
+            <ArgumentRefEntry argumentRef="entry_sequence_count" />
+          </EntryList>
           <BaseContainer containerRef="schedule" />
         </CommandContainer>
       </MetaCommand>

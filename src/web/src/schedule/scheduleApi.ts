@@ -1,4 +1,10 @@
-import { decodeBase64, fail, YAMCS_API, YAMCS_INSTANCE } from "../commanding/commandingApi";
+import {
+  type CommandArgument,
+  decodeBase64,
+  fail,
+  YAMCS_API,
+  YAMCS_INSTANCE,
+} from "../commanding/commandingApi";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** One entry of a list report: when it runs, and the Command it names by APID and sequence count. */
@@ -17,6 +23,18 @@ export const SCHEDULE_REPORT_URL = `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packe
 
 /** The Onboard Schedule's own Commands, which the add entry form doesn't offer. */
 export const SCHEDULE_LIST = { qualifiedName: "/BALKAN2/SCHEDULE_LIST", arguments: [] };
+export const SCHEDULE_DELETE = {
+  qualifiedName: "/BALKAN2/SCHEDULE_DELETE",
+  arguments: [
+    { name: "entry_apid", kind: "integer", min: 0, max: 2047, unit: "" },
+    { name: "entry_sequence_count", kind: "integer", min: 0, max: 16383, unit: "" },
+  ] satisfies CommandArgument[],
+};
+
+/** The values SCHEDULE_DELETE takes to delete the entry with this request ID. */
+export function deleteValues(apid: number, sequenceCount: number): Record<string, string> {
+  return { entry_apid: String(apid), entry_sequence_count: String(sequenceCount) };
+}
 
 // After the primary header (6) and the PUS-C TM secondary header (13): N, then 12 octets an entry,
 // the release time (4 octets of Unix seconds, 2 of 1/65536 s), source ID, APID and sequence count.

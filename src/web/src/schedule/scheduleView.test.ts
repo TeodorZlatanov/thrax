@@ -116,6 +116,28 @@ describe("the Onboard Schedule's entries", () => {
     expect(scheduleRows(null, [queued, refused], NOW_MS)).toEqual([]);
   });
 
+  it("drops an entry once its delete Command has completed", () => {
+    const deleting = {
+      id: "delete",
+      name: "SCHEDULE_DELETE",
+      generationMs: NOW_MS - 1000,
+      arguments: [
+        { name: "entry_apid", value: "100" },
+        { name: "entry_sequence_count", value: "12" },
+      ],
+      attributes: {
+        Acknowledge_Sent_Status: "OK",
+        Verifier_Acceptance_Status: "OK",
+      } as Record<string, string | number>,
+    };
+
+    expect(scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS)).toHaveLength(2);
+    deleting.attributes.Verifier_Completion_Status = "OK";
+    expect(
+      scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS).map((row) => row.command),
+    ).toEqual(["TX_OFF"]);
+  });
+
   it("drops entries whose time has passed: they have run or been skipped", () => {
     expect(scheduleRows(REPORT, [PING, TX_OFF], PING_AT).map((row) => row.command)).toEqual([
       "TX_OFF",

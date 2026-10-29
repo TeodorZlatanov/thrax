@@ -11,6 +11,7 @@ from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
     INNER_START,
+    SCHEDULE_DELETE_PING,
     SCHEDULE_LIST,
     TIME_TAGGED_HK_INTERVAL_10_S,
     TIME_TAGGED_PING,
@@ -303,3 +304,22 @@ def test_an_empty_schedule_lists_no_entries():
     software.receive(SCHEDULE_LIST, AT)
 
     assert [r.source_data for r in software.take_reports(10_000) if r.service == 11] == [b"\0"]
+
+
+def test_delete_takes_out_the_entry_its_request_id_names():
+    software = stored(TIME_TAGGED_PING, TIME_TAGGED_TX_OFF)
+
+    software.receive(SCHEDULE_DELETE_PING, AT)
+
+    assert [subtype for _, subtype, _ in reports(software)] == [1, 7]
+    assert [entry.sequence_count for entry in software.state.schedule] == [14]
+
+
+def test_deleting_an_entry_that_isnt_there_fails():
+    software = stored(TIME_TAGGED_TX_OFF)
+
+    software.receive(SCHEDULE_DELETE_PING, AT)
+
+    [(_, subtype, data)] = reports(software)
+    assert (subtype, data[4]) == (2, FailureReason.NO_SUCH_ENTRY)
+    assert len(software.state.schedule) == 1
