@@ -1,0 +1,127 @@
+/* The design brief's dropdown: a field-well trigger and a floating list. */
+.select-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.select-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 100px;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--field-well);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-color) ease;
+}
+
+.select-trigger:hover,
+.select-trigger[aria-expanded="true"] {
+  border-color: var(--border-strong);
+}
+
+.select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-caret,
+.select-check {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+}
+
+.select-caret {
+  color: var(--muted);
+  transition: transform var(--duration-color) ease;
+}
+
+.select-trigger[aria-expanded="true"] .select-caret {
+  transform: rotate(180deg);
+}
+
+.select-list {
+  position: fixed;
+  z-index: 200;
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-1) 0;
+  overflow-y: auto;
+  border-radius: var(--radius-input);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  list-style: none;
+  transition:
+    opacity 100ms ease-out,
+    translate 100ms ease-out;
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+
+.select-list.above {
+  @starting-style {
+    translate: 0 8px;
+  }
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--duration-hover) ease;
+}
+
+.select-option.active {
+  background: rgba(150, 200, 255, 0.1);
+}
+
+.select-option[aria-selected="true"] {
+  background: rgba(108, 196, 255, 0.1);
+  color: var(--accent);
+}
+
+.select-option[aria-selected="true"].active {
+  background: rgba(108, 196, 255, 0.16);
+}
+
+.select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .select-list,
+  .select-caret {
+    transition: none;
+  }
+}

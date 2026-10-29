@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { LookAnglesNow, PassesAnswer, PassList, PassSummary } from "./passesApi";
@@ -9,6 +9,7 @@ import {
   readPassFilter,
   savePassFilter,
 } from "./passFilter";
+import { Select } from "../controls/Select";
 import { LightIcon } from "../eclipses/LightIcon";
 import "./PassPanel.css";
 import { passIllumination, passIlluminationChanges } from "./passIllumination";
@@ -346,29 +347,20 @@ function StationFilter({
   stations: readonly GroundStation[];
   onChange: (filter: PassFilter) => void;
 }) {
-  const id = useId();
+  const options = [
+    { value: "", label: "All stations" },
+    ...stations.map((station) => ({ value: station.id, label: station.name })),
+  ];
   return (
     <div className="pass-filter">
-      <label htmlFor={id}>Station</label>
-      <select
-        id={id}
-        className="select"
+      <Select
+        label="Station"
         value={filter.kind === "all" ? "" : filter.stationId}
-        onChange={(event) =>
-          onChange(
-            event.target.value === ""
-              ? ALL_STATIONS
-              : { kind: "station", stationId: event.target.value },
-          )
+        options={options}
+        onChange={(stationId) =>
+          onChange(stationId === "" ? ALL_STATIONS : { kind: "station", stationId })
         }
-      >
-        <option value="">All stations</option>
-        {stations.map((station) => (
-          <option key={station.id} value={station.id}>
-            {station.name}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   );
 }

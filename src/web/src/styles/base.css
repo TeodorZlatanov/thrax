@@ -103,22 +103,6 @@ button {
   color: var(--warning);
 }
 
-/* The design brief's field style, for selects from milestone 1 and every form field later. */
-.select {
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-input);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.select option {
-  background: var(--background);
-}
-
 /* The design brief's status dot: always next to a text label, never alone. */
 .status-dot {
   display: inline-block;

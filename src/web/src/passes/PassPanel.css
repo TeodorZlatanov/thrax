@@ -64,15 +64,7 @@
 }
 
 .pass-filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
   margin-bottom: var(--space-3);
-}
-
-.pass-filter label {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 /* The pass cards: the current pass in the mock's green, the next AOS in its idle style. */
