@@ -170,3 +170,13 @@ button {
   background: var(--accent);
   box-shadow: 0 0 10px var(--accent);
 }
+
+/* A link inside a line of text, in the accent colour. */
+.text-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.text-link:hover {
+  text-decoration: underline;
+}

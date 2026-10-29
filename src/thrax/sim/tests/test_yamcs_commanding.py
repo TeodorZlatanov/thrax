@@ -158,3 +158,40 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
     ) if mode == "NOMINAL" else None
     software.receive(frame, datetime.now(UTC))
     assert software.state.mode is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "service", "subtype", "application_data"),
+    [
+        ("TX_ON", {}, 8, 1, bytes([0, 2])),
+        ("TX_OFF", {}, 8, 1, bytes([0, 3])),
+        ("HK_ON", {}, 3, 5, bytes([1])),
+        ("HK_OFF", {}, 3, 6, bytes([1])),
+        ("HK_INTERVAL", {"interval": 60}, 3, 31, bytes([1, 0, 60])),
+    ],
+)
+def test_each_command_decodes_onboard_to_what_was_sent(
+    uplink, name, arguments, service, subtype, application_data
+):
+    send_command(name, arguments)
+    frame, _ = uplink.recvfrom(2048)
+
+    command = decode_tc_frame(frame)
+
+    assert (command.service, command.subtype) == (service, subtype)
+    assert command.application_data == application_data
+    software = onboard_software()
+    software.receive(frame, datetime.now(UTC))
+    assert [(r.service, r.subtype) for r in software.take_reports(10_000)] == [(1, 1), (1, 7)]
+
+
+@pytest.mark.parametrize("interval", [0, 61])
+def test_yamcs_refuses_an_interval_out_of_range(interval):
+    response = httpx2.post(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/HK_INTERVAL",
+        json={"args": {"interval": interval}},
+        timeout=10,
+    )
+
+    assert response.status_code == 400
+    assert "not in the range [1,60]" in response.json()["msg"]

@@ -23,8 +23,8 @@ from thrax.sim.onboard.telecommand import (
     decode_tc_frame,
 )
 
-OUTBOX_SIZE = 64
-"""Reports waiting to go down: far more than one Pass's Commands make."""
+OUTBOX_SIZE = 256
+"""Reports waiting to go down, while the transmitter is off as well as between Frames."""
 
 VERIFICATION_SERVICE = 1
 ACCEPTANCE_SUCCESS = 1
@@ -36,6 +36,14 @@ PING_REPLY = 2
 FUNCTION_MANAGEMENT_SERVICE = 8
 PERFORM_FUNCTION = 1
 SET_MODE_FUNCTION = 1
+TX_ON_FUNCTION = 2
+TX_OFF_FUNCTION = 3
+HOUSEKEEPING_SERVICE = 3
+HOUSEKEEPING_ON = 5
+HOUSEKEEPING_OFF = 6
+HOUSEKEEPING_INTERVAL = 31
+HOUSEKEEPING_STRUCTURE = 1
+INTERVAL_RANGE_S = range(1, 61)
 
 SAFE_MODE_INTERVAL_S = 10
 """Housekeeping's interval in safe mode, to save power and downlink."""
@@ -210,6 +218,8 @@ class OnboardSoftware:
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
         self._housekeeping: HousekeepingDue | None = None
+        # TX OFF's completion report: the transmitter stays on until it has gone down.
+        self._last_before_off: Report | None = None
 
     @property
     def state(self) -> SoftwareState:
@@ -223,8 +233,11 @@ class OnboardSoftware:
 
     @property
     def transmitter_on(self) -> bool:
-        """Whether the transmitter is on; with it off, nothing goes down."""
-        return self._state.transmitter_on
+        """Whether the transmitter is on; with it off, nothing goes down.
+
+        After TX OFF it stays on until the Frame carrying TX OFF's completion report has gone.
+        """
+        return self._state.transmitter_on or self._last_before_off is not None
 
     def tick(self, utc: datetime, readings: Readings) -> None:
         """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
@@ -262,7 +275,10 @@ class OnboardSoftware:
             taken.append(self._housekeeping)
             room -= self._housekeeping.length
             self._housekeeping = None
-        return taken + self.take_reports(room)
+        reports = self.take_reports(room)
+        if any(report is self._last_before_off for report in reports):
+            self._last_before_off = None
+        return taken + reports
 
     def receive(self, frame: bytes, utc: datetime) -> None:
         """Take one TC Frame that reached the spacecraft at `utc`, and run its Command."""
@@ -278,8 +294,11 @@ class OnboardSoftware:
             return
         self._report(ACCEPTANCE_SUCCESS, command.request_id, utc)
         self._state = replace(self._state, last_valid_command=utc)
+        was_on = self._state.transmitter_on
         run(utc)
-        self._report(COMPLETION_SUCCESS, command.request_id, utc)
+        completion = self._report(COMPLETION_SUCCESS, command.request_id, utc)
+        if was_on and not self._state.transmitter_on:
+            self._last_before_off = completion
 
     def check_safe_mode(self, utc: datetime, state_of_charge_pct: float) -> None:
         """Enter safe mode if the watchdog has run out or the State of charge is too low.
@@ -333,7 +352,37 @@ class OnboardSoftware:
             return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
             return self._accept_function(command.application_data)
+        if command.service == HOUSEKEEPING_SERVICE:
+            return self._accept_housekeeping(command.subtype, command.application_data)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _refuse_in_safe_mode(self) -> None:
+        if self._state.mode is OnboardMode.SAFE:
+            raise CommandRefused(FailureReason.NOT_ALLOWED_IN_SAFE_MODE)
+
+    def _set(self, **changes: bool | int) -> Callable[[datetime], None]:
+        def run(_: datetime) -> None:
+            self._state = replace(self._state, **changes)
+
+        return run
+
+    def _accept_housekeeping(self, subtype: int, data: bytes) -> Callable[[datetime], None]:
+        if subtype not in (HOUSEKEEPING_ON, HOUSEKEEPING_OFF, HOUSEKEEPING_INTERVAL):
+            raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+        if not data or data[0] != HOUSEKEEPING_STRUCTURE:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        if subtype == HOUSEKEEPING_ON:
+            if len(data) != 1:
+                raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+            return self._set(housekeeping_on=True)
+        self._refuse_in_safe_mode()
+        if subtype == HOUSEKEEPING_OFF:
+            if len(data) != 1:
+                raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+            return self._set(housekeeping_on=False)
+        if len(data) != 3 or int.from_bytes(data[1:]) not in INTERVAL_RANGE_S:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        return self._set(interval_s=int.from_bytes(data[1:]))
 
     def _accept_function(self, data: bytes) -> Callable[[datetime], None]:
         if len(data) < 2:
@@ -345,6 +394,13 @@ class OnboardSoftware:
             if arguments[0] == OnboardMode.SAFE:
                 return lambda utc: self.enter_safe_mode(SafeReason.COMMANDED, utc)
             return lambda _: self._return_to_nominal()
+        if function in (TX_ON_FUNCTION, TX_OFF_FUNCTION) and arguments:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        if function == TX_ON_FUNCTION:
+            return self._set(transmitter_on=True)
+        if function == TX_OFF_FUNCTION:
+            self._refuse_in_safe_mode()
+            return self._set(transmitter_on=False)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
 
     def take_reports(self, room: int) -> list[Report]:
@@ -356,8 +412,10 @@ class OnboardSoftware:
             taken.append(report)
         return taken
 
-    def _report(self, subtype: int, source_data: bytes, utc: datetime) -> None:
-        self._send(Report(VERIFICATION_SERVICE, subtype, source_data, utc))
+    def _report(self, subtype: int, source_data: bytes, utc: datetime) -> Report:
+        report = Report(VERIFICATION_SERVICE, subtype, source_data, utc)
+        self._send(report)
+        return report
 
     def _send(self, report: Report) -> None:
         if len(self._outbox) == OUTBOX_SIZE:

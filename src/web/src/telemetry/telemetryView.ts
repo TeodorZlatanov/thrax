@@ -20,6 +20,8 @@ export type TelemetryView =
       late: boolean;
       paused: boolean;
       headline: string;
+      /** In contact, but the newest packet says the transmitter is off: nothing comes down. */
+      transmitterOff: boolean;
     };
 
 /** The inputs to `telemetryView`, as the screen's polls hold them. */
@@ -55,13 +57,16 @@ export function telemetryView(inputs: TelemetryInputs): TelemetryView {
   const packetMs = Math.max(...values.map((value) => value.generationMs));
   const knownContact = contactLost ? null : contact;
   const via = knownContact ? primeStationName(knownContact) : null;
-  const receiving = via !== null && !yamcsLost;
+  const transmitterOff = via !== null && snapshot.TX_STATE?.value === "OFF";
+  const receiving = via !== null && !yamcsLost && !transmitterOff;
   const interval = housekeepingInterval(snapshot);
   // A packet is late once its next one is LATE_AFTER_MS overdue, whatever the interval.
   const late = receiving && nowMs - packetMs >= LATE_AFTER_MS + (interval - 1) * 1000;
 
   let headline: string;
-  if (receiving) {
+  if (transmitterOff) {
+    headline = `In contact with ${via.toUpperCase()} · transmitter off, no telemetry.`;
+  } else if (receiving) {
     const rate = interval === 1 ? "1 packet/s" : `1 packet/${interval} s`;
     headline = `Real-time · ${rate} · receiving via ${via.toUpperCase()}`;
   } else {
@@ -70,7 +75,16 @@ export function telemetryView(inputs: TelemetryInputs): TelemetryView {
     const nextAos = nextAosText(inputs);
     headline = nextAos ? `${lastFrame} · next AOS ${nextAos}` : lastFrame;
   }
-  return { kind: "values", snapshot, packetMs, receiving, late, paused: yamcsLost, headline };
+  return {
+    kind: "values",
+    snapshot,
+    packetMs,
+    receiving,
+    late,
+    paused: yamcsLost,
+    headline,
+    transmitterOff,
+  };
 }
 
 /** Uptime as days, hours and minutes: "179 d 05 h 12 min". */

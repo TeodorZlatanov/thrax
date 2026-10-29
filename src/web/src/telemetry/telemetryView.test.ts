@@ -278,3 +278,24 @@ describe("safe mode on the Telemetry screen", () => {
     expect(overdue).toMatchObject({ late: true });
   });
 });
+
+describe("a pass with the transmitter off", () => {
+  it("says so instead of receiving, and greys the values", () => {
+    const snapshot = { ...SNAPSHOT, TX_STATE: value("OFF") };
+
+    const view = telemetryView(inputs({ snapshot }));
+
+    expect(view).toMatchObject({ kind: "values", receiving: false, transmitterOff: true });
+    expect(view.kind === "values" && view.headline).toBe(
+      "In contact with PLANA · transmitter off, no telemetry.",
+    );
+  });
+
+  it("isn't claimed between passes", () => {
+    const snapshot = { ...SNAPSHOT, TX_STATE: value("OFF") };
+
+    expect(telemetryView(inputs({ snapshot, contact: OUT_OF_CONTACT }))).toMatchObject({
+      transmitterOff: false,
+    });
+  });
+});

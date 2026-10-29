@@ -213,6 +213,7 @@ export function AppShell() {
               stations={stationsLoad.stations}
               contact={contact}
               nowMs={nowMs}
+              onOpenCommanding={() => openScreen("commanding")}
             />
           )}
           {screen === "ground-stations" && (

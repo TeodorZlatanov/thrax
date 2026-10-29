@@ -35,6 +35,7 @@ type TelemetryProps = {
   /** The Ground Station Emulator's `/contact` poll. */
   contact: Poll<Contact>;
   nowMs: number;
+  onOpenCommanding: () => void;
 };
 
 function headlineFor(view: TelemetryView): string {
@@ -124,7 +125,14 @@ function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
  * The Telemetry screen (S3): BALKAN-2-SIM's latest Housekeeping from Yamcs, and whether it is
  * arriving now. Values grey between passes, when no station can hear the spacecraft.
  */
-export function Telemetry({ passes, pastEclipses, stations, contact, nowMs }: TelemetryProps) {
+export function Telemetry({
+  passes,
+  pastEclipses,
+  stations,
+  contact,
+  nowMs,
+  onOpenCommanding,
+}: TelemetryProps) {
   const yamcs = usePoll(
     "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
     VALUES_POLL_MS,
@@ -187,7 +195,28 @@ export function Telemetry({ passes, pastEclipses, stations, contact, nowMs }: Te
           </div>
           <p className={values?.receiving ? "screen-line receiving" : "screen-line"}>
             {values?.receiving && <span className="status-dot nominal" aria-hidden="true" />}
-            {headlineFor(view)}
+            <span>
+              {headlineFor(view)}
+              {values?.transmitterOff && (
+                <>
+                  {" Send TX ON from "}
+                  <a
+                    className="text-link"
+                    href="/commanding"
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
+                        return;
+                      }
+                      event.preventDefault();
+                      onOpenCommanding();
+                    }}
+                  >
+                    Commanding
+                  </a>
+                  .
+                </>
+              )}
+            </span>
           </p>
         </div>
         <div className="actions">
