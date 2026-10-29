@@ -17,9 +17,43 @@ export function boxesOverlap(a: ScreenBox, b: ScreenBox): boolean {
 }
 
 /**
- * The country names to draw: largest country first, each kept unless it overlaps a name already
- * kept or a blocked box (a station's marker or name, the spacecraft and its tag). The same
- * candidates always give the same names, so the labels hold still across redraws.
+ * Where a name is tried, in its own line heights from its label point and in this order: on it, a
+ * line below, a line above, a line and a half right and left, then the four corners between those.
+ * The shifts stay small: a name moved further lands on a neighbour and names the wrong country.
+ */
+const NAME_SHIFTS_IN_LINES: readonly { right: number; down: number }[] = [
+  { right: 0, down: 0 },
+  { right: 0, down: 1 },
+  { right: 0, down: -1 },
+  { right: 1.5, down: 0 },
+  { right: -1.5, down: 0 },
+  { right: 1.5, down: 1 },
+  { right: -1.5, down: 1 },
+  { right: 1.5, down: -1 },
+  { right: -1.5, down: -1 },
+];
+
+function shifted(candidate: CountryLabelCandidate, right: number, down: number) {
+  const { box } = candidate;
+  return {
+    ...candidate,
+    x: candidate.x + right,
+    y: candidate.y + down,
+    box: {
+      left: box.left + right,
+      top: box.top + down,
+      right: box.right + right,
+      bottom: box.bottom + down,
+    },
+  };
+}
+
+/**
+ * The country names to draw: largest country first, each at the first place near its label point
+ * (`NAME_SHIFTS_IN_LINES`) where it overlaps neither a name already kept nor a blocked box (a
+ * station's marker or name, the spacecraft and its tag), and left out when every place does. The
+ * same candidates always give the same names in the same places, so the labels hold still across
+ * redraws.
  */
 export function chooseCountryLabels(
   candidates: readonly CountryLabelCandidate[],
@@ -27,10 +61,18 @@ export function chooseCountryLabels(
 ): CountryLabelCandidate[] {
   const byArea = [...candidates].sort((a, b) => b.areaSteradians - a.areaSteradians);
   const kept: CountryLabelCandidate[] = [];
+  const isFree = (box: ScreenBox) =>
+    !blocked.some((other) => boxesOverlap(box, other)) &&
+    !kept.some((label) => boxesOverlap(box, label.box));
   for (const candidate of byArea) {
-    if (blocked.some((box) => boxesOverlap(candidate.box, box))) continue;
-    if (kept.some((label) => boxesOverlap(candidate.box, label.box))) continue;
-    kept.push(candidate);
+    const line = candidate.box.bottom - candidate.box.top;
+    for (const shift of NAME_SHIFTS_IN_LINES) {
+      const placed = shifted(candidate, shift.right * line, shift.down * line);
+      if (isFree(placed.box)) {
+        kept.push(placed);
+        break;
+      }
+    }
   }
   return kept;
 }

@@ -432,8 +432,8 @@ function boxAround(x: number, y: number, half: number): ScreenBox {
 }
 
 /**
- * Draw the names of the countries on the side facing the viewer, leaving out a smaller country's
- * where it would overlap a larger one's or one of the `blocked` boxes.
+ * Draw the names of the countries on the side facing the viewer. A smaller country's name that
+ * would overlap a larger one's or one of the `blocked` boxes moves a line aside, or is left out.
  */
 function drawCountryNames(
   context: CanvasRenderingContext2D,

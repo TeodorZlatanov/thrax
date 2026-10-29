@@ -35,48 +35,84 @@ describe("boxesOverlap", () => {
 });
 
 describe("chooseCountryLabels", () => {
-  it("keeps every name when none overlap", () => {
+  const placed = (labels: CountryLabelCandidate[]) =>
+    labels.map((label) => [label.name, label.x, label.y]);
+
+  it("keeps every name on its label point when none overlap", () => {
     const labels = chooseCountryLabels(
       [candidate("Bulgaria", 0, 0, 0.003), candidate("Romania", 100, 0, 0.006)],
       [],
     );
 
-    expect(names(labels)).toEqual(["Romania", "Bulgaria"]);
+    expect(placed(labels)).toEqual([
+      ["Romania", 120, 6],
+      ["Bulgaria", 20, 6],
+    ]);
   });
 
-  it("leaves out the smaller country's name where two overlap", () => {
+  it("moves the smaller country's name one line below where two overlap", () => {
     const labels = chooseCountryLabels(
       [candidate("North Macedonia", 10, 4, 0.0006), candidate("Greece", 0, 0, 0.003)],
       [],
     );
 
-    expect(names(labels)).toEqual(["Greece"]);
+    expect(placed(labels)).toEqual([
+      ["Greece", 20, 6],
+      ["North Macedonia", 30, 22],
+    ]);
   });
 
-  it("leaves out a name that would cover a station or the spacecraft tag", () => {
+  it("moves a name one line above when its own place and the line below are blocked", () => {
+    // Plana's and Plyachka's names cover Bulgaria's label point and the line under it.
+    const stationNames = [
+      { left: 10, top: 100, right: 70, bottom: 112 },
+      { left: 10, top: 112, right: 70, bottom: 124 },
+    ];
+
+    const labels = chooseCountryLabels([candidate("Bulgaria", 0, 100, 0.003)], stationNames);
+
+    expect(placed(labels)).toEqual([["Bulgaria", 20, 94]]);
+  });
+
+  it("tries a line and a half right, then left, before giving up", () => {
+    const leftSide = [{ left: -20, top: 84, right: 15, bottom: 128 }];
+    const rightSide = [{ left: 25, top: 84, right: 60, bottom: 128 }];
+
+    const right = chooseCountryLabels([candidate("Bulgaria", 0, 100, 0.003)], leftSide);
+    const left = chooseCountryLabels([candidate("Bulgaria", 0, 100, 0.003)], rightSide);
+
+    expect(placed(right)).toEqual([["Bulgaria", 38, 106]]);
+    expect(placed(left)).toEqual([["Bulgaria", 2, 106]]);
+  });
+
+  it("leaves out a name when every place near its label point is taken", () => {
     const labels = chooseCountryLabels(
       [candidate("Russia", 0, 0, 0.4), candidate("Bulgaria", 100, 0, 0.003)],
-      [{ left: 30, top: 8, right: 90, bottom: 20 }],
+      [{ left: -30, top: -20, right: 70, bottom: 32 }],
     );
 
     expect(names(labels)).toEqual(["Bulgaria"]);
   });
 
-  it("lets a name dropped for an overlap free its place for no one else", () => {
-    // Serbia loses to Romania, so it can't then block Bosnia, which only overlaps Serbia.
+  it("lets a name with no free place block no one else", () => {
+    // Serbia finds no place, so it can't then block Bosnia, which would only overlap Serbia.
     const labels = chooseCountryLabels(
       [
         candidate("Romania", 0, 0, 0.006),
         candidate("Serbia", 30, 0, 0.002),
         candidate("Bosnia and Herz.", 60, 0, 0.001),
       ],
-      [],
+      [
+        { left: 25, top: -20, right: 60, bottom: 0 },
+        { left: 25, top: 12, right: 60, bottom: 32 },
+        { left: 48, top: 0, right: 60, bottom: 12 },
+      ],
     );
 
     expect(names(labels)).toEqual(["Romania", "Bosnia and Herz."]);
   });
 
-  it("chooses the same names whatever order the candidates come in", () => {
+  it("chooses the same names in the same places whatever order the candidates come in", () => {
     const candidates = [
       candidate("A", 0, 0, 3),
       candidate("B", 20, 0, 2),
@@ -84,8 +120,8 @@ describe("chooseCountryLabels", () => {
       candidate("D", 70, 4, 4),
     ];
 
-    expect(names(chooseCountryLabels(candidates, []))).toEqual(
-      names(chooseCountryLabels([...candidates].reverse(), [])),
+    expect(placed(chooseCountryLabels(candidates, []))).toEqual(
+      placed(chooseCountryLabels([...candidates].reverse(), [])),
     );
   });
 });
