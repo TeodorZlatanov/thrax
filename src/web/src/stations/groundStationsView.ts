@@ -1,9 +1,15 @@
 import type { GroundStation, MaintenanceWindow } from "../orbit/flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "../orbit/formatPosition";
 import type { PassesAnswer, PassSummary, SkyPathPoint } from "../passes/passesApi";
-import { formatGreyedReason, greyedReason, usablePasses } from "../passes/passGreying";
+import {
+  formatGreyedReason,
+  greyedReason,
+  type GreyingContext,
+  usablePasses,
+} from "../passes/passGreying";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
 import type { Contact, StationLink } from "../telemetry/contactApi";
+import { stationStatus, type StationStatusKind } from "./stationStatus";
 
 /** Below this Link margin (dB) the link is in WARN. */
 export const MARGIN_WARN_BELOW_DB = 3;
@@ -54,9 +60,6 @@ export type SkyPlotView =
       description: string;
     };
 
-/** A Station status the emulator reports. */
-export type StationStatus = "online" | "maintenance";
-
 /** One maintenance window as a card lists it. */
 export type MaintenanceWindowView = {
   /** "29 Oct 09:30–12:00 UTC", or with both dates when it runs past midnight. */
@@ -78,8 +81,7 @@ export type StationCardView = {
   stationId: string;
   name: string;
   location: string;
-  /** Null while the emulator isn't answering, so no status is known. */
-  status: StationStatus | null;
+  status: StationStatusKind;
   prime: boolean;
   maintenance: MaintenanceLineView;
   nextPass: NextPassView;
@@ -96,6 +98,7 @@ export type GroundStationsView =
   | {
       kind: "cards";
       cards: StationCardView[];
+      /** Every station is Offline; each card says why. */
       emulatorLost: boolean;
       /** The header line: "5 online · 1 maintenance · receiving via PLANA". */
       summary: string;
@@ -181,23 +184,32 @@ function greyedPassLine(
   passes: readonly PassSummary[],
   stationId: string,
   nowMs: number,
+  greying: GreyingContext,
 ): string | null {
   const first = firstPassStillToEnd(passes, stationId, nowMs);
-  const reason = first ? greyedReason(first) : null;
+  const reason = first ? greyedReason(first, greying) : null;
   if (first === null || reason === null) return null;
   const aos = formatPassTime(first.aos, nowMs).slice(0, -3);
   return `${aos} UTC pass: ${formatGreyedReason(reason, nowMs)}`;
 }
 
-function nextPassView(answer: PassesAnswer | null, stationId: string, nowMs: number): NextPassView {
+function nextPassView(
+  answer: PassesAnswer | null,
+  stationId: string,
+  nowMs: number,
+  greying: GreyingContext,
+): NextPassView {
   if (answer === null || answer.kind === "computing")
     return { kind: "none", text: "Predicting passes", greyed: null };
   if (answer.kind === "no_orbit_data") {
     return { kind: "none", text: "No orbit data yet", greyed: null };
   }
-  const greyed = greyedPassLine(answer.passes, stationId, nowMs);
-  const next = nextPass(usablePasses(answer.passes), nowMs, (id) => id === stationId);
-  if (!next) return { kind: "none", text: "No pass in the next 24 hours", greyed };
+  const greyed = greyedPassLine(answer.passes, stationId, nowMs, greying);
+  const next = nextPass(usablePasses(answer.passes, greying), nowMs, (id) => id === stationId);
+  if (!next) {
+    const text = greyed ? "No usable pass in the next 24 hours" : "No pass in the next 24 hours";
+    return { kind: "none", text, greyed };
+  }
   return {
     kind: "pass",
     aos: `${formatPassTime(next.aos, nowMs)} UTC`,
@@ -215,9 +227,10 @@ export function currentOrNextPass(
   answer: PassesAnswer | null,
   stationId: string,
   nowMs: number,
+  greying: GreyingContext,
 ): PassSummary | null {
   if (answer?.kind !== "passes") return null;
-  return firstPassStillToEnd(usablePasses(answer.passes), stationId, nowMs);
+  return firstPassStillToEnd(usablePasses(answer.passes, greying), stationId, nowMs);
 }
 
 /** The pass ids whose sky paths the cards draw: each station's current or next pass. */
@@ -225,8 +238,11 @@ export function skyPlotPassIds(
   answer: PassesAnswer | null,
   stations: readonly GroundStation[],
   nowMs: number,
+  greying: GreyingContext,
 ): string[] {
-  return stations.flatMap((station) => currentOrNextPass(answer, station.id, nowMs)?.id ?? []);
+  return stations.flatMap(
+    (station) => currentOrNextPass(answer, station.id, nowMs, greying)?.id ?? [],
+  );
 }
 
 function skyPlotView(
@@ -282,12 +298,9 @@ export function maintenanceLineView(station: GroundStation, nowMs: number): Main
 }
 
 /** The header line: each Station status that has stations, then the Prime station in contact. */
-function summaryLine(
-  statuses: readonly (StationStatus | null)[],
-  primeName: string | null,
-): string {
-  if (statuses.some((status) => status === null)) return `${statuses.length} stations`;
-  const counts = (["online", "maintenance"] as const)
+function summaryLine(statuses: readonly StationStatusKind[], primeName: string | null): string {
+  if (statuses.some((status) => status === "unknown")) return `${statuses.length} stations`;
+  const counts = (["online", "maintenance", "offline"] as const)
     .map((status) => [status, statuses.filter((each) => each === status).length] as const)
     .filter(([, count]) => count > 0)
     .map(([status, count]) => `${count} ${status}`);
@@ -304,18 +317,19 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
   }
   if (contact === null && !contactLost) return { kind: "loading" };
   const knownContact = contactLost ? null : contact;
+  const greying = { emulatorLost: contactLost };
   const cards = stations.map((station): StationCardView => ({
     stationId: station.id,
     name: station.name,
     location: `${formatLatitude(station.location.latitude_deg)}, ${formatLongitude(station.location.longitude_deg)}`,
-    status: knownContact?.stations.find((entry) => entry.station_id === station.id)?.status ?? null,
+    status: stationStatus(station.id, contact, contactLost).kind,
     prime: knownContact?.prime === station.id,
     maintenance: maintenanceLineView(station, nowMs),
-    nextPass: nextPassView(passes, station.id, nowMs),
+    nextPass: nextPassView(passes, station.id, nowMs, greying),
     predictionsPaused: passesLost,
     link: cardLink(knownContact, station.id),
     skyPlot: skyPlotView(
-      currentOrNextPass(passes, station.id, nowMs),
+      currentOrNextPass(passes, station.id, nowMs, greying),
       skyPaths,
       knownContact?.links.find((link) => link.station_id === station.id),
       nowMs,

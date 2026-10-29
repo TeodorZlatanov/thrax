@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
-import { isLost, type Poll, usePoll } from "../polling/usePoll";
-import { type Contact, parseContact } from "../telemetry/contactApi";
+import { isLost, type Poll } from "../polling/usePoll";
+import type { Contact } from "../telemetry/contactApi";
 import type { StationsLoad } from "../orbit/useStations";
 import {
   type CardLinkView,
@@ -13,19 +13,20 @@ import {
   primeChangeNotice,
   skyPlotPassIds,
   type StationCardView,
-  type StationStatus,
 } from "./groundStationsView";
 import "./GroundStations.css";
 import { SkyPlot } from "./SkyPlot";
 import { showStationCard, stationCardId } from "./stationCard";
+import { STATION_STATUS_TONES, type StationStatusKind } from "./stationStatus";
 import { useSkyPaths } from "./useSkyPaths";
 
-const CONTACT_POLL_MS = 1000;
 const SKELETON_CARDS = 6;
 
 type GroundStationsProps = {
   passes: Poll<PassesAnswer>;
   stationsLoad: StationsLoad;
+  /** The Ground Station Emulator's `/contact` poll. */
+  contact: Poll<Contact>;
   nowMs: number;
   /** A station whose card should take focus once it is shown, from Orbit Tracking's station card. */
   focusStationId: string | null;
@@ -122,15 +123,9 @@ function LinkRows({ link }: { link: CardLinkView }) {
   );
 }
 
-const STATUS_CHIPS: Record<StationStatus, { className: string; word: string }> = {
-  online: { className: "chip nominal", word: "ONLINE" },
-  maintenance: { className: "chip warning", word: "MAINTENANCE" },
-};
-
-function StatusChip({ status }: { status: StationStatus | null }) {
-  if (status === null) return null;
-  const { className, word } = STATUS_CHIPS[status];
-  return <span className={className}>{word}</span>;
+function StatusChip({ status }: { status: StationStatusKind }) {
+  if (status === "unknown") return null;
+  return <span className={`chip ${STATION_STATUS_TONES[status]}`}>{status.toUpperCase()}</span>;
 }
 
 function MaintenanceLine({ line }: { line: MaintenanceLineView }) {
@@ -153,9 +148,11 @@ function MaintenanceLine({ line }: { line: MaintenanceLineView }) {
 
 function GroundStationCard({
   card,
+  emulatorLost,
   onShowOnGlobe,
 }: {
   card: StationCardView;
+  emulatorLost: boolean;
   onShowOnGlobe: (stationId: string) => void;
 }) {
   const nameId = `${stationCardId(card.stationId)}-name`;
@@ -179,6 +176,11 @@ function GroundStationCard({
           <StatusChip status={card.status} />
         </div>
       </div>
+      {emulatorLost && (
+        <p className="station-offline">
+          The Ground Station Emulator isn&apos;t responding. Retrying.
+        </p>
+      )}
       <div className="station-body">
         <SkyPlot view={card.skyPlot} />
         <dl className="station-values">
@@ -248,16 +250,18 @@ function usePrimeChange(contact: Contact | null, onPrimeChange: (text: string) =
 export function GroundStations({
   passes,
   stationsLoad,
+  contact,
   nowMs,
   focusStationId,
   onStationFocused,
   onShowOnGlobe,
   onPrimeChange,
 }: GroundStationsProps) {
-  const contact = usePoll("/api/stations/contact", CONTACT_POLL_MS, parseContact);
   const contactLost = isLost(contact);
   usePrimeChange(contactLost ? null : contact.latest, onPrimeChange);
-  const skyPaths = useSkyPaths(skyPlotPassIds(passes.latest, stationsLoad.stations, nowMs));
+  const skyPaths = useSkyPaths(
+    skyPlotPassIds(passes.latest, stationsLoad.stations, nowMs, { emulatorLost: contactLost }),
+  );
   const view = groundStationsView({
     stations: stationsLoad.stations,
     stationsStatus: stationsLoad.status,
@@ -288,7 +292,8 @@ export function GroundStations({
           <NotesButton screen="ground-stations" className="screen-notes-button" />
         </div>
       </header>
-      <p className="emulator-lost" role="status">
+      {/* Each card says it too; this announces the loss once rather than six times. */}
+      <p className="visually-hidden" role="status">
         {view.kind === "cards" && view.emulatorLost
           ? "The Ground Station Emulator isn't responding. Retrying."
           : ""}
@@ -303,7 +308,12 @@ export function GroundStations({
           Array.from({ length: SKELETON_CARDS }, (_, index) => <SkeletonCard key={index} />)}
         {view.kind === "cards" &&
           view.cards.map((card) => (
-            <GroundStationCard key={card.stationId} card={card} onShowOnGlobe={onShowOnGlobe} />
+            <GroundStationCard
+              key={card.stationId}
+              card={card}
+              emulatorLost={view.emulatorLost}
+              onShowOnGlobe={onShowOnGlobe}
+            />
           ))}
       </div>
     </section>

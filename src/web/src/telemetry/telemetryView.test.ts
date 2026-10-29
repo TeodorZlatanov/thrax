@@ -148,12 +148,11 @@ describe("the Telemetry screen's state", () => {
     );
   });
 
-  it("leaves out the station when the emulator isn't answering", () => {
+  it("leaves out the station and the next AOS when the emulator isn't answering", () => {
     const view = telemetryView(inputs({ contactLost: true, nowMs: PACKET_MS + 60_000 }));
 
-    expect(view.kind === "values" && view.headline).toBe(
-      "Last frame 14:32:07 UTC · next AOS PLANA in 1:22:45",
-    );
+    // Every station is Offline, so every pass is greyed and none is the next AOS.
+    expect(view.kind === "values" && view.headline).toBe("Last frame 14:32:07 UTC");
   });
 
   it("is paused, not receiving, when Yamcs stops answering", () => {

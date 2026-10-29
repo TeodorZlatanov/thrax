@@ -229,6 +229,19 @@
   font-weight: 600;
 }
 
+.station-card-status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* Centred on the first line, so a wrapped Offline line keeps its dot beside the word. */
+.station-card-status .status-dot {
+  flex: none;
+  margin-top: 5.5px;
+}
+
 .station-card dl {
   display: grid;
   grid-template-columns: repeat(4, auto);

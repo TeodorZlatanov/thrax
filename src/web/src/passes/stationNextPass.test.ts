@@ -4,6 +4,8 @@ import type { PassList, PassSummary } from "./passesApi";
 import { stationNextPassLine } from "./stationNextPass";
 
 const NOW = Date.parse("2026-10-28T14:00:00Z");
+const ONLINE = { emulatorLost: false };
+const OFFLINE = { emulatorLost: true };
 
 function pass(stationId: string, aos: string, los: string): PassSummary {
   return {
@@ -43,13 +45,13 @@ const answer: PassList = {
 
 describe("a station card's next pass", () => {
   it("counts down to LOS during a pass", () => {
-    expect(stationNextPassLine(answer, "plana", NOW)).toBe("In progress · LOS in 3:10");
+    expect(stationNextPassLine(answer, "plana", NOW, ONLINE)).toBe("In progress · LOS in 3:10");
   });
 
   it("gives the next AOS, its maximum elevation and a countdown", () => {
     const afterLos = Date.parse("2026-10-28T14:03:10Z");
 
-    expect(stationNextPassLine(answer, "plana", afterLos)).toBe(
+    expect(stationNextPassLine(answer, "plana", afterLos, ONLINE)).toBe(
       "15:23:45 UTC · max 47.0° · in 1:20:35",
     );
   });
@@ -63,23 +65,57 @@ describe("a station card's next pass", () => {
     const [inProgress, later] = answer.passes;
     const greyed = { ...answer, passes: [{ ...inProgress, maintenance: window }, later] };
 
-    expect(stationNextPassLine(greyed, "plana", NOW)).toBe("15:23:45 UTC · max 47.0° · in 1:23:45");
+    expect(stationNextPassLine(greyed, "plana", NOW, ONLINE)).toBe(
+      "15:23:45 UTC · max 47.0° · in 1:23:45",
+    );
   });
 
   it("gives the first pass after 24 hours when none is sooner", () => {
-    expect(stationNextPassLine(answer, "dubbo", NOW)).toBe(
+    expect(stationNextPassLine(answer, "dubbo", NOW, ONLINE)).toBe(
       "None in the next 24 hours. Next: 30 Oct 03:14 UTC",
     );
-    expect(stationNextPassLine(answer, "svalbard", NOW)).toBe("None in the next 7 days");
+    expect(stationNextPassLine(answer, "svalbard", NOW, ONLINE)).toBe("None in the next 7 days");
+  });
+
+  it("doesn't name the first pass after 24 hours when it is greyed", () => {
+    const window = {
+      start: "2026-10-30T03:00:00Z",
+      end: "2026-10-30T04:00:00Z",
+      reason: "Antenna service",
+    };
+    const greyedLater = {
+      ...answer,
+      after_24_hours: [
+        {
+          station_id: "dubbo",
+          next_pass: {
+            ...pass("dubbo", "2026-10-30T03:14:05Z", "2026-10-30T03:20:00Z"),
+            maintenance: window,
+          },
+        },
+      ],
+    };
+
+    expect(stationNextPassLine(greyedLater, "dubbo", NOW, ONLINE)).toBe(
+      "None in the next 24 hours",
+    );
+  });
+
+  it("says no pass is usable while the emulator is lost", () => {
+    expect(stationNextPassLine(answer, "plana", NOW, OFFLINE)).toBe(
+      "None usable in the next 24 hours",
+    );
+    expect(stationNextPassLine(answer, "dubbo", NOW, OFFLINE)).toBe("None in the next 24 hours");
   });
 
   it("says why there is nothing yet", () => {
-    expect(stationNextPassLine(null, "plana", NOW)).toBe("Predicting passes");
+    expect(stationNextPassLine(null, "plana", NOW, ONLINE)).toBe("Predicting passes");
     expect(
       stationNextPassLine(
         { kind: "no_orbit_data", last_attempt: null, next_fetch_at: "2026-10-28T15:00:00Z" },
         "plana",
         NOW,
+        ONLINE,
       ),
     ).toBe("No orbit data yet");
   });

@@ -122,6 +122,16 @@ button {
   box-shadow: 0 0 10px var(--nominal);
 }
 
+.status-dot.warning {
+  background: var(--warning);
+  box-shadow: 0 0 10px var(--warning);
+}
+
+.status-dot.alarm {
+  background: var(--alarm);
+  box-shadow: 0 0 10px var(--alarm);
+}
+
 .status-dot.info {
   background: var(--accent);
   box-shadow: 0 0 10px var(--accent);

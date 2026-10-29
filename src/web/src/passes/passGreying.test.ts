@@ -4,6 +4,8 @@ import type { PassSummary } from "./passesApi";
 import { formatGreyedReason, greyedReason, usablePasses } from "./passGreying";
 
 const NOW = Date.parse("2026-10-29T12:00:00Z");
+const ONLINE = { emulatorLost: false };
+const OFFLINE = { emulatorLost: true };
 const ANTENNA_SERVICE = {
   start: "2026-10-29T13:30:00Z",
   end: "2026-10-29T14:00:00Z",
@@ -31,21 +33,30 @@ function pass(id: string, maintenance: PassSummary["maintenance"]): PassSummary 
 
 describe("greyedReason", () => {
   it("greys a pass that overlaps a maintenance window, until the window ends", () => {
-    expect(greyedReason(pass("a", ANTENNA_SERVICE))).toEqual({
+    expect(greyedReason(pass("a", ANTENNA_SERVICE), ONLINE)).toEqual({
       kind: "maintenance",
       until: "2026-10-29T14:00:00Z",
     });
   });
 
   it("leaves a pass without a window usable", () => {
-    expect(greyedReason(pass("a", null))).toBeNull();
+    expect(greyedReason(pass("a", null), ONLINE)).toBeNull();
+  });
+
+  it("greys every pass as Station offline while the emulator is lost, before any window", () => {
+    expect(greyedReason(pass("a", null), OFFLINE)).toEqual({ kind: "offline" });
+    expect(greyedReason(pass("b", ANTENNA_SERVICE), OFFLINE)).toEqual({ kind: "offline" });
   });
 });
 
 describe("usablePasses", () => {
   it("drops the greyed passes and keeps the order of the rest", () => {
     const passes = [pass("a", null), pass("b", ANTENNA_SERVICE), pass("c", null)];
-    expect(usablePasses(passes).map((each) => each.id)).toEqual(["a", "c"]);
+    expect(usablePasses(passes, ONLINE).map((each) => each.id)).toEqual(["a", "c"]);
+  });
+
+  it("keeps none while the emulator is lost", () => {
+    expect(usablePasses([pass("a", null)], OFFLINE)).toEqual([]);
   });
 });
 
@@ -60,5 +71,9 @@ describe("formatGreyedReason", () => {
     expect(formatGreyedReason({ kind: "maintenance", until: "2026-10-30T02:30:00Z" }, NOW)).toBe(
       "Maintenance until 30 Oct 02:30 UTC",
     );
+  });
+
+  it("says Station offline for an offline station", () => {
+    expect(formatGreyedReason({ kind: "offline" }, NOW)).toBe("Station offline");
   });
 });

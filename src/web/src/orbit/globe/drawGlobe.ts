@@ -6,6 +6,7 @@ import landTopology from "world-atlas/land-110m.json";
 
 import type { GroundStation } from "../flightDynamicsApi";
 import type { LayerSettings } from "../layers";
+import type { StationStatusKind } from "../../stations/stationStatus";
 import { type GlobeView, projectAboveEarth } from "./projection";
 import type { Ring, SplitTrack, TrackRun } from "./track";
 
@@ -44,6 +45,8 @@ export type GlobeScene = {
   stale: boolean;
   sun: GlobeSun | null;
   stations: readonly GroundStation[];
+  /** Each station's Station status by id; a station missing from it is drawn as unknown. */
+  stationStatuses: ReadonlyMap<string, StationStatusKind>;
   layers: LayerSettings;
   /** The ids of the stations in a pass right now. */
   contacts: readonly string[];
@@ -303,6 +306,14 @@ function drawRing(context: CanvasRenderingContext2D, view: GlobeView, ring: Ring
   }
 }
 
+/** Each Station status's marker colour, as the dot and its faint ring; accent until known. */
+const STATION_MARKER_COLOURS: Record<StationStatusKind, { dot: string; ring: string }> = {
+  unknown: { dot: "#6cc4ff", ring: "rgba(108, 196, 255, 0.35)" },
+  online: { dot: "#38e08c", ring: "rgba(56, 224, 140, 0.35)" },
+  maintenance: { dot: "#ffc155", ring: "rgba(255, 193, 85, 0.35)" },
+  offline: { dot: "#ff6b7a", ring: "rgba(255, 107, 122, 0.35)" },
+};
+
 /** Whether a station faces the viewer enough to draw, and to be clicked. */
 export function stationIsShown(facing: number): boolean {
   return facing > STATION_MIN_FACING;
@@ -312,6 +323,7 @@ function drawStations(
   context: CanvasRenderingContext2D,
   view: GlobeView,
   stations: readonly GroundStation[],
+  statuses: ReadonlyMap<string, StationStatusKind>,
   showNames: boolean,
   selectedStationId: string | null,
 ) {
@@ -329,13 +341,13 @@ function drawStations(
       view,
     );
     if (!stationIsShown(point.facing)) continue;
-    // Accent, not a status colour: there is no station status until milestone 2.
-    context.strokeStyle = "rgba(108, 196, 255, 0.35)";
+    const colours = STATION_MARKER_COLOURS[statuses.get(station.id) ?? "unknown"];
+    context.strokeStyle = colours.ring;
     context.lineWidth = 1.2;
     context.beginPath();
     context.arc(point.x, point.y, 7, 0, 2 * Math.PI);
     context.stroke();
-    context.fillStyle = "#6cc4ff";
+    context.fillStyle = colours.dot;
     context.beginPath();
     context.arc(point.x, point.y, 3.5, 0, 2 * Math.PI);
     context.fill();
@@ -408,6 +420,7 @@ export function drawGlobe(
       context,
       view,
       scene.stations,
+      scene.stationStatuses,
       layers.stationNames,
       scene.selectedPass?.stationId ?? null,
     );

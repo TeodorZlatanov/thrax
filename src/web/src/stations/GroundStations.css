@@ -1,7 +1,7 @@
 /* The Ground Stations screen (S4): the brief's station cards, three to a row, or two when narrow. */
-.emulator-lost:not(:empty) {
-  margin-bottom: var(--space-4);
-  color: var(--warning);
+.station-offline {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .station-grid {

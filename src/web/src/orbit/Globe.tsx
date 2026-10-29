@@ -13,6 +13,7 @@ import { type GlobeView, projectAboveEarth } from "./globe/projection";
 import type { Ring, SplitTrack } from "./globe/track";
 import type { LayerSettings } from "./layers";
 import { StationCard } from "./StationCard";
+import type { StationStatusKind } from "../stations/stationStatus";
 
 // Before the first position arrives, the globe faces the mock's opening view.
 const OPENING_CENTRE = { longitude: 28, latitude: 24 };
@@ -42,6 +43,10 @@ type GlobeProps = {
   selectedPass: GlobeSelectedPass | null;
   follow: boolean;
   onFollowChange: (follow: boolean) => void;
+  /** Each station's Station status, by station id, for its marker colour. */
+  stationStatuses: ReadonlyMap<string, StationStatusKind>;
+  /** The status line for a station's card, or null while the status is unknown. */
+  stationStatusLine: (stationId: string) => string | null;
   /** The "Next pass" line for a station's card. */
   stationNextPass: (stationId: string) => string;
   /** A station to turn to with its card open; `onStationShown` says it has been. */
@@ -87,6 +92,8 @@ export function Globe({
   selectedPass,
   follow,
   onFollowChange,
+  stationStatuses,
+  stationStatusLine,
   stationNextPass,
   stationToShow,
   onStationShown,
@@ -196,6 +203,7 @@ export function Globe({
       stale,
       sun,
       stations,
+      stationStatuses,
       layers,
       contacts,
       selectedPass,
@@ -212,6 +220,7 @@ export function Globe({
     track,
     ring,
     stations,
+    stationStatuses,
     layers,
     contacts,
     selectedPass,
@@ -336,6 +345,8 @@ export function Globe({
           station={openStation.station}
           x={openStation.x}
           y={openStation.y}
+          status={stationStatuses.get(openStation.station.id) ?? "unknown"}
+          statusLine={stationStatusLine(openStation.station.id)}
           nextPass={stationNextPass(openStation.station.id)}
           onClose={closeStationCard}
           onOpenGroundStations={onOpenGroundStations}

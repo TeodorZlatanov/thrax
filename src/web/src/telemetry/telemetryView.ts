@@ -33,8 +33,8 @@ export type TelemetryInputs = {
   nowMs: number;
 };
 
-function nextAosText({ passes, stationNames, nowMs }: TelemetryInputs): string | null {
-  const next = nextPass(usablePasses(passes), nowMs);
+function nextAosText({ passes, stationNames, nowMs, contactLost }: TelemetryInputs): string | null {
+  const next = nextPass(usablePasses(passes, { emulatorLost: contactLost }), nowMs);
   if (!next) return null;
   const name = (stationNames.get(next.station_id) ?? next.station_id).toUpperCase();
   return `${name} in ${formatCountdown(Date.parse(next.aos) - nowMs)}`;

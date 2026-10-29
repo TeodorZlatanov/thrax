@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { GroundStation, Provenance } from "./flightDynamicsApi";
 import { SCREEN_PATHS } from "../shell/screens";
 import { formatLatitude, formatLongitude } from "./formatPosition";
+import { STATION_STATUS_TONES, type StationStatusKind } from "../stations/stationStatus";
 
 // The screen's free space, matching the layout in OrbitTracking.css and PassPanel.css.
 const TOP_BAR_ROOM = 104;
@@ -13,6 +14,9 @@ type StationCardProps = {
   station: GroundStation;
   x: number;
   y: number;
+  status: StationStatusKind;
+  /** The status as words, or null while it is unknown. */
+  statusLine: string | null;
   /** The station's next pass, or the one in progress, as one line. */
   nextPass: string;
   onClose: () => void;
@@ -39,6 +43,8 @@ export function StationCard({
   station,
   x,
   y,
+  status,
+  statusLine,
   nextPass,
   onClose,
   onOpenGroundStations,
@@ -100,6 +106,12 @@ export function StationCard({
       style={position}
     >
       <h2 id={headingId}>{station.name}</h2>
+      {statusLine && (
+        <p className="station-card-status">
+          <span className={`status-dot ${STATION_STATUS_TONES[status]}`} aria-hidden="true" />
+          {statusLine}
+        </p>
+      )}
       <dl>
         <div>
           <dt>LAT</dt>

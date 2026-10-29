@@ -1,28 +1,51 @@
 import type { PassSummary } from "./passesApi";
 
 /** Why a pass is greyed: nothing comes down during it, so it is never the next AOS. */
-export type GreyedReason = { kind: "maintenance"; until: string };
+export type GreyedReason = { kind: "maintenance"; until: string } | { kind: "offline" };
 
-/** Why `pass` is greyed, or null when it is usable: it overlaps one of its station's windows. */
-export function greyedReason(pass: PassSummary): GreyedReason | null {
+/**
+ * What greying needs besides the pass. The emulator answers for every station at once, so its
+ * loss makes every station Offline together.
+ */
+export type GreyingContext = { emulatorLost: boolean };
+
+/**
+ * Why `pass` is greyed, or null when it is usable: its station is Offline, or the pass overlaps
+ * one of its station's maintenance windows. Offline wins, since nothing is known of the station.
+ */
+export function greyedReason(
+  pass: PassSummary,
+  { emulatorLost }: GreyingContext,
+): GreyedReason | null {
+  if (emulatorLost) return { kind: "offline" };
   return pass.maintenance ? { kind: "maintenance", until: pass.maintenance.end } : null;
 }
 
 /** The passes that aren't greyed, in their order. */
-export function usablePasses(passes: readonly PassSummary[]): PassSummary[] {
-  return passes.filter((pass) => greyedReason(pass) === null);
+export function usablePasses(
+  passes: readonly PassSummary[],
+  context: GreyingContext,
+): PassSummary[] {
+  return passes.filter((pass) => greyedReason(pass, context) === null);
 }
 
 /**
- * The reason as a row shows it: "Maintenance until 14:00 UTC", with the date before the time
- * ("30 Oct 14:00 UTC") when the window ends on another day than the Sim Clock's `nowMs`.
+ * A UTC time as "14:00 UTC", with the date before it ("30 Oct 14:00 UTC") when it falls on
+ * another day than the Sim Clock's `nowMs`.
  */
-export function formatGreyedReason(reason: GreyedReason, nowMs: number): string {
-  const until = new Date(reason.until);
+export function formatUntil(utc: string, nowMs: number): string {
+  const until = new Date(utc);
   const time = until.toISOString().slice(11, 16);
   if (until.toISOString().slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)) {
-    return `Maintenance until ${time} UTC`;
+    return `${time} UTC`;
   }
   const month = until.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
-  return `Maintenance until ${until.getUTCDate()} ${month} ${time} UTC`;
+  return `${until.getUTCDate()} ${month} ${time} UTC`;
+}
+
+/** The reason as a row shows it: "Maintenance until 14:00 UTC" or "Station offline". */
+export function formatGreyedReason(reason: GreyedReason, nowMs: number): string {
+  return reason.kind === "offline"
+    ? "Station offline"
+    : `Maintenance until ${formatUntil(reason.until, nowMs)}`;
 }

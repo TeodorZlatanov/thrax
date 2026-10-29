@@ -25,14 +25,19 @@ function PillIcon({ tone }: { tone: PassStatus["tone"] }) {
 }
 
 /**
- * The pass status pill in the top bar: the pass in progress, or the next one. It is a button
+ * The pass status pill in the top bar: the pass in progress, or the next one, or that every
+ * station is Offline. It is a button
  * that takes the Operator to the pass card; its text isn't a live region, so a screen reader
  * isn't read a countdown every second.
  */
 export function PassStatusPill({ status, onShow }: { status: PassStatus; onShow: () => void }) {
   return (
     <button type="button" className={`pass-pill ${status.tone}`} onClick={onShow}>
-      <PillIcon tone={status.tone} />
+      {status.tone === "alarm" ? (
+        <span className="status-dot alarm" aria-hidden="true" />
+      ) : (
+        <PillIcon tone={status.tone} />
+      )}
       <span>{status.lead}</span>
       {status.detail && (
         <>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "./passesApi";
+import type { GreyingContext } from "./passGreying";
 import "./PassNotices.css";
 import { crossedPassEvents, type PassNotice } from "./passStatus";
 
@@ -16,6 +17,7 @@ function usePassNotices(
   nowMs: number,
   stations: readonly GroundStation[],
   primeNotice: PassNotice | null,
+  greying: GreyingContext,
 ): PassNotice[] {
   const [notices, setNotices] = useState<PassNotice[]>([]);
   const previousMs = useRef<number | null>(null);
@@ -40,7 +42,7 @@ function usePassNotices(
     previousMs.current = nowMs;
     if (fromMs === null || answer?.kind !== "passes") return;
     if (nowMs <= fromMs || nowMs - fromMs > LONGEST_LIVE_STEP_MS) return;
-    const fresh = crossedPassEvents(answer.passes, fromMs, nowMs, stations);
+    const fresh = crossedPassEvents(answer.passes, fromMs, nowMs, stations, greying);
     if (fresh.length === 0) return;
     setNotices((shown) => [...shown, ...fresh]);
     const freshIds = new Set(fresh.map((notice) => notice.id));
@@ -48,7 +50,7 @@ function usePassNotices(
       () => setNotices((shown) => shown.filter((notice) => !freshIds.has(notice.id))),
       SHOW_FOR_MS,
     );
-  }, [answer, nowMs, stations]);
+  }, [answer, nowMs, stations, greying]);
 
   return notices;
 }
@@ -59,14 +61,16 @@ type PassNoticesProps = {
   stations: readonly GroundStation[];
   /** A change of Prime station to show; each notice id is shown once. */
   primeNotice: PassNotice | null;
+  /** Whether the stations are Offline: a greyed pass gives no notices. */
+  greying: GreyingContext;
 };
 
 /**
  * Top-centre notices at each AOS and LOS the Sim Clock crosses while the page is open, and at
  * each change of Prime station.
  */
-export function PassNotices({ answer, nowMs, stations, primeNotice }: PassNoticesProps) {
-  const notices = usePassNotices(answer, nowMs, stations, primeNotice);
+export function PassNotices({ answer, nowMs, stations, primeNotice, greying }: PassNoticesProps) {
+  const notices = usePassNotices(answer, nowMs, stations, primeNotice, greying);
   return (
     <div className="pass-notices" role="status" aria-live="polite">
       {notices.map((notice) => (

@@ -3,8 +3,8 @@ import { useMemo } from "react";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
-import { isLost, usePoll } from "../polling/usePoll";
-import { parseContact } from "./contactApi";
+import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import type { Contact } from "./contactApi";
 import { Gauge } from "./Gauge";
 import { LimitChip } from "./LimitChip";
 import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
@@ -19,6 +19,8 @@ const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "Link"];
 type TelemetryProps = {
   passes: PassesAnswer | null;
   stations: readonly GroundStation[];
+  /** The Ground Station Emulator's `/contact` poll. */
+  contact: Poll<Contact>;
   nowMs: number;
 };
 
@@ -95,14 +97,13 @@ function LatestValues({ view }: { view: TelemetryView }) {
  * The Telemetry screen (S3): BALKAN-2-SIM's latest Housekeeping from Yamcs, and whether it is
  * arriving now. Values grey between passes, when no station can hear the spacecraft.
  */
-export function Telemetry({ passes, stations, nowMs }: TelemetryProps) {
+export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) {
   const yamcs = usePoll(
     "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
     VALUES_POLL_MS,
     parseBatchGet,
     { postJson: BATCH_GET_BODY },
   );
-  const contact = usePoll("/api/stations/contact", VALUES_POLL_MS, parseContact);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;

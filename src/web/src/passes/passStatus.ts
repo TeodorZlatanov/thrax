@@ -1,11 +1,12 @@
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer, PassSummary } from "./passesApi";
-import { usablePasses } from "./passGreying";
+import { type GreyingContext, usablePasses } from "./passGreying";
 import { formatCountdown, nextPass, passesInProgress } from "./passTimes";
 
 /** What the pass status pill shows: a tone for its icon and colour, a lead, and the details. */
 export type PassStatus = {
-  tone: "nominal" | "idle" | "warning";
+  /** "alarm" shows the status dot in place of the icon. */
+  tone: "nominal" | "idle" | "warning" | "alarm";
   lead: string;
   detail: string | null;
 };
@@ -17,14 +18,16 @@ function upperName(stations: readonly GroundStation[], stationId: string): strin
 /**
  * The pill's status at `nowMs`. It covers every station, whatever the panel's filter, since it
  * answers "when is the next contact at all", and skips greyed passes, since nothing comes down
- * during them.
+ * during them. With every station Offline it says so, since "Next pass" would be untrue.
  */
 export function passStatus(
   answer: PassesAnswer | null,
   stale: boolean,
   nowMs: number,
   stations: readonly GroundStation[],
+  greying: GreyingContext,
 ): PassStatus {
+  if (greying.emulatorLost) return { tone: "alarm", lead: "Stations offline", detail: null };
   if (stale) return { tone: "warning", lead: "Predictions paused", detail: null };
   if (answer === null || answer.kind === "computing") {
     return { tone: "idle", lead: "Predicting passes", detail: null };
@@ -32,7 +35,7 @@ export function passStatus(
   if (answer.kind === "no_orbit_data") {
     return { tone: "idle", lead: "No orbit data yet", detail: null };
   }
-  const usable = usablePasses(answer.passes);
+  const usable = usablePasses(answer.passes, greying);
   const current = passesInProgress(usable, nowMs);
   if (current.length > 0) {
     const [first] = current;
@@ -69,13 +72,14 @@ export function crossedPassEvents(
   fromMs: number,
   toMs: number,
   stations: readonly GroundStation[],
+  greying: GreyingContext,
 ): PassNotice[] {
   const crossed = (utc: string) => {
     const at = Date.parse(utc);
     return fromMs < at && at <= toMs;
   };
   const events: { at: number; notice: PassNotice }[] = [];
-  for (const pass of usablePasses(passes)) {
+  for (const pass of usablePasses(passes, greying)) {
     const name = upperName(stations, pass.station_id);
     if (crossed(pass.aos)) {
       events.push({

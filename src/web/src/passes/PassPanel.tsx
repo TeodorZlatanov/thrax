@@ -12,7 +12,7 @@ import {
 import { Select } from "../controls/Select";
 import { LightIcon } from "../eclipses/LightIcon";
 import "./PassPanel.css";
-import { formatGreyedReason, greyedReason, usablePasses } from "./passGreying";
+import { formatGreyedReason, greyedReason, type GreyingContext, usablePasses } from "./passGreying";
 import { passIllumination, passIlluminationChanges } from "./passIllumination";
 import { PASS_CARD_ID, PASS_PANEL_ID } from "./passCard";
 import {
@@ -33,6 +33,8 @@ type PassPanelProps = {
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
   stations: readonly GroundStation[];
+  /** Whether the stations are Offline, which greys every pass. */
+  greying: GreyingContext;
   /** The latest look angles, polled once a second while a pass is in progress. */
   lookAngles: LookAnglesNow | null;
   /** Whether the look angles have stopped arriving. */
@@ -50,6 +52,7 @@ type PassRowProps = {
   pass: PassSummary;
   name: string;
   nowMs: number;
+  greying: GreyingContext;
   expanded: boolean;
   onToggle: () => void;
 };
@@ -65,8 +68,8 @@ function PassLight({ pass }: { pass: PassSummary }) {
   );
 }
 
-function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
-  const greyed = greyedReason(pass);
+function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProps) {
+  const greyed = greyedReason(pass, greying);
   // A greyed pass brings nothing down, so it isn't shown as a contact in progress.
   const inProgress = greyed === null && isInProgress(pass, nowMs);
   const detailId = `pass-detail-${pass.id}`;
@@ -268,15 +271,22 @@ function CurrentPassCard({
   );
 }
 
-function emptyMessage(answer: PassList, filter: PassFilter, stations: readonly GroundStation[]) {
+/** The empty list's message; the first pass after the 24 hours is named only when it is usable. */
+function emptyMessage(
+  answer: PassList,
+  filter: PassFilter,
+  stations: readonly GroundStation[],
+  greying: GreyingContext,
+) {
   if (filter.kind === "all") return "No passes in the next 24 hours.";
   const name = stationName(stations, filter.stationId);
   const later = answer.after_24_hours.find(
     (entry) => entry.station_id === filter.stationId,
   )?.next_pass;
-  return later
+  if (!later) return `No passes over ${name} in the next 7 days.`;
+  return greyedReason(later, greying) === null
     ? `No passes over ${name} in the next 24 hours. Next one: ${formatLaterAos(later)}.`
-    : `No passes over ${name} in the next 7 days.`;
+    : `No passes over ${name} in the next 24 hours.`;
 }
 
 type PassListBodyProps = PassPanelProps & { filter: PassFilter };
@@ -286,6 +296,7 @@ function PassListBody({
   stale,
   nowMs,
   stations,
+  greying,
   filter,
   lookAngles,
   lookAnglesStale,
@@ -311,9 +322,9 @@ function PassListBody({
   const shows = (stationId: string) => filterShows(filter, stationId);
   const passes = passesStillToEnd(answer.passes, nowMs).filter((pass) => shows(pass.station_id));
   if (passes.length === 0) {
-    return <p className="pass-empty">{emptyMessage(answer, filter, stations)}</p>;
+    return <p className="pass-empty">{emptyMessage(answer, filter, stations, greying)}</p>;
   }
-  const usable = usablePasses(passes);
+  const usable = usablePasses(passes, greying);
   const current = passesInProgress(usable, nowMs);
   const next = nextPass(usable, nowMs);
   return (
@@ -338,6 +349,7 @@ function PassListBody({
             pass={pass}
             name={stationName(stations, pass.station_id)}
             nowMs={nowMs}
+            greying={greying}
             expanded={pass.id === selectedPassId}
             onToggle={() => onSelectPass(pass.id === selectedPassId ? null : pass.id)}
           />

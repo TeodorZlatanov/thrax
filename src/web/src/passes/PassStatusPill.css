@@ -36,6 +36,14 @@
   color: var(--warning);
 }
 
+.pass-pill.alarm {
+  color: var(--alarm);
+}
+
+.pass-pill .status-dot {
+  flex: none;
+}
+
 .pass-pill-separator {
   width: 1px;
   height: 18px;

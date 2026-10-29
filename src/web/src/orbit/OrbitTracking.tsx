@@ -7,6 +7,12 @@ import { NotesButton } from "../notes/NotesButton";
 import { PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
 import { usablePasses } from "../passes/passGreying";
+import {
+  stationStatus,
+  stationStatusLine,
+  type StationStatusKind,
+} from "../stations/stationStatus";
+import type { Contact } from "../telemetry/contactApi";
 import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
@@ -32,6 +38,8 @@ const PASS_DETAIL_POLL_MS = 60_000;
 type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
   eclipses: Poll<EclipsesAnswer>;
+  /** The Ground Station Emulator's `/contact` poll, for each Station status. */
+  contact: Poll<Contact>;
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
   stationsLoad: StationsLoad;
@@ -45,6 +53,7 @@ type OrbitTrackingProps = {
 export function OrbitTracking({
   passes,
   eclipses,
+  contact,
   nowMs,
   stationsLoad,
   stationToShow,
@@ -95,9 +104,27 @@ export function OrbitTracking({
   // A "no orbit data" answer from the state endpoint is newer than the minute-old badge poll.
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
+  const emulatorLost = isLost(contact);
+  const greying = useMemo(() => ({ emulatorLost }), [emulatorLost]);
+  const statusOf = (stationId: string) => stationStatus(stationId, contact.latest, emulatorLost);
+  // Keyed by text, so the globe redraws when a status changes, not on every `/contact` answer.
+  const statusKey = stations
+    .map((station) => `${station.id}=${statusOf(station.id).kind}`)
+    .join(" ");
+  const stationStatuses = useMemo(
+    () =>
+      new Map(
+        statusKey
+          .split(" ")
+          .filter((entry) => entry !== "")
+          .map((entry) => entry.split("=") as [string, StationStatusKind]),
+      ),
+    [statusKey],
+  );
+
   const passList = passes.latest?.kind === "passes" ? passes.latest : null;
   // A greyed pass is no contact: no look angles are asked for and no contact line is drawn.
-  const inContact = passList ? passesInProgress(usablePasses(passList.passes), nowMs) : [];
+  const inContact = passList ? passesInProgress(usablePasses(passList.passes, greying), nowMs) : [];
   // The look angles only matter during a pass, so they are only asked for then.
   const lookAnglesPoll = usePoll(
     inContact.length > 0 ? "/api/fd/look-angles" : null,
@@ -162,7 +189,11 @@ export function OrbitTracking({
         selectedPass={selectedPass}
         follow={follow}
         onFollowChange={changeFollow}
-        stationNextPass={(stationId) => stationNextPassLine(passes.latest, stationId, nowMs)}
+        stationStatuses={stationStatuses}
+        stationStatusLine={(stationId) => stationStatusLine(statusOf(stationId), nowMs)}
+        stationNextPass={(stationId) =>
+          stationNextPassLine(passes.latest, stationId, nowMs, greying)
+        }
         stationToShow={stationToShow}
         onStationShown={onStationShown}
         onOpenGroundStations={onOpenGroundStations}
@@ -176,6 +207,7 @@ export function OrbitTracking({
         stale={isLost(passes)}
         nowMs={nowMs}
         stations={stations}
+        greying={greying}
         lookAngles={lookAngles}
         lookAnglesStale={inContact.length > 0 && isLost(lookAnglesPoll)}
         selectedPassId={selectedPassId}

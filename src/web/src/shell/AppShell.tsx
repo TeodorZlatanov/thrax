@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
@@ -10,6 +10,7 @@ import { passStatus } from "../passes/passStatus";
 import { parsePasses } from "../passes/passesApi";
 import { showPassCard } from "../passes/passCard";
 import { PassStatusPill } from "../passes/PassStatusPill";
+import { parseContact } from "../telemetry/contactApi";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
@@ -19,6 +20,8 @@ import "./AppShell.css";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
 
 const HEALTH_POLL_MS = 2000;
+// Once a second, for live link values during a pass; it also gives each Station status.
+const CONTACT_POLL_MS = 1000;
 
 function parseHealth(body: unknown): "ok" {
   if ((body as { status?: unknown } | null)?.status !== "ok") throw new Error("Not healthy");
@@ -105,7 +108,12 @@ export function AppShell() {
   // Pass and eclipse times count against the Sim Clock, or browser time while it is connecting or lost.
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
   const stationsLoad = useStations();
-  const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations);
+  // One `/contact` poll for every screen: the globe, the pill and the station cards all show
+  // Station status, and Offline must reach them all at the same moment.
+  const contact = usePoll("/api/stations/contact", CONTACT_POLL_MS, parseContact);
+  const emulatorLost = isLost(contact);
+  const greying = useMemo(() => ({ emulatorLost }), [emulatorLost]);
+  const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations, greying);
   // A station card asked for across screens: S4's card from Orbit Tracking, or the globe's from S4.
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
   const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
@@ -182,6 +190,7 @@ export function AppShell() {
             <OrbitTracking
               passes={passes}
               eclipses={eclipses}
+              contact={contact}
               nowMs={nowMs}
               stationsLoad={stationsLoad}
               stationToShow={globeStationWanted}
@@ -190,12 +199,18 @@ export function AppShell() {
             />
           )}
           {screen === "telemetry" && (
-            <Telemetry passes={passes.latest} stations={stationsLoad.stations} nowMs={nowMs} />
+            <Telemetry
+              passes={passes.latest}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
+            />
           )}
           {screen === "ground-stations" && (
             <GroundStations
               passes={passes}
               stationsLoad={stationsLoad}
+              contact={contact}
               nowMs={nowMs}
               focusStationId={groundStationsCardWanted}
               onStationFocused={groundStationsCardShown}
@@ -208,6 +223,7 @@ export function AppShell() {
             nowMs={nowMs}
             stations={stationsLoad.stations}
             primeNotice={primeNotice}
+            greying={greying}
           />
           <header className="topbar">
             <div className="glass spacecraft">

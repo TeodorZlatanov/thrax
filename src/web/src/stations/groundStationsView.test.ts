@@ -15,6 +15,7 @@ import {
 } from "./groundStationsView";
 
 const NOW_MS = Date.parse("2026-10-29T09:52:00Z");
+const ONLINE = { emulatorLost: false };
 const PROVENANCE = { name: "test", url: null };
 
 function station(id: string, name: string): GroundStation {
@@ -227,7 +228,7 @@ describe("groundStationsView", () => {
     });
     expect(plana.nextPass).toEqual({
       kind: "none",
-      text: "No pass in the next 24 hours",
+      text: "No usable pass in the next 24 hours",
       greyed: "11:30 UTC pass: Maintenance until 12:00 UTC",
     });
     expect(plana.skyPlot.kind).toBe("empty");
@@ -240,13 +241,18 @@ describe("groundStationsView", () => {
     expect(plana.link.kind).toBe("live");
   });
 
-  it("drops every live link and total, and keeps the next pass, while the emulator is lost", () => {
+  it("drops every live link and total, and greys the next pass, while the emulator is lost", () => {
     const view = groundStationsView(inputs({ contactLost: true }));
     expect(view).toMatchObject({ kind: "cards", emulatorLost: true });
     if (view.kind !== "cards") return;
     expect(view.cards.map((card) => card.link.kind)).toEqual(["idle", "idle", "idle"]);
     expect(view.cards.some((card) => card.prime)).toBe(false);
-    expect(view.cards[0].nextPass.kind).toBe("pass");
+    expect(view.cards[0].nextPass).toMatchObject({
+      kind: "none",
+      text: "No usable pass in the next 24 hours",
+      greyed: "11:30 UTC pass: Station offline",
+    });
+    expect(view.cards[0].skyPlot.kind).toBe("empty");
   });
 
   it("shows cards without links when the emulator is lost before it ever answered", () => {
@@ -283,8 +289,9 @@ describe("Station status", () => {
     expect(statuses).toEqual(["online", "online", "maintenance"]);
   });
 
-  it("claims no status while the emulator is lost", () => {
-    expect(cards({ contactLost: true }).map((card) => card.status)).toEqual([null, null, null]);
+  it("shows every station Offline while the emulator is lost", () => {
+    const statuses = cards({ contactLost: true }).map((card) => card.status);
+    expect(statuses).toEqual(["offline", "offline", "offline"]);
   });
 
   it("follows the emulator when a window starts and ends", () => {
@@ -320,8 +327,8 @@ describe("summary", () => {
     expect(summary({ contact })).toBe("3 maintenance");
   });
 
-  it("counts only the stations while the emulator is lost", () => {
-    expect(summary({ contactLost: true })).toBe("3 stations");
+  it("counts every station Offline while the emulator is lost", () => {
+    expect(summary({ contactLost: true })).toBe("3 offline");
   });
 });
 
@@ -417,17 +424,21 @@ describe("sky plot", () => {
 describe("skyPlotPassIds", () => {
   it("asks for each station's current or next pass, and none for a station without one", () => {
     const passes = { ...PASSES, passes: [PLANA_NOW, NEXT_PLANA] };
-    expect(skyPlotPassIds(passes, [PLANA, PLYACHKA, HARTEBEESTHOEK], NOW_MS)).toEqual(["plana-1"]);
+    expect(skyPlotPassIds(passes, [PLANA, PLYACHKA, HARTEBEESTHOEK], NOW_MS, ONLINE)).toEqual([
+      "plana-1",
+    ]);
   });
 
   it("moves on to the next pass once the current one has ended", () => {
     const passes = { ...PASSES, passes: [PLANA_NOW, NEXT_PLANA] };
     const afterLos = Date.parse(PLANA_NOW.los) + 1000;
-    expect(skyPlotPassIds(passes, [PLANA], afterLos)).toEqual(["plana-2"]);
+    expect(skyPlotPassIds(passes, [PLANA], afterLos, ONLINE)).toEqual(["plana-2"]);
   });
 
   it("asks for nothing before the passes are predicted", () => {
-    expect(skyPlotPassIds({ kind: "computing", sim_clock_utc: "x" }, [PLANA], NOW_MS)).toEqual([]);
+    expect(
+      skyPlotPassIds({ kind: "computing", sim_clock_utc: "x" }, [PLANA], NOW_MS, ONLINE),
+    ).toEqual([]);
   });
 });
 
