@@ -1,10 +1,12 @@
 # The thrax instance: BALKAN-2-SIM's Telemetry, received as TM transfer Frames from the Ground
-# Station Emulator, decoded through the XTCE database in mdb/, and archived.
+# Station Emulator, decoded through the XTCE database in mdb/, and archived. Commands go back to the
+# Ground Station Emulator as TC Frames; Yamcs looks its address up only at start (see compose.yaml).
 services:
   - class: org.yamcs.archive.XtceTmRecorder
   - class: org.yamcs.archive.ParameterRecorder
   - class: org.yamcs.archive.AlarmRecorder
   - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.CommandHistoryRecorder
   - class: org.yamcs.archive.ReplayServer
   - class: org.yamcs.archive.CcsdsTmIndex
     args:
@@ -49,6 +51,26 @@ dataLinks:
             implicitPField: 0x2E
           pktTimeOffset: 13
 
+  # One UDP datagram is one TC Frame (CCSDS 232.0-B-4) carrying one Command. The Frames are bypass
+  # (Type-BD) Frames: no COP-1 and no CLTU, so nothing is ever sent again by itself.
+  - name: UDP_FRAME_OUT
+    class: org.yamcs.tctm.ccsds.UdpTcFrameLink
+    host: stations
+    port: 10018
+    spacecraftId: 0x0B2
+    maxFrameLength: 1024
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 0
+        service: PACKET
+        stream: tc_realtime
+        useCop1: false
+        multiplePacketsPerFrame: false
+        commandPostprocessorClassName: org.yamcs.pus.PusCommandPostprocessor
+        commandPostprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+
 mdb:
   - type: xtce
     spec: mdb/balkan2.xml
@@ -58,6 +80,10 @@ streamConfig:
     - name: tm_realtime
       processor: realtime
   invalidTm: invalid_tm_stream
+  tc:
+    - name: tc_realtime
+      processor: realtime
+  cmdHist: [cmdhist_realtime, cmdhist_dump]
   event: [events_realtime, events_dump]
   param: [pp_realtime, sys_param, proc_param]
   parameterAlarm: [alarms_realtime]

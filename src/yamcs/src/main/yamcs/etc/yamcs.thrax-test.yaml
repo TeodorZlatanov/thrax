@@ -1,12 +1,15 @@
 # The thrax-test instance: where `./manage.py test-yamcs` sends its Frames and reads them back, so
 # the tests never write into the thrax instance the app shows. It is the thrax instance with its own
 # UDP port and its own archive (Yamcs keeps each instance under dataDir/<instance>), decoding through
-# the same XTCE database. test_yamcs_instances.py checks the two stay the same apart from the port.
+# the same XTCE database. Its Commands go to localhost, where the tests listen: they run in Yamcs's
+# own network namespace (the yamcs-tests service). test_yamcs_instances.py checks the two instances
+# stay the same apart from where Frames come in and where Commands go.
 services:
   - class: org.yamcs.archive.XtceTmRecorder
   - class: org.yamcs.archive.ParameterRecorder
   - class: org.yamcs.archive.AlarmRecorder
   - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.CommandHistoryRecorder
   - class: org.yamcs.archive.ReplayServer
   - class: org.yamcs.archive.CcsdsTmIndex
     args:
@@ -51,6 +54,26 @@ dataLinks:
             implicitPField: 0x2E
           pktTimeOffset: 13
 
+  # One UDP datagram is one TC Frame (CCSDS 232.0-B-4) carrying one Command. The Frames are bypass
+  # (Type-BD) Frames: no COP-1 and no CLTU, so nothing is ever sent again by itself.
+  - name: UDP_FRAME_OUT
+    class: org.yamcs.tctm.ccsds.UdpTcFrameLink
+    host: localhost
+    port: 10019
+    spacecraftId: 0x0B2
+    maxFrameLength: 1024
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 0
+        service: PACKET
+        stream: tc_realtime
+        useCop1: false
+        multiplePacketsPerFrame: false
+        commandPostprocessorClassName: org.yamcs.pus.PusCommandPostprocessor
+        commandPostprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+
 mdb:
   - type: xtce
     spec: mdb/balkan2.xml
@@ -60,6 +83,10 @@ streamConfig:
     - name: tm_realtime
       processor: realtime
   invalidTm: invalid_tm_stream
+  tc:
+    - name: tc_realtime
+      processor: realtime
+  cmdHist: [cmdhist_realtime, cmdhist_dump]
   event: [events_realtime, events_dump]
   param: [pp_realtime, sys_param, proc_param]
   parameterAlarm: [alarms_realtime]

@@ -19,9 +19,9 @@ from thrax.sim.housekeeping import Housekeeping, OnboardMode, TransmitterState, 
 
 pytestmark = pytest.mark.yamcs
 
-YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs")
 YAMCS_INSTANCE = "thrax-test"
-YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "yamcs"), 10017)
+YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10017)
 ARCHIVE_WAIT_S = 15
 
 SAMPLE = Housekeeping(

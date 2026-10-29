@@ -1,0 +1,3 @@
+# The Command queues (D13). Every Command goes through the default queue, which releases it at once.
+default:
+  state: enabled

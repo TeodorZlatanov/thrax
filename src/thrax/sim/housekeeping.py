@@ -80,8 +80,8 @@ def source_data(sample: Housekeeping) -> bytes:
 def housekeeping_packet(sample: Housekeeping, *, sequence_count: int, utc: datetime) -> bytes:
     """Return the Housekeeping packet for `sample`, timed `utc`.
 
-    The sequence count also serves as the PUS message type counter: Housekeeping is this APID's
-    only message type.
+    The sequence count also serves as the PUS message type counter, as for every packet on this
+    APID.
     """
     return pus_tm_packet(
         HOUSEKEEPING_APID,

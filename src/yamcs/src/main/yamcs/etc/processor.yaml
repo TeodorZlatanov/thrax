@@ -1,8 +1,8 @@
-# Processor types, from yamcs/quickstart. There is no command releaser: commanding arrives in
-# milestone 3.
+# Processor types, from yamcs/quickstart.
 realtime:
   services:
     - class: org.yamcs.StreamTmPacketProvider
+    - class: org.yamcs.StreamTcCommandReleaser
     - class: org.yamcs.tctm.StreamParameterProvider
       args:
         streams: ["pp_realtime", "sys_param"]

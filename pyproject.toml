@@ -86,3 +86,21 @@ source_modules = [
   "thrax.links",
 ]
 forbidden_modules = ["thrax.sim", "thrax.flight_dynamics", "thrax.stations"]
+
+# The Onboard Software sees the physics only through readings handed to it, as real onboard software
+# can't reach into the hardware (blueprint tech.md). The Simulator's app wires the two together.
+[[tool.importlinter.contracts]]
+name = "The Onboard Software never reaches into the physics"
+type = "forbidden"
+source_modules = ["thrax.sim.onboard"]
+forbidden_modules = [
+  "thrax.astro",
+  "thrax.sim.app",
+  "thrax.sim.clock",
+  "thrax.sim.clock_state",
+  "thrax.sim.downlink",
+  "thrax.sim.onboard_state",
+  "thrax.sim.power",
+  "thrax.sim.spacecraft",
+  "thrax.sim.true_position",
+]

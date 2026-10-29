@@ -84,7 +84,9 @@ def main(argv: list[str]) -> int:
         case "check":
             return run_steps(CHECK_STEPS)
         case "test-yamcs":
-            return in_toolbox("pytest", "-m", "yamcs", *args)
+            return compose(
+                "run", "--rm", "--no-deps", "yamcs-tests", "pytest", "-m", "yamcs", *args
+            )
         case "hooks":
             return subprocess.call(["git", "config", "core.hooksPath", ".githooks"], cwd=ROOT)
         case _:

@@ -134,6 +134,10 @@ services:
       timeout: 5s
       retries: 60
       start_period: 30s
+    # Yamcs looks the Ground Station Emulator's address up once, when it starts, to send it Commands.
+    # So it starts after it, and restarts whenever compose restarts it.
+    depends_on:
+      stations: { condition: service_started, restart: true }
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true
@@ -141,6 +145,17 @@ services:
     tmpfs: ["/tmp:exec"]
     init: true
     restart: unless-stopped
+
+  # The tests against the real Yamcs: ./manage.py test-yamcs. They run in Yamcs's own network
+  # namespace, so the thrax-test instance can send them Commands at localhost, an address Yamcs can
+  # always look up when it starts.
+  yamcs-tests:
+    <<: *dev
+    network_mode: service:yamcs
+    environment:
+      THRAX_YAMCS_URL: http://localhost:8090/yamcs
+      THRAX_YAMCS_HOST: localhost
+    command: ["pytest", "-q", "-m", "yamcs"]
 
   # One local address for the UI and every API.
   caddy:

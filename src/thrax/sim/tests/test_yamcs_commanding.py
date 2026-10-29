@@ -1,0 +1,125 @@
+"""Commands through the real Yamcs and the Onboard Software: `./manage.py test-yamcs`.
+
+The test stands in for the Ground Station Emulator on the thrax-test instance. It sends PING through
+Yamcs's API, catches the TC Frame Yamcs sends to localhost (the tests run in Yamcs's own network
+namespace), hands it to the Onboard Software, and sends the reports back as TM Frames. Command
+verification is then read from Yamcs's command history.
+"""
+
+import os
+import socket
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import httpx2
+import pytest
+
+from thrax.sim.ccsds import tm_frame
+from thrax.sim.onboard.software import OnboardSoftware
+from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.tests.recorded_ping import with_packet
+
+pytestmark = pytest.mark.yamcs
+
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs")
+YAMCS_INSTANCE = "thrax-test"
+YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10017)
+COMMANDS_FROM_YAMCS = ("127.0.0.1", 10019)
+HISTORY_WAIT_S = 15
+
+
+@pytest.fixture
+def uplink() -> Iterator[socket.socket]:
+    """Where the thrax-test instance's TC Frames arrive."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(COMMANDS_FROM_YAMCS)
+        receiver.settimeout(5)
+        yield receiver
+
+
+def send_ping() -> str:
+    """Send PING through Yamcs's API, and return its command ID."""
+    response = httpx2.post(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/PING",
+        json={},
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()["id"]
+
+
+def history(command_id: str) -> dict[str, str | int]:
+    """Return the command history entry's attributes as plain values."""
+    response = httpx2.get(
+        f"{YAMCS_URL}/api/archive/{YAMCS_INSTANCE}/commands/{command_id}", timeout=10
+    )
+    response.raise_for_status()
+    return {
+        attribute["name"]: next(value for key, value in attribute["value"].items() if key != "type")
+        for attribute in response.json().get("attr", [])
+    }
+
+
+def history_once(command_id: str, key: str, *, wait_s: float = HISTORY_WAIT_S) -> dict:
+    """Return the history once `key` has a status other than PENDING, waiting for it."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        attributes = history(command_id)
+        if attributes.get(key) not in (None, "PENDING") or time.monotonic() > deadline:
+            return attributes
+        time.sleep(0.5)
+
+
+def downlink(software: OnboardSoftware) -> None:
+    """Send every waiting report down to Yamcs, one TM Frame each."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        for count, report in enumerate(software.take_reports(10_000), start=1):
+            frame = tm_frame(report.packet(count), master_count=count, virtual_count=count)
+            sender.sendto(frame, YAMCS_FRAMES)
+
+
+def test_ping_goes_up_decodes_onboard_and_completes(uplink):
+    command_id = send_ping()
+    frame, _ = uplink.recvfrom(2048)
+
+    command = decode_tc_frame(frame)
+    assert (command.service, command.subtype) == (17, 1)
+    assert command.sequence_count == history(command_id)["ccsds-seqcount"]
+
+    software = OnboardSoftware()
+    software.receive(frame, datetime.now(UTC))
+    downlink(software)
+
+    attributes = history_once(command_id, "Verifier_Completion_Status")
+    assert attributes["Acknowledge_Sent_Status"] == "OK"
+    assert attributes["Verifier_Acceptance_Status"] == "OK"
+    assert attributes["Verifier_Completion_Status"] == "OK"
+
+
+def test_an_unanswered_ping_times_out_at_acceptance_after_10_s(uplink):
+    command_id = send_ping()
+    uplink.recvfrom(2048)
+
+    attributes = history_once(command_id, "Verifier_Acceptance_Status")
+
+    assert attributes["Verifier_Acceptance_Status"] == "TIMEOUT"
+    sent = datetime.fromisoformat(str(attributes["Acknowledge_Sent_Time"]))
+    timed_out = datetime.fromisoformat(str(attributes["Verifier_Acceptance_Time"]))
+    assert 9.5 < (timed_out - sent).total_seconds() < 11
+
+
+def test_an_acceptance_failure_report_fails_the_command_with_its_reason(uplink):
+    command_id = send_ping()
+    frame, _ = uplink.recvfrom(2048)
+    # The same Command, but with a subtype the Onboard Software doesn't know.
+    packet = bytearray(frame[5:-2])
+    packet[8] = 99
+
+    software = OnboardSoftware()
+    software.receive(with_packet(frame, bytes(packet)), datetime.now(UTC))
+    downlink(software)
+
+    attributes = history_once(command_id, "Verifier_Acceptance_Status")
+    assert attributes["Verifier_Acceptance_Status"] == "NOK"
+    assert attributes["Verifier_Acceptance_Message"] == "unknown Command"

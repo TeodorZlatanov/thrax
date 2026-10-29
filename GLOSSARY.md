@@ -34,6 +34,24 @@ _Avoid_: flight software, FSW, firmware
 The real source (datasheet, publication or dataset) that a spacecraft or ground station value was taken from.
 _Avoid_: reference, citation
 
+## Onboard
+
+**Mode**:
+The Onboard Software's overall state, which decides what the spacecraft does: NOMINAL or SAFE. DETUMBLE arrives with attitude.
+_Avoid_: state, status, operating mode
+
+**Safe mode**:
+The Mode the spacecraft falls into by itself when something is wrong (a low State of charge, or no valid Command for too long). It sheds load, keeps transmitting and waits for the ground. Only a Command returns it to NOMINAL.
+_Avoid_: survival mode, emergency mode, fail-safe
+
+**Onboard store**:
+The spacecraft's own memory for Telemetry recorded between Passes, which keeps the newest and overwrites the oldest when full.
+_Avoid_: recorder, mass memory, packet store (in prose), buffer
+
+**Onboard time**:
+The time kept by the spacecraft's own clock. It drifts from the Sim Clock until a Command corrects it, and it is the time every packet carries and every time-tagged Command runs by.
+_Avoid_: spacecraft time, OBT (in prose), SCET
+
 ## Ground
 
 **Ground Station Emulator**:
@@ -111,12 +129,38 @@ One named, calibrated value carried in Telemetry, such as the battery voltage, w
 _Avoid_: channel, point, mnemonic, measurand
 
 **Frame**:
-One CCSDS TM transfer frame: the fixed-size unit the radio link carries, holding pieces of one or more packets and a counter that shows when frames go missing.
+One CCSDS transfer frame: the fixed-size unit the radio link carries, a TM frame down or a TC frame up, with a counter that shows when frames go missing.
 _Avoid_: packet (for a frame), block
 
 **State of charge**:
 How full the battery is, as a percentage of its capacity.
 _Avoid_: SoC (in prose), battery level, charge
+
+## Commanding
+
+**Command**:
+An instruction sent from mission control to the spacecraft, such as a mode change or a ping. It reaches the spacecraft only through the Ground Station Emulator, during a Pass, from a station that can transmit.
+_Avoid_: telecommand, TC (in prose), instruction, request
+
+**Command queue**:
+Where Commands wait in mission control before they are sent. The next-pass queue holds Commands until the Operator releases them during contact.
+_Avoid_: stack, buffer, batch
+
+**Command verification**:
+Following one Command through its stages, from queued and sent to accepted and completed (or failed or timed out), using the reports the spacecraft sends back.
+_Avoid_: ack (alone), confirmation, receipt
+
+**Onboard Schedule**:
+The list of time-tagged Commands stored onboard and run by the Onboard Software at their onboard time, even when no station is in contact.
+_Avoid_: timeline, mission timeline, time-tagged queue, MTL (in prose)
+
+**Transmit window**:
+A stretch of time during which the spacecraft's transmitter is switched on by the Onboard Schedule, normally around a Pass.
+_Avoid_: TX slot, downlink window
+
+**Dump**:
+Sending down the Telemetry kept in the Onboard store, on command, during a Pass.
+_Avoid_: playback, replay (which means something else), download
 
 ## Operations
 

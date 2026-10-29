@@ -112,7 +112,7 @@ jobs:
       - run: uv run lint-imports
       - run: uv run pytest -q
 
-  # The Simulator's encoder against the real Yamcs and the XTCE database (./manage.py test-yamcs).
+  # The Simulator's encoder and the Onboard Software against the real Yamcs (./manage.py test-yamcs).
   yamcs:
     runs-on: ubuntu-24.04
     steps:
@@ -126,11 +126,8 @@ jobs:
       - run: uv sync --locked
       # Yamcs runs as uid 1000 and builds into src/yamcs/target; the runner's checkout is uid 1001.
       - run: chmod -R a+w src/yamcs
-      - run: docker compose --profile dev up --detach --wait --wait-timeout 600 yamcs
-      - name: Run the Yamcs tests
-        run: |
-          address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q yamcs)")
-          THRAX_YAMCS_HOST="$address" THRAX_YAMCS_URL="http://$address:8090/yamcs" uv run pytest -q -m yamcs
+      - run: docker compose --profile dev -f compose.yaml -f tools/ci/yamcs-on-host-network.yaml up --detach --wait --wait-timeout 600 yamcs
+      - run: uv run pytest -q -m yamcs
       - if: failure()
         run: docker compose logs yamcs
 

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  BALKAN-2-SIM's spacecraft database (D9): how Yamcs decodes its Telemetry.
+  BALKAN-2-SIM's spacecraft database (D9): how Yamcs decodes its Telemetry and builds its Commands.
 
-  The packet layout matches the Simulator's encoder (src/thrax/sim/housekeeping.py); the yamcs
-  tests send encoded Frames through Yamcs and check every value comes back. Offsets are in bits
-  from the start of the Space Packet.
+  The Telemetry layout matches the Simulator's encoder (src/thrax/sim/housekeeping.py and the
+  Onboard Software's reports); the yamcs tests send encoded Frames through Yamcs and check every
+  value comes back. The Command layout matches the Onboard Software's decoder; the yamcs tests send
+  each Command and decode it there. Offsets are in bits from the start of the Space Packet.
 -->
 <SpaceSystem name="BALKAN2" xmlns="http://www.omg.org/spec/XTCE/20180204"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -126,6 +127,14 @@
           </DefaultCalibrator>
         </IntegerDataEncoding>
       </FloatParameterType>
+
+      <!-- Command verification. The codes are a Thrax assumption, the same as the Onboard Software's. -->
+      <EnumeratedParameterType name="failure_reason">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="unknown Command" />
+        </EnumerationList>
+      </EnumeratedParameterType>
     </ParameterTypeSet>
 
     <ParameterSet>
@@ -157,7 +166,16 @@
       <Parameter name="OBC_UPTIME" parameterTypeRef="uptime" shortDescription="Time since the Live Mission began" />
       <Parameter name="TX_STATE" parameterTypeRef="transmitter_state" shortDescription="Transmitter" />
       <Parameter name="TX_POWER" parameterTypeRef="transmit_power" shortDescription="Transmit power" />
-      <Parameter name="HK_COUNT" parameterTypeRef="uint32" shortDescription="Housekeeping packets sent" />
+      <Parameter name="HK_COUNT" parameterTypeRef="uint32" shortDescription="Packets sent" />
+
+      <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
+           sequence count say which Command a report is about. -->
+      <Parameter name="report_subtype" parameterTypeRef="uint8">
+        <LongDescription>The subtype of a PUS 1 report only, so another service's subtype never reaches the verifiers.</LongDescription>
+      </Parameter>
+      <Parameter name="request_apid" parameterTypeRef="uint11" />
+      <Parameter name="request_sequence_count" parameterTypeRef="uint14" />
+      <Parameter name="failure_reason" parameterTypeRef="failure_reason" />
     </ParameterSet>
 
     <ContainerSet>
@@ -229,6 +247,181 @@
           </RestrictionCriteria>
         </BaseContainer>
       </SequenceContainer>
+
+      <!-- PUS 1 reports. The source data starts at bit 152, after the 13-octet secondary header. -->
+      <SequenceContainer name="verification_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="report_subtype">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>64</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="request_apid">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>157</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="request_sequence_count">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>170</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="1" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="acceptance_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="completion_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="8" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- PUS 17: the answer to PING. It carries nothing but its header. -->
+      <SequenceContainer name="ping_reply">
+        <EntryList />
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="17" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
     </ContainerSet>
   </TelemetryMetaData>
+
+  <CommandMetaData>
+    <ArgumentTypeSet>
+      <IntegerArgumentType name="uint4" signed="false">
+        <IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint8" signed="false">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint11" signed="false">
+        <IntegerDataEncoding sizeInBits="11" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint16" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </IntegerArgumentType>
+    </ArgumentTypeSet>
+
+    <MetaCommandSet>
+      <!-- Every Command: a TC Space Packet with a PUS-C TC secondary header. PusCommandPostprocessor
+           fills in the sequence count and the length, and appends the CRC-16-CCITT. -->
+      <MetaCommand name="pus_tc" abstract="true">
+        <ArgumentList>
+          <Argument name="apid" argumentTypeRef="uint11" />
+          <!-- All four acknowledgement flags set. The Onboard Software sends acceptance and
+               completion reports whatever they say, so their disputed bit order doesn't matter. -->
+          <Argument name="ack_flags" argumentTypeRef="uint4" initialValue="15" />
+          <Argument name="service" argumentTypeRef="uint8" />
+          <Argument name="subtype" argumentTypeRef="uint8" />
+          <Argument name="source_id" argumentTypeRef="uint16" initialValue="0" />
+        </ArgumentList>
+        <CommandContainer name="pus_tc">
+          <EntryList>
+            <FixedValueEntry name="packet_version" binaryValue="00" sizeInBits="3" />
+            <FixedValueEntry name="packet_type" binaryValue="01" sizeInBits="1" />
+            <FixedValueEntry name="secondary_header_flag" binaryValue="01" sizeInBits="1" />
+            <ArgumentRefEntry argumentRef="apid" />
+            <FixedValueEntry name="sequence_flags" binaryValue="03" sizeInBits="2" />
+            <FixedValueEntry name="sequence_count" binaryValue="0000" sizeInBits="14" />
+            <FixedValueEntry name="packet_length" binaryValue="0000" sizeInBits="16" />
+            <FixedValueEntry name="pus_version" binaryValue="02" sizeInBits="4" />
+            <ArgumentRefEntry argumentRef="ack_flags" />
+            <ArgumentRefEntry argumentRef="service" />
+            <ArgumentRefEntry argumentRef="subtype" />
+            <ArgumentRefEntry argumentRef="source_id" />
+          </EntryList>
+        </CommandContainer>
+        <!-- Both windows count from the Command's release, which is when it is sent. -->
+        <VerifierSet>
+          <AcceptedVerifier name="Acceptance">
+            <CustomAlgorithm name="acceptance_report">
+              <AlgorithmText language="java">
+                org.yamcs.pus.Pus1Verifier({stage: 1, template: "{reason}"})
+              </AlgorithmText>
+              <InputSet>
+                <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
+                <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
+                <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />
+                <InputParameterInstanceRef parameterRef="failure_reason" inputName="reason" />
+              </InputSet>
+            </CustomAlgorithm>
+            <CheckWindow timeToStopChecking="PT10S" timeWindowIsRelativeTo="commandRelease" />
+          </AcceptedVerifier>
+          <CompleteVerifier name="Completion">
+            <CustomAlgorithm name="completion_report">
+              <AlgorithmText language="java">
+                org.yamcs.pus.Pus1Verifier({stage: 7, template: "{reason}"})
+              </AlgorithmText>
+              <InputSet>
+                <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
+                <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
+                <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />
+                <InputParameterInstanceRef parameterRef="failure_reason" inputName="reason" />
+              </InputSet>
+            </CustomAlgorithm>
+            <CheckWindow timeToStopChecking="PT30S" timeWindowIsRelativeTo="commandRelease" />
+          </CompleteVerifier>
+        </VerifierSet>
+      </MetaCommand>
+
+      <!-- Thrax:Group is the group chip on the Commanding screen's Command library. -->
+      <MetaCommand name="PING" shortDescription="Ask BALKAN-2-SIM to answer, to check it is listening.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TEST</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="17" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="PING">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+    </MetaCommandSet>
+  </CommandMetaData>
 </SpaceSystem>
