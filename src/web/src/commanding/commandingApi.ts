@@ -4,6 +4,20 @@ import { isRecord } from "../telemetry/yamcsApi";
 export const YAMCS_API = "/yamcs/api";
 export const YAMCS_INSTANCE = "thrax";
 
+/** One argument the Operator gives a Command, with what Yamcs accepts for it. */
+export type CommandArgument =
+  | { name: string; kind: "enumeration"; choices: string[] }
+  | { name: string; kind: "integer"; min: number; max: number; unit: string };
+
+/**
+ * When a Command needs a second confirmation: never, always, or when one argument has one value
+ * (SET_MODE with the Mode SAFE).
+ */
+export type RiskyRule =
+  | { kind: "never" }
+  | { kind: "always" }
+  | { kind: "when"; argument: string; value: string };
+
 /** A Command the Commanding screen offers, from Yamcs's spacecraft database. */
 export type LibraryCommand = {
   name: string;
@@ -12,6 +26,8 @@ export type LibraryCommand = {
   description: string;
   /** The library's group chip, such as "TEST". */
   group: string;
+  arguments: CommandArgument[];
+  risky: RiskyRule;
 };
 
 /** One Command from Yamcs's command history, its attributes as plain values. */
@@ -26,36 +42,88 @@ export type HistoryEntry = {
   attributes: Record<string, string | number>;
 };
 
-// The group chip on each Command the Commanding screen offers (an XTCE ancillary data entry).
+// The group chip on each Command the Commanding screen offers, and when it is risky (XTCE
+// ancillary data entries).
 const GROUP_KEY = "Thrax:Group";
+const RISKY_KEY = "Thrax:Risky";
 
 function fail(what: string): never {
   throw new Error(`Yamcs sent an unexpected ${what}`);
 }
 
+// The library's groups in the app flow's order; a group not listed goes last.
+const GROUP_ORDER = ["TEST", "MODE", "HOUSEKEEPING", "TRANSMITTER", "ONBOARD STORE", "TIME"];
+
+function groupRank(group: string): number {
+  const rank = GROUP_ORDER.indexOf(group);
+  return rank === -1 ? GROUP_ORDER.length : rank;
+}
+
 /**
  * Check Yamcs's Command list and keep the Commands the Commanding screen offers: those with a
- * group, in the database's order.
+ * group, in the app flow's group order, and by name within a group.
  */
 export function parseCommandList(body: unknown): LibraryCommand[] {
   if (!isRecord(body)) fail("Command list");
   const commands = body.commands ?? [];
   if (!Array.isArray(commands)) fail("Command list");
+  return parseCommands(commands).toSorted(
+    (first, second) =>
+      groupRank(first.group) - groupRank(second.group) || first.name.localeCompare(second.name),
+  );
+}
+
+function parseCommands(commands: unknown[]): LibraryCommand[] {
   return commands.flatMap((command): LibraryCommand[] => {
     if (!isRecord(command) || typeof command.name !== "string") fail("Command");
     if (typeof command.qualifiedName !== "string") fail("Command");
-    const ancillary = isRecord(command.ancillaryData) ? command.ancillaryData[GROUP_KEY] : null;
-    const group = isRecord(ancillary) ? ancillary.value : null;
-    if (command.abstract === true || typeof group !== "string") return [];
+    const group = ancillary(command, GROUP_KEY);
+    if (command.abstract === true || group === null) return [];
+    const commandArguments = Array.isArray(command.argument) ? command.argument : [];
     return [
       {
         name: command.name,
         qualifiedName: command.qualifiedName,
         description: typeof command.shortDescription === "string" ? command.shortDescription : "",
         group,
+        arguments: commandArguments.map(parseArgument),
+        risky: riskyRule(ancillary(command, RISKY_KEY)),
       },
     ];
   });
+}
+
+function ancillary(command: Record<string, unknown>, key: string): string | null {
+  const data = isRecord(command.ancillaryData) ? command.ancillaryData[key] : null;
+  return isRecord(data) && typeof data.value === "string" ? data.value : null;
+}
+
+function parseArgument(argument: unknown): CommandArgument {
+  if (!isRecord(argument) || typeof argument.name !== "string" || !isRecord(argument.type)) {
+    fail("Command argument");
+  }
+  const { name, type } = argument;
+  if (type.engType === "enumeration" && Array.isArray(type.enumValue)) {
+    const choices = type.enumValue.map((entry) =>
+      isRecord(entry) && typeof entry.label === "string" ? entry.label : fail("enumeration"),
+    );
+    return { name, kind: "enumeration", choices };
+  }
+  if (type.engType === "integer" && typeof type.rangeMin === "number") {
+    if (typeof type.rangeMax !== "number") fail("integer range");
+    const units = Array.isArray(type.unitSet) ? type.unitSet : [];
+    const unit = isRecord(units[0]) && typeof units[0].unit === "string" ? units[0].unit : "";
+    return { name, kind: "integer", min: type.rangeMin, max: type.rangeMax, unit };
+  }
+  return fail(`argument type ${String(type.engType)}`);
+}
+
+function riskyRule(text: string | null): RiskyRule {
+  if (text === null) return { kind: "never" };
+  if (text === "always") return { kind: "always" };
+  const [argument, value] = text.split("=");
+  if (!argument || !value) fail("risky rule");
+  return { kind: "when", argument, value };
 }
 
 function plainValue(value: unknown): string | number | null {
@@ -120,13 +188,16 @@ export const COMMAND_LIST_URL = `${YAMCS_API}/mdb/${YAMCS_INSTANCE}/commands?noA
  * Send a Command through Yamcs's realtime processor; resolves with its command id.
  * Rejects with Yamcs's own reason when it refuses the Command.
  */
-export async function sendCommand(command: LibraryCommand): Promise<string> {
+export async function sendCommand(
+  command: LibraryCommand,
+  values: Readonly<Record<string, string>>,
+): Promise<string> {
   const response = await fetch(
     `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/commands${command.qualifiedName}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ args: commandArgs(command, values) }),
     },
   );
   const body: unknown = await response.json().catch(() => null);
@@ -136,4 +207,17 @@ export async function sendCommand(command: LibraryCommand): Promise<string> {
   }
   if (!isRecord(body) || typeof body.id !== "string") fail("answer to a sent Command");
   return body.id;
+}
+
+/** The Operator's values as Yamcs takes them: numbers for integers, labels for enumerations. */
+export function commandArgs(
+  command: LibraryCommand,
+  values: Readonly<Record<string, string>>,
+): Record<string, string | number> {
+  return Object.fromEntries(
+    command.arguments.map((argument) => {
+      const value = values[argument.name] ?? "";
+      return [argument.name, argument.kind === "integer" ? Number(value) : value];
+    }),
+  );
 }

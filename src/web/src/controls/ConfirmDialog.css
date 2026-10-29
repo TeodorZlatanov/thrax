@@ -1,0 +1,68 @@
+/* The design brief's confirmation dialog: 440 px, Surface strong with the glass blur. */
+.confirm-dialog {
+  /* The global reset's margin: 0 would pin it to the top left; auto centres a modal dialog. */
+  margin: auto;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  backdrop-filter: blur(18px);
+  animation: confirm-enter var(--duration-color) ease;
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(1, 8, 22, 0.55);
+}
+
+@keyframes confirm-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.confirm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+
+.confirm-panel h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.confirm-body {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* The brief's Destructive button: a second step before anything risky goes up. */
+.button.destructive {
+  border-color: rgba(255, 107, 122, 0.5);
+  background: rgba(255, 107, 122, 0.14);
+  color: var(--alarm);
+}
+
+.button.destructive:hover {
+  background: rgba(255, 107, 122, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-dialog {
+    animation: none;
+  }
+}

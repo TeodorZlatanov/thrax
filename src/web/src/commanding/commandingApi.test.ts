@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { historyUrl, parseCommandHistory, parseCommandList } from "./commandingApi";
+import { commandArgs, historyUrl, parseCommandHistory, parseCommandList } from "./commandingApi";
 
 // Trimmed from Yamcs 5.13.7's real answers.
 const COMMAND_LIST = {
@@ -52,8 +52,89 @@ describe("Yamcs's Command list", () => {
         qualifiedName: "/BALKAN2/PING",
         description: "Ask BALKAN-2-SIM to answer, to check it is listening.",
         group: "TEST",
+        arguments: [],
+        risky: { kind: "never" },
       },
     ]);
+  });
+
+  it("reads each argument's kind, range, unit and choices, and when a Command is risky", () => {
+    const [setMode, interval] = parseCommandList({
+      commands: [
+        {
+          name: "SET_MODE",
+          qualifiedName: "/BALKAN2/SET_MODE",
+          ancillaryData: {
+            "Thrax:Group": { value: "MODE" },
+            "Thrax:Risky": { value: "mode=SAFE" },
+          },
+          argument: [
+            {
+              name: "mode",
+              type: {
+                engType: "enumeration",
+                enumValue: [
+                  { value: "1", label: "NOMINAL" },
+                  { value: "2", label: "SAFE" },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          name: "HK_INTERVAL",
+          qualifiedName: "/BALKAN2/HK_INTERVAL",
+          ancillaryData: { "Thrax:Group": { value: "HOUSEKEEPING" } },
+          argument: [
+            {
+              name: "interval",
+              type: { engType: "integer", rangeMin: 1, rangeMax: 60, unitSet: [{ unit: "s" }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(setMode).toMatchObject({
+      arguments: [{ name: "mode", kind: "enumeration", choices: ["NOMINAL", "SAFE"] }],
+      risky: { kind: "when", argument: "mode", value: "SAFE" },
+    });
+    expect(interval.arguments).toEqual([
+      { name: "interval", kind: "integer", min: 1, max: 60, unit: "s" },
+    ]);
+  });
+
+  it("sends integers as numbers and Modes as their labels", () => {
+    const [interval] = parseCommandList({
+      commands: [
+        {
+          name: "HK_INTERVAL",
+          qualifiedName: "/BALKAN2/HK_INTERVAL",
+          ancillaryData: { "Thrax:Group": { value: "HOUSEKEEPING" } },
+          argument: [{ name: "interval", type: { engType: "integer", rangeMin: 1, rangeMax: 60 } }],
+        },
+      ],
+    });
+
+    expect(commandArgs(interval, { interval: "10" })).toEqual({ interval: 10 });
+  });
+
+  it("lists the groups in the app flow's order", () => {
+    const named = (name: string, group: string) => ({
+      name,
+      qualifiedName: `/BALKAN2/${name}`,
+      ancillaryData: { "Thrax:Group": { value: group } },
+    });
+    const commands = parseCommandList({
+      commands: [
+        named("HK_ON", "HOUSEKEEPING"),
+        named("TX_ON", "TRANSMITTER"),
+        named("PING", "TEST"),
+        named("SET_MODE", "MODE"),
+      ],
+    });
+
+    expect(commands.map((command) => command.name)).toEqual(["PING", "SET_MODE", "HK_ON", "TX_ON"]);
   });
 
   it("is empty when the database has no Commands", () => {

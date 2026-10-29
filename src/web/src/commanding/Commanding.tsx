@@ -1,4 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+
+import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { Select } from "../controls/Select";
 
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
@@ -6,6 +9,16 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
+  argumentHelp,
+  argumentLabel,
+  argumentProblem,
+  type Confirmation,
+  confirmationFor,
+  type FormValues,
+  formProblems,
+} from "./commandForm";
+import {
+  type CommandArgument,
   COMMAND_LIST_URL,
   historyUrl,
   type LibraryCommand,
@@ -87,20 +100,93 @@ function Library({ commands, chosen, onChoose }: LibraryProps) {
 
 type CommandFormProps = {
   command: LibraryCommand | null;
+  /** What the form starts with, as Send again fills it. */
+  initialValues: FormValues;
   /** Counts the Operator's choices, so choosing the same Command again still moves focus. */
   choice: number;
   sendBlocked: string | null;
   onSent: (id: string) => void;
 };
 
-function CommandForm({ command, choice, sendBlocked, onSent }: CommandFormProps) {
-  const send = useRef<HTMLButtonElement>(null);
+type ArgumentFieldProps = {
+  argument: CommandArgument;
+  value: string;
+  problem: string | null;
+  onChange: (value: string) => void;
+  onLeave: () => void;
+};
+
+function ArgumentField({ argument, value, problem, onChange, onLeave }: ArgumentFieldProps) {
+  const id = useId();
+  const label = argumentLabel(argument);
+  const help = argumentHelp(argument);
+  const problemId = `${id}-problem`;
+  return (
+    <div className="argument-field" data-argument={argument.name}>
+      {argument.kind === "enumeration" ? (
+        <Select
+          label={label}
+          value={value}
+          options={[
+            { value: "", label: `Choose a ${label}` },
+            ...argument.choices.map((choice) => ({ value: choice, label: choice })),
+          ]}
+          onChange={onChange}
+        />
+      ) : (
+        <>
+          <label htmlFor={id} className="field-label">
+            {label}
+          </label>
+          {help && (
+            <p id={`${id}-help`} className="field-help">
+              {help}
+            </p>
+          )}
+          <input
+            id={id}
+            className={problem ? "field-input mono invalid" : "field-input mono"}
+            inputMode="numeric"
+            value={value}
+            aria-invalid={problem !== null}
+            aria-describedby={[help ? `${id}-help` : "", problem ? problemId : ""].join(" ").trim()}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={onLeave}
+          />
+        </>
+      )}
+      {problem && (
+        <p id={problemId} className="field-problem">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The problems shown, with `name`'s set to `problem`, or taken away when it is null. */
+function withProblem(
+  shown: Readonly<Record<string, string>>,
+  name: string,
+  problem: string | null,
+): Record<string, string> {
+  const next = { ...shown };
+  if (problem === null) delete next[name];
+  else next[name] = problem;
+  return next;
+}
+
+function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: CommandFormProps) {
+  const form = useRef<HTMLFormElement>(null);
+  const [values, setValues] = useState<FormValues>(initialValues);
+  const [shown, setShown] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  // A Command without arguments has nothing to fill in: focus goes straight to Send. The form is
-  // keyed by its Command, so choosing another one starts it afresh.
+  const [confirming, setConfirming] = useState<Confirmation | null>(null);
+  // Focus goes to the first argument, or straight to Send for a Command without arguments. The
+  // form is keyed by its Command, so choosing another one starts it afresh.
   useEffect(() => {
-    if (choice > 0) send.current?.focus();
+    if (choice > 0) form.current?.querySelector<HTMLElement>("input, button")?.focus();
   }, [choice]);
   if (command === null) {
     return (
@@ -109,16 +195,31 @@ function CommandForm({ command, choice, sendBlocked, onSent }: CommandFormProps)
       </section>
     );
   }
-  const submit = async () => {
+  const problems = formProblems(command, values);
+  const send = async () => {
+    setConfirming(null);
     setSending(true);
     setRefusal(null);
     try {
-      onSent(await sendCommand(command));
+      onSent(await sendCommand(command, values));
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
     } finally {
       setSending(false);
     }
+  };
+  const submit = () => {
+    setShown(problems);
+    const first = command.arguments.find((argument) => problems[argument.name]);
+    if (first) {
+      form.current
+        ?.querySelector<HTMLElement>(`[data-argument="${first.name}"] :is(input, button)`)
+        ?.focus();
+      return;
+    }
+    const confirmation = confirmationFor(command, values);
+    if (confirmation) setConfirming(confirmation);
+    else void send();
   };
   return (
     <section className="glass card command-form" aria-labelledby="command-form-title">
@@ -126,27 +227,68 @@ function CommandForm({ command, choice, sendBlocked, onSent }: CommandFormProps)
         <h3 id="command-form-title">{command.name}</h3>
       </div>
       <p className="command-description">{command.description}</p>
-      <div className="form-actions">
-        <button
-          ref={send}
-          type="button"
-          className="button primary"
-          disabled={sendBlocked !== null || sending}
-          aria-describedby={sendBlocked ? "send-blocked" : undefined}
-          onClick={submit}
-        >
-          Send
-        </button>
-        {sendBlocked && (
-          <p id="send-blocked" className="action-reason">
-            {sendBlocked}
-          </p>
-        )}
-      </div>
+      <form
+        ref={form}
+        className="command-fields"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        {command.arguments.map((argument) => (
+          <ArgumentField
+            key={argument.name}
+            argument={argument}
+            value={values[argument.name] ?? ""}
+            problem={shown[argument.name] ?? null}
+            onChange={(value) => {
+              setValues((previous) => ({ ...previous, [argument.name]: value }));
+              if (argument.kind === "enumeration") {
+                setShown((previous) => withProblem(previous, argument.name, null));
+              }
+            }}
+            onLeave={() =>
+              setShown((previous) =>
+                withProblem(
+                  previous,
+                  argument.name,
+                  argumentProblem(argument, values[argument.name] ?? ""),
+                ),
+              )
+            }
+          />
+        ))}
+        <div className="form-actions">
+          <button
+            type="submit"
+            className="button primary"
+            disabled={sendBlocked !== null || sending}
+            aria-describedby={sendBlocked ? "send-blocked" : undefined}
+          >
+            Send
+          </button>
+          {sendBlocked && (
+            <p id="send-blocked" className="action-reason">
+              {sendBlocked}
+            </p>
+          )}
+        </div>
+      </form>
       {refusal && (
         <p className="form-error" role="alert">
           {refusal}
         </p>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={confirming.title}
+          confirm={confirming.confirm}
+          onConfirm={() => void send()}
+          onCancel={() => setConfirming(null)}
+        >
+          {confirming.body}
+        </ConfirmDialog>
       )}
     </section>
   );
@@ -303,15 +445,17 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
   });
   const yamcsLost = isLost(history) || isLost(library);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
+  const [initialValues, setInitialValues] = useState<FormValues>({});
   const [choice, setChoice] = useState(0);
-  const choose = (command: LibraryCommand) => {
+  const choose = (command: LibraryCommand, values: FormValues = {}) => {
     setChosen(command);
+    setInitialValues(values);
     setChoice((count) => count + 1);
   };
   // Send again only fills the form: nothing goes up until Send is clicked.
   const sendAgain = (row: HistoryRow) => {
     const command = library.latest?.find((candidate) => candidate.name === row.command);
-    if (command) choose(command);
+    if (command) choose(command, row.values);
   };
   const view = commandingContactView({
     contact: contact.latest,
@@ -342,11 +486,16 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
         </p>
       )}
       <div className="grid commanding-cards">
-        <Library commands={library.latest} chosen={chosen} onChoose={choose} />
+        <Library
+          commands={library.latest}
+          chosen={chosen}
+          onChoose={(command) => choose(command)}
+        />
         <div className="commanding-main">
           <CommandForm
-            key={chosen?.qualifiedName ?? "none"}
+            key={choice}
             command={chosen}
+            initialValues={initialValues}
             choice={choice}
             sendBlocked={view.sendBlocked}
             onSent={setLastSent}

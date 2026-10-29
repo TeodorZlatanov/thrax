@@ -99,8 +99,10 @@ export type StageStep = { name: string; status: string; time: string | null };
 export type HistoryRow = {
   id: string;
   command: string;
-  /** "MODE=SAFE", or empty for a Command without arguments. */
+  /** "mode=SAFE", or empty for a Command without arguments. */
   arguments: string;
+  /** The same arguments by name, as Send again fills the form with them. */
+  values: Record<string, string>;
   /** The time it was sent, "14:32:07", or when it was queued until then. */
   sentAt: string;
   sentMs: number;
@@ -175,6 +177,7 @@ export function historyRow(entry: HistoryEntry): HistoryRow {
     id: entry.id,
     command: entry.name,
     arguments: entry.arguments.map((argument) => `${argument.name}=${argument.value}`).join(" "),
+    values: Object.fromEntries(entry.arguments.map((argument) => [argument.name, argument.value])),
     sentAt: formatClock(sentMs),
     sentMs,
     ...stageAndMessage(attributes),

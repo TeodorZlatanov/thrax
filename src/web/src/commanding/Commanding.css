@@ -246,3 +246,50 @@
 .older-commands:hover {
   text-decoration: underline;
 }
+
+/* The brief's form: one column at most 360 px wide, 16 px between fields, 24 px above the buttons. */
+.command-fields {
+  display: flex;
+  max-width: 360px;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.command-fields .form-actions {
+  margin-top: var(--space-2);
+}
+
+.argument-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field-label,
+.field-help {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field-input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--field-well);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.field-input:hover {
+  border-color: var(--border-strong);
+}
+
+.field-input.invalid {
+  border-color: var(--alarm);
+}
+
+.field-problem {
+  color: var(--alarm);
+  font-size: 12px;
+}

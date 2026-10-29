@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  argumentHelp,
+  argumentProblem,
+  confirmationFor,
+  formProblems,
+  isRisky,
+} from "./commandForm";
+import type { CommandArgument, LibraryCommand } from "./commandingApi";
+
+const MODE: CommandArgument = { name: "mode", kind: "enumeration", choices: ["NOMINAL", "SAFE"] };
+const INTERVAL: CommandArgument = { name: "interval", kind: "integer", min: 1, max: 60, unit: "s" };
+
+function command(name: string, overrides: Partial<LibraryCommand> = {}): LibraryCommand {
+  return {
+    name,
+    qualifiedName: `/BALKAN2/${name}`,
+    description: "",
+    group: "TEST",
+    arguments: [],
+    risky: { kind: "never" },
+    ...overrides,
+  };
+}
+
+const SET_MODE = command("SET_MODE", {
+  arguments: [MODE],
+  risky: { kind: "when", argument: "mode", value: "SAFE" },
+});
+const HK_INTERVAL = command("HK_INTERVAL", { arguments: [INTERVAL] });
+
+describe("a Command's form", () => {
+  it("gives an integer's unit and range as its helper text", () => {
+    expect(argumentHelp(INTERVAL)).toBe("1 to 60 s");
+    expect(argumentHelp(MODE)).toBeNull();
+  });
+
+  it("names the valid range for an integer out of it, empty, or not whole", () => {
+    for (const value of ["0", "61", "", "2.5", "ten"]) {
+      expect(argumentProblem(INTERVAL, value)).toBe("Enter a value from 1 to 60 s");
+    }
+    expect(argumentProblem(INTERVAL, "60")).toBeNull();
+    expect(argumentProblem(INTERVAL, " 1 ")).toBeNull();
+  });
+
+  it("asks for a Mode until one is chosen", () => {
+    expect(argumentProblem(MODE, "")).toBe("Enter a Mode");
+    expect(argumentProblem(MODE, "SAFE")).toBeNull();
+  });
+
+  it("lists every problem by argument, and none for a Command without arguments", () => {
+    expect(formProblems(HK_INTERVAL, {})).toEqual({ interval: "Enter a value from 1 to 60 s" });
+    expect(formProblems(command("PING"), {})).toEqual({});
+  });
+});
+
+describe("risky Commands", () => {
+  it("asks again for SET_MODE SAFE but not NOMINAL", () => {
+    expect(isRisky(SET_MODE, { mode: "SAFE" })).toBe(true);
+    expect(isRisky(SET_MODE, { mode: "NOMINAL" })).toBe(false);
+    expect(isRisky(command("TX_OFF", { risky: { kind: "always" } }), {})).toBe(true);
+    expect(isRisky(command("PING"), {})).toBe(false);
+  });
+
+  it("names the action and what follows, in the app flow's words", () => {
+    expect(confirmationFor(SET_MODE, { mode: "SAFE" })).toEqual({
+      title: "Switch BALKAN-2-SIM to safe mode?",
+      body: "The platform draw drops to 6 W, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
+      confirm: "Send SET_MODE SAFE",
+    });
+    expect(confirmationFor(command("TX_OFF", { risky: { kind: "always" } }), {})).toMatchObject({
+      title: "Switch the transmitter off?",
+      confirm: "Send TX OFF",
+    });
+    expect(confirmationFor(command("HK_OFF", { risky: { kind: "always" } }), {})).toMatchObject({
+      title: "Switch Housekeeping off?",
+      confirm: "Switch Housekeeping off",
+    });
+    expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
+  });
+});
