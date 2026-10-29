@@ -25,6 +25,7 @@ function pass(stationId: string, aos: string, los: string): PassSummary {
     los_compass: "SE",
     sunlit_at_aos: true,
     illumination_changes: [],
+    maintenance: null,
   };
 }
 
@@ -41,6 +42,13 @@ function list(...passes: PassSummary[]): PassList {
 const plana = pass("plana", "2026-10-28T13:58:00Z", "2026-10-28T14:07:42Z");
 const satnogs = pass("satnogs-4111", "2026-10-28T13:58:01Z", "2026-10-28T14:07:41Z");
 const later = pass("plana", "2026-10-28T15:23:45Z", "2026-10-28T15:33:00Z");
+const ANTENNA_SERVICE = {
+  start: "2026-10-28T13:00:00Z",
+  end: "2026-10-28T15:00:00Z",
+  reason: "Antenna service",
+};
+const planaInMaintenance = { ...plana, maintenance: ANTENNA_SERVICE };
+const satnogsLater = pass("satnogs-4111", "2026-10-28T14:30:00Z", "2026-10-28T14:40:00Z");
 
 describe("the pass status pill", () => {
   it("names the pass in progress and the time to LOS", () => {
@@ -65,6 +73,29 @@ describe("the pass status pill", () => {
       lead: "Next pass",
       detail: "PLANA in 1:16:03",
     });
+  });
+
+  it("doesn't call a greyed pass in progress, and names a usable one instead", () => {
+    expect(passStatus(list(planaInMaintenance, satnogs), false, NOW, STATIONS)).toEqual({
+      tone: "nominal",
+      lead: "Pass in progress",
+      detail: "SATNOGS PLYACHKA · LOS in 7:41",
+    });
+  });
+
+  it("skips a greyed pass in progress and counts down to the next usable one", () => {
+    expect(passStatus(list(planaInMaintenance, satnogsLater), false, NOW, STATIONS)).toEqual({
+      tone: "idle",
+      lead: "Next pass",
+      detail: "SATNOGS PLYACHKA in 30:00",
+    });
+  });
+
+  it("skips a greyed next pass", () => {
+    const beforeAos = Date.parse(plana.aos) - 60_000;
+    expect(
+      passStatus(list(planaInMaintenance, satnogsLater, later), false, beforeAos, STATIONS).detail,
+    ).toBe("SATNOGS PLYACHKA in 33:00");
   });
 
   it("says when there is nothing to count down to", () => {
@@ -102,6 +133,11 @@ describe("pass notices", () => {
     expect(crossedPassEvents([later], Date.parse(later.aos), NOW + 7_200_000, STATIONS)).toEqual([
       { id: `${later.id}-los`, kind: "ended", text: "Pass ended · PLANA" },
     ]);
+  });
+
+  it("don't fire for a greyed pass", () => {
+    const aos = Date.parse(plana.aos);
+    expect(crossedPassEvents([planaInMaintenance], aos - 1000, aos, STATIONS)).toEqual([]);
   });
 
   it("come in time order when two passes cross in one step", () => {

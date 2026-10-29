@@ -17,6 +17,7 @@ const DETAIL = {
   los_compass: "SE",
   sunlit_at_aos: true,
   illumination_changes: [],
+  maintenance: null,
   ground_track: [
     { utc: "2026-10-29T12:10:00Z", latitude_deg: -25.1, longitude_deg: 140.2 },
     { utc: "2026-10-29T12:20:00Z", latitude_deg: -40.3, longitude_deg: 155.9 },
@@ -34,6 +35,21 @@ function withSkyPath(skyPath: unknown): unknown {
 describe("parsePassDetail", () => {
   it("accepts a pass with its ground track and sky path", () => {
     expect(parsePassDetail(DETAIL).sky_path).toHaveLength(2);
+  });
+
+  it("accepts a pass over a maintenance window, and refuses a window without its end", () => {
+    const maintenance = {
+      start: "2026-10-29T12:00:00Z",
+      end: "2026-10-29T14:00:00Z",
+      reason: "Antenna service",
+    };
+    expect(parsePassDetail({ ...DETAIL, maintenance }).maintenance).toEqual(maintenance);
+    expect(() =>
+      parsePassDetail({ ...DETAIL, maintenance: { ...maintenance, end: undefined } }),
+    ).toThrow(/unexpected pass response/);
+    expect(() => parsePassDetail({ ...DETAIL, maintenance: undefined })).toThrow(
+      /unexpected pass response/,
+    );
   });
 
   it.each([

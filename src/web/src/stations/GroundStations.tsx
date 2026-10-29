@@ -56,12 +56,17 @@ function DishIcon() {
 
 function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: boolean }) {
   const greyed = paused ? "greyed" : undefined;
+  // The divider sits above the first next-pass line, which is the greyed pass when there is one.
+  const start = nextPass.greyed === null ? "next-pass-start" : "";
   return (
     <>
+      {nextPass.greyed !== null && (
+        <dd className="next-pass-start greyed-pass">{nextPass.greyed}</dd>
+      )}
       {nextPass.kind === "pass" ? (
         <>
-          <dt className={`next-pass-start ${greyed ?? ""}`}>Next AOS</dt>
-          <dd className={`next-pass-start mono ${greyed ?? ""}`}>
+          <dt className={`${start} ${greyed ?? ""}`}>Next AOS</dt>
+          <dd className={`${start} mono ${greyed ?? ""}`}>
             {nextPass.aos} · {nextPass.countdown}
           </dd>
           <dt className={greyed}>Max elevation</dt>
@@ -69,8 +74,8 @@ function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: bo
         </>
       ) : (
         <>
-          <dt className={`next-pass-start ${greyed ?? ""}`}>Next pass</dt>
-          <dd className={`next-pass-start ${greyed ?? ""}`}>{nextPass.text}</dd>
+          <dt className={`${start} ${greyed ?? ""}`}>Next pass</dt>
+          <dd className={`${start} ${greyed ?? ""}`}>{nextPass.text}</dd>
         </>
       )}
       {paused && <dd className="predictions-paused">Predictions paused</dd>}

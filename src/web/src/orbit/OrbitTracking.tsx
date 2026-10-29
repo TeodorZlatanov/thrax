@@ -6,6 +6,7 @@ import { illuminationBadge } from "../eclipses/illumination";
 import { NotesButton } from "../notes/NotesButton";
 import { PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
+import { usablePasses } from "../passes/passGreying";
 import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
@@ -95,7 +96,8 @@ export function OrbitTracking({
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
   const passList = passes.latest?.kind === "passes" ? passes.latest : null;
-  const inContact = passList ? passesInProgress(passList.passes, nowMs) : [];
+  // A greyed pass is no contact: no look angles are asked for and no contact line is drawn.
+  const inContact = passList ? passesInProgress(usablePasses(passList.passes), nowMs) : [];
   // The look angles only matter during a pass, so they are only asked for then.
   const lookAnglesPoll = usePoll(
     inContact.length > 0 ? "/api/fd/look-angles" : null,

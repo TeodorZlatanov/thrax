@@ -192,6 +192,13 @@
   color: var(--inactive);
 }
 
+.station-values .greyed-pass {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--inactive);
+  font-size: 12px;
+}
+
 .station-values .predictions-paused {
   grid-column: 1 / -1;
   color: var(--warning);

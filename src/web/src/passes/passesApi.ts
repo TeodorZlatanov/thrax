@@ -1,4 +1,8 @@
-import type { NoOrbitData } from "../orbit/flightDynamicsApi";
+import {
+  isMaintenanceWindow,
+  type MaintenanceWindow,
+  type NoOrbitData,
+} from "../orbit/flightDynamicsApi";
 
 /** One pass as `GET /api/fd/passes` lists it; azimuths in degrees clockwise from north. */
 export type PassSummary = {
@@ -16,6 +20,8 @@ export type PassSummary = {
   sunlit_at_aos: boolean;
   /** Each eclipse entry (`sunlit` false) or exit (`sunlit` true) between AOS and LOS. */
   illumination_changes: { utc: string; sunlit: boolean }[];
+  /** The first maintenance window of the station's that the pass overlaps at all, or null. */
+  maintenance: MaintenanceWindow | null;
 };
 
 /** `GET /api/fd/passes`: the passes still to end within 24 hours of the Sim Clock time. */
@@ -58,7 +64,8 @@ function isPass(value: unknown): value is PassSummary {
     value.illumination_changes.every(
       (change) =>
         isRecord(change) && typeof change.utc === "string" && typeof change.sunlit === "boolean",
-    )
+    ) &&
+    (value.maintenance === null || isMaintenanceWindow(value.maintenance))
   );
 }
 

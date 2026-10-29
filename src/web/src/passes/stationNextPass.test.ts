@@ -20,6 +20,7 @@ function pass(stationId: string, aos: string, los: string): PassSummary {
     los_compass: "SE",
     sunlit_at_aos: true,
     illumination_changes: [],
+    maintenance: null,
   };
 }
 
@@ -51,6 +52,18 @@ describe("a station card's next pass", () => {
     expect(stationNextPassLine(answer, "plana", afterLos)).toBe(
       "15:23:45 UTC · max 47.0° · in 1:20:35",
     );
+  });
+
+  it("skips a greyed pass", () => {
+    const window = {
+      start: "2026-10-28T13:00:00Z",
+      end: "2026-10-28T14:30:00Z",
+      reason: "Antenna service",
+    };
+    const [inProgress, later] = answer.passes;
+    const greyed = { ...answer, passes: [{ ...inProgress, maintenance: window }, later] };
+
+    expect(stationNextPassLine(greyed, "plana", NOW)).toBe("15:23:45 UTC · max 47.0° · in 1:23:45");
   });
 
   it("gives the first pass after 24 hours when none is sooner", () => {

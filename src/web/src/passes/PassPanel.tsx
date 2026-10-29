@@ -12,6 +12,7 @@ import {
 import { Select } from "../controls/Select";
 import { LightIcon } from "../eclipses/LightIcon";
 import "./PassPanel.css";
+import { formatGreyedReason, greyedReason, usablePasses } from "./passGreying";
 import { passIllumination, passIlluminationChanges } from "./passIllumination";
 import { PASS_CARD_ID, PASS_PANEL_ID } from "./passCard";
 import {
@@ -65,10 +66,13 @@ function PassLight({ pass }: { pass: PassSummary }) {
 }
 
 function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
-  const inProgress = isInProgress(pass, nowMs);
+  const greyed = greyedReason(pass);
+  // A greyed pass brings nothing down, so it isn't shown as a contact in progress.
+  const inProgress = greyed === null && isInProgress(pass, nowMs);
   const detailId = `pass-detail-${pass.id}`;
+  const rowState = greyed ? " greyed" : inProgress ? " in-progress" : "";
   return (
-    <li className={`pass-row${inProgress ? " in-progress" : ""}${expanded ? " expanded" : ""}`}>
+    <li className={`pass-row${rowState}${expanded ? " expanded" : ""}`}>
       <button
         type="button"
         className="pass-row-head"
@@ -113,7 +117,11 @@ function PassRow({ pass, name, nowMs, expanded, onToggle }: PassRowProps) {
             Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
           </span>
         </p>
-        <PassLight pass={pass} />
+        {greyed ? (
+          <p className="pass-greyed-reason">{formatGreyedReason(greyed, nowMs)}</p>
+        ) : (
+          <PassLight pass={pass} />
+        )}
       </div>
       {expanded && (
         <dl id={detailId} className="pass-row-detail">
@@ -305,8 +313,9 @@ function PassListBody({
   if (passes.length === 0) {
     return <p className="pass-empty">{emptyMessage(answer, filter, stations)}</p>;
   }
-  const current = passesInProgress(passes, nowMs);
-  const next = nextPass(passes, nowMs);
+  const usable = usablePasses(passes);
+  const current = passesInProgress(usable, nowMs);
+  const next = nextPass(usable, nowMs);
   return (
     <div className={`pass-panel-body${stale ? " stale" : ""}`}>
       {current.length > 0 ? (

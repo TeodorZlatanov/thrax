@@ -84,6 +84,7 @@ const NEXT_PLANA = {
   max_elevation_deg: 27.04,
   aos_compass: "NW",
   los_compass: "SE",
+  maintenance: null,
 } as PassSummary;
 
 const PLANA_NOW = {
@@ -193,11 +194,43 @@ describe("groundStationsView", () => {
       aos: "11:30:05 UTC",
       countdown: "in 1:38:05",
       maxElevation: "27.0°",
+      greyed: null,
     });
   });
 
   it("says when a station has no pass in the next 24 hours", () => {
-    expect(cards()[1].nextPass).toEqual({ kind: "none", text: "No pass in the next 24 hours" });
+    expect(cards()[1].nextPass).toEqual({
+      kind: "none",
+      text: "No pass in the next 24 hours",
+      greyed: null,
+    });
+  });
+
+  it("greys the station's own next pass with its reason, and gives the next usable one", () => {
+    const window = { start: "2026-10-29T09:00:00Z", end: "2026-10-29T10:30:00Z", reason: "Feed" };
+    const greyedNow = { ...PLANA_NOW, maintenance: window };
+    const [plana] = cards({ passes: { ...PASSES, passes: [greyedNow, NEXT_PLANA] } });
+    expect(plana.nextPass).toEqual({
+      kind: "pass",
+      aos: "11:30:05 UTC",
+      countdown: "in 1:38:05",
+      maxElevation: "27.0°",
+      greyed: "09:48 UTC pass: Maintenance until 10:30 UTC",
+    });
+    expect(plana.skyPlot).toMatchObject({ passId: "plana-2", inProgress: false });
+  });
+
+  it("keeps the greyed pass's line when no usable pass is left", () => {
+    const window = { start: "2026-10-29T11:00:00Z", end: "2026-10-29T12:00:00Z", reason: "Feed" };
+    const [plana] = cards({
+      passes: { ...PASSES, passes: [{ ...NEXT_PLANA, maintenance: window }] },
+    });
+    expect(plana.nextPass).toEqual({
+      kind: "none",
+      text: "No pass in the next 24 hours",
+      greyed: "11:30 UTC pass: Maintenance until 12:00 UTC",
+    });
+    expect(plana.skyPlot.kind).toBe("empty");
   });
 
   it("pauses the next pass, and keeps the live link, while Flight Dynamics is lost", () => {

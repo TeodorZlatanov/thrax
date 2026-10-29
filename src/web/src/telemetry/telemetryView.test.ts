@@ -68,6 +68,7 @@ const NEXT_PASS = {
   station_id: "plana",
   aos: "2026-10-29T15:55:52Z",
   los: "2026-10-29T16:05:00Z",
+  maintenance: null,
 } as PassSummary;
 
 function inputs(overrides: Partial<TelemetryInputs>): TelemetryInputs {
@@ -125,6 +126,23 @@ describe("the Telemetry screen's state", () => {
     const view = telemetryView(inputs({ contact: OUT_OF_CONTACT, nowMs: PACKET_MS + 60_000 }));
 
     expect(view).toMatchObject({ kind: "values", receiving: false, late: false });
+    expect(view.kind === "values" && view.headline).toBe(
+      "Last frame 14:32:07 UTC via PLANA · next AOS PLANA in 1:22:45",
+    );
+  });
+
+  it("skips a greyed pass for the next AOS", () => {
+    const greyed = {
+      ...NEXT_PASS,
+      id: "dubbo-1",
+      station_id: "dubbo",
+      aos: "2026-10-29T15:00:00Z",
+      maintenance: { start: "2026-10-29T14:50:00Z", end: "2026-10-29T15:30:00Z", reason: "Feed" },
+    };
+    const view = telemetryView(
+      inputs({ contact: OUT_OF_CONTACT, nowMs: PACKET_MS + 60_000, passes: [greyed, NEXT_PASS] }),
+    );
+
     expect(view.kind === "values" && view.headline).toBe(
       "Last frame 14:32:07 UTC via PLANA · next AOS PLANA in 1:22:45",
     );

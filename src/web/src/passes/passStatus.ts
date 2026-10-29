@@ -1,5 +1,6 @@
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer, PassSummary } from "./passesApi";
+import { usablePasses } from "./passGreying";
 import { formatCountdown, nextPass, passesInProgress } from "./passTimes";
 
 /** What the pass status pill shows: a tone for its icon and colour, a lead, and the details. */
@@ -15,7 +16,8 @@ function upperName(stations: readonly GroundStation[], stationId: string): strin
 
 /**
  * The pill's status at `nowMs`. It covers every station, whatever the panel's filter, since it
- * answers "when is the next contact at all".
+ * answers "when is the next contact at all", and skips greyed passes, since nothing comes down
+ * during them.
  */
 export function passStatus(
   answer: PassesAnswer | null,
@@ -30,7 +32,8 @@ export function passStatus(
   if (answer.kind === "no_orbit_data") {
     return { tone: "idle", lead: "No orbit data yet", detail: null };
   }
-  const current = passesInProgress(answer.passes, nowMs);
+  const usable = usablePasses(answer.passes);
+  const current = passesInProgress(usable, nowMs);
   if (current.length > 0) {
     const [first] = current;
     const others = current.length > 1 ? ` +${current.length - 1}` : "";
@@ -41,7 +44,7 @@ export function passStatus(
       detail: `${upperName(stations, first.station_id)}${others} · LOS in ${countdown}`,
     };
   }
-  const next = nextPass(answer.passes, nowMs);
+  const next = nextPass(usable, nowMs);
   if (next) {
     const countdown = formatCountdown(Date.parse(next.aos) - nowMs);
     return {
@@ -58,7 +61,8 @@ export type PassNotice = { id: string; kind: "started" | "ended" | "prime"; text
 
 /**
  * The notices for AOS and LOS times crossed between two Sim Clock readings, in time order.
- * Opening the page has no earlier reading, so a pass already in progress gives no notice.
+ * Opening the page has no earlier reading, so a pass already in progress gives no notice. A greyed
+ * pass gives none either: no contact starts or ends.
  */
 export function crossedPassEvents(
   passes: readonly PassSummary[],
@@ -71,7 +75,7 @@ export function crossedPassEvents(
     return fromMs < at && at <= toMs;
   };
   const events: { at: number; notice: PassNotice }[] = [];
-  for (const pass of passes) {
+  for (const pass of usablePasses(passes)) {
     const name = upperName(stations, pass.station_id);
     if (crossed(pass.aos)) {
       events.push({

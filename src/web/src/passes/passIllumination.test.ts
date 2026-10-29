@@ -18,6 +18,7 @@ function pass(sunlitAtAos: boolean, ...changes: [string, boolean][]): PassSummar
     los_compass: "SE",
     sunlit_at_aos: sunlitAtAos,
     illumination_changes: changes.map(([utc, sunlit]) => ({ utc, sunlit })),
+    maintenance: null,
   };
 }
 

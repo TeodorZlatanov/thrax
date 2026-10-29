@@ -1,6 +1,7 @@
 import type { GroundStation, MaintenanceWindow } from "../orbit/flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "../orbit/formatPosition";
 import type { PassesAnswer, PassSummary, SkyPathPoint } from "../passes/passesApi";
+import { formatGreyedReason, greyedReason, usablePasses } from "../passes/passGreying";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
 import type { Contact, StationLink } from "../telemetry/contactApi";
 
@@ -28,10 +29,14 @@ export type LiveLinkView = {
 /** What a card shows of the link: live during contact, the last Pass's totals after LOS, or nothing. */
 export type CardLinkView = LiveLinkView | { kind: "totals"; text: string } | { kind: "idle" };
 
-/** A card's next-pass lines, or one line saying why there are none. */
+/**
+ * A card's next-pass lines, or one line saying why there are none. `greyed` is the station's own
+ * next pass when it is greyed: "14:02 UTC pass: Maintenance until 14:30 UTC". The lines then give
+ * the next usable pass after it.
+ */
 export type NextPassView =
-  | { kind: "pass"; aos: string; countdown: string; maxElevation: string }
-  | { kind: "none"; text: string };
+  | { kind: "pass"; aos: string; countdown: string; maxElevation: string; greyed: string | null }
+  | { kind: "none"; text: string; greyed: string | null };
 
 /** What a card's sky plot draws: the current or next pass, or an empty sky. */
 export type SkyPlotView =
@@ -161,31 +166,58 @@ function cardLink(contact: Contact | null, stationId: string): CardLinkView {
   return { kind: "idle" };
 }
 
+function firstPassStillToEnd(
+  passes: readonly PassSummary[],
+  stationId: string,
+  nowMs: number,
+): PassSummary | null {
+  return (
+    passes.find((pass) => pass.station_id === stationId && Date.parse(pass.los) > nowMs) ?? null
+  );
+}
+
+/** The station's first pass still to end when it is greyed, as its line reads; null otherwise. */
+function greyedPassLine(
+  passes: readonly PassSummary[],
+  stationId: string,
+  nowMs: number,
+): string | null {
+  const first = firstPassStillToEnd(passes, stationId, nowMs);
+  const reason = first ? greyedReason(first) : null;
+  if (first === null || reason === null) return null;
+  const aos = formatPassTime(first.aos, nowMs).slice(0, -3);
+  return `${aos} UTC pass: ${formatGreyedReason(reason, nowMs)}`;
+}
+
 function nextPassView(answer: PassesAnswer | null, stationId: string, nowMs: number): NextPassView {
   if (answer === null || answer.kind === "computing")
-    return { kind: "none", text: "Predicting passes" };
-  if (answer.kind === "no_orbit_data") return { kind: "none", text: "No orbit data yet" };
-  const next = nextPass(answer.passes, nowMs, (id) => id === stationId);
-  if (!next) return { kind: "none", text: "No pass in the next 24 hours" };
+    return { kind: "none", text: "Predicting passes", greyed: null };
+  if (answer.kind === "no_orbit_data") {
+    return { kind: "none", text: "No orbit data yet", greyed: null };
+  }
+  const greyed = greyedPassLine(answer.passes, stationId, nowMs);
+  const next = nextPass(usablePasses(answer.passes), nowMs, (id) => id === stationId);
+  if (!next) return { kind: "none", text: "No pass in the next 24 hours", greyed };
   return {
     kind: "pass",
     aos: `${formatPassTime(next.aos, nowMs)} UTC`,
     countdown: `in ${formatCountdown(Date.parse(next.aos) - nowMs)}`,
     maxElevation: `${next.max_elevation_deg.toFixed(1)}°`,
+    greyed,
   };
 }
 
-/** The station's pass in progress at `nowMs`, or else its next one; null if neither is listed. */
+/**
+ * The station's usable pass in progress at `nowMs`, or else its next usable one; null if neither
+ * is listed. Greyed passes are left out, so the sky plot draws the pass the next-pass lines give.
+ */
 export function currentOrNextPass(
   answer: PassesAnswer | null,
   stationId: string,
   nowMs: number,
 ): PassSummary | null {
   if (answer?.kind !== "passes") return null;
-  return (
-    answer.passes.find((pass) => pass.station_id === stationId && Date.parse(pass.los) > nowMs) ??
-    null
-  );
+  return firstPassStillToEnd(usablePasses(answer.passes), stationId, nowMs);
 }
 
 /** The pass ids whose sky paths the cards draw: each station's current or next pass. */

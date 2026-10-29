@@ -252,6 +252,21 @@
   margin-top: var(--space-2);
 }
 
+/* A greyed pass brings nothing down: its values turn Inactive, and the reason takes the light's place. */
+.pass-row.greyed .pass-station,
+.pass-row.greyed .pass-aos,
+.pass-row.greyed .pass-row-values,
+.pass-row.greyed .pass-row-values dt,
+.pass-row.greyed .pass-directions {
+  color: var(--inactive);
+}
+
+.pass-greyed-reason {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .pass-row-change {
   grid-column: 1 / -1;
   margin: 0;

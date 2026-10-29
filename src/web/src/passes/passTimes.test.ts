@@ -30,6 +30,7 @@ function pass(aos: string, los: string): PassSummary {
     los_compass: "SE",
     sunlit_at_aos: true,
     illumination_changes: [],
+    maintenance: null,
   };
 }
 

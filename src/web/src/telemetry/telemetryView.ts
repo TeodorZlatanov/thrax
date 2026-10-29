@@ -1,4 +1,5 @@
 import type { PassSummary } from "../passes/passesApi";
+import { usablePasses } from "../passes/passGreying";
 import { formatCountdown, nextPass } from "../passes/passTimes";
 import { type Contact, primeStationName } from "./contactApi";
 import type { TelemetrySnapshot, TelemetryValue } from "./yamcsApi";
@@ -33,7 +34,7 @@ export type TelemetryInputs = {
 };
 
 function nextAosText({ passes, stationNames, nowMs }: TelemetryInputs): string | null {
-  const next = nextPass(passes, nowMs);
+  const next = nextPass(usablePasses(passes), nowMs);
   if (!next) return null;
   const name = (stationNames.get(next.station_id) ?? next.station_id).toUpperCase();
   return `${name} in ${formatCountdown(Date.parse(next.aos) - nowMs)}`;
