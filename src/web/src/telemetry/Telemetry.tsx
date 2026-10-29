@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -12,6 +13,7 @@ import { readPlotParameter, savePlotParameter } from "./plotParameter";
 import { TelemetryPlot } from "./TelemetryPlot";
 import { formatUtcTime, formatValue, telemetryView, type TelemetryView } from "./telemetryView";
 import { useArchivedValues } from "./useArchivedValues";
+import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
 import { parseBatchGet } from "./yamcsApi";
 import "./Telemetry.css";
@@ -21,6 +23,8 @@ const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "Link"];
 
 type TelemetryProps = {
   passes: PassesAnswer | null;
+  /** Flight Dynamics' eclipses over the last 24 hours, the plot's bands. */
+  pastEclipses: EclipsesAnswer | null;
   stations: readonly GroundStation[];
   /** The Ground Station Emulator's `/contact` poll. */
   contact: Poll<Contact>;
@@ -114,7 +118,7 @@ function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
  * The Telemetry screen (S3): BALKAN-2-SIM's latest Housekeeping from Yamcs, and whether it is
  * arriving now. Values grey between passes, when no station can hear the spacecraft.
  */
-export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) {
+export function Telemetry({ passes, pastEclipses, stations, contact, nowMs }: TelemetryProps) {
   const yamcs = usePoll(
     "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
     VALUES_POLL_MS,
@@ -143,6 +147,17 @@ export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) 
   const [plotted, setPlotted] = useState(readPlotParameter);
   const [archiveAttempt, setArchiveAttempt] = useState(0);
   const history = usePlotHistory(plotted, archiveAttempt, yamcs.latest?.[plotted], nowMs);
+  const limits = useParameterLimits(plotted, archiveAttempt);
+  const eclipses = useMemo(
+    () =>
+      pastEclipses?.kind === "eclipses"
+        ? pastEclipses.eclipses.map((eclipse) => ({
+            entryMs: Date.parse(eclipse.entry),
+            exitMs: Date.parse(eclipse.exit),
+          }))
+        : [],
+    [pastEclipses],
+  );
   const plottedParameter =
     PARAMETERS.find((parameter) => parameter.name === plotted) ?? PARAMETERS[0];
   const plot = (name: string) => {
@@ -191,6 +206,8 @@ export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) 
           parameter={plottedParameter}
           onParameterChange={plot}
           history={history}
+          limits={limits}
+          eclipses={eclipses}
           noTelemetry={view.kind === "no-telemetry" ? { nextAos: view.nextAos } : null}
           onRetry={() => setArchiveAttempt((attempt) => attempt + 1)}
           nowMs={nowMs}

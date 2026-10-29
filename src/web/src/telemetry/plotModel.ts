@@ -8,6 +8,44 @@ export type PlotSample = {
 /** A point in the plot's pixels, from its top left corner. */
 export type PlotPoint = { x: number; y: number };
 
+/** A sample with its place in the plot's pixels. */
+export type PlottedSample = PlotSample & PlotPoint;
+
+/** One eclipse, from entry into the Earth's shadow to exit, in milliseconds. */
+export type PlotEclipse = { entryMs: number; exitMs: number };
+
+/** Yamcs's warning and alarm limits, as the chips name them: WARN and ALARM. */
+export type LimitLevel = "warn" | "alarm";
+
+/** One bound of a limit range: below `min` or above `max` the value is out of that limit. */
+export type PlotLimit = { level: LimitLevel; value: number };
+
+/** An eclipse stretch behind the line, clipped to the plot's area. */
+export type EclipseBand = {
+  left: number;
+  right: number;
+  /** Whether the band is wide enough for the moon icon at its top. */
+  moon: boolean;
+};
+
+/** A limit drawn across the plot, labelled at its right end ("WARN 40%"). */
+export type LimitLine = { level: LimitLevel; y: number; label: string };
+
+/** What the readout says under the pointer or the keyboard. */
+export type PlotReadout =
+  | {
+      kind: "sample";
+      index: number;
+      x: number;
+      y: number;
+      timeMs: number;
+      value: number;
+      /** An enumerated value's state, such as NOMINAL. */
+      state?: string;
+      sunlit: boolean;
+    }
+  | { kind: "gap"; x: number; timeMs: number };
+
 /** A labelled tick on one of the plot's axes, at its pixel position along that axis. */
 export type PlotTick = { at: number; label: string };
 
@@ -19,8 +57,16 @@ export type PlotModel = {
   area: PlotArea;
   timeTicks: PlotTick[];
   valueTicks: PlotTick[];
+  /** The samples inside the window, oldest first; the keyboard moves through them. */
+  samples: PlottedSample[];
   /** The line, one run per stretch of samples with no gap longer than `GAP_MS`. */
-  runs: PlotPoint[][];
+  runs: PlottedSample[][];
+  bands: EclipseBand[];
+  limits: LimitLine[];
+  startMs: number;
+  endMs: number;
+  eclipses: readonly PlotEclipse[];
+  states?: ReadonlyMap<number, string>;
 };
 
 /** What the plot model needs. */
@@ -32,6 +78,11 @@ export type PlotInputs = {
   height: number;
   /** An enumerated parameter's states by number; its value axis is labelled with them. */
   states?: ReadonlyMap<number, string>;
+  eclipses?: readonly PlotEclipse[];
+  /** The parameter's limits; an enumerated parameter's are ignored. */
+  limits?: readonly PlotLimit[];
+  /** The unit the limit labels carry. */
+  unit?: string;
 };
 
 /** The plot covers the 24 hours before now. */
@@ -47,6 +98,10 @@ const TOP_PX = 8;
 const RIGHT_PX = 8;
 const BOTTOM_PX = 24;
 const NICE_STEPS = [1, 2, 2.5, 5];
+/** The moon is 12 px; a narrower band would crowd it. */
+const MOON_MIN_BAND_PX = 24;
+/** The pointer reads a sample this close to it; further from every sample it is over a gap. */
+const SNAP_PX = 4;
 
 /** Decimal places that show a step exactly: 0.25 needs 2, 5 needs 0. */
 function decimalsOf(step: number): number {
@@ -124,12 +179,50 @@ function valueTickLabels(
   return ticks.map((value) => ({ value, label: value.toFixed(decimals) }));
 }
 
+/** The eclipse bands inside the window, each clipped to it, oldest first. */
+export function eclipseBands(
+  eclipses: readonly PlotEclipse[],
+  startMs: number,
+  endMs: number,
+  x: (timeMs: number) => number,
+): EclipseBand[] {
+  return eclipses
+    .filter((eclipse) => eclipse.exitMs > startMs && eclipse.entryMs < endMs)
+    .sort((a, b) => a.entryMs - b.entryMs)
+    .map((eclipse) => {
+      const left = x(Math.max(eclipse.entryMs, startMs));
+      const right = x(Math.min(eclipse.exitMs, endMs));
+      return { left, right, moon: right - left > MOON_MIN_BAND_PX };
+    });
+}
+
+/** "WARN 40%", "ALARM 14.264 V": the level as the chips say it, the value and the unit. */
+export function limitLabel(limit: PlotLimit, unit: string): string {
+  const level = limit.level === "warn" ? "WARN" : "ALARM";
+  const value = String(limit.value);
+  if (unit === "%") return `${level} ${value}%`;
+  return unit ? `${level} ${value} ${unit}` : `${level} ${value}`;
+}
+
 /** Lay out the last 24 hours of one parameter in a `width` by `height` SVG. */
-export function plotModel({ samples, endMs, width, height, states }: PlotInputs): PlotModel {
+export function plotModel({
+  samples,
+  endMs,
+  width,
+  height,
+  states,
+  eclipses = [],
+  limits = [],
+  unit = "",
+}: PlotInputs): PlotModel {
   const startMs = endMs - WINDOW_MS;
   const shown = samples.filter((sample) => sample.timeMs >= startMs && sample.timeMs <= endMs);
+  const enumerated = states !== undefined && states.size > 0;
+  const drawnLimits = enumerated ? [] : limits;
   const values = shown.map((sample) => sample.value);
-  const labels = valueTickLabels(values, states);
+  // The scale reaches the limits, so how close the value came to them shows.
+  const scaled = values.length > 0 ? [...values, ...drawnLimits.map((limit) => limit.value)] : [];
+  const labels = valueTickLabels(scaled, states);
   const widestLabel = Math.max(0, ...labels.map(({ label }) => label.length));
   const area: PlotArea = {
     left: widestLabel * LABEL_CHAR_PX + LABEL_GAP_PX,
@@ -148,6 +241,7 @@ export function plotModel({ samples, endMs, width, height, states }: PlotInputs)
     span === 0
       ? (area.top + area.bottom) / 2
       : area.bottom - ((value - lowest) / span) * (area.bottom - area.top);
+  const plotted = shown.map((sample) => ({ ...sample, x: x(sample.timeMs), y: y(sample.value) }));
 
   return {
     area,
@@ -156,10 +250,106 @@ export function plotModel({ samples, endMs, width, height, states }: PlotInputs)
       label: new Date(tick).toISOString().slice(11, 16),
     })),
     valueTicks: labels.map(({ value, label }) => ({ at: y(value), label })),
-    runs: splitIntoRuns(shown).map((run) =>
-      run.map((sample) => ({ x: x(sample.timeMs), y: y(sample.value) })),
-    ),
+    samples: plotted,
+    runs: splitIntoRuns(plotted),
+    bands: eclipseBands(eclipses, startMs, endMs, x),
+    limits:
+      values.length > 0
+        ? drawnLimits.map((limit) => ({
+            level: limit.level,
+            y: y(limit.value),
+            label: limitLabel(limit, unit),
+          }))
+        : [],
+    startMs,
+    endMs,
+    eclipses,
+    ...(enumerated ? { states } : {}),
   };
+}
+
+/** Whether the spacecraft was out of the Earth's shadow at `timeMs`. */
+export function sunlitAt(eclipses: readonly PlotEclipse[], timeMs: number): boolean {
+  return !eclipses.some((eclipse) => eclipse.entryMs <= timeMs && timeMs < eclipse.exitMs);
+}
+
+/** The readout on one sample, or null when there is no such sample. */
+export function readoutAtSample(model: PlotModel, index: number): PlotReadout | null {
+  const sample = model.samples[index];
+  if (sample === undefined) return null;
+  const state = model.states?.get(sample.value);
+  return {
+    kind: "sample",
+    index,
+    x: sample.x,
+    y: sample.y,
+    timeMs: sample.timeMs,
+    value: sample.value,
+    ...(state === undefined ? {} : { state }),
+    sunlit: sunlitAt(model.eclipses, sample.timeMs),
+  };
+}
+
+/** The index of the sample nearest `timeMs`, or -1 when there are none. */
+export function nearestSampleIndex(model: PlotModel, timeMs: number): number {
+  const { samples } = model;
+  if (samples.length === 0) return -1;
+  let low = 0;
+  let high = samples.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((samples[middle]?.timeMs ?? 0) < timeMs) low = middle + 1;
+    else high = middle;
+  }
+  const before = samples[low - 1];
+  const after = samples[low];
+  if (before !== undefined && after !== undefined) {
+    return timeMs - before.timeMs <= after.timeMs - timeMs ? low - 1 : low;
+  }
+  return low;
+}
+
+/**
+ * The readout under the pointer at `x` pixels: the nearest sample when one is within 4 px, and
+ * otherwise the gap the pointer is over. Null outside the plot's area.
+ */
+export function readoutAtX(model: PlotModel, x: number): PlotReadout | null {
+  const { area, startMs } = model;
+  if (x < area.left || x > area.right) return null;
+  const timeMs = startMs + ((x - area.left) / (area.right - area.left)) * WINDOW_MS;
+  const index = nearestSampleIndex(model, timeMs);
+  const sample = model.samples[index];
+  if (sample !== undefined && Math.abs(sample.x - x) <= SNAP_PX) {
+    return readoutAtSample(model, index);
+  }
+  return { kind: "gap", x, timeMs };
+}
+
+/** The keys that move the keyboard's readout. */
+export type PlotKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
+
+/** Whether a key moves the plot's readout. */
+export function isPlotKey(key: string): key is PlotKey {
+  return key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End";
+}
+
+/**
+ * The sample a key moves the readout to among `count`: one either way, held at the ends, or the
+ * first or the last. From no sample (-1), Left and Right start at the newest.
+ */
+export function stepSample(index: number, key: PlotKey, count: number): number {
+  if (count === 0) return -1;
+  const last = count - 1;
+  switch (key) {
+    case "Home":
+      return 0;
+    case "End":
+      return last;
+    case "ArrowLeft":
+      return index < 0 ? last : Math.max(0, Math.min(index - 1, last));
+    case "ArrowRight":
+      return index < 0 ? last : Math.min(last, index + 1);
+  }
 }
 
 /** An SVG path through a run; a run of one sample is a zero-length segment its round cap shows. */

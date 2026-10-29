@@ -139,6 +139,72 @@
   stroke-linejoin: round;
 }
 
+.plot-frame {
+  position: relative;
+  border-radius: var(--radius-input);
+}
+
+/* The globe's night colour: eclipse stretches darken, sunlit ones stay clear. */
+.plot-band {
+  fill: rgba(2, 12, 42, 0.45);
+}
+
+.plot-moon {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot-limit {
+  stroke-width: 1;
+  stroke-opacity: 0.5;
+  stroke-dasharray: 4 4;
+  shape-rendering: crispEdges;
+}
+
+.plot-limit.warn {
+  stroke: var(--warning);
+}
+
+.plot-limit.alarm {
+  stroke: var(--alarm);
+}
+
+.plot-limit-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.plot-crosshair line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.plot-crosshair circle {
+  fill: var(--accent);
+}
+
+.plot-readout {
+  position: absolute;
+  top: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-input);
+  background: var(--surface-strong);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.plot-readout-value {
+  color: var(--text);
+}
+
 .plot-message {
   display: flex;
   align-items: center;

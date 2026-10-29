@@ -105,6 +105,7 @@ export function AppShell() {
   const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
   const passes = usePredictionPoll("/api/fd/passes", parsePasses);
   const eclipses = usePredictionPoll("/api/fd/eclipses", parseEclipses);
+  const pastEclipses = usePredictionPoll("/api/fd/eclipses/last-24-hours", parseEclipses);
   // Pass and eclipse times count against the Sim Clock, or browser time while it is connecting or lost.
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
   const stationsLoad = useStations();
@@ -201,6 +202,7 @@ export function AppShell() {
           {screen === "telemetry" && (
             <Telemetry
               passes={passes.latest}
+              pastEclipses={pastEclipses.latest}
               stations={stationsLoad.stations}
               contact={contact}
               nowMs={nowMs}

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { niceTicks, plotModel, runPath, splitIntoRuns, timeTicksMs, WINDOW_MS } from "./plotModel";
+import {
+  niceTicks,
+  plotModel,
+  readoutAtSample,
+  readoutAtX,
+  runPath,
+  splitIntoRuns,
+  stepSample,
+  timeTicksMs,
+  WINDOW_MS,
+} from "./plotModel";
 
 const NOW = Date.parse("2026-10-29T12:24:00Z");
 const SIZE = { width: 800, height: 240 };
@@ -144,5 +154,178 @@ describe("the plot's value ticks", () => {
     const model = plotModel({ samples, states, endMs: NOW, ...SIZE });
 
     expect(model.valueTicks.map((tick) => tick.label)).toEqual(["OFF", "ON"]);
+  });
+});
+
+const MINUTE = 60_000;
+
+describe("the plot's eclipse bands", () => {
+  it("clips a band to the window at either edge", () => {
+    const eclipses = [
+      { entryMs: NOW - WINDOW_MS - 10 * MINUTE, exitMs: NOW - WINDOW_MS + 25 * MINUTE },
+      { entryMs: NOW - 10 * MINUTE, exitMs: NOW + 25 * MINUTE },
+    ];
+
+    const { area, bands } = plotModel({ samples: [], eclipses, endMs: NOW, ...SIZE });
+
+    expect(bands[0]?.left).toBe(area.left);
+    expect(bands[1]?.right).toBe(area.right);
+  });
+
+  it("leaves out an eclipse wholly outside the window", () => {
+    const eclipses = [
+      { entryMs: NOW - WINDOW_MS - 50 * MINUTE, exitMs: NOW - WINDOW_MS - 15 * MINUTE },
+      { entryMs: NOW + 5 * MINUTE, exitMs: NOW + 40 * MINUTE },
+    ];
+
+    expect(plotModel({ samples: [], eclipses, endMs: NOW, ...SIZE }).bands).toEqual([]);
+  });
+
+  it("puts the moon only on a band wider than 24 px", () => {
+    const eclipses = [
+      { entryMs: NOW - 5 * 3600_000, exitMs: NOW - 5 * 3600_000 + 35 * MINUTE },
+      { entryMs: NOW - 5 * MINUTE, exitMs: NOW + 30 * MINUTE },
+    ];
+
+    // A 35-minute eclipse is about 20 px at 800 px wide, and 38 px at 1600.
+    const { bands } = plotModel({ samples: [], eclipses, endMs: NOW, width: 1600, height: 240 });
+
+    expect(bands.map((band) => band.moon)).toEqual([true, false]);
+    expect((bands[0]?.right ?? 0) - (bands[0]?.left ?? 0)).toBeGreaterThan(24);
+    expect((bands[1]?.right ?? 0) - (bands[1]?.left ?? 0)).toBeLessThan(24);
+  });
+});
+
+describe("the plot's limit lines", () => {
+  const limits = [
+    { level: "warn", value: 40 },
+    { level: "alarm", value: 20 },
+  ] as const;
+  const charge = [
+    { timeMs: NOW - 2000, value: 87.2 },
+    { timeMs: NOW - 1000, value: 91.4 },
+  ];
+
+  it("draws each limit labelled with its level, value and unit", () => {
+    const model = plotModel({ samples: charge, limits, unit: "%", endMs: NOW, ...SIZE });
+
+    expect(model.limits.map((line) => [line.level, line.label])).toEqual([
+      ["warn", "WARN 40%"],
+      ["alarm", "ALARM 20%"],
+    ]);
+  });
+
+  it("stretches the value axis to the limits so they are inside the area", () => {
+    const { area, limits: lines } = plotModel({ samples: charge, limits, endMs: NOW, ...SIZE });
+
+    for (const line of lines) {
+      expect(line.y).toBeGreaterThanOrEqual(area.top);
+      expect(line.y).toBeLessThanOrEqual(area.bottom);
+    }
+  });
+
+  it("labels a unit other than % after a space", () => {
+    const voltage = [{ level: "alarm", value: 14.264 }] as const;
+
+    const model = plotModel({ samples: charge, limits: voltage, unit: "V", endMs: NOW, ...SIZE });
+
+    expect(model.limits[0]?.label).toBe("ALARM 14.264 V");
+  });
+
+  it("draws none for an enumerated parameter", () => {
+    const states = new Map([[1, "NOMINAL"]]);
+    const mode = [{ timeMs: NOW - 1000, value: 1 }];
+
+    expect(plotModel({ samples: mode, states, limits, endMs: NOW, ...SIZE }).limits).toEqual([]);
+  });
+});
+
+describe("the plot's readout", () => {
+  const firstPass = samplesEverySecond(NOW - 3 * 3600_000, 600, 80);
+  const secondPass = samplesEverySecond(NOW - 3600_000, 480, 70);
+  const inShadow = { entryMs: NOW - 3600_000 + 60_000, exitMs: NOW - 3600_000 + 30 * MINUTE };
+  const model = plotModel({
+    samples: [...firstPass, ...secondPass],
+    eclipses: [inShadow],
+    endMs: NOW,
+    ...SIZE,
+  });
+
+  it("gives a sample's time and value, sunlit outside an eclipse", () => {
+    expect(readoutAtSample(model, 10)).toMatchObject({
+      kind: "sample",
+      timeMs: NOW - 3 * 3600_000 + 10_000,
+      value: 80,
+      sunlit: true,
+    });
+  });
+
+  it("says Eclipse for a sample in the Earth's shadow", () => {
+    expect(readoutAtSample(model, 600 + 120)).toMatchObject({ value: 70, sunlit: false });
+  });
+
+  it("reads the sample nearest the pointer", () => {
+    const sample = model.samples[700];
+
+    expect(readoutAtX(model, (sample?.x ?? 0) + 1)).toMatchObject({ kind: "sample" });
+  });
+
+  it("is over a gap between passes, with the pointer's time", () => {
+    const between = NOW - 2 * 3600_000;
+    const x =
+      model.area.left +
+      ((between - model.startMs) / WINDOW_MS) * (model.area.right - model.area.left);
+
+    const readout = readoutAtX(model, x);
+
+    expect(readout?.kind).toBe("gap");
+    expect(Math.abs((readout?.timeMs ?? 0) - between)).toBeLessThan(1);
+  });
+
+  it("is over a gap before the first sample and after the last", () => {
+    expect(readoutAtX(model, model.area.left)?.kind).toBe("gap");
+    expect(readoutAtX(model, model.area.right)?.kind).toBe("gap");
+  });
+
+  it("is nothing outside the plot's area", () => {
+    expect(readoutAtX(model, model.area.left - 1)).toBeNull();
+  });
+
+  it("gives an enumerated sample's state", () => {
+    const states = new Map([[1, "NOMINAL"]]);
+    const mode = plotModel({
+      samples: [{ timeMs: NOW - 1000, value: 1 }],
+      states,
+      endMs: NOW,
+      ...SIZE,
+    });
+
+    expect(readoutAtSample(mode, 0)).toMatchObject({ value: 1, state: "NOMINAL" });
+  });
+});
+
+describe("the plot's keyboard", () => {
+  it("moves one sample with Left and Right", () => {
+    expect(stepSample(5, "ArrowLeft", 10)).toBe(4);
+    expect(stepSample(5, "ArrowRight", 10)).toBe(6);
+  });
+
+  it("goes to the ends with Home and End", () => {
+    expect(stepSample(5, "Home", 10)).toBe(0);
+    expect(stepSample(5, "End", 10)).toBe(9);
+  });
+
+  it("holds at the ends", () => {
+    expect(stepSample(0, "ArrowLeft", 10)).toBe(0);
+    expect(stepSample(9, "ArrowRight", 10)).toBe(9);
+  });
+
+  it("starts at the newest sample", () => {
+    expect(stepSample(-1, "ArrowLeft", 10)).toBe(9);
+    expect(stepSample(-1, "ArrowRight", 10)).toBe(9);
+  });
+
+  it("goes nowhere with no samples", () => {
+    expect(stepSample(-1, "End", 0)).toBe(-1);
   });
 });

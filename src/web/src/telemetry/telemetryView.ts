@@ -86,7 +86,7 @@ export function gaugeFill(value: number, min: number, max: number): number {
 
 /** A value with its unit as the latest values card shows it. */
 export function formatValue(
-  value: TelemetryValue,
+  value: Pick<TelemetryValue, "value">,
   decimals: number,
   unit: string,
   name: string,

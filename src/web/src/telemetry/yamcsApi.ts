@@ -1,3 +1,5 @@
+import type { PlotLimit } from "./plotModel";
+
 /** Whether a value is within its limits, as the chip shows it; "none" for no limits. */
 export type LimitState = "ok" | "warn" | "alarm" | "none";
 
@@ -103,4 +105,45 @@ export function parseBatchGet(body: unknown): TelemetrySnapshot {
     };
   }
   return snapshot;
+}
+
+function limitBound(range: Record<string, unknown>, keys: readonly string[]): number | null {
+  for (const key of keys) {
+    const bound = range[key];
+    if (bound === undefined) continue;
+    if (typeof bound !== "number" || !Number.isFinite(bound)) {
+      throw new Error(`A limit's ${key} isn't a number`);
+    }
+    return bound;
+  }
+  return null;
+}
+
+/**
+ * Check Yamcs's spacecraft database answer for one parameter (`GET /api/mdb/{instance}/
+ * parameters/{name}`) and return its default alarm ranges as lines: one per bound, WATCH and
+ * WARNING as WARN, anything worse as ALARM, as the limit chips name them. A parameter with no
+ * default alarm, such as an enumerated one, has none.
+ */
+export function parseParameterLimits(body: unknown, name: string): PlotLimit[] {
+  if (!isRecord(body) || body.qualifiedName !== `/BALKAN2/${name}`) {
+    throw new Error(`Not the spacecraft database's answer for ${name}`);
+  }
+  if (!isRecord(body.type)) throw new Error(`${name} has no type in the spacecraft database`);
+  const { defaultAlarm } = body.type;
+  if (defaultAlarm === undefined) return [];
+  if (!isRecord(defaultAlarm)) throw new Error(`${name}'s default alarm isn't an object`);
+  const ranges = defaultAlarm.staticAlarmRanges ?? [];
+  if (!Array.isArray(ranges)) throw new Error(`${name}'s alarm ranges aren't a list`);
+  return ranges.flatMap((range): PlotLimit[] => {
+    if (!isRecord(range)) throw new Error(`One of ${name}'s alarm ranges isn't an object`);
+    const level = limitState(range.level);
+    if (level !== "warn" && level !== "alarm") {
+      throw new Error(`${name} has an alarm range at an unknown level ${String(range.level)}`);
+    }
+    const min = limitBound(range, ["minInclusive", "minExclusive"]);
+    const max = limitBound(range, ["maxInclusive", "maxExclusive"]);
+    if (min === null && max === null) throw new Error(`One of ${name}'s alarm ranges has no bound`);
+    return [min, max].filter((bound) => bound !== null).map((value) => ({ level, value }));
+  });
 }
