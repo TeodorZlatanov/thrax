@@ -39,11 +39,12 @@ class ClockReading(BaseModel):
 
 
 class Position(BaseModel):
-    """BALKAN-2-SIM's true position at a Sim Clock time, in the TEME frame."""
+    """BALKAN-2-SIM's true position and velocity at a Sim Clock time, in the TEME frame."""
 
     kind: Literal["position"] = "position"
     utc: datetime
     teme_km: tuple[float, float, float]
+    teme_km_per_s: tuple[float, float, float]
 
 
 class NoOrbitData(BaseModel):
@@ -155,12 +156,17 @@ def create_app(
 
     @app.get("/position")
     def read_position() -> Position | NoOrbitData:
-        """Return the true position now; only the Ground Station Emulator asks for it."""
+        """Return the true position and velocity now; only the Ground Station Emulator asks."""
         current = clock.now()
-        position = spacecraft.position(current)
-        if position is None:
+        true_state = spacecraft.true_state(current)
+        if true_state is None:
             return NoOrbitData(utc=current)
-        return Position(utc=current, teme_km=(position.x, position.y, position.z))
+        position, velocity = true_state.position_km, true_state.velocity_km_per_s
+        return Position(
+            utc=current,
+            teme_km=(position.x, position.y, position.z),
+            teme_km_per_s=(velocity.x, velocity.y, velocity.z),
+        )
 
     return app
 

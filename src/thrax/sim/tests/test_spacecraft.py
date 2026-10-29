@@ -44,15 +44,17 @@ def test_without_an_element_set_there_is_no_position(folders):
     assert answer["kind"] == "no_orbit_data"
 
 
-def test_the_position_is_the_newest_element_set_propagated_to_now(folders):
+def test_the_position_and_velocity_are_the_newest_element_set_propagated_to_now(folders):
     store_recorded_element_set(folders[1])
 
     with run_simulator(folders, NOW) as client:
         answer = client.get("/position").json()
 
-    expected = ORBIT.state_at(NOW).position_km
+    expected = ORBIT.state_at(NOW)
+    position, velocity = expected.position_km, expected.velocity_km_per_s
     assert answer["kind"] == "position"
-    assert answer["teme_km"] == pytest.approx([expected.x, expected.y, expected.z])
+    assert answer["teme_km"] == pytest.approx([position.x, position.y, position.z])
+    assert answer["teme_km_per_s"] == pytest.approx([velocity.x, velocity.y, velocity.z])
 
 
 def test_the_battery_starts_full_and_its_state_is_saved(folders):

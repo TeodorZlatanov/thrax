@@ -5,9 +5,8 @@ from dataclasses import replace
 from datetime import datetime
 
 from thrax.astro.eclipse import find_eclipses, shadow
-from thrax.astro.propagation import PropagationError
+from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
-from thrax.astro.vector import Vector
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures, PowerReadings, advance_through, readings
 from thrax.sim.true_position import TruePosition
@@ -35,13 +34,13 @@ class Spacecraft:
         """The onboard state as of the last `advance_to`."""
         return self._state
 
-    def position(self, utc: datetime) -> Vector | None:
-        """Return the TEME position in km, or None with no element set or when SGP4 fails."""
+    def true_state(self, utc: datetime) -> TemeState | None:
+        """Return the TEME position and velocity, or None with no element set or when SGP4 fails."""
         orbit = self._true_position.orbit(utc)
         if orbit is None:
             return None
         try:
-            return orbit.state_at(utc).position_km
+            return orbit.state_at(utc)
         except PropagationError:
             logger.exception("Can't propagate to %s", utc.isoformat())
             return None
@@ -69,8 +68,10 @@ class Spacecraft:
         Without a position the spacecraft can't tell sunlight from eclipse, and reads as sunlit.
         """
         utc = self._state.at
-        position = self.position(utc)
-        sunlit = position is None or not shadow(position, sun_position(utc)).in_eclipse
+        true_state = self.true_state(utc)
+        sunlit = (
+            true_state is None or not shadow(true_state.position_km, sun_position(utc)).in_eclipse
+        )
         return readings(self._state.energy_wh, self._figures, sunlit=sunlit)
 
     def count_downlink(self) -> None:
