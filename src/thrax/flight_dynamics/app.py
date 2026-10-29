@@ -216,11 +216,20 @@ class PassList(BaseModel):
     after_24_hours: list[StationNextPass]
 
 
+class SkyPathPoint(BaseModel):
+    """Where the spacecraft is in the station's sky at that time; azimuth clockwise from north."""
+
+    utc: datetime
+    azimuth_deg: float
+    elevation_deg: float
+
+
 class PassDetail(PassSummary):
-    """One pass with its ground track from AOS to LOS, for the highlight on the globe."""
+    """One pass from AOS to LOS: its ground track for the globe, its sky path for the sky plot."""
 
     kind: Literal["pass"] = "pass"
     ground_track: list[TrackPoint]
+    sky_path: list[SkyPathPoint]
 
 
 class EclipseList(BaseModel):
@@ -539,7 +548,7 @@ def create_app(
 
     @app.get("/passes/{pass_id}", responses={404: {"description": "No such pass"}})
     def one_pass(pass_id: str) -> PassDetail:
-        """Return one pass from the latest prediction, with its ground track every 10 s."""
+        """Return one pass from the latest prediction, its ground track and sky path every 10 s."""
         current = orbit_data.current
         prediction = predictions.latest
         listed = prediction.passes if prediction else []
@@ -551,8 +560,15 @@ def create_app(
         times = [aos + PASS_TRACK_STEP * index for index in range(steps + 1)]
         if times[-1] < los:
             times.append(los)
+        station = found.station.position()
         try:
             under = ground_track(current.orbit, times)
+            seen = [
+                look_angles(
+                    station, teme_to_earth_fixed(current.orbit.state_at(when).position_km, when)
+                )
+                for when in times
+            ]
         except PropagationError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
         return PassDetail(
@@ -560,6 +576,12 @@ def create_app(
             ground_track=[
                 TrackPoint(utc=when, latitude_deg=p.latitude_deg, longitude_deg=p.longitude_deg)
                 for when, p in zip(times, under, strict=True)
+            ],
+            sky_path=[
+                SkyPathPoint(
+                    utc=when, azimuth_deg=angles.azimuth_deg, elevation_deg=angles.elevation_deg
+                )
+                for when, angles in zip(times, seen, strict=True)
             ],
         )
 

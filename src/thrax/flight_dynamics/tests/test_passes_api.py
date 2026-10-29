@@ -188,6 +188,43 @@ def test_one_pass_comes_with_its_ground_track_from_aos_to_los_every_10_s(tmp_pat
     assert detail["ground_track"][1]["longitude_deg"] == pytest.approx(expected.longitude_deg)
 
 
+def test_one_pass_comes_with_its_sky_path_from_mask_at_aos_to_mask_at_los(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        listed = passes_when_ready(client)["passes"][0]
+        detail = client.get(f"/passes/{listed['id']}").json()
+
+    sky_path = detail["sky_path"]
+    mask = next(
+        station.elevation_mask.degrees
+        for station in load_station_catalogue()
+        if station.id == listed["station_id"]
+    )
+    assert [point["utc"] for point in sky_path] == [
+        point["utc"] for point in detail["ground_track"]
+    ]
+    assert utc(sky_path[0]["utc"]) == utc(listed["aos"])
+    assert utc(sky_path[-1]["utc"]) == utc(listed["los"])
+    assert sky_path[0]["elevation_deg"] == pytest.approx(mask, abs=0.05)
+    assert sky_path[-1]["elevation_deg"] == pytest.approx(mask, abs=0.05)
+    assert sky_path[0]["azimuth_deg"] == pytest.approx(listed["aos_azimuth_deg"], abs=0.01)
+    highest = max(point["elevation_deg"] for point in sky_path)
+    assert highest == pytest.approx(listed["max_elevation_deg"], abs=0.5)
+    assert highest <= listed["max_elevation_deg"] + 1e-6
+
+
+def test_the_sky_path_matches_the_look_angles_at_the_same_time(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        listed = passes_when_ready(client)["passes"][0]
+        point = client.get(f"/passes/{listed['id']}").json()["sky_path"][5]
+
+    with flight_dynamics(tmp_path, FakeSimClock(utc(point["utc"]))) as client:
+        seen = client.get("/look-angles").json()["stations"]
+
+    from_station = next(each for each in seen if each["station_id"] == listed["station_id"])
+    assert point["azimuth_deg"] == pytest.approx(from_station["azimuth_deg"])
+    assert point["elevation_deg"] == pytest.approx(from_station["elevation_deg"])
+
+
 def test_an_unknown_pass_answers_404(tmp_path):
     with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
         passes_when_ready(client)
