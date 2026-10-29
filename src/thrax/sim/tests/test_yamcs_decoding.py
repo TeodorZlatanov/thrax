@@ -176,3 +176,16 @@ def test_archived_values_page_over_a_window(moment):
     assert [len(page) for page in pages] == [2, 2, 1]
     values = [engineering_value(sample) for page in pages for sample in page]
     assert values == pytest.approx([81.0, 82.0, 83.0, 84.0, 85.0])
+
+
+def test_the_spacecraft_database_gives_state_of_charges_alarm_ranges():
+    # The Telemetry plot draws its limit lines from this answer's shape.
+    answer = httpx2.get(f"{YAMCS_URL}/api/mdb/thrax/parameters/BALKAN2/BAT_SOC", timeout=10)
+
+    answer.raise_for_status()
+    body = answer.json()
+    assert body["qualifiedName"] == "/BALKAN2/BAT_SOC"
+    assert body["type"]["defaultAlarm"]["staticAlarmRanges"] == [
+        {"level": "WARNING", "minInclusive": 40.0},
+        {"level": "CRITICAL", "minInclusive": 20.0},
+    ]
