@@ -7,6 +7,7 @@ run picks its own second in that year, because Yamcs ignores a packet it has alr
 import os
 import socket
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx2
@@ -140,3 +141,38 @@ def test_a_frame_with_a_bad_crc_is_not_archived(moment):
     send(bytes(frame))
 
     assert archived("BAT_SOC", utc, wait_s=5) is None
+
+
+def test_archived_values_page_over_a_window(moment):
+    """The plot reads a day of samples a page at a time, following Yamcs's continuation token."""
+    first = moment + timedelta(seconds=40)
+    sent = [first + timedelta(seconds=offset) for offset in range(5)]
+    for count, utc in enumerate(sent, start=1):
+        charged = replace(SAMPLE, state_of_charge_pct=80.0 + count)
+        send(frame_of(charged, utc, count))
+    assert archived("BAT_SOC", sent[-1]) is not None
+
+    pages: list[list[dict]] = []
+    token = None
+    while len(pages) < 10:
+        params = {
+            "start": (first - timedelta(milliseconds=500)).isoformat(),
+            "stop": (sent[-1] + timedelta(milliseconds=500)).isoformat(),
+            "limit": 2,
+            "order": "asc",
+        }
+        if token is not None:
+            params["next"] = token
+        response = httpx2.get(
+            f"{YAMCS_URL}/api/archive/thrax/parameters/BALKAN2/BAT_SOC", params=params, timeout=10
+        )
+        response.raise_for_status()
+        answer = response.json()
+        pages.append(answer.get("parameter", []))
+        token = answer.get("continuationToken")
+        if token is None:
+            break
+
+    assert [len(page) for page in pages] == [2, 2, 1]
+    values = [engineering_value(sample) for page in pages for sample in page]
+    assert values == pytest.approx([81.0, 82.0, 83.0, 84.0, 85.0])
