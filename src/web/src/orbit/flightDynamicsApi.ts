@@ -75,6 +75,9 @@ export type Track = {
 /** Where a ground station value was taken from; no URL for Thrax's own defaults. */
 export type Provenance = { name: string; url: string | null };
 
+/** A planned outage, in UTC: the station hears nothing from `start` up to, not at, `end`. */
+export type MaintenanceWindow = { start: string; end: string; reason: string };
+
 /** One ground station from `GET /api/fd/stations`, every value with its Provenance. */
 export type GroundStation = {
   id: string;
@@ -88,6 +91,7 @@ export type GroundStation = {
   altitude: { metres: number; approximate: boolean; source: Provenance };
   elevation_mask: { degrees: number; source: Provenance };
   bands: { names: string[]; source: Provenance };
+  maintenance_windows: MaintenanceWindow[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,6 +148,18 @@ function isProvenance(value: unknown): value is Provenance {
   return isRecord(value) && typeof value.name === "string";
 }
 
+/** Whether `value` is a maintenance window from Flight Dynamics or the emulator. */
+export function isMaintenanceWindow(value: unknown): value is MaintenanceWindow {
+  return (
+    isRecord(value) &&
+    typeof value.start === "string" &&
+    !Number.isNaN(Date.parse(value.start)) &&
+    typeof value.end === "string" &&
+    !Number.isNaN(Date.parse(value.end)) &&
+    typeof value.reason === "string"
+  );
+}
+
 function isGroundStation(value: unknown): value is GroundStation {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
     return false;
@@ -162,7 +178,9 @@ function isGroundStation(value: unknown): value is GroundStation {
     isProvenance(mask.source) &&
     isRecord(bands) &&
     Array.isArray(bands.names) &&
-    isProvenance(bands.source)
+    isProvenance(bands.source) &&
+    Array.isArray(value.maintenance_windows) &&
+    value.maintenance_windows.every(isMaintenanceWindow)
   );
 }
 

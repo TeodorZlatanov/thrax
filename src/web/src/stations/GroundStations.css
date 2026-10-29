@@ -18,12 +18,15 @@
   }
 }
 
-/* Tall enough for the live link, so a card growing at AOS doesn't move the row below. */
+/*
+ * Tall enough for the live link and a one-line maintenance line, so a card growing at AOS doesn't
+ * move the row below. Only a station with several windows planned is taller.
+ */
 .card.station {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 342px;
+  min-height: 379px;
 }
 
 .station-head {
@@ -195,9 +198,51 @@
   font-size: 12px;
 }
 
+/*
+ * Full width at the foot of the card, so a window's dates and reason don't squeeze the live link,
+ * and the line stays put when the list lengthens at AOS.
+ */
+.maintenance-line {
+  display: grid;
+  margin-top: auto;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+}
+
+.maintenance-line dt {
+  color: var(--muted);
+}
+
+.maintenance-line dd {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-2);
+  text-align: right;
+  font-weight: 500;
+}
+
+.maintenance-line dd.none {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.maintenance-line .reason {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* The window that is running now, in the maintenance colour like the chip above it. */
+.maintenance-line dd.running .mono {
+  color: var(--warning);
+}
+
 .show-on-globe {
   align-self: flex-start;
-  margin-top: auto;
   color: var(--accent);
   font-size: 13px;
   text-decoration: none;

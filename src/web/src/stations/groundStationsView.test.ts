@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { GroundStation, MaintenanceWindow } from "../orbit/flightDynamicsApi";
 import type { PassList, PassSummary } from "../passes/passesApi";
 import type { Contact, StationLink } from "../telemetry/contactApi";
 import {
@@ -25,6 +25,7 @@ function station(id: string, name: string): GroundStation {
     altitude: { metres: 160, approximate: false, source: PROVENANCE },
     elevation_mask: { degrees: 5, source: PROVENANCE },
     bands: { names: ["UHF"], source: PROVENANCE },
+    maintenance_windows: [],
   };
 }
 
@@ -68,6 +69,11 @@ const CONTACT: Contact = {
     },
   ],
   last_frame: null,
+  stations: [
+    { station_id: "plana", status: "online", maintenance: null },
+    { station_id: "satnogs-4111", status: "online", maintenance: null },
+    { station_id: "hartebeesthoek", status: "online", maintenance: null },
+  ],
 };
 
 const NEXT_PLANA = {
@@ -203,7 +209,7 @@ describe("groundStationsView", () => {
 
   it("drops every live link and total, and keeps the next pass, while the emulator is lost", () => {
     const view = groundStationsView(inputs({ contactLost: true }));
-    expect(view).toMatchObject({ kind: "cards", emulatorLost: true, primeName: null });
+    expect(view).toMatchObject({ kind: "cards", emulatorLost: true });
     if (view.kind !== "cards") return;
     expect(view.cards.map((card) => card.link.kind)).toEqual(["idle", "idle", "idle"]);
     expect(view.cards.some((card) => card.prime)).toBe(false);
@@ -213,9 +219,122 @@ describe("groundStationsView", () => {
   it("shows cards without links when the emulator is lost before it ever answered", () => {
     expect(groundStationsView(inputs({ contact: null, contactLost: true })).kind).toBe("cards");
   });
+});
 
-  it("names the Prime station", () => {
-    expect(groundStationsView(inputs())).toMatchObject({ primeName: "Plana" });
+const ANTENNA_SERVICE: MaintenanceWindow = {
+  start: "2026-10-29T09:30:00Z",
+  end: "2026-10-29T12:00:00Z",
+  reason: "Antenna service",
+};
+
+/** `CONTACT` with Hartebeesthoek in maintenance, so out of contact. */
+const HARTEBEESTHOEK_IN_MAINTENANCE: Contact = {
+  ...CONTACT,
+  last_passes: [],
+  stations: [
+    CONTACT.stations[0],
+    CONTACT.stations[1],
+    { station_id: "hartebeesthoek", status: "maintenance", maintenance: ANTENNA_SERVICE },
+  ],
+};
+
+function summary(overrides: Partial<GroundStationsInputs> = {}): string {
+  const view = groundStationsView(inputs(overrides));
+  if (view.kind !== "cards") throw new Error(`Expected cards, got ${view.kind}`);
+  return view.summary;
+}
+
+describe("Station status", () => {
+  it("gives each card its status from the emulator", () => {
+    const statuses = cards({ contact: HARTEBEESTHOEK_IN_MAINTENANCE }).map((card) => card.status);
+    expect(statuses).toEqual(["online", "online", "maintenance"]);
+  });
+
+  it("claims no status while the emulator is lost", () => {
+    expect(cards({ contactLost: true }).map((card) => card.status)).toEqual([null, null, null]);
+  });
+
+  it("follows the emulator when a window starts and ends", () => {
+    expect(cards({ contact: HARTEBEESTHOEK_IN_MAINTENANCE })[2].status).toBe("maintenance");
+    expect(cards({ contact: CONTACT })[2].status).toBe("online");
+  });
+});
+
+describe("summary", () => {
+  it("counts each status and names the Prime station during contact", () => {
+    expect(summary()).toBe("3 online · receiving via PLANA");
+    expect(summary({ contact: HARTEBEESTHOEK_IN_MAINTENANCE })).toBe(
+      "2 online · 1 maintenance · receiving via PLANA",
+    );
+  });
+
+  it("names no station outside contact", () => {
+    const contact = { ...HARTEBEESTHOEK_IN_MAINTENANCE, links: [], prime: null };
+    expect(summary({ contact })).toBe("2 online · 1 maintenance");
+  });
+
+  it("leaves out a status no station has", () => {
+    const contact: Contact = {
+      ...CONTACT,
+      links: [],
+      prime: null,
+      stations: CONTACT.stations.map((entry) => ({
+        ...entry,
+        status: "maintenance",
+        maintenance: ANTENNA_SERVICE,
+      })),
+    };
+    expect(summary({ contact })).toBe("3 maintenance");
+  });
+
+  it("counts only the stations while the emulator is lost", () => {
+    expect(summary({ contactLost: true })).toBe("3 stations");
+  });
+});
+
+describe("maintenance line", () => {
+  const withWindows = (...windows: MaintenanceWindow[]) => [
+    { ...PLANA, maintenance_windows: windows },
+    PLYACHKA,
+    HARTEBEESTHOEK,
+  ];
+
+  it("says so when a station has no maintenance planned", () => {
+    expect(cards()[0].maintenance).toEqual({ kind: "none", text: "No maintenance planned" });
+  });
+
+  it("lists the windows of the next 7 days in time order, the running one marked", () => {
+    const later = {
+      start: "2026-10-30T22:00:00Z",
+      end: "2026-10-31T02:30:00Z",
+      reason: "Rotator check",
+    };
+    const [plana] = cards({ stations: withWindows(later, ANTENNA_SERVICE) });
+    expect(plana.maintenance).toEqual({
+      kind: "planned",
+      windows: [
+        { when: "29 Oct 09:30–12:00 UTC", reason: "Antenna service", running: true },
+        { when: "30 Oct 22:00 – 31 Oct 02:30 UTC", reason: "Rotator check", running: false },
+      ],
+    });
+  });
+
+  it("drops a window once it has ended, and leaves out one more than 7 days away", () => {
+    const ended = { ...ANTENNA_SERVICE, end: "2026-10-29T09:52:00Z" };
+    const nextWeek = {
+      start: "2026-11-05T09:52:00Z",
+      end: "2026-11-05T11:00:00Z",
+      reason: "Radome repair",
+    };
+    const justInside = { ...nextWeek, start: "2026-11-05T09:51:00Z", reason: "Feed swap" };
+    expect(cards({ stations: withWindows(ended, nextWeek) })[0].maintenance).toEqual({
+      kind: "none",
+      text: "No maintenance planned",
+    });
+    expect(cards({ stations: withWindows(justInside) })[0].maintenance).toMatchObject({
+      kind: "planned",
+      windows: [{ reason: "Feed swap" }],
+    });
   });
 });
 

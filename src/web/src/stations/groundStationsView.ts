@@ -1,4 +1,4 @@
-import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { GroundStation, MaintenanceWindow } from "../orbit/flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "../orbit/formatPosition";
 import type { PassesAnswer, PassSummary, SkyPathPoint } from "../passes/passesApi";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
@@ -49,12 +49,34 @@ export type SkyPlotView =
       description: string;
     };
 
+/** A Station status the emulator reports. */
+export type StationStatus = "online" | "maintenance";
+
+/** One maintenance window as a card lists it. */
+export type MaintenanceWindowView = {
+  /** "29 Oct 09:30–12:00 UTC", or with both dates when it runs past midnight. */
+  when: string;
+  reason: string;
+  running: boolean;
+};
+
+/** A card's maintenance line: the windows in the next 7 days, or why there are none. */
+export type MaintenanceLineView =
+  | { kind: "planned"; windows: MaintenanceWindowView[] }
+  | { kind: "none"; text: "No maintenance planned" };
+
+/** How far ahead a card lists maintenance windows. */
+export const MAINTENANCE_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** One Ground Stations card. */
 export type StationCardView = {
   stationId: string;
   name: string;
   location: string;
+  /** Null while the emulator isn't answering, so no status is known. */
+  status: StationStatus | null;
   prime: boolean;
+  maintenance: MaintenanceLineView;
   nextPass: NextPassView;
   /** Flight Dynamics isn't answering, so the next pass is greyed and may be out of date. */
   predictionsPaused: boolean;
@@ -66,7 +88,13 @@ export type StationCardView = {
 export type GroundStationsView =
   | { kind: "loading" }
   | { kind: "no-stations" }
-  | { kind: "cards"; cards: StationCardView[]; emulatorLost: boolean; primeName: string | null };
+  | {
+      kind: "cards";
+      cards: StationCardView[];
+      emulatorLost: boolean;
+      /** The header line: "5 online · 1 maintenance · receiving via PLANA". */
+      summary: string;
+    };
 
 /** The inputs to `groundStationsView`, as the app's polls hold them. */
 export type GroundStationsInputs = {
@@ -188,6 +216,53 @@ function skyPlotView(
   };
 }
 
+function formatDayAndMinute(when: Date): string {
+  const month = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  return `${when.getUTCDate()} ${month} ${when.toISOString().slice(11, 16)}`;
+}
+
+/** A window's span in UTC: "29 Oct 09:30–12:00 UTC", or "30 Oct 22:00 – 31 Oct 02:30 UTC". */
+export function formatWindowSpan(window: MaintenanceWindow): string {
+  const start = new Date(window.start);
+  const end = new Date(window.end);
+  const sameDay = start.toISOString().slice(0, 10) === end.toISOString().slice(0, 10);
+  return sameDay
+    ? `${formatDayAndMinute(start)}–${end.toISOString().slice(11, 16)} UTC`
+    : `${formatDayAndMinute(start)} – ${formatDayAndMinute(end)} UTC`;
+}
+
+/** The station's windows that haven't ended by `nowMs` and start in the next 7 days, in order. */
+export function maintenanceLineView(station: GroundStation, nowMs: number): MaintenanceLineView {
+  const windows = station.maintenance_windows
+    .filter(
+      (window) =>
+        Date.parse(window.end) > nowMs && Date.parse(window.start) < nowMs + MAINTENANCE_AHEAD_MS,
+    )
+    .toSorted((first, second) => Date.parse(first.start) - Date.parse(second.start))
+    .map((window) => ({
+      when: formatWindowSpan(window),
+      reason: window.reason,
+      running: Date.parse(window.start) <= nowMs,
+    }));
+  return windows.length > 0
+    ? { kind: "planned", windows }
+    : { kind: "none", text: "No maintenance planned" };
+}
+
+/** The header line: each Station status that has stations, then the Prime station in contact. */
+function summaryLine(
+  statuses: readonly (StationStatus | null)[],
+  primeName: string | null,
+): string {
+  if (statuses.some((status) => status === null)) return `${statuses.length} stations`;
+  const counts = (["online", "maintenance"] as const)
+    .map((status) => [status, statuses.filter((each) => each === status).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) => `${count} ${status}`);
+  if (primeName) counts.push(`receiving via ${primeName.toUpperCase()}`);
+  return counts.join(" · ");
+}
+
 /** Decide every card on the Ground Stations screen, in catalogue order. */
 export function groundStationsView(inputs: GroundStationsInputs): GroundStationsView {
   const { stations, stationsStatus, passes, passesLost, contact, contactLost, skyPaths, nowMs } =
@@ -201,7 +276,9 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
     stationId: station.id,
     name: station.name,
     location: `${formatLatitude(station.location.latitude_deg)}, ${formatLongitude(station.location.longitude_deg)}`,
+    status: knownContact?.stations.find((entry) => entry.station_id === station.id)?.status ?? null,
     prime: knownContact?.prime === station.id,
+    maintenance: maintenanceLineView(station, nowMs),
     nextPass: nextPassView(passes, station.id, nowMs),
     predictionsPaused: passesLost,
     link: cardLink(knownContact, station.id),
@@ -215,7 +292,15 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
   const primeName =
     knownContact?.links.find((link) => link.station_id === knownContact.prime)?.station_name ??
     null;
-  return { kind: "cards", cards, emulatorLost: contactLost, primeName };
+  return {
+    kind: "cards",
+    cards,
+    emulatorLost: contactLost,
+    summary: summaryLine(
+      cards.map((card) => card.status),
+      primeName,
+    ),
+  };
 }
 
 /**

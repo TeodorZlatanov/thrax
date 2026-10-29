@@ -8,10 +8,12 @@ import type { StationsLoad } from "../orbit/useStations";
 import {
   type CardLinkView,
   groundStationsView,
+  type MaintenanceLineView,
   type NextPassView,
   primeChangeNotice,
   skyPlotPassIds,
   type StationCardView,
+  type StationStatus,
 } from "./groundStationsView";
 import "./GroundStations.css";
 import { SkyPlot } from "./SkyPlot";
@@ -115,6 +117,35 @@ function LinkRows({ link }: { link: CardLinkView }) {
   );
 }
 
+const STATUS_CHIPS: Record<StationStatus, { className: string; word: string }> = {
+  online: { className: "chip nominal", word: "ONLINE" },
+  maintenance: { className: "chip warning", word: "MAINTENANCE" },
+};
+
+function StatusChip({ status }: { status: StationStatus | null }) {
+  if (status === null) return null;
+  const { className, word } = STATUS_CHIPS[status];
+  return <span className={className}>{word}</span>;
+}
+
+function MaintenanceLine({ line }: { line: MaintenanceLineView }) {
+  return (
+    <dl className="maintenance-line">
+      <dt>Maintenance</dt>
+      {line.kind === "none" ? (
+        <dd className="none">{line.text}</dd>
+      ) : (
+        line.windows.map((window) => (
+          <dd key={window.when} className={window.running ? "running" : undefined}>
+            <span className="mono">{window.when}</span>
+            <span className="reason">{window.reason}</span>
+          </dd>
+        ))
+      )}
+    </dl>
+  );
+}
+
 function GroundStationCard({
   card,
   onShowOnGlobe,
@@ -140,6 +171,7 @@ function GroundStationCard({
         </div>
         <div className="station-chips">
           {card.prime && <span className="chip info">PRIME</span>}
+          <StatusChip status={card.status} />
         </div>
       </div>
       <div className="station-body">
@@ -149,6 +181,7 @@ function GroundStationCard({
           <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
         </dl>
       </div>
+      <MaintenanceLine line={card.maintenance} />
       <a
         className="show-on-globe"
         href="/"
@@ -237,13 +270,7 @@ export function GroundStations({
     }
   }, [focusStationId, view.kind, onStationFocused]);
 
-  const stationCount = view.kind === "cards" ? view.cards.length : null;
-  const headline =
-    view.kind !== "cards"
-      ? "Loading the stations"
-      : view.primeName
-        ? `${stationCount} stations · receiving via ${view.primeName.toUpperCase()}`
-        : `${stationCount} stations · none in contact`;
+  const headline = view.kind === "cards" ? view.summary : "Loading the stations";
 
   return (
     <section className="screen ground-stations" aria-labelledby="ground-stations-title">

@@ -42,6 +42,18 @@ const IN_CONTACT: Contact = {
   prime: "plana",
   last_passes: [],
   last_frame: { utc: "2026-10-29T14:32:07Z", station_id: "plana", station_name: "Plana" },
+  stations: [
+    { station_id: "plana", status: "online", maintenance: null },
+    {
+      station_id: "satnogs-4111",
+      status: "maintenance",
+      maintenance: {
+        start: "2026-10-29T14:00:00Z",
+        end: "2026-10-29T16:00:00Z",
+        reason: "Antenna service",
+      },
+    },
+  ],
 };
 const OUT_OF_CONTACT: Contact = {
   ...IN_CONTACT,
@@ -166,5 +178,22 @@ describe("the emulator's contact answer", () => {
     expect(() => parseContact({ ...IN_CONTACT, links: undefined })).toThrow();
     expect(() => parseContact({ ...IN_CONTACT, last_passes: undefined })).toThrow();
     expect(() => parseContact({ ...IN_CONTACT, prime: 3 })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, stations: undefined })).toThrow();
+  });
+
+  it("refuses a Station status it doesn't know, or maintenance without its window", () => {
+    const [plana, plyachka] = IN_CONTACT.stations;
+    expect(() =>
+      parseContact({ ...IN_CONTACT, stations: [{ ...plana, status: "offline" }] }),
+    ).toThrow();
+    expect(() =>
+      parseContact({ ...IN_CONTACT, stations: [{ ...plyachka, maintenance: null }] }),
+    ).toThrow();
+    expect(() =>
+      parseContact({
+        ...IN_CONTACT,
+        stations: [{ ...plyachka, maintenance: { ...plyachka.maintenance, end: "later" } }],
+      }),
+    ).toThrow();
   });
 });

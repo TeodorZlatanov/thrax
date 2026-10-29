@@ -1,3 +1,5 @@
+import { isMaintenanceWindow, type MaintenanceWindow } from "../orbit/flightDynamicsApi";
+
 /** A station in contact: its live link, and the Frames it has heard this Pass. */
 export type StationLink = {
   station_id: string;
@@ -24,6 +26,13 @@ export type LastPass = {
   frames_lost: number;
 };
 
+/** A station's Station status as the emulator decides it, with the window that is running. */
+export type StationStatusEntry = {
+  station_id: string;
+  status: "online" | "maintenance";
+  maintenance: MaintenanceWindow | null;
+};
+
 /** The Ground Station Emulator's `/contact`: each live link, the Prime station, and the last Frame. */
 export type Contact = {
   kind: "contact";
@@ -35,7 +44,18 @@ export type Contact = {
   last_passes: LastPass[];
   /** The last Frame forwarded, named by the Prime station it came through. */
   last_frame: { utc: string; station_id: string; station_name: string } | null;
+  /** Every station, in catalogue order. */
+  stations: StationStatusEntry[];
 };
+
+function isStationStatusEntry(value: unknown): value is StationStatusEntry {
+  const entry = value as StationStatusEntry | null;
+  return (
+    typeof entry?.station_id === "string" &&
+    ((entry.status === "online" && entry.maintenance === null) ||
+      (entry.status === "maintenance" && isMaintenanceWindow(entry.maintenance)))
+  );
+}
 
 /** Check the emulator's `/contact` answer. */
 export function parseContact(body: unknown): Contact {
@@ -44,6 +64,8 @@ export function parseContact(body: unknown): Contact {
     contact?.kind !== "contact" ||
     !Array.isArray(contact.links) ||
     !Array.isArray(contact.last_passes) ||
+    !Array.isArray(contact.stations) ||
+    !contact.stations.every(isStationStatusEntry) ||
     (contact.prime !== null && typeof contact.prime !== "string")
   ) {
     throw new Error("Not a contact answer");
