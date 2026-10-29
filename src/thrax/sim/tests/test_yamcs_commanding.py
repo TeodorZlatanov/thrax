@@ -18,6 +18,7 @@ import pytest
 from thrax.sim.ccsds import tm_frame
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.tests.command_by_hand import ping_frame_by_hand
 from thrax.sim.tests.recorded_ping import with_packet
 
 pytestmark = pytest.mark.yamcs
@@ -123,3 +124,11 @@ def test_an_acceptance_failure_report_fails_the_command_with_its_reason(uplink):
     attributes = history_once(command_id, "Verifier_Acceptance_Status")
     assert attributes["Verifier_Acceptance_Status"] == "NOK"
     assert attributes["Verifier_Acceptance_Message"] == "unknown Command"
+
+
+def test_every_octet_yamcs_sends_matches_the_hand_method(uplink):
+    send_ping()
+    frame, _ = uplink.recvfrom(2048)
+
+    # Sign-off check 4: both CRCs included, for whatever sequence count Yamcs gave it.
+    assert frame == ping_frame_by_hand(decode_tc_frame(frame).sequence_count)
