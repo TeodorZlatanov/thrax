@@ -5,6 +5,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from thrax.astro.link_budget import Transmitter
+
 SPACECRAFT_MODEL_FILE = Path(__file__).with_name("spacecraft_model.yaml")
 
 
@@ -65,6 +67,15 @@ class Radio(_Strict):
     transmit_power_dbm: Figure
     data_rate_bps: Figure
     antenna_gain_dbi: Figure
+
+    def transmitter(self) -> Transmitter:
+        """Return the radio figures in the form the `astro` link budget takes."""
+        return Transmitter(
+            frequency_mhz=self.frequency_mhz.value,
+            power_dbm=self.transmit_power_dbm.value,
+            antenna_gain_dbi=self.antenna_gain_dbi.value,
+            data_rate_bps=self.data_rate_bps.value,
+        )
 
 
 class SpacecraftModel(_Strict):

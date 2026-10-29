@@ -1,11 +1,13 @@
-"""Which stations can hear BALKAN-2-SIM, and which Frames reach Yamcs because of it."""
+"""Which stations hear BALKAN-2-SIM, how good each link is, and which Frames reach Yamcs."""
 
+import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from thrax.astro.frames import teme_to_earth_fixed
-from thrax.astro.look_angles import look_angles
+from thrax.astro.link_budget import LinkBudget, Transmitter, link_budget
+from thrax.astro.look_angles import LookAngles, look_angles
 from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import GroundStation
 
@@ -14,65 +16,164 @@ POSITION_GOOD_FOR = timedelta(seconds=3)
 
 
 @dataclass(frozen=True)
-class StationInView:
-    """A station with the spacecraft above its elevation mask."""
+class StationLink:
+    """A station in contact: where the spacecraft is in its sky, its link, and its Frames."""
 
     station: GroundStation
-    elevation_deg: float
+    look_angles: LookAngles
+    budget: LinkBudget
+    frames_received: int
+    frames_lost: int
+
+
+@dataclass(frozen=True)
+class LastPass:
+    """A station's last Pass, kept from its LOS until its next AOS."""
+
+    station: GroundStation
+    los: datetime
+    frames_received: int
+    frames_lost: int
 
 
 @dataclass(frozen=True)
 class ForwardedFrame:
-    """When the last Frame was forwarded, and through which station."""
+    """When the last Frame was forwarded, and through which Prime station."""
 
     utc: datetime
     station: GroundStation
 
 
-class GroundStationEmulator:
-    """Forwards a Frame to mission control only while a station has the spacecraft in view.
+@dataclass
+class _PassCounts:
+    frames_received: int = 0
+    frames_lost: int = 0
 
-    This is the Stage 5 rule: above the elevation mask means heard. The station a Frame comes
-    "via" is the one with the spacecraft highest in its sky.
+
+@dataclass(frozen=True)
+class _LiveLink:
+    station: GroundStation
+    look_angles: LookAngles
+    budget: LinkBudget
+
+
+class GroundStationEmulator:
+    """Decides, Frame by Frame, which stations decoded it and whether it reaches mission control.
+
+    A station is in contact while the spacecraft is above its elevation mask at a position no
+    older than `POSITION_GOOD_FOR`. Each station in contact loses a Frame with the probability
+    its Link margin gives. Only the Prime station's decoded Frames are forwarded.
     """
 
     def __init__(
-        self, stations: Sequence[GroundStation], forward: Callable[[bytes], object]
+        self,
+        stations: Sequence[GroundStation],
+        transmitter: Transmitter,
+        forward: Callable[[bytes], object],
+        draws: random.Random,
     ) -> None:
-        """Watch `stations`, and pass the Frames they hear to `forward`."""
+        """Watch `stations` for `transmitter`, and pass the Prime station's Frames to `forward`.
+
+        `draws` decides each Frame's fate; production seeds it from the system, tests fake it.
+        """
         self._stations = stations
+        self._transmitter = transmitter
         self._forward = forward
+        self._draws = draws
         self._position_at: datetime | None = None
-        self._in_view: list[StationInView] = []
+        self._in_contact: list[_LiveLink] = []
+        self._prime: _LiveLink | None = None
+        self._passes: dict[str, _PassCounts] = {}
+        self._last_passes: dict[str, LastPass] = {}
         self._last_forwarded: ForwardedFrame | None = None
 
     def update_position(self, utc: datetime, teme_km: Vector | None) -> None:
-        """Take the spacecraft's true position at `utc`; None when the Simulator has none."""
+        """Take the spacecraft's true position at `utc`; None when the Simulator has none.
+
+        A station's Pass starts at the first position above its mask and ends at the first one
+        below it. With no position, nothing is in contact but no Pass ends.
+        """
         if teme_km is None:
-            self._position_at, self._in_view = None, []
+            self._position_at, self._in_contact, self._prime = None, [], None
             return
         earth_fixed = teme_to_earth_fixed(teme_km, utc)
-        in_view = []
+        in_contact = []
         for station in self._stations:
-            elevation = look_angles(station.position(), earth_fixed).elevation_deg
-            if elevation > station.elevation_mask.degrees:
-                in_view.append(StationInView(station=station, elevation_deg=elevation))
+            angles = look_angles(station.position(), earth_fixed)
+            if angles.elevation_deg > station.elevation_mask.degrees:
+                budget = link_budget(angles.range_km, self._transmitter, station.receiver())
+                in_contact.append(_LiveLink(station, angles, budget))
+                self._start_pass(station)
+            else:
+                self._end_pass(station, utc)
         self._position_at = utc
-        self._in_view = sorted(in_view, key=lambda seen: seen.elevation_deg, reverse=True)
+        self._in_contact = in_contact
+        # max keeps the first of equal margins, so ties go to catalogue order.
+        self._prime = max(in_contact, key=lambda seen: seen.budget.link_margin_db, default=None)
 
-    def in_view(self, now: datetime) -> list[StationInView]:
-        """Return the stations in view, highest first; none when the position is too old."""
-        if self._position_at is None or now - self._position_at > POSITION_GOOD_FOR:
+    def _start_pass(self, station: GroundStation) -> None:
+        if station.id not in self._passes:
+            self._passes[station.id] = _PassCounts()
+            self._last_passes.pop(station.id, None)
+
+    def _end_pass(self, station: GroundStation, utc: datetime) -> None:
+        counts = self._passes.pop(station.id, None)
+        if counts is not None:
+            self._last_passes[station.id] = LastPass(
+                station, utc, counts.frames_received, counts.frames_lost
+            )
+
+    def _fresh(self, now: datetime) -> bool:
+        return self._position_at is not None and now - self._position_at <= POSITION_GOOD_FOR
+
+    def links(self, now: datetime) -> list[StationLink]:
+        """Return the stations in contact, in catalogue order; none when the position is old."""
+        if not self._fresh(now):
             return []
-        return list(self._in_view)
+        return [
+            StationLink(
+                station=seen.station,
+                look_angles=seen.look_angles,
+                budget=seen.budget,
+                frames_received=self._passes[seen.station.id].frames_received,
+                frames_lost=self._passes[seen.station.id].frames_lost,
+            )
+            for seen in self._in_contact
+        ]
+
+    def prime(self, now: datetime) -> GroundStation | None:
+        """Return the Prime station: the best Link margin in contact, ties to catalogue order."""
+        if not self._fresh(now) or self._prime is None:
+            return None
+        return self._prime.station
+
+    def last_passes(self) -> list[LastPass]:
+        """Return the last Pass totals of the stations between Passes, in catalogue order."""
+        return [
+            self._last_passes[station.id]
+            for station in self._stations
+            if station.id in self._last_passes
+        ]
 
     def receive(self, frame: bytes, now: datetime) -> bool:
-        """Forward a Frame from the spacecraft if a station hears it; return whether one did."""
-        in_view = self.in_view(now)
-        if not in_view:
+        """Take a Frame from the spacecraft; return whether the Prime station decoded it."""
+        prime = self._prime
+        if not self._fresh(now) or prime is None:
+            return False
+        prime_decoded = False
+        for seen in self._in_contact:
+            decoded = self._draws.random() >= seen.budget.frame_loss_probability
+            counts = self._passes[seen.station.id]
+            if decoded:
+                counts.frames_received += 1
+            else:
+                counts.frames_lost += 1
+            if seen is prime:
+                prime_decoded = decoded
+        if not prime_decoded:
             return False
         self._forward(frame)
-        self._last_forwarded = ForwardedFrame(utc=now, station=in_view[0].station)
+        self._last_forwarded = ForwardedFrame(utc=now, station=prime.station)
         return True
 
     @property

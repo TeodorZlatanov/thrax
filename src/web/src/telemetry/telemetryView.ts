@@ -1,6 +1,6 @@
 import type { PassSummary } from "../passes/passesApi";
 import { formatCountdown, nextPass } from "../passes/passTimes";
-import type { Contact } from "./contactApi";
+import { type Contact, primeStationName } from "./contactApi";
 import type { TelemetrySnapshot, TelemetryValue } from "./yamcsApi";
 
 /** How old the last packet may be during a pass before its time turns amber. */
@@ -53,7 +53,7 @@ export function telemetryView(inputs: TelemetryInputs): TelemetryView {
 
   const packetMs = Math.max(...values.map((value) => value.generationMs));
   const knownContact = contactLost ? null : contact;
-  const via = knownContact?.in_view[0]?.name ?? null;
+  const via = knownContact ? primeStationName(knownContact) : null;
   const receiving = via !== null && !yamcsLost;
   const late = receiving && nowMs - packetMs >= LATE_AFTER_MS;
 

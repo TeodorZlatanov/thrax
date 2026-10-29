@@ -17,15 +17,38 @@ const PACKET_MS = Date.parse("2026-10-29T14:32:07Z");
 const SNAPSHOT: TelemetrySnapshot = {
   BAT_SOC: { value: 87.25, generationMs: PACKET_MS, limit: "ok", warning: null, alarm: null },
 };
-const PLANA = { id: "plana", name: "Plana", elevation_deg: 23.1 };
+const LINK = {
+  elevation_deg: 23.1,
+  azimuth_deg: 141.2,
+  range_km: 1184,
+  path_loss_db: 146.0,
+  eb_n0_db: 21.6,
+  frames_received: 312,
+  frames_lost: 0,
+};
+const PLANA = { ...LINK, station_id: "plana", station_name: "Plana", link_margin_db: 7.2 };
+const PLYACHKA = {
+  ...LINK,
+  station_id: "satnogs-4111",
+  station_name: "SatNOGS Plyachka",
+  link_margin_db: -6.0,
+};
 const IN_CONTACT: Contact = {
   kind: "contact",
   utc: "2026-10-29T14:32:08Z",
-  in_view: [PLANA],
-  via: "plana",
+  links: [PLANA, PLYACHKA],
+  prime: "plana",
+  last_passes: [],
   last_frame: { utc: "2026-10-29T14:32:07Z", station_id: "plana", station_name: "Plana" },
 };
-const OUT_OF_CONTACT: Contact = { ...IN_CONTACT, in_view: [], via: null };
+const OUT_OF_CONTACT: Contact = {
+  ...IN_CONTACT,
+  links: [],
+  prime: null,
+  last_passes: [
+    { station_id: "plana", los: "2026-10-29T14:40:00Z", frames_received: 312, frames_lost: 9 },
+  ],
+};
 const NEXT_PASS = {
   id: "plana-1",
   station_id: "plana",
@@ -59,12 +82,20 @@ describe("the Telemetry screen's state", () => {
     });
   });
 
-  it("is receiving during a pass, through the highest station", () => {
+  it("is receiving during a pass, through the Prime station", () => {
     const view = telemetryView(inputs({}));
 
     expect(view).toMatchObject({ kind: "values", receiving: true, late: false, paused: false });
     expect(view.kind === "values" && view.headline).toBe(
       "Real-time · 1 packet/s · receiving via PLANA",
+    );
+  });
+
+  it("names the Prime station even when it isn't first in the catalogue", () => {
+    const view = telemetryView(inputs({ contact: { ...IN_CONTACT, prime: "satnogs-4111" } }));
+
+    expect(view.kind === "values" && view.headline).toBe(
+      "Real-time · 1 packet/s · receiving via SATNOGS PLYACHKA",
     );
   });
 
@@ -130,5 +161,8 @@ describe("the emulator's contact answer", () => {
   it("refuses an answer that isn't one", () => {
     expect(() => parseContact({ kind: "passes" })).toThrow();
     expect(() => parseContact({ ...IN_CONTACT, utc: "soon" })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, links: undefined })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, last_passes: undefined })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, prime: 3 })).toThrow();
   });
 });

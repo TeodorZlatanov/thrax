@@ -6,6 +6,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from thrax.astro.frames import GeodeticPosition
+from thrax.astro.link_budget import Receiver
 
 STATION_CATALOGUE_FILE = Path(__file__).with_name("stations.yaml")
 
@@ -113,6 +114,19 @@ class GroundStation(_Strict):
             latitude_deg=self.location.latitude_deg,
             longitude_deg=self.location.longitude_deg,
             altitude_km=self.altitude.metres / 1000,
+        )
+
+    def receiver(self) -> Receiver:
+        """Return the UHF receive figures in the form the `astro` link budget takes."""
+        receive = self.uhf_receive
+        return Receiver(
+            antenna_gain_dbic=receive.antenna_gain.dbic,
+            system_noise_temperature_k=receive.system_noise_temperature.kelvin,
+            losses_db=receive.polarisation_loss.db
+            + receive.atmospheric_and_ionospheric_loss.db
+            + receive.pointing_and_cable_loss.db,
+            required_eb_n0_db=receive.required_eb_n0.db,
+            implementation_loss_db=receive.implementation_loss.db,
         )
 
 

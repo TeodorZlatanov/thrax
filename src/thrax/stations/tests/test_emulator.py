@@ -1,20 +1,25 @@
 import math
+import random
 import socket
 import time
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from thrax.astro.frames import greenwich_mean_sidereal_time
 from thrax.astro.look_angles import earth_fixed_position
 from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import load_station_catalogue
+from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.app import create_app
 from thrax.stations.emulator import GroundStationEmulator
 from thrax.stations.simulator_position import PositionReading
 
 STATIONS = load_station_catalogue()
 PLANA = next(station for station in STATIONS if station.id == "plana")
+PLYACHKA = next(station for station in STATIONS if station.id == "satnogs-4111")
+TRANSMITTER = load_spacecraft_model().radio.transmitter()
 NOW = datetime(2026, 10, 29, 9, 0, tzinfo=UTC)
 FRAME = b"\x2b\x20" + bytes(254)
 
@@ -36,6 +41,26 @@ def antipode(position: Vector) -> Vector:
     return Vector(-position.x, -position.y, -position.z)
 
 
+class Draws(random.Random):
+    """A random source that returns the draws a test chose, in order."""
+
+    def __init__(self, *draws: float) -> None:
+        super().__init__()
+        self._draws = list(draws)
+
+    def random(self) -> float:
+        return self._draws.pop(0)
+
+
+FAR_KM = 4000
+"""Straight up this far, a Yagi's loss probability is tiny but above 0, so a draw of 0 loses."""
+
+
+def as_yagi(station):
+    """`station` with Plana's Yagi, so two stations can be compared on geometry alone."""
+    return station.model_copy(update={"uhf_receive": PLANA.uhf_receive})
+
+
 class FakeYamcs:
     def __init__(self) -> None:
         self.frames: list[bytes] = []
@@ -51,9 +76,13 @@ class FakeYamcs:
         return True
 
 
-def test_a_frame_is_forwarded_while_a_station_has_the_spacecraft_in_view():
+def emulator_for(stations, yamcs, *draws: float) -> GroundStationEmulator:
+    return GroundStationEmulator(stations, TRANSMITTER, yamcs.send, Draws(*draws))
+
+
+def test_a_frame_the_prime_station_decodes_is_forwarded_through_it():
     yamcs = FakeYamcs()
-    emulator = GroundStationEmulator(STATIONS, yamcs.send)
+    emulator = emulator_for(STATIONS, yamcs, 0.5, 0.5)
     emulator.update_position(NOW, overhead(PLANA, NOW))
 
     forwarded = emulator.receive(FRAME, NOW)
@@ -64,20 +93,104 @@ def test_a_frame_is_forwarded_while_a_station_has_the_spacecraft_in_view():
     assert emulator.last_forwarded.station == PLANA
 
 
-def test_the_station_with_the_spacecraft_highest_comes_first():
-    emulator = GroundStationEmulator(STATIONS, FakeYamcs().send)
+def test_a_yagi_is_worth_16_db_of_margin_over_the_satnogs_omni():
+    emulator = emulator_for(STATIONS, FakeYamcs())
     emulator.update_position(NOW, overhead(PLANA, NOW))
 
-    in_view = emulator.in_view(NOW)
+    links = emulator.links(NOW)
 
-    # The SatNOGS station is 3 km from Plana, so it sees the spacecraft too, a little lower.
-    assert [seen.station.id for seen in in_view][:2] == ["plana", "satnogs-4111"]
-    assert in_view[0].elevation_deg > 89
+    # The SatNOGS station is 3 km from Plana, so both are in contact, in catalogue order.
+    assert [link.station.id for link in links] == ["plana", "satnogs-4111"]
+    plana, plyachka = (link.budget for link in links)
+    assert links[0].look_angles.elevation_deg > 89
+    assert plana.link_margin_db - plyachka.link_margin_db == pytest.approx(16, abs=0.1)
+    assert emulator.prime(NOW) == PLANA
+
+
+def test_a_draw_under_the_loss_probability_loses_the_frame_and_one_over_forwards_it():
+    yamcs = FakeYamcs()
+    # About 1,170 km straight up, the omni's Link margin is near 0 dB.
+    position = overhead(PLYACHKA, NOW, altitude_km=1170)
+    probe = emulator_for([PLYACHKA], FakeYamcs())
+    probe.update_position(NOW, position)
+    loss = probe.links(NOW)[0].budget.frame_loss_probability
+    assert 0.005 < loss < 0.05
+    emulator = emulator_for([PLYACHKA], yamcs, loss / 2, (1 + loss) / 2)
+    emulator.update_position(NOW, position)
+
+    assert not emulator.receive(FRAME, NOW)
+    assert emulator.receive(FRAME, NOW)
+    assert yamcs.frames == [FRAME]
+    link = emulator.links(NOW)[0]
+    assert (link.frames_received, link.frames_lost) == (1, 1)
+
+
+def test_only_the_prime_station_forwards_and_a_frame_it_lost_is_lost():
+    yamcs = FakeYamcs()
+    # Plana decodes the first Frame and Plyachka the second; Plana is the Prime station.
+    emulator = emulator_for([PLANA, as_yagi(PLYACHKA)], yamcs, 0.5, 0.0, 0.0, 0.5)
+    emulator.update_position(NOW, overhead(PLANA, NOW, altitude_km=FAR_KM))
+
+    assert emulator.receive(FRAME, NOW)
+    assert not emulator.receive(FRAME, NOW)
+    assert yamcs.frames == [FRAME]
+    plana, plyachka = emulator.links(NOW)
+    assert (plana.frames_received, plana.frames_lost) == (1, 1)
+    assert (plyachka.frames_received, plyachka.frames_lost) == (1, 1)
+
+
+def test_the_prime_station_changes_when_the_margins_cross():
+    stations = [PLANA, as_yagi(PLYACHKA)]
+    yamcs = FakeYamcs()
+    emulator = emulator_for(stations, yamcs, 0.5, 0.5, 0.5, 0.5)
+    later = NOW + timedelta(seconds=1)
+
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+    assert emulator.prime(NOW) == PLANA
+    emulator.receive(FRAME, NOW)
+    assert emulator.last_forwarded is not None
+    assert emulator.last_forwarded.station == PLANA
+
+    emulator.update_position(later, overhead(PLYACHKA, later))
+    assert emulator.prime(later) == stations[1]
+    emulator.receive(FRAME, later)
+    assert emulator.last_forwarded.station == stations[1]
+
+
+def test_equal_margins_go_to_the_station_first_in_the_catalogue():
+    twin = PLANA.model_copy(update={"id": "plana-twin", "name": "Plana twin"})
+    emulator = emulator_for([twin, PLANA], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert emulator.prime(NOW) == twin
+
+
+def test_counts_start_at_aos_and_the_totals_stay_from_los_to_the_next_aos():
+    emulator = emulator_for([PLANA], FakeYamcs(), 0.5, 0.0, 0.5)
+    first_aos = NOW
+    los = NOW + timedelta(seconds=2)
+    next_aos = NOW + timedelta(seconds=3)
+
+    emulator.update_position(first_aos, overhead(PLANA, first_aos, altitude_km=FAR_KM))
+    emulator.receive(FRAME, first_aos)
+    emulator.receive(FRAME, first_aos)
+    emulator.update_position(los, antipode(overhead(PLANA, los)))
+
+    assert emulator.links(los) == []
+    [last_pass] = emulator.last_passes()
+    assert (last_pass.station, last_pass.los) == (PLANA, los)
+    assert (last_pass.frames_received, last_pass.frames_lost) == (1, 1)
+
+    emulator.update_position(next_aos, overhead(PLANA, next_aos))
+    assert emulator.last_passes() == []
+    emulator.receive(FRAME, next_aos)
+    [link] = emulator.links(next_aos)
+    assert (link.frames_received, link.frames_lost) == (1, 0)
 
 
 def test_a_frame_is_dropped_when_no_station_can_see_the_spacecraft():
     yamcs = FakeYamcs()
-    emulator = GroundStationEmulator(STATIONS, yamcs.send)
+    emulator = emulator_for(STATIONS, yamcs)
     emulator.update_position(NOW, antipode(overhead(PLANA, NOW)))
 
     assert not emulator.receive(FRAME, NOW)
@@ -86,7 +199,7 @@ def test_a_frame_is_dropped_when_no_station_can_see_the_spacecraft():
 
 def test_a_frame_is_dropped_without_a_position():
     yamcs = FakeYamcs()
-    emulator = GroundStationEmulator(STATIONS, yamcs.send)
+    emulator = emulator_for(STATIONS, yamcs)
     emulator.update_position(NOW, None)
 
     assert not emulator.receive(FRAME, NOW)
@@ -95,11 +208,13 @@ def test_a_frame_is_dropped_without_a_position():
 
 def test_a_frame_is_dropped_when_the_position_is_more_than_3_seconds_old():
     yamcs = FakeYamcs()
-    emulator = GroundStationEmulator(STATIONS, yamcs.send)
+    emulator = emulator_for(STATIONS, yamcs)
     emulator.update_position(NOW, overhead(PLANA, NOW))
 
     assert not emulator.receive(FRAME, NOW + timedelta(seconds=3.5))
     assert yamcs.frames == []
+    assert emulator.links(NOW + timedelta(seconds=3.5)) == []
+    assert emulator.prime(NOW + timedelta(seconds=3.5)) is None
 
 
 def a_free_udp_port() -> int:
@@ -108,11 +223,13 @@ def a_free_udp_port() -> int:
         return probe.getsockname()[1]
 
 
-def test_contact_reports_the_stations_in_view_and_the_last_frame():
+def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
     yamcs = FakeYamcs()
     port = a_free_udp_port()
     app = create_app(
         stations=STATIONS,
+        transmitter=TRANSMITTER,
+        draws=random.Random(0),
         read_position=lambda: PositionReading(utc=NOW, teme_km=overhead(PLANA, NOW)),
         yamcs_link=yamcs,
         frames_port=port,
@@ -129,14 +246,78 @@ def test_contact_reports_the_stations_in_view_and_the_last_frame():
         contact = client.get("/contact").json()
 
     assert yamcs.frames[0] == FRAME
-    assert contact["via"] == "plana"
-    assert contact["in_view"][0]["name"] == "Plana"
+    assert contact["prime"] == "plana"
+    assert [link["station_id"] for link in contact["links"]] == ["plana", "satnogs-4111"]
+    plana = contact["links"][0]
+    assert set(plana) == {
+        "station_id",
+        "station_name",
+        "elevation_deg",
+        "azimuth_deg",
+        "range_km",
+        "path_loss_db",
+        "eb_n0_db",
+        "link_margin_db",
+        "frames_received",
+        "frames_lost",
+    }
+    assert plana["station_name"] == "Plana"
+    assert plana["elevation_deg"] > 89
+    assert plana["range_km"] == pytest.approx(500, abs=1)
+    assert plana["link_margin_db"] > 20
+    assert plana["frames_received"] >= 1
+    assert plana["frames_lost"] == 0
+    assert contact["last_passes"] == []
     assert contact["last_frame"]["station_id"] == "plana"
+    assert contact["last_frame"]["station_name"] == "Plana"
 
 
-def test_contact_without_a_position_has_nothing_in_view():
+def test_contact_lists_a_station_s_last_pass_after_its_los():
+    readings = iter(
+        [
+            PositionReading(utc=NOW, teme_km=overhead(PLANA, NOW)),
+            PositionReading(utc=NOW, teme_km=antipode(overhead(PLANA, NOW))),
+        ]
+    )
+    last = PositionReading(utc=NOW, teme_km=antipode(overhead(PLANA, NOW)))
     app = create_app(
         stations=STATIONS,
+        transmitter=TRANSMITTER,
+        draws=random.Random(0),
+        read_position=lambda: next(readings, last),
+        yamcs_link=FakeYamcs(),
+        frames_port=None,
+        now=lambda: NOW,
+        position_every_s=0.01,
+    )
+
+    with TestClient(app) as client:
+        time.sleep(0.1)
+        contact = client.get("/contact").json()
+
+    assert contact["links"] == []
+    assert contact["prime"] is None
+    assert contact["last_passes"] == [
+        {
+            "station_id": "plana",
+            "los": "2026-10-29T09:00:00Z",
+            "frames_received": 0,
+            "frames_lost": 0,
+        },
+        {
+            "station_id": "satnogs-4111",
+            "los": "2026-10-29T09:00:00Z",
+            "frames_received": 0,
+            "frames_lost": 0,
+        },
+    ]
+
+
+def test_contact_without_a_position_has_no_links():
+    app = create_app(
+        stations=STATIONS,
+        transmitter=TRANSMITTER,
+        draws=random.Random(0),
         read_position=lambda: None,
         yamcs_link=FakeYamcs(),
         frames_port=None,
@@ -150,7 +331,8 @@ def test_contact_without_a_position_has_nothing_in_view():
     assert contact == {
         "kind": "contact",
         "utc": "2026-10-29T09:00:00Z",
-        "in_view": [],
-        "via": None,
+        "links": [],
+        "prime": None,
+        "last_passes": [],
         "last_frame": None,
     }

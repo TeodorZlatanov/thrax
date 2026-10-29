@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import random
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
@@ -11,8 +12,10 @@ from typing import Literal, Protocol
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from thrax.astro.link_budget import Transmitter
 from thrax.ground_stations.catalogue import GroundStation, load_station_catalogue
 from thrax.links.udp import UdpFrameLink
+from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.emulator import GroundStationEmulator
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
@@ -35,16 +38,32 @@ class FrameLink(Protocol):
         ...
 
 
-class StationInView(BaseModel):
-    """A station with BALKAN-2-SIM above its elevation mask."""
+class Link(BaseModel):
+    """A station in contact, its live link and the Frames it has heard this Pass."""
 
-    id: str
-    name: str
+    station_id: str
+    station_name: str
     elevation_deg: float
+    azimuth_deg: float
+    range_km: float
+    path_loss_db: float
+    eb_n0_db: float
+    link_margin_db: float
+    frames_received: int
+    frames_lost: int
+
+
+class LastPassTotals(BaseModel):
+    """A station's last Pass, kept from its LOS until its next AOS."""
+
+    station_id: str
+    los: datetime
+    frames_received: int
+    frames_lost: int
 
 
 class LastFrame(BaseModel):
-    """The last Frame forwarded to Yamcs."""
+    """The last Frame forwarded to Yamcs, and the Prime station it came through."""
 
     utc: datetime
     station_id: str
@@ -52,13 +71,14 @@ class LastFrame(BaseModel):
 
 
 class Contact(BaseModel):
-    """Which stations can hear BALKAN-2-SIM now, and the last Frame that reached Yamcs."""
+    """The live link state: each station in contact, the Prime station, and recent totals."""
 
     kind: Literal["contact"] = "contact"
     utc: datetime
-    in_view: list[StationInView]
-    via: str | None
-    """The station Frames are forwarded through: the one with the spacecraft highest."""
+    links: list[Link]
+    """Catalogue order."""
+    prime: str | None
+    last_passes: list[LastPassTotals]
     last_frame: LastFrame | None
 
 
@@ -73,6 +93,8 @@ class _FrameReceiver(asyncio.DatagramProtocol):
 def create_app(
     *,
     stations: Sequence[GroundStation],
+    transmitter: Transmitter,
+    draws: random.Random,
     read_position: Callable[[], PositionReading | None],
     yamcs_link: FrameLink,
     frames_port: int | None,
@@ -83,8 +105,9 @@ def create_app(
 
     It reads the true position from `read_position` every `position_every_s`, and listens for
     the Simulator's Frames on UDP `frames_port` (None: no listener, for tests that call it).
+    `draws` decides which Frames each station loses.
     """
-    emulator = GroundStationEmulator(stations, yamcs_link.send)
+    emulator = GroundStationEmulator(stations, transmitter, yamcs_link.send, draws)
 
     async def follow_the_spacecraft() -> None:
         while True:
@@ -119,19 +142,37 @@ def create_app(
 
     @app.get("/contact")
     def read_contact() -> Contact:
-        """Return the stations that can hear the spacecraft now, and the last Frame forwarded."""
+        """Return each station's live link, the Prime station, and the last Frame forwarded."""
         current = now()
-        in_view = emulator.in_view(current)
+        prime = emulator.prime(current)
         last = emulator.last_forwarded
         return Contact(
             utc=current,
-            in_view=[
-                StationInView(
-                    id=seen.station.id, name=seen.station.name, elevation_deg=seen.elevation_deg
+            links=[
+                Link(
+                    station_id=link.station.id,
+                    station_name=link.station.name,
+                    elevation_deg=link.look_angles.elevation_deg,
+                    azimuth_deg=link.look_angles.azimuth_deg,
+                    range_km=link.look_angles.range_km,
+                    path_loss_db=link.budget.path_loss_db,
+                    eb_n0_db=link.budget.eb_n0_db,
+                    link_margin_db=link.budget.link_margin_db,
+                    frames_received=link.frames_received,
+                    frames_lost=link.frames_lost,
                 )
-                for seen in in_view
+                for link in emulator.links(current)
             ],
-            via=in_view[0].station.id if in_view else None,
+            prime=prime.id if prime else None,
+            last_passes=[
+                LastPassTotals(
+                    station_id=last_pass.station.id,
+                    los=last_pass.los,
+                    frames_received=last_pass.frames_received,
+                    frames_lost=last_pass.frames_lost,
+                )
+                for last_pass in emulator.last_passes()
+            ],
             last_frame=LastFrame(
                 utc=last.utc, station_id=last.station.id, station_name=last.station.name
             )
@@ -144,6 +185,8 @@ def create_app(
 
 app = create_app(
     stations=load_station_catalogue(),
+    transmitter=load_spacecraft_model().radio.transmitter(),
+    draws=random.Random(),  # seeded from the system
     read_position=SimulatorPosition(
         os.environ.get("THRAX_SIM_POSITION_URL", "http://sim:8001/position")
     ).read,
