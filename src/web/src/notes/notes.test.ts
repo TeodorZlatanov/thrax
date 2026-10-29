@@ -21,8 +21,11 @@ describe("the notes on Telemetry", () => {
 });
 
 describe("the notes on Ground Stations", () => {
-  it("lists the link budget note", () => {
-    expect(noteEntries(files, "ground-stations").map((note) => note.id)).toEqual(["link-budget"]);
+  it("lists the link budget note, then the range rate and Doppler note", () => {
+    expect(noteEntries(files, "ground-stations").map((note) => note.id)).toEqual([
+      "link-budget",
+      "range-rate-and-doppler",
+    ]);
   });
 });
 
