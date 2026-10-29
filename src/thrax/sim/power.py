@@ -1,4 +1,4 @@
-"""BALKAN-2-SIM's power subsystem: Sun-facing panels, a constant load, and one battery.
+"""BALKAN-2-SIM's power subsystem: Sun-facing panels, a switched load, and one battery.
 
 The model and what it leaves out are derived in `docs/notes/state-of-charge.md`.
 """
@@ -14,22 +14,34 @@ SECONDS_PER_HOUR = 3600
 
 
 @dataclass(frozen=True)
+class Loads:
+    """What the Onboard Software has switched: the platform's safe mode draw and the transmitter."""
+
+    platform_safe: bool
+    transmitter_on: bool
+
+
+NOMINAL = Loads(platform_safe=False, transmitter_on=True)
+
+
+@dataclass(frozen=True)
 class PowerFigures:
     """The published (or assumed) figures the model runs on, from the spacecraft model file."""
 
     solar_generation_w: float
     """With the panels facing the Sun; attitude isn't simulated yet."""
     platform_draw_w: float
+    platform_draw_safe_mode_w: float
     transmitter_draw_w: float
     battery_capacity_wh: float
     cell_voltage_by_state_of_charge: tuple[float, ...]
     """Rested cell voltage at 0%, 10%, ... 100% State of charge."""
     cells_in_series: int
 
-    @property
-    def load_w(self) -> float:
-        """The whole bus load: the platform and the transmitter, which is always on."""
-        return self.platform_draw_w + self.transmitter_draw_w
+    def load_w(self, loads: Loads) -> float:
+        """Return the whole bus load: the platform's draw, and the transmitter's while it is on."""
+        platform_w = self.platform_draw_safe_mode_w if loads.platform_safe else self.platform_draw_w
+        return platform_w + (self.transmitter_draw_w if loads.transmitter_on else 0.0)
 
     @classmethod
     def from_model(cls, model: PowerModel) -> PowerFigures:
@@ -37,6 +49,7 @@ class PowerFigures:
         return cls(
             solar_generation_w=model.solar_generation.watts,
             platform_draw_w=model.platform_draw.watts,
+            platform_draw_safe_mode_w=model.platform_draw_safe_mode.watts,
             transmitter_draw_w=model.transmitter_draw.watts,
             battery_capacity_wh=model.battery.capacity_wh,
             cell_voltage_by_state_of_charge=model.cell_voltage.volts_by_state_of_charge,
@@ -57,10 +70,17 @@ class PowerReadings:
     bus_load_w: float
 
 
-def advance(energy_wh: float, figures: PowerFigures, *, seconds: float, sunlit: bool) -> float:
+def advance(
+    energy_wh: float,
+    figures: PowerFigures,
+    *,
+    seconds: float,
+    sunlit: bool,
+    loads: Loads = NOMINAL,
+) -> float:
     """Return the battery's energy after `seconds` sunlit or in eclipse, kept within 0 and full."""
     generation_w = figures.solar_generation_w if sunlit else 0.0
-    change_wh = (generation_w - figures.load_w) * seconds / SECONDS_PER_HOUR
+    change_wh = (generation_w - figures.load_w(loads)) * seconds / SECONDS_PER_HOUR
     return min(max(energy_wh + change_wh, 0.0), figures.battery_capacity_wh)
 
 
@@ -71,6 +91,7 @@ def advance_through(
     start: datetime,
     end: datetime,
     eclipses: Sequence[Eclipse],
+    loads: Loads = NOMINAL,
 ) -> float:
     """Return the energy at `end`, applying the model across each sunlit and eclipse stretch.
 
@@ -80,13 +101,23 @@ def advance_through(
     for eclipse in eclipses:
         entry, exit_ = max(eclipse.entry, start), min(eclipse.exit, end)
         energy_wh = advance(
-            energy_wh, figures, seconds=(entry - cursor).total_seconds(), sunlit=True
+            energy_wh,
+            figures,
+            seconds=(entry - cursor).total_seconds(),
+            sunlit=True,
+            loads=loads,
         )
         energy_wh = advance(
-            energy_wh, figures, seconds=(exit_ - entry).total_seconds(), sunlit=False
+            energy_wh,
+            figures,
+            seconds=(exit_ - entry).total_seconds(),
+            sunlit=False,
+            loads=loads,
         )
         cursor = exit_
-    return advance(energy_wh, figures, seconds=(end - cursor).total_seconds(), sunlit=True)
+    return advance(
+        energy_wh, figures, seconds=(end - cursor).total_seconds(), sunlit=True, loads=loads
+    )
 
 
 def battery_voltage(state_of_charge_pct: float, figures: PowerFigures) -> float:
@@ -98,12 +129,15 @@ def battery_voltage(state_of_charge_pct: float, figures: PowerFigures) -> float:
     return cell * figures.cells_in_series
 
 
-def readings(energy_wh: float, figures: PowerFigures, *, sunlit: bool) -> PowerReadings:
+def readings(
+    energy_wh: float, figures: PowerFigures, *, sunlit: bool, loads: Loads = NOMINAL
+) -> PowerReadings:
     """Return the sensor readings for a battery holding `energy_wh`, sunlit or in eclipse."""
     state_of_charge = 100 * energy_wh / figures.battery_capacity_wh
     voltage = battery_voltage(state_of_charge, figures)
     generation_w = figures.solar_generation_w if sunlit else 0.0
-    surplus_w = generation_w - figures.load_w
+    load_w = figures.load_w(loads)
+    surplus_w = generation_w - load_w
     full = energy_wh >= figures.battery_capacity_wh
     return PowerReadings(
         state_of_charge_pct=state_of_charge,
@@ -111,5 +145,5 @@ def readings(energy_wh: float, figures: PowerFigures, *, sunlit: bool) -> PowerR
         battery_current_a=0.0 if full and surplus_w > 0 else surplus_w / voltage,
         solar_input_w=generation_w,
         solar_array_current_a=generation_w / voltage,
-        bus_load_w=figures.load_w,
+        bus_load_w=load_w,
     )

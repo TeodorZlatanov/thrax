@@ -8,7 +8,14 @@ from thrax.astro.eclipse import find_eclipses, shadow
 from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
 from thrax.sim.onboard_state import OnboardState
-from thrax.sim.power import PowerFigures, PowerReadings, advance_through, readings
+from thrax.sim.power import (
+    NOMINAL,
+    Loads,
+    PowerFigures,
+    PowerReadings,
+    advance_through,
+    readings,
+)
 from thrax.sim.true_position import TruePosition
 
 logger = logging.getLogger(__name__)
@@ -28,6 +35,11 @@ class Spacecraft:
         self._state = state
         self._figures = figures
         self._true_position = true_position
+        self._loads = NOMINAL
+
+    def switch(self, loads: Loads) -> None:
+        """Take the Onboard Software's switches; they apply from the last `advance_to` on."""
+        self._loads = loads
 
     @property
     def state(self) -> OnboardState:
@@ -56,7 +68,12 @@ class Spacecraft:
             try:
                 eclipses = find_eclipses(orbit, start=start, end=now)
                 energy_wh = advance_through(
-                    energy_wh, self._figures, start=start, end=now, eclipses=eclipses
+                    energy_wh,
+                    self._figures,
+                    start=start,
+                    end=now,
+                    eclipses=eclipses,
+                    loads=self._loads,
                 )
             except PropagationError:
                 logger.exception("Can't propagate between %s and %s", start, now)
@@ -72,7 +89,7 @@ class Spacecraft:
         sunlit = (
             true_state is None or not shadow(true_state.position_km, sun_position(utc)).in_eclipse
         )
-        return readings(self._state.energy_wh, self._figures, sunlit=sunlit)
+        return readings(self._state.energy_wh, self._figures, sunlit=sunlit, loads=self._loads)
 
     def count_downlink(self, packets: int) -> None:
         """Count one Frame sent, carrying `packets` packets."""

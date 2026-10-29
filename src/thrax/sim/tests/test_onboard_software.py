@@ -14,12 +14,13 @@ from thrax.sim.tests.recorded_ping import (
     with_packet,
 )
 
+LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 AT = datetime(2026, 10, 29, 13, 56, 12, tzinfo=UTC)
 PING_REQUEST_ID = RECORDED_PING_FRAME[5:9]
 
 
 def reports_for(frame: bytes) -> list[tuple[int, int, bytes]]:
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     software.receive(frame, AT)
     return [
         (report.service, report.subtype, report.source_data)
@@ -94,7 +95,7 @@ def test_a_frame_that_cant_be_trusted_is_dropped_with_no_report(what, frame):
 
 
 def test_a_report_packet_carries_its_sequence_count_time_and_crc():
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     software.receive(RECORDED_PING_FRAME, AT)
     accepted = software.take_reports(10_000)[0]
 
@@ -111,7 +112,7 @@ def test_a_report_packet_carries_its_sequence_count_time_and_crc():
 
 
 def test_reports_are_taken_oldest_first_while_they_fit():
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     software.receive(RECORDED_PING_FRAME, AT)
 
     first = software.take_reports(25 + 21)
@@ -122,7 +123,7 @@ def test_reports_are_taken_oldest_first_while_they_fit():
 
 
 def test_a_full_outbox_drops_the_oldest_report():
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     for _ in range(OUTBOX_SIZE // 3 + 1):
         software.receive(RECORDED_PING_FRAME, AT)
 

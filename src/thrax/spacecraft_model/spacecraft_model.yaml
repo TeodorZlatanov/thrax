@@ -10,6 +10,10 @@ power:
     watts: 10.0
     source:
       name: "Thrax assumption: the low end of EnduroSat's 6U average-power class"
+  platform_draw_safe_mode:
+    watts: 6.0
+    source:
+      name: "Thrax assumption: safe mode sheds load; no figure is published"
   transmitter_draw:
     watts: 5.5
     source:
@@ -71,3 +75,15 @@ receiver:
     value: 1000
     source:
       name: "Thrax assumption: the antenna looks at the warm Earth, and EnduroSat publishes no receiver figure"
+
+# What the Onboard Software decides safe mode by. Change the watchdog for a drill (0.17 is about
+# 10 minutes), then restart the Simulator.
+safe_mode:
+  low_state_of_charge_pct:
+    value: 20
+    source:
+      name: "Thrax assumption: a typical CubeSat low-charge limit; NASA's NOS3 low-power scenario uses 25%"
+  watchdog_hours:
+    value: 48
+    source:
+      name: "Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures"

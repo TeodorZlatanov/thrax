@@ -56,10 +56,8 @@ def test_each_second_sends_one_frame_with_the_next_counters(tmp_path):
     link = FakeFrameLink()
     downlink = Downlink(
         spacecraft,
+        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
         link.send,
-        live_mission_start=LIVE_MISSION_START,
-        transmit_power_dbm=30.0,
-        take_reports=OnboardSoftware().take_reports,
     )
 
     for second in range(1, 4):
@@ -119,17 +117,14 @@ def downlink_with(tmp_path, software: OnboardSoftware, link: FakeFrameLink) -> D
         figures=FIGURES,
         true_position=TruePosition(ElementSetStore(tmp_path)),
     )
-    return Downlink(
-        spacecraft,
-        link.send,
-        live_mission_start=LIVE_MISSION_START,
-        transmit_power_dbm=30.0,
-        take_reports=software.take_reports,
-    )
+    return Downlink(spacecraft, software, link.send)
 
 
 def test_waiting_reports_follow_housekeeping_in_the_same_frame(tmp_path):
-    software, link = OnboardSoftware(), FakeFrameLink()
+    software, link = (
+        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
+        FakeFrameLink(),
+    )
     downlink = downlink_with(tmp_path, software, link)
     software.receive(RECORDED_PING_FRAME, NOW)
 
@@ -143,7 +138,10 @@ def test_waiting_reports_follow_housekeeping_in_the_same_frame(tmp_path):
 
 
 def test_reports_that_dont_fit_wait_for_the_next_frame(tmp_path):
-    software, link = OnboardSoftware(), FakeFrameLink()
+    software, link = (
+        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
+        FakeFrameLink(),
+    )
     downlink = downlink_with(tmp_path, software, link)
     for _ in range(4):
         software.receive(RECORDED_PING_FRAME, NOW)

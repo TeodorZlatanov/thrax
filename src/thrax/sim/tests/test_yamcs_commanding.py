@@ -28,6 +28,7 @@ YAMCS_INSTANCE = "thrax-test"
 YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10017)
 COMMANDS_FROM_YAMCS = ("127.0.0.1", 10019)
 HISTORY_WAIT_S = 15
+LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -88,7 +89,7 @@ def test_ping_goes_up_decodes_onboard_and_completes(uplink):
     assert (command.service, command.subtype) == (17, 1)
     assert command.sequence_count == history(command_id)["ccsds-seqcount"]
 
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     software.receive(frame, datetime.now(UTC))
     downlink(software)
 
@@ -117,7 +118,7 @@ def test_an_acceptance_failure_report_fails_the_command_with_its_reason(uplink):
     packet = bytearray(frame[5:-2])
     packet[8] = 99
 
-    software = OnboardSoftware()
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
     software.receive(with_packet(frame, bytes(packet)), datetime.now(UTC))
     downlink(software)
 

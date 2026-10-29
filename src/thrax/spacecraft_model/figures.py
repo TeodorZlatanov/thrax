@@ -48,6 +48,7 @@ class PowerModel(_Strict):
 
     solar_generation: Watts
     platform_draw: Watts
+    platform_draw_safe_mode: Watts
     transmitter_draw: Watts
     battery: Battery
     cell_voltage: CellVoltage
@@ -87,12 +88,21 @@ class SpacecraftReceiver(_Strict):
     system_noise_temperature_k: Figure
 
 
+class SafeMode(_Strict):
+    """What the Onboard Software enters safe mode by."""
+
+    low_state_of_charge_pct: Figure
+    watchdog_hours: Figure
+    """Hours without a valid Command before the ground-contact watchdog fires."""
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
     power: PowerModel
     radio: Radio
     receiver: SpacecraftReceiver
+    safe_mode: SafeMode
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

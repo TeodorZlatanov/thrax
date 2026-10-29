@@ -87,7 +87,6 @@ def create_app(
     store = ClockStateStore(state_folder)
     onboard_store = OnboardStateStore(state_folder)
     model = spacecraft_model or load_spacecraft_model()
-    onboard_software = OnboardSoftware()
     figures = PowerFigures.from_model(model.power)
     spacecraft = Spacecraft(
         onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
@@ -111,12 +110,12 @@ def create_app(
             "Battery at %.1f%% after catching up",
             spacecraft.power_readings().state_of_charge_pct,
         )
-        downlink = Downlink(
-            spacecraft,
-            frame_link.send if frame_link else lambda _: None,
+        onboard_software = OnboardSoftware(
             live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
             transmit_power_dbm=model.radio.transmit_power_dbm.value,
-            take_reports=onboard_software.take_reports,
+        )
+        downlink = Downlink(
+            spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None
         )
 
         async def transmit_every_tick() -> None:
