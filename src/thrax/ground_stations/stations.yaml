@@ -1,6 +1,8 @@
 # The six ground stations Thrax Orbital plans contacts with (D2). Every value names its Provenance.
 # A station's location is "approximate" when its operator doesn't publish the antenna's position.
 # The UHF receive figures feed the Ground Station Emulator's link budget; each station keeps its own.
+# Maintenance windows are {start, end, reason}, the times with their offset ("2026-10-29T14:00:00Z");
+# the station hears nothing from start to end. Restart the services after changing them.
 # Flight Dynamics reads this file at start and refuses to run if any value is missing or invalid.
 
 stations:
@@ -59,6 +61,7 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []
 
   - id: svalbard
     name: Svalbard
@@ -115,6 +118,7 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []
 
   - id: punta-arenas
     name: Punta Arenas
@@ -170,6 +174,7 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []
 
   - id: hartebeesthoek
     name: Hartebeesthoek
@@ -226,6 +231,7 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []
 
   - id: dubbo
     name: Dubbo
@@ -282,6 +288,7 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []
 
   - id: satnogs-4111
     name: SatNOGS Plyachka
@@ -339,3 +346,4 @@ stations:
         db: 1.0
         source:
           name: "Thrax assumption"
+    maintenance_windows: []

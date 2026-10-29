@@ -11,6 +11,7 @@ from thrax.astro.look_angles import LookAngles, look_angles
 from thrax.astro.propagation import TemeState
 from thrax.astro.range_rate import doppler_shift, range_rate
 from thrax.ground_stations.catalogue import GroundStation
+from thrax.ground_stations.status import InMaintenance, station_status
 
 POSITION_GOOD_FOR = timedelta(seconds=3)
 """How long a position stays usable; after that, with no newer one, nothing is forwarded."""
@@ -66,8 +67,9 @@ class GroundStationEmulator:
     """Decides, Frame by Frame, which stations decoded it and whether it reaches mission control.
 
     A station is in contact while the spacecraft is above its elevation mask at a position no
-    older than `POSITION_GOOD_FOR`. Each station in contact loses a Frame with the probability
-    its Link margin gives. Only the Prime station's decoded Frames are forwarded.
+    older than `POSITION_GOOD_FOR`, unless it is in maintenance at that position's time. Each
+    station in contact loses a Frame with the probability its Link margin gives. Only the Prime
+    station's decoded Frames are forwarded.
     """
 
     def __init__(
@@ -96,7 +98,8 @@ class GroundStationEmulator:
         """Take the spacecraft's true position and velocity at `utc`; None when there is none.
 
         A station's Pass starts at the first position above its mask and ends at the first one
-        below it. With no position, nothing is in contact but no Pass ends.
+        below it, or the first in a maintenance window. With no position, nothing is in contact
+        but no Pass ends.
         """
         if teme is None:
             self._position_at, self._in_contact, self._prime = None, [], None
@@ -105,7 +108,8 @@ class GroundStationEmulator:
         in_contact = []
         for station in self._stations:
             angles = look_angles(station.position(), earth_fixed.position_km)
-            if angles.elevation_deg > station.elevation_mask.degrees:
+            in_maintenance = isinstance(station_status(station, utc), InMaintenance)
+            if angles.elevation_deg > station.elevation_mask.degrees and not in_maintenance:
                 rate = range_rate(station.position(), earth_fixed)
                 in_contact.append(
                     _LiveLink(

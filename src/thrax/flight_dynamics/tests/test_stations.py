@@ -1,5 +1,5 @@
 import copy
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -165,3 +165,99 @@ def test_flight_dynamics_does_not_start_with_a_bad_catalogue(tmp_path):
             eclipse_finder=no_eclipses,
             station_catalogue=catalogue_with(tmp_path, drop_name),
         )
+
+
+def test_the_committed_catalogue_plans_no_maintenance():
+    for station in load_station_catalogue():
+        assert station.maintenance_windows == [], station.name
+
+
+def with_windows(index: int, *windows: dict):
+    def change(stations):
+        stations[index]["maintenance_windows"] = list(windows)
+
+    return change
+
+
+def window(start: str, end: str, reason: str = "Antenna service") -> dict:
+    return {"start": start, "end": end, "reason": reason}
+
+
+def test_maintenance_windows_load_as_aware_utc(tmp_path):
+    path = catalogue_with(
+        tmp_path,
+        with_windows(
+            3,
+            window("2026-10-29T14:00:00Z", "2026-10-29T16:00:00Z"),
+            window("2026-10-30T10:00:00+02:00", "2026-10-30T11:00:00+02:00", "Rotator check"),
+        ),
+    )
+
+    hartebeesthoek = load_station_catalogue(path)[3]
+
+    first, second = hartebeesthoek.maintenance_windows
+    assert (first.start, first.end, first.reason) == (
+        datetime(2026, 10, 29, 14, tzinfo=UTC),
+        datetime(2026, 10, 29, 16, tzinfo=UTC),
+        "Antenna service",
+    )
+    assert second.start == datetime(2026, 10, 30, 8, tzinfo=UTC)
+    assert second.start.utcoffset() == timedelta(0)
+
+
+def test_windows_that_touch_end_to_start_are_fine(tmp_path):
+    path = catalogue_with(
+        tmp_path,
+        with_windows(
+            0,
+            window("2026-10-29T14:00:00Z", "2026-10-29T16:00:00Z"),
+            window("2026-10-29T16:00:00Z", "2026-10-29T17:00:00Z"),
+        ),
+    )
+
+    assert len(load_station_catalogue(path)[0].maintenance_windows) == 2
+
+
+@pytest.mark.parametrize(
+    "end", ["2026-10-29T14:00:00Z", "2026-10-29T13:00:00Z"], ids=["at", "before"]
+)
+def test_a_window_ending_at_or_before_its_start_is_refused_naming_the_station(tmp_path, end):
+    path = catalogue_with(tmp_path, with_windows(4, window("2026-10-29T14:00:00Z", end)))
+
+    with pytest.raises(StationCatalogueError, match=r"Dubbo.*maintenance_windows\.0.*end"):
+        load_station_catalogue(path)
+
+
+def test_a_window_without_a_reason_is_refused_naming_the_station(tmp_path):
+    path = catalogue_with(
+        tmp_path, with_windows(1, window("2026-10-29T14:00:00Z", "2026-10-29T15:00:00Z", "  "))
+    )
+
+    with pytest.raises(StationCatalogueError, match=r"Svalbard.*maintenance_windows\.0\.reason"):
+        load_station_catalogue(path)
+
+
+def test_a_window_without_a_time_zone_is_refused_naming_the_station(tmp_path):
+    path = catalogue_with(
+        tmp_path, with_windows(2, window("2026-10-29T14:00:00", "2026-10-29T15:00:00Z"))
+    )
+
+    with pytest.raises(StationCatalogueError, match=r"Punta Arenas.*maintenance_windows\.0\.start"):
+        load_station_catalogue(path)
+
+
+def test_overlapping_windows_are_refused_naming_the_station_and_both_windows(tmp_path):
+    path = catalogue_with(
+        tmp_path,
+        with_windows(
+            5,
+            window("2026-10-29T14:00:00Z", "2026-10-29T16:00:00Z"),
+            window("2026-10-29T15:59:00Z", "2026-10-29T17:00:00Z"),
+        ),
+    )
+
+    with pytest.raises(
+        StationCatalogueError,
+        match=r"SatNOGS Plyachka.*maintenance_windows.*14:00:00.*overlaps.*15:59:00",
+    ):
+        load_station_catalogue(path)

@@ -1,9 +1,24 @@
-"""The ground station catalogue (D2): where each station is, what it can hear, and the sources."""
+"""The ground station catalogue (D2): where each station is, what it can hear, and the sources.
 
+It also lists each station's planned maintenance windows.
+"""
+
+from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
+from typing import Annotated, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from thrax.astro.frames import GeodeticPosition
 from thrax.astro.link_budget import Receiver
@@ -97,8 +112,30 @@ class UhfReceive(_Strict):
     implementation_loss: Loss
 
 
+def _in_utc(moment: datetime) -> datetime:
+    return moment.astimezone(UTC)
+
+
+UtcTime = Annotated[AwareDatetime, AfterValidator(_in_utc)]
+"""A time with its offset written out, held in UTC."""
+
+
+class MaintenanceWindow(_Strict):
+    """A planned outage: the station hears nothing from `start` (included) to `end` (excluded)."""
+
+    start: UtcTime
+    end: UtcTime
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+    @model_validator(mode="after")
+    def _ends_after_it_starts(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError(f"end {self.end:%Y-%m-%dT%H:%M:%SZ} isn't after the start")
+        return self
+
+
 class GroundStation(_Strict):
-    """One ground station, every value with its Provenance."""
+    """One ground station, every value with its Provenance, and its maintenance windows."""
 
     id: str = Field(pattern=r"^[a-z0-9-]+$")
     name: str = Field(min_length=1)
@@ -107,6 +144,18 @@ class GroundStation(_Strict):
     elevation_mask: ElevationMask
     bands: Bands
     uhf_receive: UhfReceive
+    maintenance_windows: list[MaintenanceWindow]
+
+    @model_validator(mode="after")
+    def _windows_do_not_overlap(self) -> Self:
+        in_order = sorted(self.maintenance_windows, key=lambda window: window.start)
+        for earlier, later in pairwise(in_order):
+            if later.start < earlier.end:
+                raise ValueError(
+                    f"maintenance_windows: the window from {earlier.start:%Y-%m-%dT%H:%M:%SZ} "
+                    f"overlaps the one from {later.start:%Y-%m-%dT%H:%M:%SZ}"
+                )
+        return self
 
     def position(self) -> GeodeticPosition:
         """Return the antenna's position in the form the `astro` maths takes."""
@@ -156,4 +205,4 @@ def _label(entry: object, index: int) -> str:
 def _first_problem(error: ValidationError) -> str:
     problem = error.errors()[0]
     field = ".".join(str(part) for part in problem["loc"])
-    return f"{field}: {problem['msg']}"
+    return f"{field}: {problem['msg']}" if field else problem["msg"]

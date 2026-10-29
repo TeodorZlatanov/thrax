@@ -11,7 +11,7 @@ from thrax.astro.frames import EARTH_ROTATION_RAD_PER_S, greenwich_mean_sidereal
 from thrax.astro.look_angles import earth_fixed_position
 from thrax.astro.propagation import TemeState
 from thrax.astro.vector import Vector
-from thrax.ground_stations.catalogue import load_station_catalogue
+from thrax.ground_stations.catalogue import MaintenanceWindow, load_station_catalogue
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.app import create_app
 from thrax.stations.emulator import GroundStationEmulator
@@ -257,6 +257,70 @@ def test_a_frame_is_dropped_when_the_position_is_more_than_3_seconds_old():
     assert emulator.prime(NOW + timedelta(seconds=3.5)) is None
 
 
+def in_maintenance(station, start: datetime, end: datetime):
+    """`station` with one maintenance window, from `start` up to `end`."""
+    window = MaintenanceWindow(start=start, end=end, reason="Antenna service")
+    return station.model_copy(update={"maintenance_windows": [window]})
+
+
+def test_a_station_in_maintenance_gets_no_link_and_is_never_prime_despite_the_best_margin():
+    yamcs = FakeYamcs()
+    plana = in_maintenance(PLANA, NOW, NOW + timedelta(hours=1))
+    # Plana's Yagi beats the omni by 16 dB, so only maintenance can keep it from being Prime.
+    emulator = emulator_for([plana, PLYACHKA], yamcs, 0.5)
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert [link.station.id for link in emulator.links(NOW)] == ["satnogs-4111"]
+    assert emulator.prime(NOW) == PLYACHKA
+    assert emulator.receive(FRAME, NOW)
+    assert emulator.last_forwarded is not None
+    assert emulator.last_forwarded.station == PLYACHKA
+
+
+def test_a_station_in_maintenance_forwards_nothing():
+    yamcs = FakeYamcs()
+    emulator = emulator_for([in_maintenance(PLANA, NOW, NOW + timedelta(hours=1))], yamcs)
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert not emulator.receive(FRAME, NOW)
+    assert yamcs.frames == []
+    assert emulator.prime(NOW) is None
+    assert emulator.last_passes() == []
+
+
+def test_a_station_is_back_in_contact_when_its_window_ends():
+    end = NOW + timedelta(seconds=1)
+    emulator = emulator_for([in_maintenance(PLANA, NOW, end)], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+    assert emulator.links(NOW) == []
+
+    emulator.update_position(end, overhead(PLANA, end))
+
+    [link] = emulator.links(end)
+    assert link.station.id == "plana"
+
+
+def test_a_window_starting_mid_pass_ends_that_station_s_pass_and_keeps_its_totals():
+    window_start = NOW + timedelta(seconds=2)
+    plana = in_maintenance(PLANA, window_start, window_start + timedelta(hours=1))
+    plyachka = as_yagi(PLYACHKA)
+    yamcs = FakeYamcs()
+    emulator = emulator_for([plana, plyachka], yamcs, 0.5, 0.5, 0.0, 0.5, 0.5)
+    emulator.update_position(NOW, overhead(PLANA, NOW, altitude_km=FAR_KM))
+    emulator.receive(FRAME, NOW)
+    emulator.receive(FRAME, NOW)
+
+    emulator.update_position(window_start, overhead(PLANA, window_start, altitude_km=FAR_KM))
+
+    [last_pass] = emulator.last_passes()
+    assert (last_pass.station, last_pass.los) == (plana, window_start)
+    assert (last_pass.frames_received, last_pass.frames_lost) == (1, 1)
+    assert [link.station.id for link in emulator.links(window_start)] == ["satnogs-4111"]
+    assert emulator.prime(window_start) == plyachka
+    assert emulator.receive(FRAME, window_start)
+    assert len(yamcs.frames) == 2
+
+
 def a_free_udp_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.1", 0))
@@ -314,6 +378,47 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
     assert contact["last_passes"] == []
     assert contact["last_frame"]["station_id"] == "plana"
     assert contact["last_frame"]["station_name"] == "Plana"
+    assert [station["station_id"] for station in contact["stations"]] == [
+        station.id for station in STATIONS
+    ]
+    assert {station["status"] for station in contact["stations"]} == {"online"}
+
+
+def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_order():
+    hartebeesthoek = in_maintenance(STATIONS[3], NOW - timedelta(hours=1), NOW + timedelta(hours=1))
+    dubbo = in_maintenance(STATIONS[4], NOW + timedelta(hours=1), NOW + timedelta(hours=2))
+    stations = [*STATIONS[:3], hartebeesthoek, dubbo, STATIONS[5]]
+    app = create_app(
+        stations=stations,
+        transmitter=TRANSMITTER,
+        draws=random.Random(0),
+        read_position=lambda: None,
+        yamcs_link=FakeYamcs(),
+        frames_port=None,
+        now=lambda: NOW,
+        position_every_s=0.01,
+    )
+
+    with TestClient(app) as client:
+        contact = client.get("/contact").json()
+
+    online = {"status": "online", "maintenance": None}
+    assert contact["stations"] == [
+        {"station_id": "plana", **online},
+        {"station_id": "svalbard", **online},
+        {"station_id": "punta-arenas", **online},
+        {
+            "station_id": "hartebeesthoek",
+            "status": "maintenance",
+            "maintenance": {
+                "start": "2026-10-29T08:00:00Z",
+                "end": "2026-10-29T10:00:00Z",
+                "reason": "Antenna service",
+            },
+        },
+        {"station_id": "dubbo", **online},
+        {"station_id": "satnogs-4111", **online},
+    ]
 
 
 def test_contact_lists_a_station_s_last_pass_after_its_los():
@@ -372,7 +477,7 @@ def test_contact_without_a_position_has_no_links():
     with TestClient(app) as client:
         contact = client.get("/contact").json()
 
-    assert contact == {
+    assert {key: value for key, value in contact.items() if key != "stations"} == {
         "kind": "contact",
         "utc": "2026-10-29T09:00:00Z",
         "links": [],

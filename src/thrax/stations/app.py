@@ -13,7 +13,12 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from thrax.astro.link_budget import Transmitter
-from thrax.ground_stations.catalogue import GroundStation, load_station_catalogue
+from thrax.ground_stations.catalogue import (
+    GroundStation,
+    MaintenanceWindow,
+    load_station_catalogue,
+)
+from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.emulator import GroundStationEmulator
@@ -74,6 +79,14 @@ class LastFrame(BaseModel):
     station_name: str
 
 
+class StationStatusAnswer(BaseModel):
+    """A station's Station status, with the maintenance window that is running, if any."""
+
+    station_id: str
+    status: Literal["online", "maintenance"]
+    maintenance: MaintenanceWindow | None
+
+
 class Contact(BaseModel):
     """The live link state: each station in contact, the Prime station, and recent totals."""
 
@@ -84,6 +97,17 @@ class Contact(BaseModel):
     prime: str | None
     last_passes: list[LastPassTotals]
     last_frame: LastFrame | None
+    stations: list[StationStatusAnswer]
+    """Every station, in catalogue order."""
+
+
+def _status_answer(station: GroundStation, utc: datetime) -> StationStatusAnswer:
+    status = station_status(station, utc)
+    if isinstance(status, InMaintenance):
+        return StationStatusAnswer(
+            station_id=station.id, status="maintenance", maintenance=status.window
+        )
+    return StationStatusAnswer(station_id=station.id, status="online", maintenance=None)
 
 
 class _FrameReceiver(asyncio.DatagramProtocol):
@@ -146,7 +170,7 @@ def create_app(
 
     @app.get("/contact")
     def read_contact() -> Contact:
-        """Return each station's live link, the Prime station, and the last Frame forwarded."""
+        """Return each live link, the Prime station, the last Frame, and every Station status."""
         current = now()
         prime = emulator.prime(current)
         last = emulator.last_forwarded
@@ -184,6 +208,7 @@ def create_app(
             )
             if last
             else None,
+            stations=[_status_answer(station, current) for station in stations],
         )
 
     return app
