@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
+from thrax.astro.propagation import TemeState
 from thrax.astro.time import julian_date
 from thrax.astro.vector import Vector
 
@@ -11,6 +12,7 @@ WGS84_EQUATORIAL_RADIUS_KM = 6378.137
 WGS84_FLATTENING = 1 / 298.257223563
 _WGS84_ECCENTRICITY_SQUARED = WGS84_FLATTENING * (2 - WGS84_FLATTENING)
 _J2000_JULIAN_DATE = 2451545.0
+EARTH_ROTATION_RAD_PER_S = 7.292115e-5
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,32 @@ def teme_to_earth_fixed(position_km: Vector, utc: datetime) -> Vector:
         x=cosine * position_km.x + sine * position_km.y,
         y=-sine * position_km.x + cosine * position_km.y,
         z=position_km.z,
+    )
+
+
+@dataclass(frozen=True)
+class EarthFixedState:
+    """Position in km and velocity in km/s in the Earth-fixed frame, which turns with the Earth."""
+
+    position_km: Vector
+    velocity_km_per_s: Vector
+
+
+def teme_state_to_earth_fixed(teme: TemeState, utc: datetime) -> EarthFixedState:
+    """Rotate a TEME state into the Earth-fixed frame, taking the Earth's turning off the velocity.
+
+    Seen from the turning Earth, a point at rest in TEME moves by the cross product -ω x r, with
+    ω along the Earth's axis. Polar motion is left out, as in `teme_to_earth_fixed`.
+    """
+    position = teme_to_earth_fixed(teme.position_km, utc)
+    rotated_velocity = teme_to_earth_fixed(teme.velocity_km_per_s, utc)
+    return EarthFixedState(
+        position_km=position,
+        velocity_km_per_s=Vector(
+            x=rotated_velocity.x + EARTH_ROTATION_RAD_PER_S * position.y,
+            y=rotated_velocity.y - EARTH_ROTATION_RAD_PER_S * position.x,
+            z=rotated_velocity.z,
+        ),
     )
 
 
