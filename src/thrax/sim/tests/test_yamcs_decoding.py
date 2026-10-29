@@ -65,7 +65,7 @@ def send(frame: bytes) -> None:
 
 def frame_of(sample: Housekeeping, utc: datetime, count: int = 1) -> bytes:
     packet = housekeeping_packet(sample, sequence_count=count, utc=utc)
-    return tm_frame(packet, master_count=count, virtual_count=count)
+    return tm_frame([packet], master_count=count, virtual_count=count)
 
 
 def archived(name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S) -> dict | None:

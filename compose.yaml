@@ -67,6 +67,7 @@ services:
       THRAX_RELOAD: "1"
       THRAX_SIM_STATE: /var/lib/thrax/sim-state
       THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
+      THRAX_COMMANDS_PORT: "10020"
     # The Simulator flies the element sets Flight Dynamics stores; it never writes them.
     volumes:
       - .:/workspace
@@ -94,7 +95,8 @@ services:
       - cache:/workspace/.cache
 
   # The Ground Station Emulator: takes the Simulator's Frames over UDP and forwards to Yamcs the
-  # ones a station can hear. It keeps nothing on disk.
+  # ones a station can hear, and sends Yamcs's Command Frames up through the uplink station. It
+  # keeps nothing on disk.
   stations:
     <<: *app
     command: ["python", "-m", "thrax.stations"]
@@ -104,6 +106,9 @@ services:
       THRAX_YAMCS_HOST: yamcs
       THRAX_YAMCS_FRAMES_PORT: "10015"
       THRAX_FRAMES_PORT: "10016"
+      THRAX_COMMANDS_PORT: "10018"
+      THRAX_SIM_HOST: sim
+      THRAX_SIM_COMMANDS_PORT: "10020"
 
   web:
     <<: *app

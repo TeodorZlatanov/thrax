@@ -261,3 +261,27 @@ def test_overlapping_windows_are_refused_naming_the_station_and_both_windows(tmp
         match=r"SatNOGS Plyachka.*maintenance_windows.*14:00:00.*overlaps.*15:59:00",
     ):
         load_station_catalogue(path)
+
+
+def test_the_five_yagi_stations_transmit_50_w_into_their_yagi_and_plyachka_is_receive_only():
+    stations = {station.name: station for station in load_station_catalogue()}
+
+    assert [name for name, station in stations.items() if not station.can_transmit] == [
+        "SatNOGS Plyachka"
+    ]
+    for name, station in stations.items():
+        if station.can_transmit:
+            transmit = station.uhf_transmit
+            assert transmit is not None
+            assert transmit.transmit_power.watts == 50, name
+            assert transmit.antenna_gain.dbic == station.uhf_receive.antenna_gain.dbic, name
+            assert transmit.transmit_power.source.name.startswith("Thrax assumption"), name
+            assert transmit.antenna_gain.source.name.startswith("Thrax assumption"), name
+
+
+def test_a_station_must_say_whether_it_transmits(tmp_path):
+    def drop_transmit(stations):
+        del stations[1]["uhf_transmit"]
+
+    with pytest.raises(StationCatalogueError, match=r"Svalbard.*uhf_transmit"):
+        load_station_catalogue(catalogue_with(tmp_path, drop_transmit))

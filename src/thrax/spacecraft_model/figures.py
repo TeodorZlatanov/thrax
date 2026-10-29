@@ -61,12 +61,14 @@ class Figure(_Strict):
 
 
 class Radio(_Strict):
-    """The UHF downlink's figures, used by the Ground Station Emulator's link budget."""
+    """The UHF transceiver's figures, used by the Ground Station Emulator's link budgets."""
 
     frequency_mhz: Figure
     transmit_power_dbm: Figure
     data_rate_bps: Figure
     antenna_gain_dbi: Figure
+    uplink_frequency_mhz: Figure
+    uplink_data_rate_bps: Figure
 
     def transmitter(self) -> Transmitter:
         """Return the radio figures in the form the `astro` link budget takes."""
@@ -78,11 +80,19 @@ class Radio(_Strict):
         )
 
 
+class SpacecraftReceiver(_Strict):
+    """The spacecraft's UHF receiver, at the far end of the uplink."""
+
+    antenna_gain_dbi: Figure
+    system_noise_temperature_k: Figure
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
     power: PowerModel
     radio: Radio
+    receiver: SpacecraftReceiver
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

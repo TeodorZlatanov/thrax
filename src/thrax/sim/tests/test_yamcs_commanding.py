@@ -75,7 +75,7 @@ def downlink(software: OnboardSoftware) -> None:
     """Send every waiting report down to Yamcs, one TM Frame each."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
         for count, report in enumerate(software.take_reports(10_000), start=1):
-            frame = tm_frame(report.packet(count), master_count=count, virtual_count=count)
+            frame = tm_frame([report.packet(count)], master_count=count, virtual_count=count)
             sender.sendto(frame, YAMCS_FRAMES)
 
 

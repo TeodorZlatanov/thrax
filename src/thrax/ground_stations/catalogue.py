@@ -3,6 +3,7 @@
 It also lists each station's planned maintenance windows.
 """
 
+import math
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
@@ -21,7 +22,7 @@ from pydantic import (
 )
 
 from thrax.astro.frames import GeodeticPosition
-from thrax.astro.link_budget import Receiver
+from thrax.astro.link_budget import Receiver, Transmitter
 
 STATION_CATALOGUE_FILE = Path(__file__).with_name("stations.yaml")
 
@@ -112,6 +113,20 @@ class UhfReceive(_Strict):
     implementation_loss: Loss
 
 
+class TransmitPower(_Strict):
+    """The power the station's transmitter puts into its antenna, in watts."""
+
+    watts: float = Field(gt=0, le=10_000)
+    source: Provenance
+
+
+class UhfTransmit(_Strict):
+    """The figures the uplink link budget needs for a station's UHF transmitter."""
+
+    transmit_power: TransmitPower
+    antenna_gain: AntennaGain
+
+
 def _in_utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC)
 
@@ -144,6 +159,8 @@ class GroundStation(_Strict):
     elevation_mask: ElevationMask
     bands: Bands
     uhf_receive: UhfReceive
+    uhf_transmit: UhfTransmit | None
+    """None for a receive-only station."""
     maintenance_windows: list[MaintenanceWindow]
 
     @model_validator(mode="after")
@@ -156,6 +173,11 @@ class GroundStation(_Strict):
                     f"overlaps the one from {later.start:%Y-%m-%dT%H:%M:%SZ}"
                 )
         return self
+
+    @property
+    def can_transmit(self) -> bool:
+        """Whether the station can send Commands up: only a station with a transmitter can."""
+        return self.uhf_transmit is not None
 
     def position(self) -> GeodeticPosition:
         """Return the antenna's position in the form the `astro` maths takes."""
@@ -176,6 +198,37 @@ class GroundStation(_Strict):
             + receive.pointing_and_cable_loss.db,
             required_eb_n0_db=receive.required_eb_n0.db,
             implementation_loss_db=receive.implementation_loss.db,
+        )
+
+    def uplink_transmitter(self, *, frequency_mhz: float, data_rate_bps: float) -> Transmitter:
+        """Return the station's UHF transmitter for the uplink budget.
+
+        Raises ValueError for a receive-only station.
+        """
+        if self.uhf_transmit is None:
+            raise ValueError(f"{self.name} is receive only")
+        return Transmitter(
+            frequency_mhz=frequency_mhz,
+            power_dbm=10 * math.log10(self.uhf_transmit.transmit_power.watts * 1000),
+            antenna_gain_dbi=self.uhf_transmit.antenna_gain.dbic,
+            data_rate_bps=data_rate_bps,
+        )
+
+    def uplink_receiver(
+        self, *, antenna_gain_dbi: float, system_noise_temperature_k: float
+    ) -> Receiver:
+        """Return the spacecraft's receiver as this station's uplink reaches it.
+
+        The path's losses are the same either way, and the spacecraft's modem needs the same Eb/N0
+        as the station's (Thrax assumption), so both come from the station's receive figures.
+        """
+        downlink = self.receiver()
+        return Receiver(
+            antenna_gain_dbic=antenna_gain_dbi,
+            system_noise_temperature_k=system_noise_temperature_k,
+            losses_db=downlink.losses_db,
+            required_eb_n0_db=downlink.required_eb_n0_db,
+            implementation_loss_db=downlink.implementation_loss_db,
         )
 
 

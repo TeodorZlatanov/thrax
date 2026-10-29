@@ -18,6 +18,7 @@ from thrax.links.udp import UdpFrameLink
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink
+from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
@@ -54,12 +55,21 @@ class NoOrbitData(BaseModel):
     utc: datetime
 
 
+class _CommandReceiver(asyncio.DatagramProtocol):
+    def __init__(self, receive: Callable[[bytes], object]) -> None:
+        self._receive = receive
+
+    def datagram_received(self, data: bytes, addr: tuple[str | object, int]) -> None:
+        self._receive(data)
+
+
 def create_app(
     *,
     state_folder: Path,
     orbit_data_folder: Path,
     now: Callable[[], datetime],
     frame_link: FrameLink | None = None,
+    commands_port: int | None = None,
     spacecraft_model: SpacecraftModel | None = None,
     save_every: timedelta = SAVE_EVERY,
     transmit_every: timedelta = TRANSMIT_EVERY,
@@ -68,14 +78,16 @@ def create_app(
 
     It flies the newest element set in `orbit_data_folder`, which it only reads. On start it
     reads the saved state, carries the clock on at the current time and works the battery forward
-    through the time it was off. While running it sends one Housekeeping Frame on each whole
-    `transmit_every` through `frame_link` (none: the Frames go nowhere), and saves the state
-    every `save_every` and once more on shutdown.
+    through the time it was off. While running it sends one Frame on each whole `transmit_every`
+    through `frame_link` (none: the Frames go nowhere), hands each Command Frame that arrives on
+    UDP `commands_port` to the Onboard Software (none: no listener), and saves the state every
+    `save_every` and once more on shutdown.
     """
     clock = SimClock(utc_now=now)
     store = ClockStateStore(state_folder)
     onboard_store = OnboardStateStore(state_folder)
     model = spacecraft_model or load_spacecraft_model()
+    onboard_software = OnboardSoftware()
     figures = PowerFigures.from_model(model.power)
     spacecraft = Spacecraft(
         onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
@@ -104,6 +116,7 @@ def create_app(
             frame_link.send if frame_link else lambda _: None,
             live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
             transmit_power_dbm=model.radio.transmit_power_dbm.value,
+            take_reports=onboard_software.take_reports,
         )
 
         async def transmit_every_tick() -> None:
@@ -126,6 +139,14 @@ def create_app(
 
         if frame_link:
             frame_link.start()
+        uplink = None
+        if commands_port is not None:
+            uplink, _receiver = await asyncio.get_running_loop().create_datagram_endpoint(
+                lambda: _CommandReceiver(
+                    lambda frame: onboard_software.receive(frame, clock.now())
+                ),
+                local_addr=("0.0.0.0", commands_port),
+            )
         tasks = [
             asyncio.create_task(save_periodically()),
             asyncio.create_task(transmit_every_tick()),
@@ -137,6 +158,8 @@ def create_app(
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+            if uplink is not None:
+                uplink.close()
             if frame_link:
                 frame_link.stop()
             store.save(replace(state, saved_at=clock.now()))
@@ -180,4 +203,6 @@ app = create_app(
         os.environ.get("THRAX_FRAMES_HOST", "stations"),
         int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
     ),
+    # Command Frames from the Ground Station Emulator's uplink station.
+    commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10020")),
 )

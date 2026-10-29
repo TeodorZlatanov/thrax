@@ -6,6 +6,7 @@ secondary header: ECSS-E-ST-70-41C. The layouts are derived field by field in
 """
 
 import struct
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 FRAME_LENGTH = 256
@@ -25,6 +26,10 @@ CUC_FRACTION_STEPS = 1 << 16
 _FRAME_HEADER_LENGTH = 6
 _FRAME_ERROR_CONTROL_LENGTH = 2
 _PACKET_HEADER_LENGTH = 6
+
+FRAME_DATA_FIELD_LENGTH = FRAME_LENGTH - _FRAME_HEADER_LENGTH - _FRAME_ERROR_CONTROL_LENGTH
+SMALLEST_IDLE_PACKET = _PACKET_HEADER_LENGTH + 1
+"""A Frame's packets must leave at least this much room: the idle packet that fills the rest."""
 _SEQUENCE_COUNT_MODULUS = 1 << 14
 
 
@@ -102,15 +107,16 @@ def idle_packet(length: int) -> bytes:
     )
 
 
-def tm_frame(packet: bytes, *, master_count: int, virtual_count: int) -> bytes:
-    """Return one `FRAME_LENGTH` TM transfer Frame on virtual channel 0 carrying `packet`.
+def tm_frame(packets: Sequence[bytes], *, master_count: int, virtual_count: int) -> bytes:
+    """Return one `FRAME_LENGTH` TM transfer Frame on virtual channel 0 carrying `packets` in order.
 
-    The rest of the data field is one idle packet, and the last two octets are the CRC.
+    The rest of the data field is one idle packet, and the last two octets are the CRC. No packet
+    spans two Frames, so the first packet always starts at the data field's first octet.
     """
-    data_field_length = FRAME_LENGTH - _FRAME_HEADER_LENGTH - _FRAME_ERROR_CONTROL_LENGTH
-    fill = data_field_length - len(packet)
-    if fill < _PACKET_HEADER_LENGTH + 1:
-        raise ValueError(f"A {len(packet)}-octet packet leaves no room for the idle packet")
+    carried = b"".join(packets)
+    fill = FRAME_DATA_FIELD_LENGTH - len(carried)
+    if fill < SMALLEST_IDLE_PACKET:
+        raise ValueError(f"{len(carried)} octets of packets leave no room for the idle packet")
     # Version 0, spacecraft ID, virtual channel 0, no operational control field.
     identification = (0 << 14) | (SPACECRAFT_ID << 4) | (0 << 1) | 0
     # No secondary header, packets in order, segment length ID 11, a packet starts at octet 0.
@@ -118,5 +124,5 @@ def tm_frame(packet: bytes, *, master_count: int, virtual_count: int) -> bytes:
     header = struct.pack(
         ">HBBH", identification, master_count % 256, virtual_count % 256, data_field_status
     )
-    without_crc = header + packet + idle_packet(fill)
+    without_crc = header + carried + idle_packet(fill)
     return without_crc + struct.pack(">H", crc16_ccitt(without_crc))

@@ -1,4 +1,8 @@
-"""Which stations hear BALKAN-2-SIM, how good each link is, and which Frames reach Yamcs."""
+"""Which stations hear BALKAN-2-SIM, how good each link is, and which Frames get through either way.
+
+Down, a station passes the Frames it decodes to Yamcs. Up, the uplink station sends Yamcs's TC
+Frames to the spacecraft.
+"""
 
 import random
 from collections.abc import Callable, Sequence
@@ -6,7 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from thrax.astro.frames import teme_state_to_earth_fixed
-from thrax.astro.link_budget import LinkBudget, Transmitter, link_budget
+from thrax.astro.link_budget import (
+    LinkBudget,
+    Receiver,
+    Transmitter,
+    frame_loss_probability,
+    link_budget,
+)
 from thrax.astro.look_angles import LookAngles, look_angles
 from thrax.astro.propagation import TemeState
 from thrax.astro.range_rate import doppler_shift, range_rate
@@ -18,8 +28,26 @@ POSITION_GOOD_FOR = timedelta(seconds=3)
 
 
 @dataclass(frozen=True)
+class UplinkRadio:
+    """What every uplink budget shares: its frequency and rate, and BALKAN-2-SIM's receiver."""
+
+    frequency_mhz: float
+    data_rate_bps: float
+    spacecraft_antenna_gain_dbi: float
+    spacecraft_noise_temperature_k: float
+
+
+@dataclass(frozen=True)
+class Uplink:
+    """A station that can transmit, in contact: its uplink budget and the Command Frames it sent."""
+
+    budget: LinkBudget
+    command_frames_sent: int
+
+
+@dataclass(frozen=True)
 class StationLink:
-    """A station in contact: where the spacecraft is in its sky, its link, and its Frames."""
+    """A station in contact: where the spacecraft is in its sky, its links, and its Frames."""
 
     station: GroundStation
     look_angles: LookAngles
@@ -28,6 +56,8 @@ class StationLink:
     budget: LinkBudget
     frames_received: int
     frames_lost: int
+    uplink: Uplink | None
+    """None for a receive-only station."""
 
 
 @dataclass(frozen=True)
@@ -38,6 +68,7 @@ class LastPass:
     los: datetime
     frames_received: int
     frames_lost: int
+    command_frames_sent: int
 
 
 @dataclass(frozen=True)
@@ -52,6 +83,7 @@ class ForwardedFrame:
 class _PassCounts:
     frames_received: int = 0
     frames_lost: int = 0
+    command_frames_sent: int = 0
 
 
 @dataclass(frozen=True)
@@ -61,6 +93,13 @@ class _LiveLink:
     range_rate_km_per_s: float
     doppler_shift_hz: float
     budget: LinkBudget
+    uplink: LinkBudget | None
+
+
+@dataclass(frozen=True)
+class _UplinkFigures:
+    transmitter: Transmitter
+    receiver: Receiver
 
 
 class GroundStationEmulator:
@@ -70,6 +109,10 @@ class GroundStationEmulator:
     older than `POSITION_GOOD_FOR`, unless it is in maintenance at that position's time. Each
     station in contact loses a Frame with the probability its Link margin gives. Only the Prime
     station's decoded Frames are forwarded.
+
+    Up, the uplink station is the station that can transmit, in contact, with the best uplink Link
+    margin. It sends each Command Frame, and the spacecraft loses it with the probability that
+    margin gives. With no uplink station, every Command Frame is dropped.
     """
 
     def __init__(
@@ -78,15 +121,36 @@ class GroundStationEmulator:
         transmitter: Transmitter,
         forward: Callable[[bytes], object],
         draws: random.Random,
+        *,
+        uplink_radio: UplinkRadio,
+        send_up: Callable[[bytes], object],
     ) -> None:
         """Watch `stations` for `transmitter`, and pass the Prime station's Frames to `forward`.
 
-        `draws` decides each Frame's fate; production seeds it from the system, tests fake it.
+        Command Frames that reach the spacecraft go to `send_up`. `draws` decides each Frame's
+        fate, either way; production seeds it from the system, tests fake it.
         """
         self._stations = stations
         self._transmitter = transmitter
         self._forward = forward
         self._draws = draws
+        self._send_up = send_up
+        self._uplink_figures = {
+            station.id: _UplinkFigures(
+                station.uplink_transmitter(
+                    frequency_mhz=uplink_radio.frequency_mhz,
+                    data_rate_bps=uplink_radio.data_rate_bps,
+                ),
+                station.uplink_receiver(
+                    antenna_gain_dbi=uplink_radio.spacecraft_antenna_gain_dbi,
+                    system_noise_temperature_k=uplink_radio.spacecraft_noise_temperature_k,
+                ),
+            )
+            for station in stations
+            if station.can_transmit
+        }
+        self._uplink_station: _LiveLink | None = None
+        self._command_frames_dropped = 0
         self._position_at: datetime | None = None
         self._in_contact: list[_LiveLink] = []
         self._prime: _LiveLink | None = None
@@ -102,7 +166,8 @@ class GroundStationEmulator:
         but no Pass ends.
         """
         if teme is None:
-            self._position_at, self._in_contact, self._prime = None, [], None
+            self._position_at, self._in_contact = None, []
+            self._prime, self._uplink_station = None, None
             return
         earth_fixed = teme_state_to_earth_fixed(teme, utc)
         in_contact = []
@@ -111,6 +176,7 @@ class GroundStationEmulator:
             in_maintenance = isinstance(station_status(station, utc), InMaintenance)
             if angles.elevation_deg > station.elevation_mask.degrees and not in_maintenance:
                 rate = range_rate(station.position(), earth_fixed)
+                uplink = self._uplink_figures.get(station.id)
                 in_contact.append(
                     _LiveLink(
                         station,
@@ -118,6 +184,9 @@ class GroundStationEmulator:
                         rate,
                         doppler_shift(self._transmitter.frequency_mhz, rate),
                         link_budget(angles.range_km, self._transmitter, station.receiver()),
+                        link_budget(angles.range_km, uplink.transmitter, uplink.receiver)
+                        if uplink
+                        else None,
                     )
                 )
                 self._start_pass(station)
@@ -127,6 +196,11 @@ class GroundStationEmulator:
         self._in_contact = in_contact
         # max keeps the first of equal margins, so ties go to catalogue order.
         self._prime = max(in_contact, key=lambda seen: seen.budget.link_margin_db, default=None)
+        self._uplink_station = max(
+            (seen for seen in in_contact if seen.uplink is not None),
+            key=lambda seen: seen.uplink.link_margin_db if seen.uplink else 0,
+            default=None,
+        )
 
     def _start_pass(self, station: GroundStation) -> None:
         if station.id not in self._passes:
@@ -137,7 +211,11 @@ class GroundStationEmulator:
         counts = self._passes.pop(station.id, None)
         if counts is not None:
             self._last_passes[station.id] = LastPass(
-                station, utc, counts.frames_received, counts.frames_lost
+                station,
+                utc,
+                counts.frames_received,
+                counts.frames_lost,
+                counts.command_frames_sent,
             )
 
     def _fresh(self, now: datetime) -> bool:
@@ -156,6 +234,9 @@ class GroundStationEmulator:
                 budget=seen.budget,
                 frames_received=self._passes[seen.station.id].frames_received,
                 frames_lost=self._passes[seen.station.id].frames_lost,
+                uplink=Uplink(seen.uplink, self._passes[seen.station.id].command_frames_sent)
+                if seen.uplink
+                else None,
             )
             for seen in self._in_contact
         ]
@@ -165,6 +246,12 @@ class GroundStationEmulator:
         if not self._fresh(now) or self._prime is None:
             return None
         return self._prime.station
+
+    def uplink_station(self, now: datetime) -> GroundStation | None:
+        """Return the uplink station: the best uplink margin in contact, ties to catalogue order."""
+        if not self._fresh(now) or self._uplink_station is None:
+            return None
+        return self._uplink_station.station
 
     def last_passes(self) -> list[LastPass]:
         """Return the last Pass totals of the stations between Passes, in catalogue order."""
@@ -194,6 +281,32 @@ class GroundStationEmulator:
         self._forward(frame)
         self._last_forwarded = ForwardedFrame(utc=now, station=prime.station)
         return True
+
+    def uplink(self, frame: bytes, now: datetime) -> bool:
+        """Take a Command Frame from Yamcs; return whether it reached the spacecraft.
+
+        The uplink station counts it as sent even when the spacecraft loses it: the station can't
+        tell. A longer Frame is more likely to be lost.
+        """
+        sender = self._uplink_station
+        if not self._fresh(now) or sender is None or sender.uplink is None:
+            self._command_frames_dropped += 1
+            return False
+        self._passes[sender.station.id].command_frames_sent += 1
+        loss = frame_loss_probability(
+            sender.uplink.eb_n0_db,
+            self._uplink_figures[sender.station.id].receiver.implementation_loss_db,
+            frame_octets=len(frame),
+        )
+        if self._draws.random() < loss:
+            return False
+        self._send_up(frame)
+        return True
+
+    @property
+    def command_frames_dropped(self) -> int:
+        """Command Frames dropped with no uplink station in contact, since the emulator started."""
+        return self._command_frames_dropped
 
     @property
     def last_forwarded(self) -> ForwardedFrame | None:

@@ -55,7 +55,7 @@ def test_times_before_2017_are_refused():
 
 
 def test_the_frame_header_holds_what_was_put_in():
-    frame = tm_frame(b"\x08\x64\xc0\x00\x00\x00\xaa", master_count=300, virtual_count=7)
+    frame = tm_frame([b"\x08\x64\xc0\x00\x00\x00\xaa"], master_count=300, virtual_count=7)
 
     identification, master_count, virtual_count, status = struct.unpack(">HBBH", frame[:6])
     assert len(frame) == FRAME_LENGTH
@@ -70,14 +70,14 @@ def test_the_frame_header_holds_what_was_put_in():
 
 
 def test_the_frame_crc_covers_everything_before_it():
-    frame = tm_frame(b"\x08\x64\xc0\x00\x00\x00\xaa", master_count=0, virtual_count=0)
+    frame = tm_frame([b"\x08\x64\xc0\x00\x00\x00\xaa"], master_count=0, virtual_count=0)
 
     assert struct.unpack(">H", frame[-2:])[0] == crc16_ccitt(frame[:-2])
 
 
 def test_the_rest_of_the_frame_is_one_idle_packet():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
-    frame = tm_frame(packet, master_count=0, virtual_count=0)
+    frame = tm_frame([packet], master_count=0, virtual_count=0)
 
     idle = frame[6 + len(packet) : -2]
     first_word, _, data_length = struct.unpack(">HHH", idle[:6])
@@ -113,6 +113,6 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
 
 @pytest.mark.parametrize(("count", "expected"), [(255, 255), (256, 0), (257, 1)])
 def test_frame_counters_roll_over_at_256(count, expected):
-    frame = tm_frame(b"\x08\x64\xc0\x00\x00\x00\xaa", master_count=count, virtual_count=count)
+    frame = tm_frame([b"\x08\x64\xc0\x00\x00\x00\xaa"], master_count=count, virtual_count=count)
 
     assert frame[2] == frame[3] == expected

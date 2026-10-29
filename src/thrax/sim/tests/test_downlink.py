@@ -1,4 +1,5 @@
 import json
+import socket
 import struct
 import time
 from datetime import UTC, datetime, timedelta
@@ -8,10 +9,12 @@ from fastapi.testclient import TestClient
 from thrax.element_sets.store import ElementSetStore
 from thrax.sim.app import create_app
 from thrax.sim.downlink import Downlink
+from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
+from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -52,7 +55,11 @@ def test_each_second_sends_one_frame_with_the_next_counters(tmp_path):
     )
     link = FakeFrameLink()
     downlink = Downlink(
-        spacecraft, link.send, live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0
+        spacecraft,
+        link.send,
+        live_mission_start=LIVE_MISSION_START,
+        transmit_power_dbm=30.0,
+        take_reports=OnboardSoftware().take_reports,
     )
 
     for second in range(1, 4):
@@ -91,3 +98,93 @@ def test_the_running_simulator_transmits_on_each_tick_and_saves_the_counters(tmp
     assert counts == list(range(1, len(counts) + 1))
     saved = json.loads((state / "onboard-state.json").read_text())
     assert saved["frames_sent"] == saved["packets_sent"] == len(counts)
+
+
+def packets_in(frame: bytes) -> list[tuple[int, int, int]]:
+    """The (sequence count, service, subtype) of each non-idle packet in a Frame, in order."""
+    found, at = [], 6
+    while at < len(frame) - 2:
+        first_word, second_word, data_length = struct.unpack(">HHH", frame[at : at + 6])
+        if first_word & 0x7FF == 0x7FF:
+            break
+        found.append((second_word & 0x3FFF, frame[at + 7], frame[at + 8]))
+        at += 6 + data_length + 1
+    return found
+
+
+def downlink_with(tmp_path, software: OnboardSoftware, link: FakeFrameLink) -> Downlink:
+    store_recorded_element_set(tmp_path)
+    spacecraft = Spacecraft(
+        OnboardState(energy_wh=80.0, at=NOW, frames_sent=41, packets_sent=41),
+        figures=FIGURES,
+        true_position=TruePosition(ElementSetStore(tmp_path)),
+    )
+    return Downlink(
+        spacecraft,
+        link.send,
+        live_mission_start=LIVE_MISSION_START,
+        transmit_power_dbm=30.0,
+        take_reports=software.take_reports,
+    )
+
+
+def test_waiting_reports_follow_housekeeping_in_the_same_frame(tmp_path):
+    software, link = OnboardSoftware(), FakeFrameLink()
+    downlink = downlink_with(tmp_path, software, link)
+    software.receive(RECORDED_PING_FRAME, NOW)
+
+    downlink.transmit(NOW + timedelta(seconds=1))
+    downlink.transmit(NOW + timedelta(seconds=2))
+
+    first, second = (packets_in(frame) for frame in link.frames)
+    assert first == [(42, 3, 25), (43, 1, 1), (44, 17, 2), (45, 1, 7)]
+    assert second == [(46, 3, 25)]
+    assert housekeeping_of(link.frames[1])[2][11] == 46
+
+
+def test_reports_that_dont_fit_wait_for_the_next_frame(tmp_path):
+    software, link = OnboardSoftware(), FakeFrameLink()
+    downlink = downlink_with(tmp_path, software, link)
+    for _ in range(4):
+        software.receive(RECORDED_PING_FRAME, NOW)
+
+    downlink.transmit(NOW + timedelta(seconds=1))
+    downlink.transmit(NOW + timedelta(seconds=2))
+
+    first, second = (packets_in(frame) for frame in link.frames)
+    # 248 octets, less Housekeeping's 46 and room for the idle packet, hold eight reports.
+    assert len(first) == 1 + 8
+    assert len(second) == 1 + 4
+    assert [packet[0] for packet in first + second] == list(range(42, 42 + 14))
+
+
+def test_the_running_simulator_answers_a_command_frame_in_its_next_frames(tmp_path):
+    state, orbit_data = tmp_path / "state", tmp_path / "orbit-data"
+    state.mkdir()
+    orbit_data.mkdir()
+    store_recorded_element_set(orbit_data)
+    link = FakeFrameLink()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    app = create_app(
+        state_folder=state,
+        orbit_data_folder=orbit_data,
+        now=lambda: datetime.now(UTC),
+        frame_link=link,
+        commands_port=port,
+        transmit_every=timedelta(seconds=0.05),
+    )
+
+    with TestClient(app):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ground_station:
+            ground_station.sendto(RECORDED_PING_FRAME, ("127.0.0.1", port))
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not any(
+            packet[1:] == (17, 2) for frame in link.frames for packet in packets_in(frame)
+        ):
+            time.sleep(0.01)
+
+    sent = [packet[1:] for frame in link.frames for packet in packets_in(frame)]
+    reports = [packet for packet in sent if packet != (3, 25)]
+    assert reports == [(1, 1), (17, 2), (1, 7)]

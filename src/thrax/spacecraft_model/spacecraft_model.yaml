@@ -48,3 +48,26 @@ radio:
     source:
       name: "EnduroSat UHF antenna: omnidirectional, \"> 0 dBi\", taken as 0 dBi"
       url: https://endurosat.com/products/uhf-antenna-iii
+  # The uplink: Commands come up on the same half-duplex transceiver (Thrax assumption). Sending a
+  # Command doesn't pause the downlink, a simplification (milestone 3 interview, Q45).
+  uplink_frequency_mhz:
+    value: 401.360
+    source:
+      name: "Thrax assumption: the downlink's frequency; BALKAN-2's uplink frequency isn't public"
+  uplink_data_rate_bps:
+    value: 9600
+    source:
+      name: "Thrax assumption: the downlink's rate; EnduroSat gives one configurable rate for both"
+      url: https://endurosat.com/products/uhf-transceiver-ii
+
+# The spacecraft's UHF receiver, for the uplink link budget. It is on all the time.
+receiver:
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: "EnduroSat UHF antenna: omnidirectional, \"> 0 dBi\", taken as 0 dBi"
+      url: https://endurosat.com/products/uhf-antenna-iii
+  system_noise_temperature_k:
+    value: 1000
+    source:
+      name: "Thrax assumption: the antenna looks at the warm Earth, and EnduroSat publishes no receiver figure"

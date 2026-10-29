@@ -67,3 +67,52 @@ def test_frame_loss_falls_as_the_margin_rises():
 
     assert losses == sorted(losses, reverse=True)
     assert len(set(losses)) == len(losses)
+
+
+# The uplink: a Yagi station's 50 W into its 15.5 dBic Yagi, to BALKAN-2-SIM's 0 dBi antenna and a
+# 1,000 K receiver, with the same losses and modem as the downlink.
+YAGI_UPLINK = Transmitter(
+    frequency_mhz=401.360,
+    power_dbm=10 * math.log10(50 * 1000),
+    antenna_gain_dbi=15.5,
+    data_rate_bps=9600,
+)
+SPACECRAFT_RECEIVER = Receiver(
+    antenna_gain_dbic=0.0,
+    system_noise_temperature_k=1000,
+    losses_db=3 + 0.5 + 1,
+    required_eb_n0_db=13.4,
+    implementation_loss_db=1,
+)
+PING_FRAME_OCTETS = 20
+
+
+def test_the_uplink_budget_at_2000_km_step_by_step():
+    # By hand: 16.99 + 15.5 dBW, less 150.54 dB of path and 4.5 dB of losses, over a noise density
+    # of 10 log10(k x 1000 K) = -198.60 dBW/Hz, at 9600 bit/s.
+    budget = link_budget(2000, YAGI_UPLINK, SPACECRAFT_RECEIVER)
+
+    assert budget.eirp_dbw == pytest.approx(32.49, abs=0.01)
+    assert budget.received_power_dbw == pytest.approx(-122.55, abs=0.01)
+    assert budget.carrier_to_noise_density_db_hz == pytest.approx(76.05, abs=0.01)
+    assert budget.eb_n0_db == pytest.approx(36.22, abs=0.01)
+    assert budget.link_margin_db == pytest.approx(21.82, abs=0.01)
+
+
+def test_lost_commands_are_rare_from_5_degrees_to_overhead():
+    # 2121 km is the range at 5 degrees elevation for a 517 km orbit; 517 km is straight up.
+    for range_km in (2121, 517):
+        budget = link_budget(range_km, YAGI_UPLINK, SPACECRAFT_RECEIVER)
+        assert budget.link_margin_db > 20
+        loss = frame_loss_probability(
+            budget.eb_n0_db, implementation_loss_db=1, frame_octets=PING_FRAME_OCTETS
+        )
+        assert loss < 1e-12
+
+
+def test_a_longer_frame_is_more_likely_to_be_lost():
+    short = frame_loss_probability(14.4, implementation_loss_db=1, frame_octets=20)
+    long = frame_loss_probability(14.4, implementation_loss_db=1, frame_octets=256)
+
+    assert 0 < short < long
+    assert long == pytest.approx(1 - (1 - short) ** (256 / 20), rel=1e-6)

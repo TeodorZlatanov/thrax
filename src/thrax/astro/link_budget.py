@@ -1,16 +1,23 @@
-"""The downlink link budget: how strong the signal is at a station, and how many Frames it loses."""
+"""The link budget, either way: the signal's strength at the receiver, and the Frames it loses.
+
+The downlink runs from the spacecraft to a station, the uplink from a station to the spacecraft;
+the same budget works out both.
+"""
 
 import math
 from dataclasses import dataclass
 
 BOLTZMANN_J_PER_K = 1.380649e-23
-FRAME_BITS = 256 * 8
-"""A Frame is 256 octets; one wrong bit loses the whole Frame."""
+DOWNLINK_FRAME_OCTETS = 256
+"""A Telemetry Frame's length; one wrong bit loses the whole Frame, so a longer one is lost more."""
 
 
 @dataclass(frozen=True)
 class Transmitter:
-    """The spacecraft's downlink radio."""
+    """The sending radio: the spacecraft's on the downlink, a station's on the uplink.
+
+    `antenna_gain_dbi` is in dBic for a station's circularly polarised Yagi.
+    """
 
     frequency_mhz: float
     power_dbm: float
@@ -20,7 +27,7 @@ class Transmitter:
 
 @dataclass(frozen=True)
 class Receiver:
-    """A ground station's receiving system.
+    """The receiving system: a station's on the downlink, the spacecraft's on the uplink.
 
     `losses_db` is every loss along the path other than free space: polarisation, atmosphere and
     ionosphere, pointing and cable, added together.
@@ -55,19 +62,21 @@ def free_space_path_loss_db(range_km: float, frequency_mhz: float) -> float:
     return 20 * math.log10(range_km) + 20 * math.log10(frequency_mhz) + 32.45
 
 
-def frame_loss_probability(eb_n0_db: float, implementation_loss_db: float) -> float:
-    """Return the probability that at least one bit of a Frame is wrong.
+def frame_loss_probability(
+    eb_n0_db: float, implementation_loss_db: float, *, frame_octets: int = DOWNLINK_FRAME_OCTETS
+) -> float:
+    """Return the probability that at least one bit of a `frame_octets` Frame is wrong.
 
     The bit error rate is a non-coherent discriminator receiver's, ½ e^(-x/2), with x the
     Eb/N0 less the implementation loss, as a ratio.
     """
     x = 10 ** ((eb_n0_db - implementation_loss_db) / 10)
     bit_error_rate = 0.5 * math.exp(-x / 2)
-    return -math.expm1(FRAME_BITS * math.log1p(-bit_error_rate))
+    return -math.expm1(frame_octets * 8 * math.log1p(-bit_error_rate))
 
 
 def link_budget(range_km: float, transmitter: Transmitter, receiver: Receiver) -> LinkBudget:
-    """Return the link budget from the spacecraft to a station `range_km` away."""
+    """Return the link budget between two radios `range_km` apart, for a Telemetry Frame."""
     eirp_dbw = transmitter.power_dbm - 30 + transmitter.antenna_gain_dbi
     path_loss_db = free_space_path_loss_db(range_km, transmitter.frequency_mhz)
     received_power_dbw = eirp_dbw - path_loss_db - receiver.losses_db + receiver.antenna_gain_dbic

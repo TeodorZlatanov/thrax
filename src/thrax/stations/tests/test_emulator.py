@@ -14,13 +14,20 @@ from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import MaintenanceWindow, load_station_catalogue
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.app import create_app
-from thrax.stations.emulator import GroundStationEmulator
+from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
 from thrax.stations.simulator_position import PositionReading
 
 STATIONS = load_station_catalogue()
 PLANA = next(station for station in STATIONS if station.id == "plana")
 PLYACHKA = next(station for station in STATIONS if station.id == "satnogs-4111")
-TRANSMITTER = load_spacecraft_model().radio.transmitter()
+MODEL = load_spacecraft_model()
+TRANSMITTER = MODEL.radio.transmitter()
+UPLINK_RADIO = UplinkRadio(
+    frequency_mhz=MODEL.radio.uplink_frequency_mhz.value,
+    data_rate_bps=MODEL.radio.uplink_data_rate_bps.value,
+    spacecraft_antenna_gain_dbi=MODEL.receiver.antenna_gain_dbi.value,
+    spacecraft_noise_temperature_k=MODEL.receiver.system_noise_temperature_k.value,
+)
 NOW = datetime(2026, 10, 29, 9, 0, tzinfo=UTC)
 FRAME = b"\x2b\x20" + bytes(254)
 
@@ -99,8 +106,15 @@ class FakeYamcs:
         return True
 
 
-def emulator_for(stations, yamcs, *draws: float) -> GroundStationEmulator:
-    return GroundStationEmulator(stations, TRANSMITTER, yamcs.send, Draws(*draws))
+def emulator_for(stations, yamcs, *draws: float, spacecraft=None) -> GroundStationEmulator:
+    return GroundStationEmulator(
+        stations,
+        TRANSMITTER,
+        yamcs.send,
+        Draws(*draws),
+        uplink_radio=UPLINK_RADIO,
+        send_up=(spacecraft or FakeYamcs()).send,
+    )
 
 
 def test_a_frame_the_prime_station_decodes_is_forwarded_through_it():
@@ -337,6 +351,9 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
         read_position=lambda: PositionReading(utc=NOW, teme=overhead(PLANA, NOW)),
         yamcs_link=yamcs,
         frames_port=port,
+        uplink_radio=UPLINK_RADIO,
+        simulator_link=FakeYamcs(),
+        commands_port=None,
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -366,7 +383,20 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
         "link_margin_db",
         "frames_received",
         "frames_lost",
+        "uplink",
     }
+    assert set(plana["uplink"]) == {"eb_n0_db", "link_margin_db", "command_frames_sent"}
+    assert contact["links"][1]["uplink"] is None
+    assert contact["uplink_station"] == "plana"
+    assert contact["command_frames_dropped"] == 0
+    assert [station["can_transmit"] for station in contact["stations"]] == [
+        True,
+        True,
+        True,
+        True,
+        True,
+        False,
+    ]
     assert plana["station_name"] == "Plana"
     assert plana["elevation_deg"] > 89
     assert plana["range_km"] == pytest.approx(500, abs=1)
@@ -395,6 +425,9 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
         read_position=lambda: None,
         yamcs_link=FakeYamcs(),
         frames_port=None,
+        uplink_radio=UPLINK_RADIO,
+        simulator_link=FakeYamcs(),
+        commands_port=None,
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -402,7 +435,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
     with TestClient(app) as client:
         contact = client.get("/contact").json()
 
-    online = {"status": "online", "maintenance": None}
+    online = {"status": "online", "maintenance": None, "can_transmit": True}
     assert contact["stations"] == [
         {"station_id": "plana", **online},
         {"station_id": "svalbard", **online},
@@ -415,9 +448,10 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
                 "end": "2026-10-29T10:00:00Z",
                 "reason": "Antenna service",
             },
+            "can_transmit": True,
         },
         {"station_id": "dubbo", **online},
-        {"station_id": "satnogs-4111", **online},
+        {"station_id": "satnogs-4111", **online, "can_transmit": False},
     ]
 
 
@@ -436,6 +470,9 @@ def test_contact_lists_a_station_s_last_pass_after_its_los():
         read_position=lambda: next(readings, last),
         yamcs_link=FakeYamcs(),
         frames_port=None,
+        uplink_radio=UPLINK_RADIO,
+        simulator_link=FakeYamcs(),
+        commands_port=None,
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -452,12 +489,14 @@ def test_contact_lists_a_station_s_last_pass_after_its_los():
             "los": "2026-10-29T09:00:00Z",
             "frames_received": 0,
             "frames_lost": 0,
+            "command_frames_sent": 0,
         },
         {
             "station_id": "satnogs-4111",
             "los": "2026-10-29T09:00:00Z",
             "frames_received": 0,
             "frames_lost": 0,
+            "command_frames_sent": 0,
         },
     ]
 
@@ -470,6 +509,9 @@ def test_contact_without_a_position_has_no_links():
         read_position=lambda: None,
         yamcs_link=FakeYamcs(),
         frames_port=None,
+        uplink_radio=UPLINK_RADIO,
+        simulator_link=FakeYamcs(),
+        commands_port=None,
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -482,6 +524,159 @@ def test_contact_without_a_position_has_no_links():
         "utc": "2026-10-29T09:00:00Z",
         "links": [],
         "prime": None,
+        "uplink_station": None,
+        "command_frames_dropped": 0,
         "last_passes": [],
         "last_frame": None,
     }
+
+
+COMMAND = bytes.fromhex("20b20013001864c00100062f11010000d8a9c618")
+"""PING's TC Frame, as Yamcs sends it: 20 octets."""
+
+
+def test_a_command_frame_goes_up_through_the_uplink_station():
+    spacecraft = FakeYamcs()
+    emulator = emulator_for(STATIONS, FakeYamcs(), 0.5, spacecraft=spacecraft)
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    reached = emulator.uplink(COMMAND, NOW)
+
+    assert reached
+    assert spacecraft.frames == [COMMAND]
+    assert emulator.uplink_station(NOW) == PLANA
+    [plana, _] = emulator.links(NOW)
+    assert plana.uplink is not None
+    assert plana.uplink.command_frames_sent == 1
+
+
+def test_a_command_frame_is_dropped_and_counted_with_no_station_in_contact():
+    spacecraft = FakeYamcs()
+    emulator = emulator_for(STATIONS, FakeYamcs(), spacecraft=spacecraft)
+    emulator.update_position(NOW, antipode(overhead(PLANA, NOW)))
+
+    assert not emulator.uplink(COMMAND, NOW)
+    assert not emulator.uplink(COMMAND, NOW)
+
+    assert spacecraft.frames == []
+    assert emulator.uplink_station(NOW) is None
+    assert emulator.command_frames_dropped == 2
+
+
+def test_a_plyachka_only_pass_drops_every_command_frame():
+    spacecraft = FakeYamcs()
+    emulator = emulator_for([PLYACHKA], FakeYamcs(), spacecraft=spacecraft)
+    emulator.update_position(NOW, overhead(PLYACHKA, NOW))
+
+    assert emulator.prime(NOW) == PLYACHKA
+    assert not emulator.uplink(COMMAND, NOW)
+    assert emulator.uplink_station(NOW) is None
+    assert emulator.command_frames_dropped == 1
+    [link] = emulator.links(NOW)
+    assert link.uplink is None
+
+
+def test_a_command_frame_is_dropped_when_the_position_is_old():
+    emulator = emulator_for(STATIONS, FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert not emulator.uplink(COMMAND, NOW + timedelta(seconds=4))
+    assert emulator.command_frames_dropped == 1
+
+
+def test_a_receive_only_station_is_never_the_uplink_station():
+    # Plyachka is in contact beside Plana but can't transmit.
+    emulator = emulator_for([PLYACHKA, PLANA], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLYACHKA, NOW))
+
+    assert emulator.uplink_station(NOW) == PLANA
+
+
+def test_the_uplink_station_moves_to_the_better_uplink_margin():
+    plyachka_yagi = PLYACHKA.model_copy(
+        update={"uhf_receive": PLANA.uhf_receive, "uhf_transmit": PLANA.uhf_transmit}
+    )
+    emulator = emulator_for([PLANA, plyachka_yagi], FakeYamcs())
+    later = NOW + timedelta(seconds=1)
+
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+    assert emulator.uplink_station(NOW) == PLANA
+
+    emulator.update_position(later, overhead(PLYACHKA, later))
+    assert emulator.uplink_station(later) == plyachka_yagi
+
+
+def test_equal_uplink_margins_go_to_the_station_first_in_the_catalogue():
+    twin = PLANA.model_copy(update={"id": "plana-twin", "name": "Plana twin"})
+    emulator = emulator_for([twin, PLANA], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert emulator.uplink_station(NOW) == twin
+
+
+def test_a_lost_command_frame_still_counts_as_sent():
+    spacecraft = FakeYamcs()
+    emulator = emulator_for([PLANA], FakeYamcs(), 0.0, spacecraft=spacecraft)
+    emulator.update_position(NOW, overhead(PLANA, NOW, altitude_km=FAR_KM))
+
+    reached = emulator.uplink(COMMAND, NOW)
+
+    assert not reached
+    assert spacecraft.frames == []
+    [link] = emulator.links(NOW)
+    assert link.uplink is not None
+    assert link.uplink.command_frames_sent == 1
+    assert emulator.command_frames_dropped == 0
+
+
+def test_the_command_frames_sent_stay_with_the_pass_totals_after_los():
+    emulator = emulator_for([PLANA], FakeYamcs(), 0.5, 0.5)
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+    emulator.uplink(COMMAND, NOW)
+    emulator.uplink(COMMAND, NOW)
+
+    later = NOW + timedelta(minutes=20)
+    emulator.update_position(later, antipode(overhead(PLANA, later)))
+
+    [last] = emulator.last_passes()
+    assert last.command_frames_sent == 2
+
+
+def test_a_station_in_maintenance_never_transmits():
+    plana = in_maintenance(PLANA, NOW - timedelta(hours=1), NOW + timedelta(hours=1))
+    emulator = emulator_for([plana, PLYACHKA], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW))
+
+    assert emulator.uplink_station(NOW) is None
+    assert not emulator.uplink(COMMAND, NOW)
+
+
+def test_contact_forwards_command_frames_from_yamcs_to_the_simulator():
+    simulator = FakeYamcs()
+    port = a_free_udp_port()
+    app = create_app(
+        stations=STATIONS,
+        transmitter=TRANSMITTER,
+        draws=random.Random(0),
+        read_position=lambda: PositionReading(utc=NOW, teme=overhead(PLANA, NOW)),
+        yamcs_link=FakeYamcs(),
+        frames_port=None,
+        uplink_radio=UPLINK_RADIO,
+        simulator_link=simulator,
+        commands_port=port,
+        now=lambda: NOW,
+        position_every_s=0.01,
+    )
+
+    with TestClient(app) as client:
+        deadline = time.monotonic() + 2
+        while not simulator.frames and time.monotonic() < deadline:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as yamcs:
+                yamcs.sendto(COMMAND, ("127.0.0.1", port))
+            time.sleep(0.05)
+        contact = client.get("/contact").json()
+
+    assert simulator.frames[0] == COMMAND
+    assert contact["uplink_station"] == "plana"
+    assert contact["links"][0]["uplink"]["command_frames_sent"] >= 1
+    assert contact["links"][0]["uplink"]["link_margin_db"] > 20

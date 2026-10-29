@@ -24,6 +24,19 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 | Production images: build, then lint, test, scan | none | Thrax runs only locally |
 | Deploy, and roll back | none | Local only |
 
+## UDP ports inside the Docker network
+
+Frames travel between the services over UDP, one Frame per datagram. None of these ports is published to the host.
+
+| Port | Listener | What arrives |
+|---|---|---|
+| 10015 | Yamcs, `thrax` instance | TM Frames the Prime station decoded, from the Ground Station Emulator |
+| 10016 | Ground Station Emulator | Every TM Frame BALKAN-2-SIM sends, from the Simulator |
+| 10017 | Yamcs, `thrax-test` instance | TM Frames from `./manage.py test-yamcs` |
+| 10018 | Ground Station Emulator | TC Frames from Yamcs's `thrax` instance |
+| 10019 | `./manage.py test-yamcs`, at `localhost` in Yamcs's network namespace | TC Frames from Yamcs's `thrax-test` instance |
+| 10020 | Simulator | TC Frames the uplink station got through, for the Onboard Software |
+
 ## Gotchas
 
 - Run `./manage.py hooks` once per clone, so git uses the hooks in `.githooks/`.

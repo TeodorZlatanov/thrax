@@ -21,7 +21,7 @@ from thrax.ground_stations.catalogue import (
 from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
-from thrax.stations.emulator import GroundStationEmulator
+from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
 POSITION_EVERY_S = 1.0
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class FrameLink(Protocol):
-    """Where forwarded Frames go: Yamcs, or a fake in tests."""
+    """Where forwarded Frames go: Yamcs or the Simulator, or a fake in tests."""
 
     def start(self) -> None:
         """Get ready to send."""
@@ -41,6 +41,14 @@ class FrameLink(Protocol):
     def send(self, frame: bytes) -> bool:
         """Send one Frame; return whether it left."""
         ...
+
+
+class UplinkAnswer(BaseModel):
+    """A station that can transmit: its uplink budget and the Command Frames it sent this Pass."""
+
+    eb_n0_db: float
+    link_margin_db: float
+    command_frames_sent: int
 
 
 class Link(BaseModel):
@@ -60,6 +68,8 @@ class Link(BaseModel):
     link_margin_db: float
     frames_received: int
     frames_lost: int
+    uplink: UplinkAnswer | None
+    """None for a receive-only station."""
 
 
 class LastPassTotals(BaseModel):
@@ -69,6 +79,7 @@ class LastPassTotals(BaseModel):
     los: datetime
     frames_received: int
     frames_lost: int
+    command_frames_sent: int
 
 
 class LastFrame(BaseModel):
@@ -85,16 +96,20 @@ class StationStatusAnswer(BaseModel):
     station_id: str
     status: Literal["online", "maintenance"]
     maintenance: MaintenanceWindow | None
+    can_transmit: bool
 
 
 class Contact(BaseModel):
-    """The live link state: each station in contact, the Prime station, and recent totals."""
+    """The live link state: each station in contact, the Prime and uplink stations, and totals."""
 
     kind: Literal["contact"] = "contact"
     utc: datetime
     links: list[Link]
     """Catalogue order."""
     prime: str | None
+    uplink_station: str | None
+    command_frames_dropped: int
+    """Command Frames dropped with no uplink station in contact, since the emulator started."""
     last_passes: list[LastPassTotals]
     last_frame: LastFrame | None
     stations: list[StationStatusAnswer]
@@ -105,9 +120,17 @@ def _status_answer(station: GroundStation, utc: datetime) -> StationStatusAnswer
     status = station_status(station, utc)
     if isinstance(status, InMaintenance):
         return StationStatusAnswer(
-            station_id=station.id, status="maintenance", maintenance=status.window
+            station_id=station.id,
+            status="maintenance",
+            maintenance=status.window,
+            can_transmit=station.can_transmit,
         )
-    return StationStatusAnswer(station_id=station.id, status="online", maintenance=None)
+    return StationStatusAnswer(
+        station_id=station.id,
+        status="online",
+        maintenance=None,
+        can_transmit=station.can_transmit,
+    )
 
 
 class _FrameReceiver(asyncio.DatagramProtocol):
@@ -126,16 +149,27 @@ def create_app(
     read_position: Callable[[], PositionReading | None],
     yamcs_link: FrameLink,
     frames_port: int | None,
+    uplink_radio: UplinkRadio,
+    simulator_link: FrameLink,
+    commands_port: int | None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     position_every_s: float = POSITION_EVERY_S,
 ) -> FastAPI:
     """Build the emulator for `stations`, forwarding the Frames they hear to `yamcs_link`.
 
     It reads the true position from `read_position` every `position_every_s`, and listens for
-    the Simulator's Frames on UDP `frames_port` (None: no listener, for tests that call it).
-    `draws` decides which Frames each station loses.
+    the Simulator's Frames on UDP `frames_port` and Yamcs's Command Frames on UDP
+    `commands_port` (None: no listener, for tests that call it). The Command Frames the uplink
+    station gets through go to `simulator_link`. `draws` decides which Frames are lost.
     """
-    emulator = GroundStationEmulator(stations, transmitter, yamcs_link.send, draws)
+    emulator = GroundStationEmulator(
+        stations,
+        transmitter,
+        yamcs_link.send,
+        draws,
+        uplink_radio=uplink_radio,
+        send_up=simulator_link.send,
+    )
 
     async def follow_the_spacecraft() -> None:
         while True:
@@ -149,12 +183,16 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yamcs_link.start()
-        transport = None
-        if frames_port is not None:
-            transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-                lambda: _FrameReceiver(lambda frame: emulator.receive(frame, now())),
-                local_addr=("0.0.0.0", frames_port),
-            )
+        simulator_link.start()
+        transports = []
+        loop = asyncio.get_running_loop()
+        for port, receive in [(frames_port, emulator.receive), (commands_port, emulator.uplink)]:
+            if port is not None:
+                transport, _ = await loop.create_datagram_endpoint(
+                    lambda receive=receive: _FrameReceiver(lambda frame: receive(frame, now())),
+                    local_addr=("0.0.0.0", port),
+                )
+                transports.append(transport)
         follower = asyncio.create_task(follow_the_spacecraft())
         try:
             yield
@@ -162,17 +200,19 @@ def create_app(
             follower.cancel()
             with suppress(asyncio.CancelledError):
                 await follower
-            if transport is not None:
+            for transport in transports:
                 transport.close()
+            simulator_link.stop()
             yamcs_link.stop()
 
     app = FastAPI(title="Thrax Ground Station Emulator", lifespan=lifespan)
 
     @app.get("/contact")
     def read_contact() -> Contact:
-        """Return each live link, the Prime station, the last Frame, and every Station status."""
+        """Return each live link, the Prime and uplink stations, the last Frame, every status."""
         current = now()
         prime = emulator.prime(current)
+        uplink_station = emulator.uplink_station(current)
         last = emulator.last_forwarded
         return Contact(
             utc=current,
@@ -190,16 +230,26 @@ def create_app(
                     link_margin_db=link.budget.link_margin_db,
                     frames_received=link.frames_received,
                     frames_lost=link.frames_lost,
+                    uplink=UplinkAnswer(
+                        eb_n0_db=link.uplink.budget.eb_n0_db,
+                        link_margin_db=link.uplink.budget.link_margin_db,
+                        command_frames_sent=link.uplink.command_frames_sent,
+                    )
+                    if link.uplink
+                    else None,
                 )
                 for link in emulator.links(current)
             ],
             prime=prime.id if prime else None,
+            uplink_station=uplink_station.id if uplink_station else None,
+            command_frames_dropped=emulator.command_frames_dropped,
             last_passes=[
                 LastPassTotals(
                     station_id=last_pass.station.id,
                     los=last_pass.los,
                     frames_received=last_pass.frames_received,
                     frames_lost=last_pass.frames_lost,
+                    command_frames_sent=last_pass.command_frames_sent,
                 )
                 for last_pass in emulator.last_passes()
             ],
@@ -214,9 +264,10 @@ def create_app(
     return app
 
 
+spacecraft_model = load_spacecraft_model()
 app = create_app(
     stations=load_station_catalogue(),
-    transmitter=load_spacecraft_model().radio.transmitter(),
+    transmitter=spacecraft_model.radio.transmitter(),
     draws=random.Random(),  # seeded from the system
     read_position=SimulatorPosition(
         os.environ.get("THRAX_SIM_POSITION_URL", "http://sim:8001/position")
@@ -226,4 +277,16 @@ app = create_app(
         int(os.environ.get("THRAX_YAMCS_FRAMES_PORT", "10015")),
     ),
     frames_port=int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
+    uplink_radio=UplinkRadio(
+        frequency_mhz=spacecraft_model.radio.uplink_frequency_mhz.value,
+        data_rate_bps=spacecraft_model.radio.uplink_data_rate_bps.value,
+        spacecraft_antenna_gain_dbi=spacecraft_model.receiver.antenna_gain_dbi.value,
+        spacecraft_noise_temperature_k=spacecraft_model.receiver.system_noise_temperature_k.value,
+    ),
+    # The Simulator, which hands each Command Frame to the Onboard Software.
+    simulator_link=UdpFrameLink(
+        os.environ.get("THRAX_SIM_HOST", "sim"),
+        int(os.environ.get("THRAX_SIM_COMMANDS_PORT", "10020")),
+    ),
+    commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
 )
