@@ -9,12 +9,13 @@ from thrax.element_sets.store import ElementSetStore
 from thrax.sim.app import create_app
 from thrax.sim.downlink import Downlink
 from thrax.sim.onboard_state import OnboardState
+from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.spacecraft_model import load_spacecraft_model
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.true_position import TruePosition
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
-FIGURES = load_spacecraft_model().power.figures()
+FIGURES = PowerFigures.from_model(load_spacecraft_model().power)
 LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 NOW = RECORDED_EPOCH.replace(microsecond=0) + timedelta(hours=1)
 

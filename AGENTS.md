@@ -12,7 +12,7 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
 
 - `src/thrax/`: one Python package, one process per service (`python -m thrax.<service>`).
   - `astro`: shared orbit and physics maths
-  - `element_sets` and `ground_stations`: shared data, the stored element sets (only Flight Dynamics writes them) and the station catalogue
+  - `element_sets`, `ground_stations` and `spacecraft_model`: shared data, the stored element sets (only Flight Dynamics writes them), the station catalogue and the spacecraft model figures
   - `sim`: the Simulator, which owns the true position and the Sim Clock
   - `flight_dynamics`: pass and eclipse prediction
   - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs

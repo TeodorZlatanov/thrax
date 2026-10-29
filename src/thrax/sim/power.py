@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from thrax.astro.eclipse import Eclipse
+from thrax.spacecraft_model.figures import PowerModel
 
 SECONDS_PER_HOUR = 3600
 
@@ -29,6 +30,18 @@ class PowerFigures:
     def load_w(self) -> float:
         """The whole bus load: the platform and the transmitter, which is always on."""
         return self.platform_draw_w + self.transmitter_draw_w
+
+    @classmethod
+    def from_model(cls, model: PowerModel) -> PowerFigures:
+        """Take the power figures from the spacecraft model file, without their Provenance."""
+        return cls(
+            solar_generation_w=model.solar_generation.watts,
+            platform_draw_w=model.platform_draw.watts,
+            transmitter_draw_w=model.transmitter_draw.watts,
+            battery_capacity_wh=model.battery.capacity_wh,
+            cell_voltage_by_state_of_charge=model.cell_voltage.volts_by_state_of_charge,
+            cells_in_series=model.battery.cells_in_series,
+        )
 
 
 @dataclass(frozen=True)

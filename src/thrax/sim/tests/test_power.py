@@ -5,11 +5,11 @@ import pytest
 from thrax.astro.eclipse import find_eclipses, shadow
 from thrax.astro.propagation import Orbit
 from thrax.astro.sun import sun_position
-from thrax.sim.power import advance, advance_through, battery_voltage, readings
-from thrax.sim.spacecraft_model import load_spacecraft_model
+from thrax.sim.power import PowerFigures, advance, advance_through, battery_voltage, readings
 from thrax.sim.tests.recorded_orbit import RECORDED_ELEMENT_SET, RECORDED_EPOCH
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
-FIGURES = load_spacecraft_model().power.figures()
+FIGURES = PowerFigures.from_model(load_spacecraft_model().power)
 ORBIT = Orbit(RECORDED_ELEMENT_SET)
 HALF_FULL_WH = FIGURES.battery_capacity_wh / 2
 

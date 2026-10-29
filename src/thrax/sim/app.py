@@ -19,9 +19,10 @@ from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink
 from thrax.sim.onboard_state import OnboardStateStore
+from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.spacecraft_model import SpacecraftModel, load_spacecraft_model
 from thrax.sim.true_position import TruePosition
+from thrax.spacecraft_model.figures import SpacecraftModel, load_spacecraft_model
 
 SAVE_EVERY = timedelta(seconds=60)
 TRANSMIT_EVERY = timedelta(seconds=1)
@@ -74,7 +75,7 @@ def create_app(
     store = ClockStateStore(state_folder)
     onboard_store = OnboardStateStore(state_folder)
     model = spacecraft_model or load_spacecraft_model()
-    figures = model.power.figures()
+    figures = PowerFigures.from_model(model.power)
     spacecraft = Spacecraft(
         onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
         figures=figures,

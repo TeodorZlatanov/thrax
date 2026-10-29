@@ -1,11 +1,9 @@
-"""The spacecraft model file (D10): the published figures BALKAN-2-SIM is simulated with."""
+"""The spacecraft model file (D10): the published figures BALKAN-2-SIM is modelled with."""
 
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
-
-from thrax.sim.power import PowerFigures
 
 SPACECRAFT_MODEL_FILE = Path(__file__).with_name("spacecraft_model.yaml")
 
@@ -52,17 +50,6 @@ class PowerModel(_Strict):
     battery: Battery
     cell_voltage: CellVoltage
 
-    def figures(self) -> PowerFigures:
-        """Return the figures in the form the power model takes."""
-        return PowerFigures(
-            solar_generation_w=self.solar_generation.watts,
-            platform_draw_w=self.platform_draw.watts,
-            transmitter_draw_w=self.transmitter_draw.watts,
-            battery_capacity_wh=self.battery.capacity_wh,
-            cell_voltage_by_state_of_charge=self.cell_voltage.volts_by_state_of_charge,
-            cells_in_series=self.battery.cells_in_series,
-        )
-
 
 class Figure(_Strict):
     """One radio figure and its source."""
@@ -81,7 +68,7 @@ class Radio(_Strict):
 
 
 class SpacecraftModel(_Strict):
-    """Every figure the Simulator models BALKAN-2-SIM with."""
+    """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
     power: PowerModel
     radio: Radio

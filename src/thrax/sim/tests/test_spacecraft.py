@@ -7,15 +7,15 @@ from fastapi.testclient import TestClient
 from thrax.astro.eclipse import find_eclipses
 from thrax.astro.propagation import Orbit
 from thrax.sim.app import create_app
-from thrax.sim.power import advance_through
-from thrax.sim.spacecraft_model import load_spacecraft_model
+from thrax.sim.power import PowerFigures, advance_through
 from thrax.sim.tests.recorded_orbit import (
     RECORDED_ELEMENT_SET,
     RECORDED_EPOCH,
     store_recorded_element_set,
 )
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
-FIGURES = load_spacecraft_model().power.figures()
+FIGURES = PowerFigures.from_model(load_spacecraft_model().power)
 ORBIT = Orbit(RECORDED_ELEMENT_SET)
 NOW = RECORDED_EPOCH + timedelta(hours=1)
 
