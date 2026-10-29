@@ -25,6 +25,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
     { id: "link-budget", plannedTitle: "Link budget" },
     { id: "range-rate-and-doppler", plannedTitle: "Range rate and Doppler shift" },
   ],
+  commanding: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],
 };
 
 const TITLE = /^# (.+)\n+/;

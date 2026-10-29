@@ -1,0 +1,183 @@
+/* The mock's Commanding layout: the library one column, the form and history two. */
+.grid.commanding-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.commanding-main {
+  display: flex;
+  grid-column: span 2;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.contact-warning,
+.commanding-paused {
+  color: var(--warning);
+}
+
+.commanding-paused {
+  margin-bottom: var(--space-4);
+}
+
+.library-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0 -10px;
+  list-style: none;
+}
+
+/* The brief's library row: no divider, a grey group chip at least 74 px wide, then the name. */
+.library-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+  transition: background var(--duration-hover);
+}
+
+.library-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.library-row.chosen {
+  background: rgba(108, 196, 255, 0.1);
+  color: var(--accent);
+}
+
+.group-chip {
+  min-width: 74px;
+  text-align: center;
+}
+
+.command-description {
+  margin-bottom: var(--space-4);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* A button that can't act says why, directly under it. */
+.action-reason {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.form-error {
+  margin-top: var(--space-3);
+  color: var(--alarm);
+  font-size: 13px;
+}
+
+.history-span {
+  font-size: 12px;
+}
+
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.history-table th {
+  padding: 0 10px var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.history-table td {
+  height: 44px;
+  padding: 0 10px;
+  border-top: 1px solid var(--divider);
+  font-size: 12px;
+}
+
+.history-table tr:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.history-table .time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.history-table .arguments,
+.history-table .message {
+  color: var(--muted);
+}
+
+/* A stage changes colour in 200 ms; it never moves or pulses. */
+.stage-chip {
+  transition:
+    color var(--duration-color),
+    background var(--duration-color),
+    border-color var(--duration-color);
+}
+
+.command-library .skeleton,
+.command-history .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.library-skeleton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px;
+}
+
+.chip-skeleton {
+  width: 74px;
+}
+
+.name-skeleton {
+  width: 96px;
+}
+
+.history-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .command-library .skeleton,
+  .command-history .skeleton {
+    animation: none;
+  }
+
+  .stage-chip {
+    transition: none;
+  }
+}

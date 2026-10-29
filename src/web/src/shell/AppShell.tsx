@@ -14,6 +14,7 @@ import { parseContact } from "../telemetry/contactApi";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
+import { Commanding } from "../commanding/Commanding";
 import { GroundStations } from "../stations/GroundStations";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
@@ -86,6 +87,12 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <path d="M21 13A10 10 0 0 0 11 3" />
       </>
     ),
+  },
+  {
+    screen: "commanding",
+    name: "Commanding",
+    // The mock's command-key icon.
+    icon: <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />,
   },
 ];
 
@@ -218,6 +225,14 @@ export function AppShell() {
               onStationFocused={groundStationsCardShown}
               onShowOnGlobe={showStationOnGlobe}
               onPrimeChange={announcePrimeChange}
+            />
+          )}
+          {screen === "commanding" && (
+            <Commanding
+              passes={passes.latest}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
             />
           )}
           <PassNotices

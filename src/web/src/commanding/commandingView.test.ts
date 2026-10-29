@@ -1,0 +1,248 @@
+import { describe, expect, it } from "vitest";
+
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassList, PassSummary } from "../passes/passesApi";
+import type { Contact } from "../telemetry/contactApi";
+import type { HistoryEntry } from "./commandingApi";
+import {
+  type CommandingContactInputs,
+  commandingContactView,
+  historyRow,
+  historyRows,
+  stageTone,
+} from "./commandingView";
+
+const NOW_MS = Date.parse("2026-10-29T13:08:15Z");
+const PROVENANCE = { name: "test", url: null };
+
+function station(id: string, name: string, canTransmit: boolean): GroundStation {
+  return {
+    id,
+    name,
+    location: { latitude_deg: 42, longitude_deg: 23, approximate: false, source: PROVENANCE },
+    altitude: { metres: 1100, approximate: false, source: PROVENANCE },
+    elevation_mask: { degrees: 5, source: PROVENANCE },
+    bands: { names: ["UHF"], source: PROVENANCE },
+    uhf_transmit: canTransmit
+      ? {
+          transmit_power: { watts: 50, source: PROVENANCE },
+          antenna_gain: { dbic: 15.5, source: PROVENANCE },
+        }
+      : null,
+    maintenance_windows: [],
+  };
+}
+
+const STATIONS = [
+  station("plana", "Plana", true),
+  station("satnogs-4111", "SatNOGS Plyachka", false),
+];
+
+function pass(stationId: string, aos: string, los: string): PassSummary {
+  return {
+    id: `${stationId}-${aos}`,
+    station_id: stationId,
+    aos,
+    los,
+    maintenance: null,
+  } as PassSummary;
+}
+
+function passes(...list: PassSummary[]): PassList {
+  return { kind: "passes", passes: list } as unknown as PassList;
+}
+
+const CONTACT: Contact = {
+  kind: "contact",
+  utc: "2026-10-29T13:08:15Z",
+  links: [],
+  prime: null,
+  uplink_station: null,
+  command_frames_dropped: 0,
+  last_passes: [],
+  last_frame: null,
+  stations: [],
+};
+
+function view(overrides: Partial<CommandingContactInputs> = {}) {
+  return commandingContactView({
+    contact: CONTACT,
+    contactLost: false,
+    yamcsLost: false,
+    passes: passes(),
+    stations: STATIONS,
+    nowMs: NOW_MS,
+    ...overrides,
+  });
+}
+
+describe("the Commanding contact line", () => {
+  it("names the uplink station and its LOS during contact, and lets Send through", () => {
+    const inPass = pass("plana", "2026-10-29T13:05:00Z", "2026-10-29T13:15:57Z");
+    expect(
+      view({ contact: { ...CONTACT, uplink_station: "plana" }, passes: passes(inPass) }),
+    ).toEqual({
+      line: "Uplink via PLANA · LOS in 7:42",
+      warning: false,
+      sendBlocked: null,
+    });
+  });
+
+  it("gives the next AOS at a station that can transmit, skipping Plyachka's passes", () => {
+    const plyachka = pass("satnogs-4111", "2026-10-29T13:30:00Z", "2026-10-29T13:40:00Z");
+    const plana = pass("plana", "2026-10-29T14:32:00Z", "2026-10-29T14:40:00Z");
+    expect(view({ passes: passes(plyachka, plana) })).toEqual({
+      line: "No uplink station in contact · next AOS PLANA in 1:23:45",
+      warning: false,
+      sendBlocked: "No uplink station in contact. Next AOS: PLANA 14:32 UTC (in 1:23:45).",
+    });
+  });
+
+  it("says when no uplink pass is left in the next 24 hours", () => {
+    const plyachka = pass("satnogs-4111", "2026-10-29T13:30:00Z", "2026-10-29T13:40:00Z");
+    expect(view({ passes: passes(plyachka) })).toMatchObject({
+      line: "No uplink pass in the next 24 hours",
+      sendBlocked: "No uplink station in contact. No uplink pass in the next 24 hours.",
+    });
+  });
+
+  it("blocks Send while the emulator is lost, because Commands would be dropped", () => {
+    expect(view({ contactLost: true })).toEqual({
+      line: "Uplink unknown: the Ground Station Emulator isn't responding. Retrying.",
+      warning: true,
+      sendBlocked: "Uplink unknown: the Ground Station Emulator isn't responding. Retrying.",
+    });
+  });
+
+  it("blocks Send while Yamcs is lost, even in contact", () => {
+    expect(
+      view({ contact: { ...CONTACT, uplink_station: "plana" }, yamcsLost: true }),
+    ).toMatchObject({
+      line: "Uplink via PLANA",
+      sendBlocked: "Commanding paused: Yamcs isn't responding. Retrying.",
+    });
+  });
+
+  it("blocks Send until the emulator's first answer", () => {
+    expect(view({ contact: null })).toMatchObject({ sendBlocked: "Checking the uplink." });
+  });
+});
+
+const SENT_MS = Date.parse("2026-10-29T13:07:19.655Z");
+
+function entry(attributes: Record<string, string | number>): HistoryEntry {
+  return {
+    id: "1793283176651-172.26.0.8-0",
+    name: "PING",
+    generationMs: SENT_MS - 4,
+    arguments: [],
+    attributes: {
+      Acknowledge_Queued_Status: "OK",
+      Acknowledge_Queued_Time: SENT_MS - 4,
+      "ccsds-seqcount": 7,
+      ...attributes,
+    },
+  };
+}
+
+const SENT = { Acknowledge_Sent_Status: "OK", Acknowledge_Sent_Time: SENT_MS };
+
+describe("a command history row", () => {
+  it("moves through QUEUED, SENT, ACCEPTED and COMPLETED as Yamcs records each stage", () => {
+    const stages = [
+      {},
+      SENT,
+      { ...SENT, Verifier_Acceptance_Status: "OK" },
+      { ...SENT, Verifier_Acceptance_Status: "OK", Verifier_Completion_Status: "OK" },
+    ].map((attributes) => historyRow(entry(attributes)).stage);
+    expect(stages).toEqual(["QUEUED", "SENT", "ACCEPTED", "COMPLETED"]);
+  });
+
+  it("shows the time it was sent, the Command, the sequence count and each step", () => {
+    const row = historyRow(
+      entry({
+        ...SENT,
+        Verifier_Acceptance_Status: "OK",
+        Verifier_Acceptance_Time: SENT_MS + 352,
+      }),
+    );
+    expect(row).toMatchObject({
+      command: "PING",
+      arguments: "",
+      sentAt: "13:07:19",
+      message: "Accepted",
+      sequenceCount: 7,
+    });
+    expect(row.steps).toEqual([
+      { name: "Queued", status: "OK", time: "13:07:19" },
+      { name: "Sent", status: "OK", time: "13:07:19" },
+      { name: "Acceptance", status: "OK", time: "13:07:20" },
+    ]);
+  });
+
+  it("says which report never came when it times out", () => {
+    expect(historyRow(entry({ ...SENT, Verifier_Acceptance_Status: "TIMEOUT" }))).toMatchObject({
+      stage: "TIMED OUT",
+      message: "No acceptance report within 10 s",
+    });
+    expect(
+      historyRow(
+        entry({
+          ...SENT,
+          Verifier_Acceptance_Status: "OK",
+          Verifier_Completion_Status: "TIMEOUT",
+        }),
+      ),
+    ).toMatchObject({ stage: "TIMED OUT", message: "No completion report within 30 s" });
+  });
+
+  it("gives the failure report's reason, and Yamcs's when it couldn't send", () => {
+    expect(
+      historyRow(
+        entry({
+          ...SENT,
+          Verifier_Acceptance_Status: "NOK",
+          Verifier_Acceptance_Message: "unknown Command",
+        }),
+      ),
+    ).toMatchObject({ stage: "FAILED", message: "Failed at acceptance: unknown Command" });
+    expect(
+      historyRow(
+        entry({ Acknowledge_Sent_Status: "NOK", Acknowledge_Sent_Message: "no link available" }),
+      ),
+    ).toMatchObject({ stage: "FAILED", message: "Not sent: no link available" });
+  });
+
+  it("names the Operator's arguments", () => {
+    const withArguments = {
+      ...entry(SENT),
+      arguments: [{ name: "mode", value: "SAFE" }],
+    };
+    expect(historyRow(withArguments).arguments).toEqual("mode=SAFE");
+  });
+
+  it("lists the last 24 hours, newest first", () => {
+    const older = { ...entry(SENT), id: "older" };
+    const newer = {
+      ...entry({ ...SENT, Acknowledge_Sent_Time: SENT_MS + 60_000 }),
+      id: "newer",
+      generationMs: SENT_MS + 60_000,
+    };
+    const stale = { ...entry({}), id: "stale", generationMs: NOW_MS - 25 * 60 * 60 * 1000 };
+    expect(historyRows([older, stale, newer], NOW_MS).map((row) => row.id)).toEqual([
+      "newer",
+      "older",
+    ]);
+  });
+
+  it("colours a chip by its stage", () => {
+    expect(["QUEUED", "SENT", "ACCEPTED"].map((stage) => stageTone(stage as "SENT"))).toEqual([
+      "info",
+      "info",
+      "info",
+    ]);
+    expect(stageTone("COMPLETED")).toBe("nominal");
+    expect(stageTone("FAILED")).toBe("alarm");
+    expect(stageTone("TIMED OUT")).toBe("warning");
+  });
+});
