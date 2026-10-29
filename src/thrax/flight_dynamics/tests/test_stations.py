@@ -85,6 +85,73 @@ def test_a_latitude_beyond_90_degrees_is_refused_naming_the_station_and_field(tm
         load_station_catalogue(catalogue_with(tmp_path, move_off_the_earth))
 
 
+UHF_RECEIVE_FIGURES = [
+    "antenna_gain",
+    "system_noise_temperature",
+    "polarisation_loss",
+    "atmospheric_and_ionospheric_loss",
+    "pointing_and_cable_loss",
+    "required_eb_n0",
+    "implementation_loss",
+]
+
+
+def test_every_station_has_every_uhf_receive_figure_with_a_source():
+    for station in load_station_catalogue():
+        for figure in UHF_RECEIVE_FIGURES:
+            assert getattr(station.uhf_receive, figure).source.name, (station.name, figure)
+
+
+def test_the_yagi_stations_and_the_satnogs_omni_take_their_own_gain_and_noise_temperature():
+    stations = {station.name: station.uhf_receive for station in load_station_catalogue()}
+
+    for name in THE_SIX_STATIONS[:5]:
+        assert stations[name].antenna_gain.dbic == 15.5
+        assert stations[name].system_noise_temperature.kelvin == 225
+    plyachka = stations["SatNOGS Plyachka"]
+    assert plyachka.antenna_gain.dbic == 2.0
+    assert "UHF Omni antenna" in plyachka.antenna_gain.source.name
+    assert plyachka.system_noise_temperature.kelvin == 400
+
+
+def test_every_station_shares_the_losses_and_the_eb_n0_the_modem_needs():
+    for station in load_station_catalogue():
+        receive = station.uhf_receive
+        assert receive.polarisation_loss.db == 3.0
+        assert receive.atmospheric_and_ionospheric_loss.db == 0.5
+        assert receive.pointing_and_cable_loss.db == 1.0
+        assert receive.required_eb_n0.db == 13.4
+        assert receive.implementation_loss.db == 1.0
+
+
+def test_a_station_without_a_receive_figure_is_refused_naming_the_station_and_field(tmp_path):
+    def drop_noise_temperature(stations):
+        del stations[2]["uhf_receive"]["system_noise_temperature"]
+
+    with pytest.raises(
+        StationCatalogueError, match=r"Punta Arenas.*uhf_receive\.system_noise_temperature"
+    ):
+        load_station_catalogue(catalogue_with(tmp_path, drop_noise_temperature))
+
+
+def test_an_out_of_range_receive_figure_is_refused_naming_the_station_and_field(tmp_path):
+    def gain_a_dish_could_not_reach(stations):
+        stations[5]["uhf_receive"]["antenna_gain"]["dbic"] = 60
+
+    with pytest.raises(
+        StationCatalogueError, match=r"SatNOGS Plyachka.*uhf_receive\.antenna_gain\.dbic"
+    ):
+        load_station_catalogue(catalogue_with(tmp_path, gain_a_dish_could_not_reach))
+
+
+def test_a_negative_loss_is_refused_naming_the_station_and_field(tmp_path):
+    def loss_that_adds_signal(stations):
+        stations[0]["uhf_receive"]["polarisation_loss"]["db"] = -3
+
+    with pytest.raises(StationCatalogueError, match=r"Plana.*uhf_receive\.polarisation_loss\.db"):
+        load_station_catalogue(catalogue_with(tmp_path, loss_that_adds_signal))
+
+
 def test_flight_dynamics_does_not_start_with_a_bad_catalogue(tmp_path):
     def drop_name(stations):
         del stations[0]["name"]

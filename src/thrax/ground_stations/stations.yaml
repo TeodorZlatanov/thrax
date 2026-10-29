@@ -1,5 +1,6 @@
 # The six ground stations Thrax Orbital plans contacts with (D2). Every value names its Provenance.
 # A station's location is "approximate" when its operator doesn't publish the antenna's position.
+# The UHF receive figures feed the Ground Station Emulator's link budget; each station keeps its own.
 # Flight Dynamics reads this file at start and refuses to run if any value is missing or invalid.
 
 stations:
@@ -27,6 +28,37 @@ stations:
       source:
         name: "CORDIS, InnoSpaceComm results: EnduroSat's station at Plana teleport"
         url: https://cordis.europa.eu/article/id/396064-minisatellites-calling-ground-control-cheaply
+    uhf_receive:
+      antenna_gain:
+        dbic: 15.5
+        source:
+          name: "Thrax assumption: an M2 436CP30 crossed Yagi's figure"
+          url: https://www.m2inc.com/content/PDF%20MANUALS/70CMANTS/436CP30MAN04-W.pdf
+      system_noise_temperature:
+        kelvin: 225
+        source:
+          name: "Thrax assumption: matches a commercial UHF station's published G/T of -8 dB/K at 5 degrees"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
 
   - id: svalbard
     name: Svalbard
@@ -52,6 +84,37 @@ stations:
       source:
         name: "Wikipedia, Svalbard Satellite Station"
         url: https://en.wikipedia.org/wiki/Svalbard_Satellite_Station
+    uhf_receive:
+      antenna_gain:
+        dbic: 15.5
+        source:
+          name: "Thrax assumption: an M2 436CP30 crossed Yagi's figure"
+          url: https://www.m2inc.com/content/PDF%20MANUALS/70CMANTS/436CP30MAN04-W.pdf
+      system_noise_temperature:
+        kelvin: 225
+        source:
+          name: "Thrax assumption: matches a commercial UHF station's published G/T of -8 dB/K at 5 degrees"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
 
   - id: punta-arenas
     name: Punta Arenas
@@ -76,6 +139,37 @@ stations:
       source:
         name: "Not published by KSAT for this site"
         url: https://www.ksat.no/news/news-archive/2017/inauguration-of-chilean-satellite-ground-station-punta-arenas
+    uhf_receive:
+      antenna_gain:
+        dbic: 15.5
+        source:
+          name: "Thrax assumption: an M2 436CP30 crossed Yagi's figure"
+          url: https://www.m2inc.com/content/PDF%20MANUALS/70CMANTS/436CP30MAN04-W.pdf
+      system_noise_temperature:
+        kelvin: 225
+        source:
+          name: "Thrax assumption: matches a commercial UHF station's published G/T of -8 dB/K at 5 degrees"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
 
   - id: hartebeesthoek
     name: Hartebeesthoek
@@ -101,6 +195,37 @@ stations:
       source:
         name: "Not published on the USGS station list"
         url: https://landsat.usgs.gov/JSA
+    uhf_receive:
+      antenna_gain:
+        dbic: 15.5
+        source:
+          name: "Thrax assumption: an M2 436CP30 crossed Yagi's figure"
+          url: https://www.m2inc.com/content/PDF%20MANUALS/70CMANTS/436CP30MAN04-W.pdf
+      system_noise_temperature:
+        kelvin: 225
+        source:
+          name: "Thrax assumption: matches a commercial UHF station's published G/T of -8 dB/K at 5 degrees"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
 
   - id: dubbo
     name: Dubbo
@@ -126,6 +251,37 @@ stations:
       source:
         name: "Not published by SES for the Dubbo gateway"
         url: https://www.ses.com/press-release/enhanced-regional-connectivity-new-satellite-ground-station-dubbo-nsw
+    uhf_receive:
+      antenna_gain:
+        dbic: 15.5
+        source:
+          name: "Thrax assumption: an M2 436CP30 crossed Yagi's figure"
+          url: https://www.m2inc.com/content/PDF%20MANUALS/70CMANTS/436CP30MAN04-W.pdf
+      system_noise_temperature:
+        kelvin: 225
+        source:
+          name: "Thrax assumption: matches a commercial UHF station's published G/T of -8 dB/K at 5 degrees"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
 
   - id: satnogs-4111
     name: SatNOGS Plyachka
@@ -152,3 +308,34 @@ stations:
       source:
         name: "SatNOGS Network API, station 4111 (helical, 400 to 470 MHz)"
         url: https://network.satnogs.org/stations/4111/
+    uhf_receive:
+      antenna_gain:
+        dbic: 2.0
+        source:
+          name: "Thrax assumption: its SatNOGS Network entry lists a \"UHF Omni antenna\" with no gain"
+          url: https://network.satnogs.org/stations/4111/
+      system_noise_temperature:
+        kelvin: 400
+        source:
+          name: "Thrax assumption: an omni antenna sees more ground and man-made noise"
+      polarisation_loss:
+        db: 3.0
+        source:
+          name: "Thrax assumption: linear on the spacecraft, circular on the ground"
+      atmospheric_and_ionospheric_loss:
+        db: 0.5
+        source:
+          name: "ITU-R P.531, ionospheric effects at UHF"
+          url: https://www.itu.int/rec/R-REC-P.531/en
+      pointing_and_cable_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"
+      required_eb_n0:
+        db: 13.4
+        source:
+          name: "Computed for non-coherent FSK at a bit error rate of 1e-5 (no published GMSK figure)"
+      implementation_loss:
+        db: 1.0
+        source:
+          name: "Thrax assumption"

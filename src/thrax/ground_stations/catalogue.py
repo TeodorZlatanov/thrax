@@ -56,6 +56,46 @@ class Bands(_Strict):
     source: Provenance
 
 
+class AntennaGain(_Strict):
+    """The station antenna's gain towards the spacecraft, in dBi for a circularly polarised wave."""
+
+    dbic: float = Field(ge=-10, le=40)
+    source: Provenance
+
+
+class SystemNoiseTemperature(_Strict):
+    """The receiving system's noise temperature, sky and receiver together, in kelvin."""
+
+    kelvin: float = Field(ge=10, le=5000)
+    source: Provenance
+
+
+class Loss(_Strict):
+    """A loss along the downlink, in dB."""
+
+    db: float = Field(ge=0, le=20)
+    source: Provenance
+
+
+class RequiredEbN0(_Strict):
+    """The Eb/N0 the modem needs to decode Frames, in dB, before any implementation loss."""
+
+    db: float = Field(ge=0, le=30)
+    source: Provenance
+
+
+class UhfReceive(_Strict):
+    """The figures the link budget needs for the station's UHF receiver."""
+
+    antenna_gain: AntennaGain
+    system_noise_temperature: SystemNoiseTemperature
+    polarisation_loss: Loss
+    atmospheric_and_ionospheric_loss: Loss
+    pointing_and_cable_loss: Loss
+    required_eb_n0: RequiredEbN0
+    implementation_loss: Loss
+
+
 class GroundStation(_Strict):
     """One ground station, every value with its Provenance."""
 
@@ -65,6 +105,7 @@ class GroundStation(_Strict):
     altitude: StationAltitude
     elevation_mask: ElevationMask
     bands: Bands
+    uhf_receive: UhfReceive
 
     def position(self) -> GeodeticPosition:
         """Return the antenna's position in the form the `astro` maths takes."""
