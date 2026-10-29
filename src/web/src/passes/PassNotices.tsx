@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "./passesApi";
@@ -63,16 +63,26 @@ type PassNoticesProps = {
   primeNotice: PassNotice | null;
   /** Whether the stations are Offline: a greyed pass gives no notices. */
   greying: GreyingContext;
+  /** Notices that stay until dismissed, shown first. */
+  children?: ReactNode;
 };
 
 /**
  * Top-centre notices at each AOS and LOS the Sim Clock crosses while the page is open, and at
  * each change of Prime station.
  */
-export function PassNotices({ answer, nowMs, stations, primeNotice, greying }: PassNoticesProps) {
+export function PassNotices({
+  answer,
+  nowMs,
+  stations,
+  primeNotice,
+  greying,
+  children,
+}: PassNoticesProps) {
   const notices = usePassNotices(answer, nowMs, stations, primeNotice, greying);
   return (
     <div className="pass-notices" role="status" aria-live="polite">
+      {children}
       {notices.map((notice) => (
         <p key={notice.id} className="pass-notice">
           <span

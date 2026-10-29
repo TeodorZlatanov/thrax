@@ -14,7 +14,9 @@ import { parseContact } from "../telemetry/contactApi";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
+import { type AosNotice, aosNoticeText, nextAosNotice } from "../commanding/aosNotice";
 import { Commanding } from "../commanding/Commanding";
+import { parseQueue, QUEUE_URL } from "../commanding/commandingApi";
 import { GroundStations } from "../stations/GroundStations";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
@@ -23,6 +25,8 @@ import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
 const HEALTH_POLL_MS = 2000;
 // Once a second, for live link values during a pass; it also gives each Station status.
 const CONTACT_POLL_MS = 1000;
+// The AOS notice only needs to know whether Commands are held, on every screen.
+const QUEUE_POLL_MS = 5000;
 
 function parseHealth(body: unknown): "ok" {
   if ((body as { status?: unknown } | null)?.status !== "ok") throw new Error("Not healthy");
@@ -126,6 +130,21 @@ export function AppShell() {
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
   const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
+  const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
+  const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
+  const held = isLost(heldQueue) ? null : (heldQueue.latest?.length ?? null);
+  // Adjusting state during render as the inputs change, as React documents for this case.
+  const [noticeInputs, setNoticeInputs] = useState<{ uplink: string | null; held: number | null }>({
+    uplink: null,
+    held: null,
+  });
+  const [aosNotice, setAosNotice] = useState<AosNotice | null>(null);
+  if (noticeInputs.uplink !== uplinkStation || noticeInputs.held !== held) {
+    setNoticeInputs({ uplink: uplinkStation, held });
+    setAosNotice(nextAosNotice(aosNotice, noticeInputs.uplink, uplinkStation, held));
+  }
+  const [queueFocusWanted, setQueueFocusWanted] = useState(false);
+  const queueFocused = useCallback(() => setQueueFocusWanted(false), []);
   const openGroundStationsCard = useCallback(
     (stationId: string) => {
       setGroundStationsCardWanted(stationId);
@@ -234,6 +253,8 @@ export function AppShell() {
               stations={stationsLoad.stations}
               contact={contact}
               nowMs={nowMs}
+              focusQueue={queueFocusWanted}
+              onQueueFocused={queueFocused}
             />
           )}
           <PassNotices
@@ -242,7 +263,40 @@ export function AppShell() {
             stations={stationsLoad.stations}
             primeNotice={primeNotice}
             greying={greying}
-          />
+          >
+            {aosNotice && (
+              <div className="pass-notice lasting">
+                <span className="status-dot info" aria-hidden="true" />
+                {aosNoticeText(
+                  aosNotice,
+                  stationsLoad.stations.find((station) => station.id === aosNotice.stationId)
+                    ?.name ?? aosNotice.stationId,
+                )}
+                <a
+                  className="text-link"
+                  href="/commanding"
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
+                      return;
+                    }
+                    event.preventDefault();
+                    setQueueFocusWanted(true);
+                    openScreen("commanding");
+                  }}
+                >
+                  Open Commanding
+                </a>
+                <button
+                  type="button"
+                  className="notice-close"
+                  aria-label="Dismiss"
+                  onClick={() => setAosNotice(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </PassNotices>
           <header className="topbar">
             <div className="glass spacecraft">
               <b>BALKAN-2-SIM</b>

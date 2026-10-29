@@ -55,6 +55,9 @@ type CommandingProps = {
   /** The Ground Station Emulator's `/contact` poll. */
   contact: Poll<Contact>;
   nowMs: number;
+  /** The AOS notice opened this screen for its queue: focus moves there. */
+  focusQueue: boolean;
+  onQueueFocused: () => void;
 };
 
 type LibraryProps = {
@@ -563,7 +566,14 @@ function riskyHeld(
 }
 
 /** The Commanding screen (S5): send a Command during contact and follow it to completion. */
-export function Commanding({ passes, stations, contact, nowMs }: CommandingProps) {
+export function Commanding({
+  passes,
+  stations,
+  contact,
+  nowMs,
+  focusQueue,
+  onQueueFocused,
+}: CommandingProps) {
   const library = usePoll(COMMAND_LIST_URL, COMMAND_LIST_POLL_MS, parseCommandList);
   const [lastSent, setLastSent] = useState("");
   const history = usePoll(historyUrl(nowMs), HISTORY_POLL_MS, parseCommandHistory, {
@@ -595,6 +605,11 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
     stations,
     nowMs,
   });
+  useEffect(() => {
+    if (!focusQueue) return;
+    document.getElementById("next-pass-queue")?.focus();
+    onQueueFocused();
+  }, [focusQueue, onQueueFocused]);
   const queued = queue.latest ?? [];
   const held = queue.latest === null ? null : new Set(queued.map((command) => command.id));
   const rows = history.latest === null ? null : historyRows(history.latest, nowMs, held);

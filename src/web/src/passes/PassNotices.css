@@ -26,3 +26,27 @@
   font-weight: 500;
   white-space: nowrap;
 }
+
+/* A notice that carries an action stays until dismissed, so it takes clicks. */
+.pass-notice.lasting {
+  padding-right: 8px;
+  pointer-events: auto;
+}
+
+.notice-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.notice-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
