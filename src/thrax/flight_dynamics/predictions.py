@@ -1,4 +1,4 @@
-"""The predictions (D4): a week of passes over every station, and of eclipses, kept in memory."""
+"""The predictions (D4): passes over every station and eclipses, a day back and a week ahead."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -11,9 +11,10 @@ from thrax.ground_stations.catalogue import GroundStation
 
 PREDICTION_SPAN = timedelta(days=7)
 RECOMPUTE_WHEN_LEFT = timedelta(days=6)
-# Starting before the Sim Clock gives a pass already in progress its real AOS, and an eclipse
-# (about 35 minutes long) already under way its real entry.
-LOOK_BACK = timedelta(hours=1)
+# The day before the Sim Clock holds the eclipse bands of the Telemetry plot. The extra hour gives
+# an eclipse (about 35 minutes long) already under way at either edge of that day its real entry,
+# and a pass already in progress its real AOS.
+LOOK_BACK = timedelta(hours=25)
 
 PassFinder = Callable[..., list[list[Pass]]]
 EclipseFinder = Callable[..., list[Eclipse]]

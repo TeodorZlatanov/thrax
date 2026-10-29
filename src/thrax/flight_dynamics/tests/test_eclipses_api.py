@@ -153,6 +153,90 @@ def test_a_new_element_set_leads_to_new_eclipses(tmp_path):
     assert answer["eclipses"]
 
 
+def overlapping_the_day_before(eclipses: list[Eclipse], now: datetime) -> list[Eclipse]:
+    return [each for each in eclipses if each.exit > now - DAY and each.entry < now]
+
+
+def test_the_last_24_hours_hold_the_eclipses_astro_finds_over_that_day(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = answer_when_ready(client, "/eclipses/last-24-hours", "eclipses")
+
+    found = overlapping_the_day_before(
+        find_eclipses(
+            Orbit(RECORDED_ELEMENT_SET),
+            start=AN_HOUR_AFTER_EPOCH - DAY - timedelta(hours=1),
+            end=AN_HOUR_AFTER_EPOCH + timedelta(hours=1),
+        ),
+        AN_HOUR_AFTER_EPOCH,
+    )
+    listed = answer["eclipses"]
+    assert answer["sim_clock_utc"] == "2026-10-28T00:00:01.327680Z"
+    assert len(listed) == len(found) >= 15
+    for each, astro in zip(listed, found, strict=True):
+        assert abs((utc(each["entry"]) - astro.entry).total_seconds()) < 0.2
+        assert abs((utc(each["exit"]) - astro.exit).total_seconds()) < 0.2
+
+
+def test_the_last_24_hours_keep_eclipses_under_way_at_either_edge_and_nothing_else(tmp_path):
+    now = AN_HOUR_AFTER_EPOCH
+    day_ago = now - DAY
+    finder = fixed_eclipses(
+        (day_ago - timedelta(minutes=50), day_ago - timedelta(minutes=15)),
+        (day_ago - timedelta(minutes=20), day_ago + timedelta(minutes=15)),
+        (now - timedelta(hours=3), now - timedelta(hours=3) + timedelta(minutes=35)),
+        (now - timedelta(minutes=10), now + timedelta(minutes=25)),
+        (now + timedelta(minutes=60), now + timedelta(minutes=95)),
+    )
+    with flight_dynamics(tmp_path, FakeSimClock(now), eclipse_finder=finder) as client:
+        answer = answer_when_ready(client, "/eclipses/last-24-hours", "eclipses")
+
+    assert [utc(each["entry"]) for each in answer["eclipses"]] == [
+        day_ago - timedelta(minutes=20),
+        now - timedelta(hours=3),
+        now - timedelta(minutes=10),
+    ]
+
+
+def test_the_prediction_reaching_a_day_back_leaves_the_eclipses_list_unchanged(tmp_path):
+    now = AN_HOUR_AFTER_EPOCH
+    finder = fixed_eclipses(
+        (now - timedelta(hours=20), now - timedelta(hours=20) + timedelta(minutes=35)),
+        (now + timedelta(minutes=60), now + timedelta(minutes=95)),
+    )
+    with flight_dynamics(tmp_path, FakeSimClock(now), eclipse_finder=finder) as client:
+        answer = answer_when_ready(client, "/eclipses", "eclipses")
+
+    assert [utc(each["entry"]) for each in answer["eclipses"]] == [now + timedelta(minutes=60)]
+
+
+def test_the_last_24_hours_are_computing_until_the_first_prediction_finishes(tmp_path):
+    release = threading.Event()
+
+    def slow_finder(*arguments, **options):
+        release.wait(10)
+        return find_eclipses(*arguments, **options)
+
+    with flight_dynamics(
+        tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH), eclipse_finder=slow_finder
+    ) as client:
+        computing = client.get("/eclipses/last-24-hours").json()
+        release.set()
+        ready = answer_when_ready(client, "/eclipses/last-24-hours", "eclipses")
+
+    assert computing == {"kind": "computing", "sim_clock_utc": "2026-10-28T00:00:01.327680Z"}
+    assert ready["eclipses"]
+
+
+def test_with_no_element_set_the_last_24_hours_say_there_is_no_orbit_data(tmp_path):
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET)
+    celestrak.failing = True
+
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH), celestrak) as client:
+        answer = client.get("/eclipses/last-24-hours").json()
+
+    assert answer["kind"] == "no_orbit_data"
+
+
 def one_pass_over_the_first_station(aos: datetime, los: datetime):
     def finder(orbit, stations, **window) -> list[list[Pass]]:
         found = Pass(
@@ -205,6 +289,18 @@ def test_a_pass_across_an_entry_changes_once_at_the_entry(tmp_path):
     assert [
         (utc(change["utc"]), change["sunlit"]) for change in listed["illumination_changes"]
     ] == [(entry, False)]
+
+
+def test_a_pass_that_ended_before_the_sim_clock_time_is_not_listed(tmp_path):
+    los = AN_HOUR_AFTER_EPOCH - timedelta(hours=3)
+    with flight_dynamics(
+        tmp_path,
+        FakeSimClock(AN_HOUR_AFTER_EPOCH),
+        pass_finder=one_pass_over_the_first_station(los - timedelta(minutes=8), los),
+    ) as client:
+        answer = answer_when_ready(client, "/passes", "passes")
+
+    assert answer["passes"] == []
 
 
 def test_a_pass_away_from_any_eclipse_is_sunlit_throughout(tmp_path):

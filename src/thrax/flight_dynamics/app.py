@@ -239,7 +239,7 @@ class PassDetail(PassSummary):
 
 
 class EclipseList(BaseModel):
-    """The eclipses still to end within 24 hours of the Sim Clock time, soonest first."""
+    """Eclipses from the latest prediction around the Sim Clock time, soonest first."""
 
     kind: Literal["eclipses"] = "eclipses"
     sim_clock_utc: datetime
@@ -550,6 +550,34 @@ def create_app(
                 _eclipse_summary(each)
                 for each in prediction.eclipses
                 if each.exit > now and each.entry <= list_end
+            ],
+        )
+
+    @app.get("/eclipses/last-24-hours")
+    def eclipses_last_24_hours() -> EclipseList | PredictionsComputing | NoOrbitData:
+        """Return the eclipses that overlap the 24 hours before the Sim Clock time.
+
+        They come from the newest element set, as no history of element sets is kept; an older
+        one would move them by seconds. The Telemetry plot shades them behind its line.
+        """
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        prediction = predictions.latest
+        if prediction is None:
+            return PredictionsComputing(sim_clock_utc=now)
+        list_start = now - LIST_SPAN
+        return EclipseList(
+            sim_clock_utc=now,
+            element_set_epoch=prediction.element_set_epoch,
+            eclipses=[
+                _eclipse_summary(each)
+                for each in prediction.eclipses
+                if each.exit > list_start and each.entry < now
             ],
         )
 
