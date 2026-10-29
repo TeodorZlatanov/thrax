@@ -10,7 +10,7 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 |---|---|---|
 | Install dependencies | `./manage.py uv sync` and `./manage.py pnpm install` | `./manage.py up` also installs from the lockfiles first |
 | Add a package | `./manage.py uv add <name>`, `./manage.py run sh -c 'cd src/web && pnpm add <name>'` | Five-day minimum enforced by `pyproject.toml` and `pnpm-workspace.yaml` |
-| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, `/yamcs/*` for Yamcs's web interface and API, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
+| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, `/api/stations/*`, `/yamcs/*` for Yamcs's web interface and API, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
 | Lint | `./manage.py run ruff check` and `./manage.py pnpm --filter thrax-web lint` | |
 | Format | `./manage.py format` | ruff for Python, oxfmt for the web app |
 | Typecheck | `./manage.py run ty check` and `./manage.py pnpm --filter thrax-web typecheck` | |

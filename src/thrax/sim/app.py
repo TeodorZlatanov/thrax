@@ -6,7 +6,7 @@ import os
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -14,14 +14,17 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from thrax.element_sets.store import ElementSetStore
+from thrax.links.udp import UdpFrameLink
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
+from thrax.sim.downlink import Downlink, FrameLink
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.spacecraft_model import SpacecraftModel, load_spacecraft_model
 from thrax.sim.true_position import TruePosition
 
 SAVE_EVERY = timedelta(seconds=60)
+TRANSMIT_EVERY = timedelta(seconds=1)
 
 logger = logging.getLogger(__name__)
 
@@ -54,20 +57,24 @@ def create_app(
     state_folder: Path,
     orbit_data_folder: Path,
     now: Callable[[], datetime],
+    frame_link: FrameLink | None = None,
     spacecraft_model: SpacecraftModel | None = None,
     save_every: timedelta = SAVE_EVERY,
+    transmit_every: timedelta = TRANSMIT_EVERY,
 ) -> FastAPI:
     """Build the Simulator, keeping its state in `state_folder` and reading time from `now`.
 
     It flies the newest element set in `orbit_data_folder`, which it only reads. On start it
     reads the saved state, carries the clock on at the current time and works the battery forward
-    through the time it was off. While running it saves the state every `save_every`, and once
-    more on shutdown.
+    through the time it was off. While running it sends one Housekeeping Frame on each whole
+    `transmit_every` through `frame_link` (none: the Frames go nowhere), and saves the state
+    every `save_every` and once more on shutdown.
     """
     clock = SimClock(utc_now=now)
     store = ClockStateStore(state_folder)
     onboard_store = OnboardStateStore(state_folder)
-    figures = (spacecraft_model or load_spacecraft_model()).power.figures()
+    model = spacecraft_model or load_spacecraft_model()
+    figures = model.power.figures()
     spacecraft = Spacecraft(
         onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
         figures=figures,
@@ -90,6 +97,20 @@ def create_app(
             "Battery at %.1f%% after catching up",
             spacecraft.power_readings().state_of_charge_pct,
         )
+        downlink = Downlink(
+            spacecraft,
+            frame_link.send if frame_link else lambda _: None,
+            live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
+            transmit_power_dbm=model.radio.transmit_power_dbm.value,
+        )
+
+        async def transmit_every_tick() -> None:
+            interval = transmit_every.total_seconds()
+            while True:
+                await asyncio.sleep(interval - clock.now().timestamp() % interval)
+                # The sleep ends a little after the tick; the packet is stamped with the tick.
+                tick = round(clock.now().timestamp() / interval) * interval
+                downlink.transmit(datetime.fromtimestamp(tick, UTC))
 
         async def save_periodically() -> None:
             while True:
@@ -101,13 +122,21 @@ def create_app(
                     # The clock still runs; keep trying, a later save may succeed.
                     logger.exception("Couldn't save the Simulator's state")
 
-        saver = asyncio.create_task(save_periodically())
+        if frame_link:
+            frame_link.start()
+        tasks = [
+            asyncio.create_task(save_periodically()),
+            asyncio.create_task(transmit_every_tick()),
+        ]
         try:
             yield
         finally:
-            saver.cancel()
-            with suppress(asyncio.CancelledError):
-                await saver
+            for task in tasks:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+            if frame_link:
+                frame_link.stop()
             store.save(replace(state, saved_at=clock.now()))
             save_onboard_state()
 
@@ -139,4 +168,9 @@ app = create_app(
     state_folder=Path(os.environ.get("THRAX_SIM_STATE", "/var/lib/thrax/sim-state")),
     orbit_data_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
     now=lambda: datetime.now(UTC),
+    # The Ground Station Emulator, which forwards the Frames a station hears to Yamcs.
+    frame_link=UdpFrameLink(
+        os.environ.get("THRAX_FRAMES_HOST", "stations"),
+        int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
+    ),
 )

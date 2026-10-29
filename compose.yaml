@@ -93,6 +93,18 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # The Ground Station Emulator: takes the Simulator's Frames over UDP and forwards to Yamcs the
+  # ones a station can hear. It keeps nothing on disk.
+  stations:
+    <<: *app
+    command: ["python", "-m", "thrax.stations"]
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_SIM_POSITION_URL: http://sim:8001/position
+      THRAX_YAMCS_HOST: yamcs
+      THRAX_YAMCS_FRAMES_PORT: "10015"
+      THRAX_FRAMES_PORT: "10016"
+
   web:
     <<: *app
     command: ["pnpm", "--filter", "thrax-web", "dev", "--host", "0.0.0.0", "--port", "5173"]
@@ -143,7 +155,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: [/data, /config]
-    depends_on: [sim, flight_dynamics, web, yamcs]
+    depends_on: [sim, flight_dynamics, stations, web, yamcs]
     restart: unless-stopped
 
 volumes:

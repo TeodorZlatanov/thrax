@@ -15,7 +15,9 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
   - `element_sets` and `ground_stations`: shared data, the stored element sets (only Flight Dynamics writes them) and the station catalogue
   - `sim`: the Simulator, which owns the true position and the Sim Clock
   - `flight_dynamics`: pass and eclipse prediction
-  - `stations` (the Ground Station Emulator) and `ops`, in later milestones
+  - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs
+  - `links`: shared, the UDP link Frames travel on
+  - `ops`, in a later milestone
 - Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
 - `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
 - `operations/`: flight Procedures and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
