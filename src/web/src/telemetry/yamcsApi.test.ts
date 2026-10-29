@@ -16,6 +16,7 @@ const ANSWER = {
     },
     {
       id: { name: "/BALKAN2/OBC_MODE" },
+      rawValue: { type: "UINT32", uint32Value: 1 },
       engValue: { type: "ENUMERATED", stringValue: "NOMINAL", sint64Value: "1" },
       generationTime: "2026-10-29T08:18:26.001Z",
     },
@@ -41,6 +42,7 @@ describe("Yamcs's batch get", () => {
     });
     expect(snapshot.OBC_MODE.value).toBe("NOMINAL");
     expect(snapshot.OBC_MODE.limit).toBe("none");
+    expect(snapshot.OBC_MODE.stateNumber).toBe(1);
     expect(snapshot.HK_COUNT.value).toBe(483);
   });
 

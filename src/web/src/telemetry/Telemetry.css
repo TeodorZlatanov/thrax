@@ -97,7 +97,87 @@
   text-transform: uppercase;
 }
 
-/* The latest values card: full width until the plot arrives beside it in Stage 7. */
+/* The plot card two columns wide, the latest values card one. */
+.grid.telemetry-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.telemetry-plot {
+  grid-column: span 2;
+}
+
+/* The brief's telemetry plot: no border, recessive axes, one accent line. */
+.plot-area {
+  height: 240px;
+}
+
+.plot {
+  display: block;
+  overflow: visible;
+}
+
+.plot-gridline {
+  stroke: var(--divider);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.plot-tick {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.plot-line path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 100%;
+  color: var(--muted);
+  text-align: center;
+}
+
+.plot-error {
+  color: var(--text);
+}
+
+.plot-error-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--alarm);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot-skeleton {
+  height: 100%;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* The latest values card; a row chooses the plotted parameter. */
 .packet-time {
   color: var(--muted);
   font-size: 12px;
@@ -146,6 +226,33 @@
   background: rgba(255, 255, 255, 0.03);
 }
 
+.telemetry-table tbody tr:has(.plot-choice) {
+  cursor: pointer;
+}
+
+.plot-choice {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.telemetry-table tr.plotted th[scope="row"],
+.telemetry-table tr.plotted td {
+  background: rgba(108, 196, 255, 0.1);
+}
+
+.telemetry-table tr.plotted:hover th[scope="row"],
+.telemetry-table tr.plotted:hover td {
+  background: rgba(108, 196, 255, 0.16);
+}
+
+.telemetry-table tr.plotted .plot-choice {
+  color: var(--accent);
+}
+
 .parameter-name {
   margin-left: var(--space-2);
   color: var(--muted);
@@ -155,6 +262,7 @@
 .telemetry-table td.value {
   font-size: 13px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .telemetry-table td.limit {
@@ -183,6 +291,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .plot-skeleton,
   .latest-values .skeleton {
     animation: none;
   }

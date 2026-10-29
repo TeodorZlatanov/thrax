@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
@@ -8,8 +8,11 @@ import type { Contact } from "./contactApi";
 import { Gauge } from "./Gauge";
 import { LimitChip } from "./LimitChip";
 import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
+import { readPlotParameter, savePlotParameter } from "./plotParameter";
+import { TelemetryPlot } from "./TelemetryPlot";
 import { formatUtcTime, formatValue, telemetryView, type TelemetryView } from "./telemetryView";
 import { useArchivedValues } from "./useArchivedValues";
+import { usePlotHistory } from "./usePlotHistory";
 import { parseBatchGet } from "./yamcsApi";
 import "./Telemetry.css";
 
@@ -37,7 +40,13 @@ function headlineFor(view: TelemetryView): string {
   }
 }
 
-function LatestValues({ view }: { view: TelemetryView }) {
+type LatestValuesProps = {
+  view: TelemetryView;
+  plotted: string;
+  onPlot: (name: string) => void;
+};
+
+function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
   return (
@@ -50,12 +59,6 @@ function LatestValues({ view }: { view: TelemetryView }) {
           </span>
         )}
       </div>
-      {view.kind === "no-telemetry" && (
-        <p className="empty-state">
-          No telemetry yet. The first frames arrive at the next AOS
-          {view.nextAos ? `: ${view.nextAos}` : ""}.
-        </p>
-      )}
       <table className={`telemetry-table${greyed ? " greyed" : ""}`}>
         {GROUPS.map((group) => (
           <tbody key={group}>
@@ -66,10 +69,24 @@ function LatestValues({ view }: { view: TelemetryView }) {
             </tr>
             {PARAMETERS.filter((parameter) => parameter.group === group).map((parameter) => {
               const value = values?.snapshot[parameter.name] ?? null;
+              const isPlotted = parameter.name === plotted;
               return (
-                <tr key={parameter.name}>
+                // The row is a larger target for the pointer; the button in it is the keyboard's.
+                <tr
+                  key={parameter.name}
+                  className={isPlotted ? "plotted" : undefined}
+                  onClick={() => onPlot(parameter.name)}
+                >
                   <th scope="row">
-                    {parameter.label} <span className="mono parameter-name">{parameter.name}</span>
+                    <button
+                      type="button"
+                      className="plot-choice"
+                      aria-pressed={isPlotted}
+                      aria-label={`Plot ${parameter.label} ${parameter.name}`}
+                    >
+                      {parameter.label}{" "}
+                      <span className="mono parameter-name">{parameter.name}</span>
+                    </button>
                   </th>
                   <td className="mono value">
                     {view.kind === "loading" ? (
@@ -123,6 +140,15 @@ export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) 
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
+  const [plotted, setPlotted] = useState(readPlotParameter);
+  const [archiveAttempt, setArchiveAttempt] = useState(0);
+  const history = usePlotHistory(plotted, archiveAttempt, yamcs.latest?.[plotted], nowMs);
+  const plottedParameter =
+    PARAMETERS.find((parameter) => parameter.name === plotted) ?? PARAMETERS[0];
+  const plot = (name: string) => {
+    setPlotted(name);
+    savePlotParameter(name);
+  };
 
   return (
     <section className="screen telemetry" aria-labelledby="telemetry-title">
@@ -160,7 +186,17 @@ export function Telemetry({ passes, stations, contact, nowMs }: TelemetryProps) 
           />
         ))}
       </div>
-      <LatestValues view={view} />
+      <div className="grid telemetry-cards">
+        <TelemetryPlot
+          parameter={plottedParameter}
+          onParameterChange={plot}
+          history={history}
+          noTelemetry={view.kind === "no-telemetry" ? { nextAos: view.nextAos } : null}
+          onRetry={() => setArchiveAttempt((attempt) => attempt + 1)}
+          nowMs={nowMs}
+        />
+        <LatestValues view={view} plotted={plotted} onPlot={plot} />
+      </div>
     </section>
   );
 }

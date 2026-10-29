@@ -7,6 +7,8 @@ export type LimitRange = { min?: number; max?: number };
 /** The latest value of one Telemetry parameter, as Yamcs decoded and checked it. */
 export type TelemetryValue = {
   value: number | string;
+  /** An enumerated value's number, which the plot draws; absent for other values. */
+  stateNumber?: number;
   generationMs: number;
   limit: LimitState;
   warning: LimitRange | null;
@@ -33,7 +35,8 @@ export function limitState(monitoringResult: unknown): LimitState {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Whether an untrusted JSON value is an object whose fields can be read. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
@@ -48,6 +51,22 @@ function engineeringValue(engValue: unknown): number | string {
     if (typeof engValue[key] === "string") return Number(engValue[key]);
   }
   throw new Error(`Unexpected value type ${String(engValue.type)}`);
+}
+
+/**
+ * The raw number behind a state such as NOMINAL, which the plot draws, or null for a value that
+ * isn't a state. Yamcs gives an enumerated value as a string, typed ENUMERATED live and STRING
+ * in the archive, so the number comes from the raw value.
+ */
+export function stateNumber(entry: Record<string, unknown>): number | null {
+  const { engValue, rawValue } = entry;
+  if (!isRecord(engValue) || typeof engValue.stringValue !== "string") return null;
+  if (!isRecord(rawValue)) return null;
+  for (const key of ["uint32Value", "sint32Value", "uint64Value", "sint64Value"]) {
+    const number = Number(rawValue[key]);
+    if (rawValue[key] !== undefined && Number.isFinite(number)) return number;
+  }
+  return null;
 }
 
 function range(alarmRanges: unknown, level: string): LimitRange | null {
@@ -73,8 +92,10 @@ export function parseBatchGet(body: unknown): TelemetrySnapshot {
     const name = String(entry.id.name).replace(/^\/BALKAN2\//, "");
     const generationMs = Date.parse(String(entry.generationTime));
     if (Number.isNaN(generationMs)) throw new Error(`${name} has no generation time`);
+    const state = stateNumber(entry);
     snapshot[name] = {
       value: engineeringValue(entry.engValue),
+      ...(state === null ? {} : { stateNumber: state }),
       generationMs,
       limit: limitState(entry.monitoringResult),
       warning: range(entry.alarmRange, "WARNING"),
