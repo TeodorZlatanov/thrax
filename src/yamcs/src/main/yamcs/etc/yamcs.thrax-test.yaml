@@ -1,0 +1,66 @@
+# The thrax-test instance: where `./manage.py test-yamcs` sends its Frames and reads them back, so
+# the tests never write into the thrax instance the app shows. It is the thrax instance with its own
+# UDP port and its own archive (Yamcs keeps each instance under dataDir/<instance>), decoding through
+# the same XTCE database. test_yamcs_instances.py checks the two stay the same apart from the port.
+services:
+  - class: org.yamcs.archive.XtceTmRecorder
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.AlarmRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.archive.CcsdsTmIndex
+    args:
+      streams: [tm_realtime]
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: realtime
+      type: realtime
+  - class: org.yamcs.parameterarchive.ParameterArchive
+    args:
+      realtimeFiller:
+        enabled: true
+
+dataLinks:
+  # One UDP datagram is one Frame (CCSDS 132.0-B-3), sent by the Ground Station Emulator.
+  - name: UDP_FRAME_IN
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: 10017
+    frameType: TM
+    spacecraftId: 0x0B2
+    frameLength: 256
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    goodFrameStream: good_frame_stream
+    badFrameStream: bad_frame_stream
+    virtualChannels:
+      - vcId: 0
+        ocfPresent: false
+        service: PACKET
+        maxPacketLength: 2048
+        stream: tm_realtime
+        packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+        packetPreprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+          # CUC with no P-field in the packet: 0x2E says 4 octets of seconds and 2 of fraction.
+          # The seconds count from the GPS epoch, leap seconds included.
+          timeEncoding:
+            type: CUC
+            epoch: GPS
+            implicitPField: 0x2E
+          pktTimeOffset: 13
+
+mdb:
+  - type: xtce
+    spec: mdb/balkan2.xml
+
+streamConfig:
+  tm:
+    - name: tm_realtime
+      processor: realtime
+  invalidTm: invalid_tm_stream
+  event: [events_realtime, events_dump]
+  param: [pp_realtime, sys_param, proc_param]
+  parameterAlarm: [alarms_realtime]
+  sqlFile: etc/extra_streams.sql

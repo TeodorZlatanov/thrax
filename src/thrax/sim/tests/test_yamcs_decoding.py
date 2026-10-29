@@ -1,7 +1,8 @@
 """The Simulator's encoder against the real Yamcs and the XTCE database: `./manage.py test-yamcs`.
 
-Frames go straight to Yamcs's UDP link, timed in 2020 so the live Telemetry never mixes in. Each
-run picks its own second in that year, because Yamcs ignores a packet it has already archived.
+Frames go to the thrax-test instance's UDP link and are read back from that instance alone, so the
+app's thrax instance never sees them. They are timed in 2020, and each run picks its own second in
+that year, because Yamcs ignores a packet it has already archived.
 """
 
 import os
@@ -19,7 +20,8 @@ from thrax.sim.housekeeping import Housekeeping, OnboardMode, TransmitterState, 
 pytestmark = pytest.mark.yamcs
 
 YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
-YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "yamcs"), 10015)
+YAMCS_INSTANCE = "thrax-test"
+YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "yamcs"), 10017)
 ARCHIVE_WAIT_S = 15
 
 SAMPLE = Housekeeping(
@@ -71,7 +73,7 @@ def archived(name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S) -> dic
     deadline = time.monotonic() + wait_s
     while True:
         response = httpx2.get(
-            f"{YAMCS_URL}/api/archive/thrax/parameters/BALKAN2/{name}",
+            f"{YAMCS_URL}/api/archive/{YAMCS_INSTANCE}/parameters/BALKAN2/{name}",
             params={
                 # Wide enough for Yamcs's millisecond rounding, narrow enough for one packet.
                 "start": (utc - timedelta(milliseconds=500)).isoformat(),
@@ -164,7 +166,9 @@ def test_archived_values_page_over_a_window(moment):
         if token is not None:
             params["next"] = token
         response = httpx2.get(
-            f"{YAMCS_URL}/api/archive/thrax/parameters/BALKAN2/BAT_SOC", params=params, timeout=10
+            f"{YAMCS_URL}/api/archive/{YAMCS_INSTANCE}/parameters/BALKAN2/BAT_SOC",
+            params=params,
+            timeout=10,
         )
         response.raise_for_status()
         answer = response.json()
@@ -180,7 +184,9 @@ def test_archived_values_page_over_a_window(moment):
 
 def test_the_spacecraft_database_gives_state_of_charges_alarm_ranges():
     # The Telemetry plot draws its limit lines from this answer's shape.
-    answer = httpx2.get(f"{YAMCS_URL}/api/mdb/thrax/parameters/BALKAN2/BAT_SOC", timeout=10)
+    answer = httpx2.get(
+        f"{YAMCS_URL}/api/mdb/{YAMCS_INSTANCE}/parameters/BALKAN2/BAT_SOC", timeout=10
+    )
 
     answer.raise_for_status()
     body = answer.json()
