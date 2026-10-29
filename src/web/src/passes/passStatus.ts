@@ -54,7 +54,7 @@ export function passStatus(
 }
 
 /** A notice that a pass started or ended. */
-export type PassNotice = { id: string; kind: "started" | "ended"; text: string };
+export type PassNotice = { id: string; kind: "started" | "ended" | "prime"; text: string };
 
 /**
  * The notices for AOS and LOS times crossed between two Sim Clock readings, in time order.

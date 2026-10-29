@@ -290,6 +290,12 @@
   text-decoration: underline;
 }
 
+.station-card .station-card-ground-stations {
+  display: inline-block;
+  margin-top: var(--space-3);
+  font-size: 13px;
+}
+
 /* Map Layers: top left, under the spacecraft selector, folded until opened. */
 .map-layers {
   position: absolute;

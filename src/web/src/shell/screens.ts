@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /** The screens the rail leads to, in rail order. */
-export type Screen = "orbit-tracking" | "telemetry";
+export type Screen = "orbit-tracking" | "telemetry" | "ground-stations";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
 export const SCREEN_PATHS: Record<Screen, string> = {
   "orbit-tracking": "/",
   telemetry: "/telemetry",
+  "ground-stations": "/ground-stations",
 };
 
 /** The screen for an address; anything unknown opens Orbit Tracking. */
@@ -26,11 +27,11 @@ export function useScreen(): [Screen, (screen: Screen) => void] {
     return () => window.removeEventListener("popstate", follow);
   }, []);
 
-  const open = (next: Screen) => {
+  const open = useCallback((next: Screen) => {
     if (screenForPath(window.location.pathname) !== next) {
       window.history.pushState(null, "", SCREEN_PATHS[next]);
     }
     setScreen(next);
-  };
+  }, []);
   return [screen, open];
 }

@@ -1,0 +1,264 @@
+import { useEffect, useRef } from "react";
+
+import type { PassesAnswer } from "../passes/passesApi";
+import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import { type Contact, parseContact } from "../telemetry/contactApi";
+import type { StationsLoad } from "../orbit/useStations";
+import {
+  type CardLinkView,
+  groundStationsView,
+  type NextPassView,
+  primeChangeNotice,
+  type StationCardView,
+} from "./groundStationsView";
+import "./GroundStations.css";
+import { showStationCard, stationCardId } from "./stationCard";
+
+const CONTACT_POLL_MS = 1000;
+const SKELETON_CARDS = 6;
+
+type GroundStationsProps = {
+  passes: Poll<PassesAnswer>;
+  stationsLoad: StationsLoad;
+  nowMs: number;
+  /** A station whose card should take focus once it is shown, from Orbit Tracking's station card. */
+  focusStationId: string | null;
+  onStationFocused: () => void;
+  onShowOnGlobe: (stationId: string) => void;
+  onPrimeChange: (text: string) => void;
+};
+
+/** The mock's dish icon, the Lucide `satellite-dish`. */
+function DishIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 10a7.3 7.3 0 0 0 10 10Z" />
+      <path d="m9 15 3-3" />
+      <path d="M17 13a6 6 0 0 0-6-6" />
+      <path d="M21 13A10 10 0 0 0 11 3" />
+    </svg>
+  );
+}
+
+function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: boolean }) {
+  const greyed = paused ? "greyed" : undefined;
+  return (
+    <>
+      {nextPass.kind === "pass" ? (
+        <>
+          <dt className={`next-pass-start ${greyed ?? ""}`}>Next AOS</dt>
+          <dd className={`next-pass-start mono ${greyed ?? ""}`}>
+            {nextPass.aos} · {nextPass.countdown}
+          </dd>
+          <dt className={greyed}>Max elevation</dt>
+          <dd className={paused ? "mono greyed" : "mono"}>{nextPass.maxElevation}</dd>
+        </>
+      ) : (
+        <>
+          <dt className={`next-pass-start ${greyed ?? ""}`}>Next pass</dt>
+          <dd className={`next-pass-start ${greyed ?? ""}`}>{nextPass.text}</dd>
+        </>
+      )}
+      {paused && <dd className="predictions-paused">Predictions paused</dd>}
+    </>
+  );
+}
+
+function LinkRows({ link }: { link: CardLinkView }) {
+  if (link.kind === "idle") return null;
+  if (link.kind === "totals") {
+    return (
+      <>
+        <dt>Last pass</dt>
+        <dd className="mono">{link.text}</dd>
+      </>
+    );
+  }
+  const marginChip =
+    link.marginState === "alarm" ? "ALARM" : link.marginState === "warn" ? "WARN" : null;
+  return (
+    <>
+      <dt>Elevation</dt>
+      <dd className="mono">{link.elevation}</dd>
+      <dt>Range</dt>
+      <dd className="mono">{link.range}</dd>
+      <dt>Range rate</dt>
+      <dd className="mono">{link.rangeRate}</dd>
+      <dt>Eb/N0</dt>
+      <dd className="mono">{link.ebN0}</dd>
+      <dt>Link margin</dt>
+      <dd className={`mono margin ${link.marginState}`}>
+        {link.linkMargin}
+        {marginChip && (
+          <span className={`chip ${link.marginState === "alarm" ? "alarm" : "warning"}`}>
+            {marginChip}
+          </span>
+        )}
+      </dd>
+      <dt>Doppler shift</dt>
+      <dd className="mono">{link.dopplerShift}</dd>
+      <dt>Frames</dt>
+      <dd className="mono">{link.frames}</dd>
+    </>
+  );
+}
+
+function GroundStationCard({
+  card,
+  onShowOnGlobe,
+}: {
+  card: StationCardView;
+  onShowOnGlobe: (stationId: string) => void;
+}) {
+  const nameId = `${stationCardId(card.stationId)}-name`;
+  return (
+    <article
+      id={stationCardId(card.stationId)}
+      className={`glass card station${card.link.kind === "idle" ? "" : " with-link"}`}
+      aria-labelledby={nameId}
+      tabIndex={-1}
+    >
+      <div className="station-head">
+        <div className="icon-tile">
+          <DishIcon />
+        </div>
+        <div className="station-title">
+          <h2 id={nameId}>{card.name}</h2>
+          <small className="mono">{card.location}</small>
+        </div>
+        <div className="station-chips">
+          {card.prime && <span className="chip info">PRIME</span>}
+        </div>
+      </div>
+      <dl className="station-values">
+        <LinkRows link={card.link} />
+        <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
+      </dl>
+      <a
+        className="show-on-globe"
+        href="/"
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          onShowOnGlobe(card.stationId);
+        }}
+      >
+        Show on globe<span className="visually-hidden">: {card.name}</span>
+      </a>
+    </article>
+  );
+}
+
+function SkeletonCard() {
+  return (
+    <div className="glass card station skeleton-card" aria-hidden="true">
+      <div className="station-head">
+        <span className="skeleton tile" />
+        <div className="station-title">
+          <span className="skeleton name" />
+          <span className="skeleton line" />
+        </div>
+      </div>
+      <div className="station-values">
+        <span className="skeleton line" />
+        <span className="skeleton short" />
+        <span className="skeleton line" />
+        <span className="skeleton short" />
+      </div>
+    </div>
+  );
+}
+
+/** Announce each change of Prime station seen between two `/contact` answers, once. */
+function usePrimeChange(contact: Contact | null, onPrimeChange: (text: string) => void) {
+  const previous = useRef<Contact | null>(null);
+  useEffect(() => {
+    if (contact === null) {
+      // After an outage the next answer starts afresh, like the first Prime station of a Pass.
+      previous.current = null;
+      return;
+    }
+    if (contact === previous.current) return;
+    const notice = primeChangeNotice(previous.current, contact);
+    previous.current = contact;
+    if (notice) onPrimeChange(notice);
+  }, [contact, onPrimeChange]);
+}
+
+/**
+ * The Ground Stations screen (S4): one card per station, in catalogue order, with its next pass
+ * and, during contact, its live link from the Ground Station Emulator.
+ */
+export function GroundStations({
+  passes,
+  stationsLoad,
+  nowMs,
+  focusStationId,
+  onStationFocused,
+  onShowOnGlobe,
+  onPrimeChange,
+}: GroundStationsProps) {
+  const contact = usePoll("/api/stations/contact", CONTACT_POLL_MS, parseContact);
+  const contactLost = isLost(contact);
+  usePrimeChange(contactLost ? null : contact.latest, onPrimeChange);
+  const view = groundStationsView({
+    stations: stationsLoad.stations,
+    stationsStatus: stationsLoad.status,
+    passes: passes.latest,
+    passesLost: isLost(passes),
+    contact: contact.latest,
+    contactLost,
+    nowMs,
+  });
+
+  useEffect(() => {
+    if (focusStationId !== null && view.kind === "cards" && showStationCard(focusStationId)) {
+      onStationFocused();
+    }
+  }, [focusStationId, view.kind, onStationFocused]);
+
+  const stationCount = view.kind === "cards" ? view.cards.length : null;
+  const headline =
+    view.kind !== "cards"
+      ? "Loading the stations"
+      : view.primeName
+        ? `${stationCount} stations · receiving via ${view.primeName.toUpperCase()}`
+        : `${stationCount} stations · none in contact`;
+
+  return (
+    <section className="screen ground-stations" aria-labelledby="ground-stations-title">
+      <header className="screen-head">
+        <div>
+          <h1 id="ground-stations-title">Ground Stations</h1>
+          <p className="screen-line">{headline}</p>
+        </div>
+      </header>
+      <p className="emulator-lost" role="status">
+        {view.kind === "cards" && view.emulatorLost
+          ? "The Ground Station Emulator isn't responding. Retrying."
+          : ""}
+      </p>
+      {view.kind === "no-stations" && (
+        <p className="empty-state">
+          The station list isn&apos;t loaded: Flight Dynamics isn&apos;t responding. Retrying.
+        </p>
+      )}
+      <div className="station-grid" aria-busy={view.kind === "loading"}>
+        {view.kind === "loading" &&
+          Array.from({ length: SKELETON_CARDS }, (_, index) => <SkeletonCard key={index} />)}
+        {view.kind === "cards" &&
+          view.cards.map((card) => (
+            <GroundStationCard key={card.stationId} card={card} onShowOnGlobe={onShowOnGlobe} />
+          ))}
+      </div>
+    </section>
+  );
+}

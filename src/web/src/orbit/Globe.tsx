@@ -44,6 +44,10 @@ type GlobeProps = {
   onFollowChange: (follow: boolean) => void;
   /** The "Next pass" line for a station's card. */
   stationNextPass: (stationId: string) => string;
+  /** A station to turn to with its card open; `onStationShown` says it has been. */
+  stationToShow: string | null;
+  onStationShown: () => void;
+  onOpenGroundStations: (stationId: string) => void;
 };
 
 function clamp(value: number, low: number, high: number): number {
@@ -84,6 +88,9 @@ export function Globe({
   follow,
   onFollowChange,
   stationNextPass,
+  stationToShow,
+  onStationShown,
+  onOpenGroundStations,
 }: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const starsRef = useRef<HTMLCanvasElement>(null);
@@ -125,6 +132,28 @@ export function Globe({
     setView((current) => ({ ...current, centreLongitude: longitude, centreLatitude: latitude }));
     if (follow) onFollowChange(false);
   }, [selectedPassId, selectedPass, follow, onFollowChange]);
+
+  // A station asked for from the Ground Stations screen: face it and open its card, adjusting
+  // state during render as React documents. It replaces the first turn to the spacecraft.
+  const requestedStation =
+    stationToShow === null ? undefined : stations.find((station) => station.id === stationToShow);
+  const [shownRequestId, setShownRequestId] = useState<string | null>(null);
+  if (requestedStation && requestedStation.id !== shownRequestId) {
+    setShownRequestId(requestedStation.id);
+    setFramedSpacecraft(true);
+    setView((current) => ({
+      ...current,
+      centreLongitude: requestedStation.location.longitude_deg,
+      centreLatitude: requestedStation.location.latitude_deg,
+    }));
+    setOpenStationId(requestedStation.id);
+  }
+  // Turning to a station stops following, as a drag does.
+  useEffect(() => {
+    if (shownRequestId === null || stationToShow !== shownRequestId) return;
+    if (follow) onFollowChange(false);
+    onStationShown();
+  }, [shownRequestId, stationToShow, follow, onFollowChange, onStationShown]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -309,6 +338,7 @@ export function Globe({
           y={openStation.y}
           nextPass={stationNextPass(openStation.station.id)}
           onClose={closeStationCard}
+          onOpenGroundStations={onOpenGroundStations}
         />
       )}
       <div className="glass globe-controls">

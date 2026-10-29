@@ -1,0 +1,199 @@
+/* The Ground Stations screen (S4): the brief's station cards, three to a row. */
+.emulator-lost:not(:empty) {
+  margin-bottom: var(--space-4);
+  color: var(--warning);
+}
+
+.station-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+/* Tall enough for the live link, so a card growing at AOS doesn't move the row below. */
+.card.station {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 342px;
+}
+
+.station-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.icon-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(108, 196, 255, 0.25);
+  border-radius: var(--radius-button);
+  background: rgba(108, 196, 255, 0.12);
+  color: var(--accent);
+}
+
+.icon-tile svg {
+  width: 18px;
+  height: 18px;
+}
+
+.station-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.station-title h2 {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.station-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The status chip joins PRIME here, on the right of the head. */
+.station-chips {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.chip.info {
+  border-color: rgba(108, 196, 255, 0.35);
+  background: rgba(108, 196, 255, 0.14);
+  color: var(--accent);
+}
+
+.station-values {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  /* No column gap, so a row's divider runs unbroken across both cells. */
+  gap: var(--space-2) 0;
+  font-size: 13px;
+}
+
+.station-values dt {
+  color: var(--muted);
+}
+
+.station-values dd {
+  padding-left: var(--space-3);
+  text-align: right;
+  font-weight: 500;
+}
+
+.station-values dd.mono {
+  font-size: 13px;
+}
+
+.station-values .margin {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.station-values .margin.warn {
+  color: var(--warning);
+}
+
+.station-values .margin.alarm {
+  color: var(--alarm);
+}
+
+/* The chip overhangs its row a little, so WARN or ALARM doesn't make the card taller. */
+.station-values .margin .chip {
+  margin-block: -4px;
+  font-family: var(--font-sans);
+}
+
+/* The next pass sits under a divider when the live link or the last Pass's totals are above it. */
+.with-link .station-values .next-pass-start {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--divider);
+}
+
+.station-values .greyed {
+  color: var(--inactive);
+}
+
+.station-values .predictions-paused {
+  grid-column: 1 / -1;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.show-on-globe {
+  align-self: flex-start;
+  margin-top: auto;
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.show-on-globe:hover,
+.show-on-globe:focus-visible {
+  text-decoration: underline;
+}
+
+.skeleton-card .skeleton {
+  display: block;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.skeleton-card .skeleton.tile {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-button);
+}
+
+.skeleton-card .skeleton.name {
+  width: 140px;
+  height: 16px;
+}
+
+.skeleton-card .skeleton.line {
+  width: 100%;
+  height: 12px;
+}
+
+.skeleton-card .skeleton.short {
+  width: 60%;
+  height: 12px;
+}
+
+.skeleton-card .station-values {
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-card .skeleton {
+    animation: none;
+  }
+}
+
+/* A card opened from Orbit Tracking takes focus; the ring shows which one, however it was opened. */
+.card.station:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

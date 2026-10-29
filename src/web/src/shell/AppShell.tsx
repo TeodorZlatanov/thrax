@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
 import { PassNotices } from "../passes/PassNotices";
+import type { PassNotice } from "../passes/passStatus";
 import { passStatus } from "../passes/passStatus";
 import { parsePasses } from "../passes/passesApi";
 import { showPassCard } from "../passes/passCard";
@@ -12,6 +13,7 @@ import { PassStatusPill } from "../passes/PassStatusPill";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
+import { GroundStations } from "../stations/GroundStations";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
@@ -69,6 +71,19 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
       </>
     ),
   },
+  {
+    screen: "ground-stations",
+    name: "Ground Stations",
+    // The mock's dish icon.
+    icon: (
+      <>
+        <path d="M4 10a7.3 7.3 0 0 0 10 10Z" />
+        <path d="m9 15 3-3" />
+        <path d="M17 13a6 6 0 0 0-6-6" />
+        <path d="M21 13A10 10 0 0 0 11 3" />
+      </>
+    ),
+  },
 ];
 
 /** The rail and top bar around every screen. */
@@ -91,6 +106,30 @@ export function AppShell() {
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
   const stationsLoad = useStations();
   const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations);
+  // A station card asked for across screens: S4's card from Orbit Tracking, or the globe's from S4.
+  const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
+  const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
+  const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
+  const openGroundStationsCard = useCallback(
+    (stationId: string) => {
+      setGroundStationsCardWanted(stationId);
+      openScreen("ground-stations");
+    },
+    [openScreen],
+  );
+  const showStationOnGlobe = useCallback(
+    (stationId: string) => {
+      setGlobeStationWanted(stationId);
+      openScreen("orbit-tracking");
+    },
+    [openScreen],
+  );
+  const groundStationsCardShown = useCallback(() => setGroundStationsCardWanted(null), []);
+  const globeStationShown = useCallback(() => setGlobeStationWanted(null), []);
+  const announcePrimeChange = useCallback(
+    (text: string) => setPrimeNotice({ id: `prime-${Date.now()}`, kind: "prime", text }),
+    [],
+  );
 
   return (
     <>
@@ -139,17 +178,37 @@ export function AppShell() {
         </nav>
 
         <main className={screen === "orbit-tracking" ? "main" : "main dim"}>
-          {screen === "orbit-tracking" ? (
+          {screen === "orbit-tracking" && (
             <OrbitTracking
               passes={passes}
               eclipses={eclipses}
               nowMs={nowMs}
               stationsLoad={stationsLoad}
+              stationToShow={globeStationWanted}
+              onStationShown={globeStationShown}
+              onOpenGroundStations={openGroundStationsCard}
             />
-          ) : (
+          )}
+          {screen === "telemetry" && (
             <Telemetry passes={passes.latest} stations={stationsLoad.stations} nowMs={nowMs} />
           )}
-          <PassNotices answer={passes.latest} nowMs={nowMs} stations={stationsLoad.stations} />
+          {screen === "ground-stations" && (
+            <GroundStations
+              passes={passes}
+              stationsLoad={stationsLoad}
+              nowMs={nowMs}
+              focusStationId={groundStationsCardWanted}
+              onStationFocused={groundStationsCardShown}
+              onShowOnGlobe={showStationOnGlobe}
+              onPrimeChange={announcePrimeChange}
+            />
+          )}
+          <PassNotices
+            answer={passes.latest}
+            nowMs={nowMs}
+            stations={stationsLoad.stations}
+            primeNotice={primeNotice}
+          />
           <header className="topbar">
             <div className="glass spacecraft">
               <b>BALKAN-2-SIM</b>

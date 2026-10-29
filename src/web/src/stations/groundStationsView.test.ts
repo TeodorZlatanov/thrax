@@ -1,0 +1,253 @@
+import { describe, expect, it } from "vitest";
+
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassList, PassSummary } from "../passes/passesApi";
+import type { Contact, StationLink } from "../telemetry/contactApi";
+import {
+  formatSigned,
+  type GroundStationsInputs,
+  groundStationsView,
+  liveLinkView,
+  marginState,
+  primeChangeNotice,
+  type StationCardView,
+} from "./groundStationsView";
+
+const NOW_MS = Date.parse("2026-10-29T09:52:00Z");
+const PROVENANCE = { name: "test", url: null };
+
+function station(id: string, name: string): GroundStation {
+  return {
+    id,
+    name,
+    location: { latitude_deg: 42.1, longitude_deg: 24.7, approximate: false, source: PROVENANCE },
+    altitude: { metres: 160, approximate: false, source: PROVENANCE },
+    elevation_mask: { degrees: 5, source: PROVENANCE },
+    bands: { names: ["UHF"], source: PROVENANCE },
+  };
+}
+
+const PLANA = station("plana", "Plana");
+const PLYACHKA = station("satnogs-4111", "SatNOGS Plyachka");
+const HARTEBEESTHOEK = station("hartebeesthoek", "Hartebeesthoek");
+
+const PLANA_LINK: StationLink = {
+  station_id: "plana",
+  station_name: "Plana",
+  elevation_deg: 34.24,
+  azimuth_deg: 141.2,
+  range_km: 1184.4,
+  range_rate_km_s: -5.8213,
+  doppler_shift_hz: 7810,
+  path_loss_db: 146.0,
+  eb_n0_db: 21.61,
+  link_margin_db: 7.2,
+  frames_received: 312,
+  frames_lost: 9,
+};
+const PLYACHKA_LINK: StationLink = {
+  ...PLANA_LINK,
+  station_id: "satnogs-4111",
+  station_name: "SatNOGS Plyachka",
+  eb_n0_db: 5.4,
+  link_margin_db: -1.2,
+};
+
+const CONTACT: Contact = {
+  kind: "contact",
+  utc: "2026-10-29T09:52:00Z",
+  links: [PLANA_LINK, PLYACHKA_LINK],
+  prime: "plana",
+  last_passes: [
+    {
+      station_id: "hartebeesthoek",
+      los: "2026-10-29T09:40:00Z",
+      frames_received: 480,
+      frames_lost: 2,
+    },
+  ],
+  last_frame: null,
+};
+
+const NEXT_PLANA = {
+  id: "plana-2",
+  station_id: "plana",
+  aos: "2026-10-29T11:30:05Z",
+  los: "2026-10-29T11:38:00Z",
+  max_elevation_deg: 27.04,
+} as PassSummary;
+
+const PASSES: PassList = {
+  kind: "passes",
+  sim_clock_utc: "2026-10-29T09:52:00Z",
+  element_set_epoch: "2026-10-29T00:00:00Z",
+  passes: [NEXT_PLANA],
+  after_24_hours: [],
+};
+
+function inputs(overrides: Partial<GroundStationsInputs> = {}): GroundStationsInputs {
+  return {
+    stations: [PLANA, PLYACHKA, HARTEBEESTHOEK],
+    stationsStatus: "loaded",
+    passes: PASSES,
+    passesLost: false,
+    contact: CONTACT,
+    contactLost: false,
+    nowMs: NOW_MS,
+    ...overrides,
+  };
+}
+
+function cards(overrides: Partial<GroundStationsInputs> = {}): StationCardView[] {
+  const view = groundStationsView(inputs(overrides));
+  if (view.kind !== "cards") throw new Error(`Expected cards, got ${view.kind}`);
+  return view.cards;
+}
+
+describe("groundStationsView", () => {
+  it("loads until the stations and the first contact answer are in", () => {
+    expect(groundStationsView(inputs({ stations: [], stationsStatus: "loading" })).kind).toBe(
+      "loading",
+    );
+    expect(groundStationsView(inputs({ contact: null })).kind).toBe("loading");
+  });
+
+  it("says so when the station list can't be loaded", () => {
+    expect(groundStationsView(inputs({ stations: [], stationsStatus: "unavailable" })).kind).toBe(
+      "no-stations",
+    );
+  });
+
+  it("keeps catalogue order", () => {
+    expect(cards().map((card) => card.stationId)).toEqual([
+      "plana",
+      "satnogs-4111",
+      "hartebeesthoek",
+    ]);
+  });
+
+  it("shows the live link during contact, with the PRIME chip on the Prime station", () => {
+    const [plana, plyachka] = cards();
+    expect(plana.link).toEqual({
+      kind: "live",
+      elevation: "34.2°",
+      range: "1,184 km",
+      rangeRate: "−5.82 km/s",
+      ebN0: "21.6 dB",
+      linkMargin: "7.2 dB",
+      marginState: "ok",
+      dopplerShift: "+7.81 kHz",
+      frames: "312 received · 9 lost",
+    });
+    expect(plana.prime).toBe(true);
+    expect(plyachka.prime).toBe(false);
+    expect(plyachka.link).toMatchObject({ linkMargin: "−1.2 dB", marginState: "alarm" });
+  });
+
+  it("shows the last Pass's totals after LOS", () => {
+    const hartebeesthoek = cards()[2];
+    expect(hartebeesthoek.link).toEqual({ kind: "totals", text: "480 frames, 2 lost" });
+  });
+
+  it("says one frame, not one frames", () => {
+    const contact = {
+      ...CONTACT,
+      last_passes: [{ ...CONTACT.last_passes[0], frames_received: 1, frames_lost: 348 }],
+    };
+    expect(cards({ contact })[2].link).toEqual({ kind: "totals", text: "1 frame, 348 lost" });
+  });
+
+  it("is idle with neither a live link nor totals", () => {
+    const contact = { ...CONTACT, links: [], prime: null, last_passes: [] };
+    expect(cards({ contact }).map((card) => card.link.kind)).toEqual(["idle", "idle", "idle"]);
+  });
+
+  it("gives the next pass's AOS, countdown and maximum elevation", () => {
+    expect(cards()[0].nextPass).toEqual({
+      kind: "pass",
+      aos: "11:30:05 UTC",
+      countdown: "in 1:38:05",
+      maxElevation: "27.0°",
+    });
+  });
+
+  it("says when a station has no pass in the next 24 hours", () => {
+    expect(cards()[1].nextPass).toEqual({ kind: "none", text: "No pass in the next 24 hours" });
+  });
+
+  it("pauses the next pass, and keeps the live link, while Flight Dynamics is lost", () => {
+    const [plana] = cards({ passesLost: true });
+    expect(plana.predictionsPaused).toBe(true);
+    expect(plana.nextPass.kind).toBe("pass");
+    expect(plana.link.kind).toBe("live");
+  });
+
+  it("drops every live link and total, and keeps the next pass, while the emulator is lost", () => {
+    const view = groundStationsView(inputs({ contactLost: true }));
+    expect(view).toMatchObject({ kind: "cards", emulatorLost: true, primeName: null });
+    if (view.kind !== "cards") return;
+    expect(view.cards.map((card) => card.link.kind)).toEqual(["idle", "idle", "idle"]);
+    expect(view.cards.some((card) => card.prime)).toBe(false);
+    expect(view.cards[0].nextPass.kind).toBe("pass");
+  });
+
+  it("shows cards without links when the emulator is lost before it ever answered", () => {
+    expect(groundStationsView(inputs({ contact: null, contactLost: true })).kind).toBe("cards");
+  });
+
+  it("names the Prime station", () => {
+    expect(groundStationsView(inputs())).toMatchObject({ primeName: "Plana" });
+  });
+});
+
+describe("marginState", () => {
+  it("is OK at exactly 3.0 dB and WARN just below", () => {
+    expect(marginState(3.0)).toBe("ok");
+    expect(marginState(2.99)).toBe("warn");
+  });
+
+  it("is WARN at exactly 0.0 dB and ALARM just below", () => {
+    expect(marginState(0.0)).toBe("warn");
+    expect(marginState(-0.01)).toBe("alarm");
+  });
+});
+
+describe("formats", () => {
+  it("signs with a true minus and an explicit plus, and never shows −0.00", () => {
+    expect(formatSigned(-5.8213, 2)).toBe("−5.82");
+    expect(formatSigned(7.81, 2)).toBe("+7.81");
+    expect(formatSigned(-0.001, 2)).toBe("0.00");
+  });
+
+  it("shows a receding spacecraft's Range rate and Doppler shift", () => {
+    const view = liveLinkView({ ...PLANA_LINK, range_rate_km_s: 6.1, doppler_shift_hz: -8190 });
+    expect(view.rangeRate).toBe("+6.10 km/s");
+    expect(view.dopplerShift).toBe("−8.19 kHz");
+  });
+
+  it("shows a negative Eb/N0 with a true minus", () => {
+    expect(liveLinkView({ ...PLANA_LINK, eb_n0_db: -2.04 }).ebN0).toBe("−2.0 dB");
+  });
+});
+
+describe("primeChangeNotice", () => {
+  const plyachkaPrime: Contact = { ...CONTACT, prime: "satnogs-4111" };
+
+  it("announces a Prime station that moves from one station to another", () => {
+    expect(primeChangeNotice(CONTACT, plyachkaPrime)).toBe("Prime station: SATNOGS PLYACHKA");
+  });
+
+  it("gives no notice for the first Prime station of a Pass", () => {
+    const noContact = { ...CONTACT, links: [], prime: null };
+    expect(primeChangeNotice(noContact, CONTACT)).toBeNull();
+    expect(primeChangeNotice(null, CONTACT)).toBeNull();
+  });
+
+  it("gives no notice while the Prime station stays the same", () => {
+    expect(primeChangeNotice(CONTACT, { ...CONTACT, utc: "2026-10-29T09:52:01Z" })).toBeNull();
+  });
+
+  it("gives no notice when contact ends", () => {
+    expect(primeChangeNotice(CONTACT, { ...CONTACT, links: [], prime: null })).toBeNull();
+  });
+});

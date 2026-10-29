@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { GroundStation, Provenance } from "./flightDynamicsApi";
+import { SCREEN_PATHS } from "../shell/screens";
 import { formatLatitude, formatLongitude } from "./formatPosition";
 
 // The screen's free space, matching the layout in OrbitTracking.css and PassPanel.css.
@@ -15,6 +16,7 @@ type StationCardProps = {
   /** The station's next pass, or the one in progress, as one line. */
   nextPass: string;
   onClose: () => void;
+  onOpenGroundStations: (stationId: string) => void;
 };
 
 function Source({ label, source }: { label: string; source: Provenance }) {
@@ -33,7 +35,14 @@ function Source({ label, source }: { label: string; source: Provenance }) {
 }
 
 /** A station's card: where it is, what it can hear, and where each value came from. */
-export function StationCard({ station, x, y, nextPass, onClose }: StationCardProps) {
+export function StationCard({
+  station,
+  x,
+  y,
+  nextPass,
+  onClose,
+  onOpenGroundStations,
+}: StationCardProps) {
   const cardRef = useRef<HTMLElement>(null);
   const headingId = `station-card-${station.id}`;
   const { location, altitude, elevation_mask: mask, bands } = station;
@@ -124,6 +133,17 @@ export function StationCard({ station, x, y, nextPass, onClose }: StationCardPro
         <Source label="Elevation mask" source={mask.source} />
         <Source label="Bands" source={bands.source} />
       </ul>
+      <a
+        className="station-card-ground-stations"
+        href={SCREEN_PATHS["ground-stations"]}
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          onOpenGroundStations(station.id);
+        }}
+      >
+        Ground Stations
+      </a>
     </section>
   );
 }

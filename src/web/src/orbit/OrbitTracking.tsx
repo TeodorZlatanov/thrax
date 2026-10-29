@@ -34,10 +34,22 @@ type OrbitTrackingProps = {
   /** The Sim Clock now, in ms since the epoch; browser time while its feed is lost. */
   nowMs: number;
   stationsLoad: StationsLoad;
+  /** A station to face with its card open, asked for from the Ground Stations screen. */
+  stationToShow: string | null;
+  onStationShown: () => void;
+  onOpenGroundStations: (stationId: string) => void;
 };
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
-export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTrackingProps) {
+export function OrbitTracking({
+  passes,
+  eclipses,
+  nowMs,
+  stationsLoad,
+  stationToShow,
+  onStationShown,
+  onOpenGroundStations,
+}: OrbitTrackingProps) {
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
@@ -149,6 +161,9 @@ export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTr
         follow={follow}
         onFollowChange={changeFollow}
         stationNextPass={(stationId) => stationNextPassLine(passes.latest, stationId, nowMs)}
+        stationToShow={stationToShow}
+        onStationShown={onStationShown}
+        onOpenGroundStations={onOpenGroundStations}
       />
       <span className="visually-hidden" role="status">
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}

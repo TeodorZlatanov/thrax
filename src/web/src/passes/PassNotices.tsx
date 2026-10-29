@@ -10,14 +10,30 @@ const SHOW_FOR_MS = 5000;
 // the Operator watched, so it gives no notices.
 const LONGEST_LIVE_STEP_MS = 10_000;
 
-/** The pass started and pass ended notices, kept for 5 s each. */
+/** The pass started, pass ended and Prime station notices, kept for 5 s each. */
 function usePassNotices(
   answer: PassesAnswer | null,
   nowMs: number,
   stations: readonly GroundStation[],
+  primeNotice: PassNotice | null,
 ): PassNotice[] {
   const [notices, setNotices] = useState<PassNotice[]>([]);
   const previousMs = useRef<number | null>(null);
+
+  // Adjusting state during render, from the new notice, as React documents for this case.
+  const [shownPrimeId, setShownPrimeId] = useState<string | null>(null);
+  if (primeNotice && primeNotice.id !== shownPrimeId) {
+    setShownPrimeId(primeNotice.id);
+    setNotices((shown) => [...shown, primeNotice]);
+  }
+  useEffect(() => {
+    if (!primeNotice) return;
+    // Not cleared on a newer notice, so each one still goes after its own 5 s.
+    setTimeout(
+      () => setNotices((shown) => shown.filter((notice) => notice.id !== primeNotice.id)),
+      SHOW_FOR_MS,
+    );
+  }, [primeNotice]);
 
   useEffect(() => {
     const fromMs = previousMs.current;
@@ -41,11 +57,16 @@ type PassNoticesProps = {
   answer: PassesAnswer | null;
   nowMs: number;
   stations: readonly GroundStation[];
+  /** A change of Prime station to show; each notice id is shown once. */
+  primeNotice: PassNotice | null;
 };
 
-/** Top-centre notices at each AOS and LOS the Sim Clock crosses while the page is open. */
-export function PassNotices({ answer, nowMs, stations }: PassNoticesProps) {
-  const notices = usePassNotices(answer, nowMs, stations);
+/**
+ * Top-centre notices at each AOS and LOS the Sim Clock crosses while the page is open, and at
+ * each change of Prime station.
+ */
+export function PassNotices({ answer, nowMs, stations, primeNotice }: PassNoticesProps) {
+  const notices = usePassNotices(answer, nowMs, stations, primeNotice);
   return (
     <div className="pass-notices" role="status" aria-live="polite">
       {notices.map((notice) => (
