@@ -10,6 +10,10 @@
 	handle_path /api/fd/* {
 		reverse_proxy flight_dynamics:8002
 	}
+	# Yamcs's web interface and API. Its own context path is /yamcs, so the path is passed on as is.
+	handle /yamcs/* {
+		reverse_proxy yamcs:8090
+	}
 	handle {
 		reverse_proxy web:5173
 	}

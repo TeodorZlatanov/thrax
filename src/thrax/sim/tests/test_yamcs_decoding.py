@@ -1,0 +1,142 @@
+"""The Simulator's encoder against the real Yamcs and the XTCE database: `./manage.py test-yamcs`.
+
+Frames go straight to Yamcs's UDP link, timed in 2020 so the live Telemetry never mixes in. Each
+run picks its own second in that year, because Yamcs ignores a packet it has already archived.
+"""
+
+import os
+import socket
+import time
+from datetime import UTC, datetime, timedelta
+
+import httpx2
+import pytest
+
+from thrax.sim.ccsds import tm_frame
+from thrax.sim.housekeeping import Housekeeping, OnboardMode, TransmitterState, housekeeping_packet
+
+pytestmark = pytest.mark.yamcs
+
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
+YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "yamcs"), 10015)
+ARCHIVE_WAIT_S = 15
+
+SAMPLE = Housekeeping(
+    state_of_charge_pct=87.25,
+    battery_voltage_v=15.912,
+    battery_current_a=-0.974,
+    solar_input_w=38.4,
+    solar_array_current_a=2.413,
+    bus_load_w=15.5,
+    mode=OnboardMode.NOMINAL,
+    uptime_s=15_552_000,
+    transmitter=TransmitterState.ON,
+    transmit_power_dbm=30.0,
+    packets_sent=4321,
+)
+EXPECTED = {
+    "BAT_SOC": 87.25,
+    "BAT_V": 15.912,
+    "BAT_I": -0.974,
+    "SA_P": 38.4,
+    "SA_I": 2.413,
+    "BUS_P": 15.5,
+    "OBC_MODE": "NOMINAL",
+    "OBC_UPTIME": 15_552_000,
+    "TX_STATE": "ON",
+    "TX_POWER": 30.0,
+    "HK_COUNT": 4321,
+}
+
+
+@pytest.fixture
+def moment() -> datetime:
+    """A whole second in 2020 that no earlier run used."""
+    return datetime(2020, 1, 1, tzinfo=UTC) + timedelta(seconds=int(time.time()) % 31_000_000)
+
+
+def send(frame: bytes) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.sendto(frame, YAMCS_FRAMES)
+
+
+def frame_of(sample: Housekeeping, utc: datetime, count: int = 1) -> bytes:
+    packet = housekeeping_packet(sample, sequence_count=count, utc=utc)
+    return tm_frame(packet, master_count=count, virtual_count=count)
+
+
+def archived(name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S) -> dict | None:
+    """Return the archived sample of BALKAN2/`name` generated at `utc`, waiting for it to land."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        response = httpx2.get(
+            f"{YAMCS_URL}/api/archive/thrax/parameters/BALKAN2/{name}",
+            params={
+                # Wide enough for Yamcs's millisecond rounding, narrow enough for one packet.
+                "start": (utc - timedelta(milliseconds=500)).isoformat(),
+                "stop": (utc + timedelta(milliseconds=500)).isoformat(),
+                "source": "replay",
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+        samples = response.json().get("parameter", [])
+        if samples or time.monotonic() > deadline:
+            return samples[0] if samples else None
+        time.sleep(0.5)
+
+
+def engineering_value(sample: dict) -> float | int | str:
+    value = sample["engValue"]
+    match value["type"]:
+        case "FLOAT" | "DOUBLE":
+            return value.get("floatValue", value.get("doubleValue"))
+        case "UINT32" | "UINT64":
+            return int(value.get("uint32Value", value.get("uint64Value")))
+        case "ENUMERATED" | "STRING":
+            return value["stringValue"]
+        case other:
+            raise AssertionError(f"Unexpected value type {other}")
+
+
+def test_every_housekeeping_value_decodes_through_the_xtce_database(moment):
+    send(frame_of(SAMPLE, moment))
+
+    battery = archived("BAT_SOC", moment)
+    assert battery is not None
+    # The CUC time counts GPS seconds, 18 s ahead of UTC; Yamcs must land on the UTC second.
+    generated = datetime.fromisoformat(battery["generationTime"])
+    assert abs(generated - moment) < timedelta(milliseconds=10)
+
+    for name, expected in EXPECTED.items():
+        sample = archived(name, moment)
+        assert sample is not None, f"{name} was not archived"
+        value = engineering_value(sample)
+        if isinstance(expected, float):
+            assert value == pytest.approx(expected, abs=0.001), name
+        else:
+            assert value == expected, name
+
+
+@pytest.mark.parametrize(
+    ("state_of_charge", "limit_state"), [(30.0, "WARNING"), (10.0, "CRITICAL")]
+)
+def test_state_of_charge_limits(moment, state_of_charge, limit_state):
+    utc = moment + timedelta(seconds=10 if limit_state == "WARNING" else 20)
+    low = Housekeeping(**{**SAMPLE.__dict__, "state_of_charge_pct": state_of_charge})
+
+    send(frame_of(low, utc))
+
+    sample = archived("BAT_SOC", utc)
+    assert sample is not None
+    assert sample["monitoringResult"] == limit_state
+
+
+def test_a_frame_with_a_bad_crc_is_not_archived(moment):
+    utc = moment + timedelta(seconds=30)
+    frame = bytearray(frame_of(SAMPLE, utc))
+    frame[25] ^= 0xFF
+
+    send(bytes(frame))
+
+    assert archived("BAT_SOC", utc, wait_s=5) is None

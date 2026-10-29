@@ -1,0 +1,17 @@
+# Thrax's Yamcs server. Caddy serves it at localhost:8080/yamcs/, so the HTTP server's context path
+# is /yamcs too: Yamcs's docs warn against rewriting its path behind a proxy.
+services:
+  - class: org.yamcs.http.HttpServer
+    args:
+      port: 8090
+      address: "0.0.0.0"
+      contextPath: /yamcs
+
+# The telemetry archive (D8), in the yamcs-data volume. Nothing in Thrax deletes from it.
+dataDir: /var/lib/yamcs
+
+instances:
+  - thrax
+
+yamcs-web:
+  tag: "Thrax · BALKAN-2-SIM"

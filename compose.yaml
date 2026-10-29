@@ -92,6 +92,39 @@ services:
     <<: *app
     command: ["pnpm", "--filter", "thrax-web", "dev", "--host", "0.0.0.0", "--port", "5173"]
 
+  # Yamcs, the mission control core (ADR 0002). Its first start downloads Yamcs from Maven Central,
+  # which takes a few minutes; later starts use the maven-cache volume.
+  yamcs:
+    build:
+      context: .
+      dockerfile: yamcs.Dockerfile
+    image: thrax-yamcs
+    profiles: [dev]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    command:
+      - mvn
+      - --batch-mode
+      - --no-transfer-progress
+      - -Dmaven.repo.local=/var/cache/maven
+      - yamcs:run
+    volumes:
+      - ./src/yamcs:/yamcs
+      - yamcs-data:/var/lib/yamcs
+      - maven-cache:/var/cache/maven
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8090/yamcs/api/"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    # RocksDB, Yamcs's storage, unpacks its native library into /tmp and loads it from there.
+    tmpfs: ["/tmp:exec"]
+    init: true
+    restart: unless-stopped
+
   # One local address for the UI and every API.
   caddy:
     image: caddy:2.11-alpine
@@ -105,7 +138,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: [/data, /config]
-    depends_on: [sim, flight_dynamics, web]
+    depends_on: [sim, flight_dynamics, web, yamcs]
     restart: unless-stopped
 
 volumes:
@@ -116,3 +149,5 @@ volumes:
   toolbox-home:
   sim-state:
   orbit-data:
+  yamcs-data:
+  maven-cache:

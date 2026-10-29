@@ -1,0 +1,122 @@
+"""CCSDS TM transfer Frames and Space Packets, built by hand as BALKAN-2-SIM's radio sends them.
+
+Frame: CCSDS 132.0-B-3 (TM Space Data Link Protocol). Space Packet: CCSDS 133.0-B-2. PUS-C TM
+secondary header: ECSS-E-ST-70-41C. The layouts are derived field by field in
+`docs/notes/frame-decoding.md`.
+"""
+
+import struct
+from datetime import UTC, datetime
+
+FRAME_LENGTH = 256
+SPACECRAFT_ID = 0x0B2
+"""Thrax assumption: BALKAN-2's real CCSDS spacecraft ID isn't published."""
+
+IDLE_APID = 0x7FF
+IDLE_FILL = 0x55
+
+GPS_EPOCH = datetime(1980, 1, 6, tzinfo=UTC)
+GPS_MINUS_UTC_S = 18
+"""Leap seconds between GPS time and UTC, unchanged since 2017-01-01."""
+GPS_MINUS_UTC_SINCE = datetime(2017, 1, 1, tzinfo=UTC)
+
+CUC_FRACTION_STEPS = 1 << 16
+
+_FRAME_HEADER_LENGTH = 6
+_FRAME_ERROR_CONTROL_LENGTH = 2
+_PACKET_HEADER_LENGTH = 6
+_SEQUENCE_COUNT_MODULUS = 1 << 14
+
+
+def crc16_ccitt(data: bytes) -> int:
+    """Return the CRC-16-CCITT of `data` (polynomial 0x1021, initial value 0xFFFF).
+
+    Both the Frame error control field and the PUS packet error control use it.
+    """
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
+            crc &= 0xFFFF
+    return crc
+
+
+def cuc_time(utc: datetime) -> bytes:
+    """Return `utc` as a 6-octet CUC time: 4 octets of GPS seconds and 2 of 1/65536 s.
+
+    GPS time counts every second since its epoch, so it runs `GPS_MINUS_UTC_S` ahead of UTC.
+    Raises ValueError before 2017, when fewer leap seconds separated them.
+    """
+    if utc < GPS_MINUS_UTC_SINCE:
+        raise ValueError(f"{utc} is before {GPS_MINUS_UTC_SINCE}; the leap seconds differ")
+    since_epoch = utc - GPS_EPOCH
+    whole_seconds = since_epoch.days * 86_400 + since_epoch.seconds + GPS_MINUS_UTC_S
+    fraction = since_epoch.microseconds * CUC_FRACTION_STEPS // 1_000_000
+    return struct.pack(">IH", whole_seconds, fraction)
+
+
+def space_packet(
+    apid: int, sequence_count: int, data_field: bytes, *, secondary_header: bool
+) -> bytes:
+    """Return a TM Space Packet: the 6-octet primary header, then the data field as given.
+
+    The packet is unsegmented, and its data length field is the data field's length minus one.
+    """
+    first_word = (0 << 13) | (0 << 12) | (int(secondary_header) << 11) | apid
+    second_word = (0b11 << 14) | (sequence_count % _SEQUENCE_COUNT_MODULUS)
+    return struct.pack(">HHH", first_word, second_word, len(data_field) - 1) + data_field
+
+
+def pus_tm_packet(
+    apid: int,
+    sequence_count: int,
+    *,
+    service: int,
+    subtype: int,
+    message_counter: int,
+    utc: datetime,
+    source_data: bytes,
+) -> bytes:
+    """Return a PUS-C TM packet: the PUS-C secondary header, the source data, and its CRC."""
+    secondary_header = struct.pack(
+        ">BBBHH", 0x20, service, subtype, message_counter % 0x10000, 0
+    ) + cuc_time(utc)
+    # Two placeholder octets make the data length field count the CRC, which covers the rest.
+    without_crc = space_packet(
+        apid,
+        sequence_count,
+        secondary_header + source_data + b"\0\0",
+        secondary_header=True,
+    )[:-2]
+    return without_crc + struct.pack(">H", crc16_ccitt(without_crc))
+
+
+def idle_packet(length: int) -> bytes:
+    """Return an idle Space Packet of exactly `length` octets, which Yamcs discards."""
+    return space_packet(
+        IDLE_APID,
+        0,
+        bytes([IDLE_FILL]) * (length - _PACKET_HEADER_LENGTH),
+        secondary_header=False,
+    )
+
+
+def tm_frame(packet: bytes, *, master_count: int, virtual_count: int) -> bytes:
+    """Return one `FRAME_LENGTH` TM transfer Frame on virtual channel 0 carrying `packet`.
+
+    The rest of the data field is one idle packet, and the last two octets are the CRC.
+    """
+    data_field_length = FRAME_LENGTH - _FRAME_HEADER_LENGTH - _FRAME_ERROR_CONTROL_LENGTH
+    fill = data_field_length - len(packet)
+    if fill < _PACKET_HEADER_LENGTH + 1:
+        raise ValueError(f"A {len(packet)}-octet packet leaves no room for the idle packet")
+    # Version 0, spacecraft ID, virtual channel 0, no operational control field.
+    identification = (0 << 14) | (SPACECRAFT_ID << 4) | (0 << 1) | 0
+    # No secondary header, packets in order, segment length ID 11, a packet starts at octet 0.
+    data_field_status = (0b11 << 11) | 0
+    header = struct.pack(
+        ">HBBH", identification, master_count % 256, virtual_count % 256, data_field_status
+    )
+    without_crc = header + packet + idle_packet(fill)
+    return without_crc + struct.pack(">H", crc16_ccitt(without_crc))

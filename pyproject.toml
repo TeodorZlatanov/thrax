@@ -56,7 +56,9 @@ python = "./.venv"
 
 [tool.pytest.ini_options]
 testpaths = ["src/thrax"]
-addopts = ["--import-mode=importlib"]
+# The yamcs tests need the running stack; ./manage.py test-yamcs runs them.
+addopts = ["--import-mode=importlib", "-m", "not yamcs"]
+markers = ["yamcs: needs the running Yamcs (./manage.py test-yamcs)"]
 filterwarnings = [
   # Skyfield's find_events sets an array's dtype in place, which NumPy 2.5 deprecates.
   "ignore:Setting the dtype on a NumPy array:DeprecationWarning:skyfield",

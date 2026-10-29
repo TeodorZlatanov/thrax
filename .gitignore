@@ -3,6 +3,7 @@
 node_modules/
 .cache/
 dist/
+src/yamcs/target/
 __pycache__/
 .pytest_cache/
 .ruff_cache/

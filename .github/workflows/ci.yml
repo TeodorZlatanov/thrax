@@ -112,12 +112,34 @@ jobs:
       - run: uv run lint-imports
       - run: uv run pytest -q
 
+  # The Simulator's encoder against the real Yamcs and the XTCE database (./manage.py test-yamcs).
+  yamcs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.13.5"
+          enable-cache: true
+      - run: uv sync --locked
+      # Yamcs runs as uid 1000 and builds into src/yamcs/target; the runner's checkout is uid 1001.
+      - run: chmod -R a+w src/yamcs
+      - run: docker compose --profile dev up --detach --wait --wait-timeout 600 yamcs
+      - name: Run the Yamcs tests
+        run: |
+          address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q yamcs)")
+          THRAX_YAMCS_HOST="$address" THRAX_YAMCS_URL="http://$address:8090/yamcs" uv run pytest -q -m yamcs
+      - if: failure()
+        run: docker compose logs yamcs
+
   # The one check branch protection requires. Jobs skipped by a condition count
   # as passed; a failed or cancelled one fails it.
   all-green:
     name: All checks passed
     if: always()
-    needs: [secrets, workflows, conventions, node, python]
+    needs: [secrets, workflows, conventions, node, python, yamcs]
     runs-on: ubuntu-24.04
     steps:
       - env:

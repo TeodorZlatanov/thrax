@@ -10,12 +10,13 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 |---|---|---|
 | Install dependencies | `./manage.py uv sync` and `./manage.py pnpm install` | `./manage.py up` also installs from the lockfiles first |
 | Add a package | `./manage.py uv add <name>`, `./manage.py run sh -c 'cd src/web && pnpm add <name>'` | Five-day minimum enforced by `pyproject.toml` and `pnpm-workspace.yaml` |
-| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
+| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, `/yamcs/*` for Yamcs's web interface and API, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
 | Lint | `./manage.py run ruff check` and `./manage.py pnpm --filter thrax-web lint` | |
 | Format | `./manage.py format` | ruff for Python, oxfmt for the web app |
 | Typecheck | `./manage.py run ty check` and `./manage.py pnpm --filter thrax-web typecheck` | |
 | Import contracts | `./manage.py run lint-imports` | The service boundaries from `pyproject.toml` |
 | Test, everything | `./manage.py run pytest -q` and `./manage.py pnpm --filter thrax-web test` | A few seconds each |
+| Test against the real Yamcs | `./manage.py test-yamcs` | Needs the stack up. Sends encoded Frames to Yamcs and reads them back; `./manage.py check` leaves these out |
 | Test, one file | `./manage.py run pytest src/thrax/sim/tests/test_clock.py` or `./manage.py run sh -c 'cd src/web && pnpm exec vitest run src/clock/formatSimClock.test.ts'` | |
 | Build | `./manage.py pnpm --filter thrax-web build` | The Python services run from source |
 | Full check (what CI and the pre-commit hook run) | `./manage.py check` | Format check, lint, typecheck, import contracts and tests for Python and web, in one container |
@@ -28,4 +29,6 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 - Run `./manage.py hooks` once per clone, so git uses the hooks in `.githooks/`.
 - The editor's dev container is the `toolbox` service (`.devcontainer.json`). `./manage.py` commands work the same from the host or inside it.
 - `.venv`, `node_modules` and `.cache` are Docker volumes, so they look empty on the host. An editor outside the dev container can't see the installed packages. `docker compose --profile dev down -v` deletes them (and the clock and orbit data); `./manage.py up` reinstalls.
+- Yamcs's first start downloads it from Maven Central and takes a few minutes; `docker compose logs -f yamcs` shows the progress. Later starts take seconds, from the `maven-cache` volume. Its archive is the `yamcs-data` volume.
+- Yamcs's versions (in `src/yamcs/pom.xml` and `yamcs.Dockerfile`) aren't covered by the package managers' five-day rule. Check a release's date by hand before bumping one.
 - Never run `uv`, `pnpm` or `npm` on the host. The package guard refuses it; go through `./manage.py`.

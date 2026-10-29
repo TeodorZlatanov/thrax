@@ -44,6 +44,26 @@ _Avoid_: link simulator, proxy, RF bridge
 The ground function that predicts the spacecraft's orbit and derives passes, eclipses and ground tracks for planning.
 _Avoid_: FDS (in prose), orbit service, propagator
 
+**Station status**:
+Whether a ground station can be used: online, maintenance (a planned window when it forwards nothing), or offline (it isn't answering).
+_Avoid_: availability, health, station state
+
+**Prime station**:
+The one station whose Frames are forwarded to mission control while several are in contact at once. It is the one with the best Link margin.
+_Avoid_: main station, active station, primary station
+
+**Link margin**:
+How far the received signal-to-noise ratio is above what the modem needs to decode Frames, in dB. Near zero, Frames start to be lost.
+_Avoid_: headroom, SNR (when the margin is meant)
+
+**Range rate**:
+How fast the distance between a ground station and the spacecraft is changing: negative while it approaches, positive while it recedes. It sets the Doppler shift.
+_Avoid_: radial velocity, range-rate (hyphenated)
+
+**Doppler shift**:
+The difference between the frequency the spacecraft transmits on and the one a ground station receives, caused by the Range rate.
+_Avoid_: Doppler (alone, as a noun for the value), frequency offset
+
 **Pass**:
 One stretch of time during which the spacecraft is above a ground station's elevation mask, from AOS to LOS. Only during a pass can that station talk to it.
 _Avoid_: contact window, overflight, visibility
@@ -75,6 +95,28 @@ _Avoid_: daylight, in the sun, illuminated (in prose)
 **Beta angle**:
 The angle between the orbit's plane and the direction of the Sun. It sets how long each eclipse lasts, and past a critical value there are none.
 _Avoid_: solar beta, sun angle
+
+## Telemetry
+
+**Telemetry**:
+Data the spacecraft sends down about itself and its payload. In Thrax it reaches mission control only through the Ground Station Emulator, during a Pass.
+_Avoid_: TM (in prose), data, downlink (for the data itself)
+
+**Housekeeping**:
+Telemetry the spacecraft sends at a fixed rate about its own health: power, temperatures, modes and counters.
+_Avoid_: HK (in prose), status packet, beacon
+
+**Telemetry parameter**:
+One named, calibrated value carried in Telemetry, such as the battery voltage, with its unit and its limits.
+_Avoid_: channel, point, mnemonic, measurand
+
+**Frame**:
+One CCSDS TM transfer frame: the fixed-size unit the radio link carries, holding pieces of one or more packets and a counter that shows when frames go missing.
+_Avoid_: packet (for a frame), block
+
+**State of charge**:
+How full the battery is, as a percentage of its capacity.
+_Avoid_: SoC (in prose), battery level, charge
 
 ## Operations
 

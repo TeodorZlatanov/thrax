@@ -1,0 +1,41 @@
+# Processor types, from yamcs/quickstart. There is no command releaser: commanding arrives in
+# milestone 3.
+realtime:
+  services:
+    - class: org.yamcs.StreamTmPacketProvider
+    - class: org.yamcs.tctm.StreamParameterProvider
+      args:
+        streams: ["pp_realtime", "sys_param"]
+    - class: org.yamcs.algorithms.AlgorithmManager
+    - class: org.yamcs.parameter.LocalParameterManager
+  config:
+    subscribeAll: true
+    persistParameters: true
+    # Check limits, and keep the alarm server that tracks unacknowledged alarms.
+    alarm:
+      parameterCheck: true
+      parameterServer: enabled
+    tmProcessor:
+      ignoreOutOfContainerEntries: false
+    recordInitialValues: true
+    recordLocalValues: true
+
+# Step-by-step archive replays.
+Archive:
+  services:
+    - class: org.yamcs.tctm.ReplayService
+    - class: org.yamcs.algorithms.AlgorithmManager
+
+# Used by the ParameterArchive when it rebuilds.
+ParameterArchive:
+  services:
+    - class: org.yamcs.tctm.ReplayService
+    - class: org.yamcs.algorithms.AlgorithmManager
+
+# Archive retrievals through replays.
+ArchiveRetrieval:
+  services:
+    - class: org.yamcs.tctm.ReplayService
+    - class: org.yamcs.algorithms.AlgorithmManager
+  config:
+    subscribeContainerArchivePartitions: false

@@ -13,6 +13,7 @@ host needs nothing but python3 and Docker.
                                     shorthand for run, e.g. ./manage.py uv add httpx
     ./manage.py format              format everything (ruff, oxfmt)
     ./manage.py check               format check, lint, typecheck, import contracts, tests
+    ./manage.py test-yamcs          the tests that need the running Yamcs (start it with up)
     ./manage.py hooks               turn on the git hooks in .githooks/ (once per clone)
 """
 
@@ -82,6 +83,8 @@ def main(argv: list[str]) -> int:
             return run_steps(FORMAT_STEPS)
         case "check":
             return run_steps(CHECK_STEPS)
+        case "test-yamcs":
+            return in_toolbox("pytest", "-m", "yamcs", *args)
         case "hooks":
             return subprocess.call(["git", "config", "core.hooksPath", ".githooks"], cwd=ROOT)
         case _:

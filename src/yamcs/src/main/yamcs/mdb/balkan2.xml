@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  BALKAN-2-SIM's spacecraft database (D9): how Yamcs decodes its Telemetry.
+
+  The packet layout matches the Simulator's encoder (src/thrax/sim/housekeeping.py); the yamcs
+  tests send encoded Frames through Yamcs and check every value comes back. Offsets are in bits
+  from the start of the Space Packet.
+-->
+<SpaceSystem name="BALKAN2" xmlns="http://www.omg.org/spec/XTCE/20180204"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.omg.org/spec/XTCE/20180204 https://www.omg.org/spec/XTCE/20180204/SpaceSystem.xsd">
+  <Header validationStatus="Working" version="1.0" />
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType name="uint4" signed="false">
+        <IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint8" signed="false">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint11" signed="false">
+        <IntegerDataEncoding sizeInBits="11" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint14" signed="false">
+        <IntegerDataEncoding sizeInBits="14" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint16" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint32" signed="false">
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+
+      <!-- Power. Limits: WARN outside the WarningRange, ALARM outside the CriticalRange. -->
+      <FloatParameterType name="state_of_charge" sizeInBits="64">
+        <UnitSet><Unit>%</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="40" />
+            <CriticalRange minInclusive="20" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <!-- 14.528 V and 14.264 V: the 4S pack's rested voltage at 40% and 20% (CALCE cell table). -->
+      <FloatParameterType name="battery_voltage" sizeInBits="64">
+        <UnitSet><Unit>V</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="14.528" />
+            <CriticalRange minInclusive="14.264" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="current" sizeInBits="64">
+        <UnitSet><Unit>A</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="unsigned_current" sizeInBits="64">
+        <UnitSet><Unit>A</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="power" sizeInBits="64">
+        <UnitSet><Unit>W</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="bus_load" sizeInBits="64">
+        <UnitSet><Unit>W</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange maxInclusive="20" />
+            <CriticalRange maxInclusive="25" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+
+      <!-- Platform and link. -->
+      <EnumeratedParameterType name="onboard_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="NOMINAL" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="uptime" signed="false" sizeInBits="32">
+        <UnitSet><Unit>s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <EnumeratedParameterType name="transmitter_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF" />
+          <Enumeration value="1" label="ON" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <FloatParameterType name="transmit_power" sizeInBits="64">
+        <UnitSet><Unit>dBm</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.1" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+    </ParameterTypeSet>
+
+    <ParameterSet>
+      <!-- CCSDS Space Packet primary header (CCSDS 133.0-B-2). -->
+      <Parameter name="apid" parameterTypeRef="uint11" />
+      <Parameter name="sequence_count" parameterTypeRef="uint14" />
+      <!-- PUS-C TM secondary header (ECSS-E-ST-70-41C). -->
+      <Parameter name="pus_version" parameterTypeRef="uint4" />
+      <Parameter name="service" parameterTypeRef="uint8" />
+      <Parameter name="subtype" parameterTypeRef="uint8" />
+      <Parameter name="message_counter" parameterTypeRef="uint16" />
+      <Parameter name="destination" parameterTypeRef="uint16" />
+      <Parameter name="time_seconds" parameterTypeRef="uint32">
+        <LongDescription>Whole seconds of GPS time since 1980-01-06, 18 s ahead of UTC.</LongDescription>
+      </Parameter>
+      <Parameter name="time_fraction" parameterTypeRef="uint16">
+        <LongDescription>The fraction of the second, in units of 1/65536 s.</LongDescription>
+      </Parameter>
+      <Parameter name="structure_id" parameterTypeRef="uint8" />
+
+      <!-- Housekeeping: structure 1. -->
+      <Parameter name="BAT_SOC" parameterTypeRef="state_of_charge" shortDescription="State of charge" />
+      <Parameter name="BAT_V" parameterTypeRef="battery_voltage" shortDescription="Battery voltage" />
+      <Parameter name="BAT_I" parameterTypeRef="current" shortDescription="Battery current, positive while charging" />
+      <Parameter name="SA_P" parameterTypeRef="power" shortDescription="Solar input" />
+      <Parameter name="SA_I" parameterTypeRef="unsigned_current" shortDescription="Solar array current" />
+      <Parameter name="BUS_P" parameterTypeRef="bus_load" shortDescription="Bus load" />
+      <Parameter name="OBC_MODE" parameterTypeRef="onboard_mode" shortDescription="Onboard computer mode" />
+      <Parameter name="OBC_UPTIME" parameterTypeRef="uptime" shortDescription="Time since the Live Mission began" />
+      <Parameter name="TX_STATE" parameterTypeRef="transmitter_state" shortDescription="Transmitter" />
+      <Parameter name="TX_POWER" parameterTypeRef="transmit_power" shortDescription="Transmit power" />
+      <Parameter name="HK_COUNT" parameterTypeRef="uint32" shortDescription="Housekeeping packets sent" />
+    </ParameterSet>
+
+    <ContainerSet>
+      <SequenceContainer name="ccsds">
+        <EntryList>
+          <ParameterRefEntry parameterRef="apid">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>5</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="sequence_count">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>18</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+      </SequenceContainer>
+
+      <SequenceContainer name="pus_tm">
+        <EntryList>
+          <ParameterRefEntry parameterRef="pus_version">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>48</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="service">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>56</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="subtype" />
+          <ParameterRefEntry parameterRef="message_counter" />
+          <ParameterRefEntry parameterRef="destination" />
+          <ParameterRefEntry parameterRef="time_seconds" />
+          <ParameterRefEntry parameterRef="time_fraction" />
+        </EntryList>
+        <BaseContainer containerRef="ccsds">
+          <RestrictionCriteria>
+            <Comparison parameterRef="apid" comparisonOperator="!=" value="2047" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="housekeeping">
+        <AncillaryDataSet>
+          <AncillaryData name="Yamcs" mimeType="text/plain">UseAsArchivingPartition</AncillaryData>
+        </AncillaryDataSet>
+        <EntryList>
+          <ParameterRefEntry parameterRef="structure_id" />
+          <ParameterRefEntry parameterRef="BAT_SOC" />
+          <ParameterRefEntry parameterRef="BAT_V" />
+          <ParameterRefEntry parameterRef="BAT_I" />
+          <ParameterRefEntry parameterRef="SA_P" />
+          <ParameterRefEntry parameterRef="SA_I" />
+          <ParameterRefEntry parameterRef="BUS_P" />
+          <ParameterRefEntry parameterRef="OBC_MODE" />
+          <ParameterRefEntry parameterRef="OBC_UPTIME" />
+          <ParameterRefEntry parameterRef="TX_STATE" />
+          <ParameterRefEntry parameterRef="TX_POWER" />
+          <ParameterRefEntry parameterRef="HK_COUNT" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="3" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="25" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+</SpaceSystem>
