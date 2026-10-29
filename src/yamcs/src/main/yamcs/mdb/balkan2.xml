@@ -158,6 +158,12 @@
           <Enumeration value="1" label="unknown Command" />
           <Enumeration value="2" label="argument out of range" />
           <Enumeration value="3" label="not allowed in safe mode" />
+          <Enumeration value="4" label="skipped in safe mode" />
+          <Enumeration value="5" label="skipped, the Onboard Schedule disabled" />
+          <Enumeration value="6" label="the Onboard Schedule is full" />
+          <Enumeration value="7" label="its time has passed" />
+          <Enumeration value="8" label="no such entry" />
+          <Enumeration value="9" label="already time-tagged" />
         </EnumerationList>
       </EnumeratedParameterType>
     </ParameterTypeSet>
@@ -413,16 +419,35 @@
             <ArgumentRefEntry argumentRef="source_id" />
           </EntryList>
         </CommandContainer>
-        <!-- Both windows count from the Command's release, which is when it is sent. -->
+        <!-- Both windows count from the Command's release, which is when it is sent. Each verifier
+             matches a PUS 1 report by APID and sequence count, and its subtype: the stage for
+             success, the next subtype for failure, with the failure report's reason. -->
         <VerifierSet>
           <AcceptedVerifier name="Acceptance">
             <CustomAlgorithm name="acceptance_report">
-              <AlgorithmText language="java">
-                org.yamcs.pus.Pus1Verifier({stage: 1, template: "{reason}"})
+              <AlgorithmText language="JavaScript">
+                var stage = 1;
+                function valueOf(input) {
+                  return input == null || input.value == null ? null : Number(input.value);
+                }
+                // A time-tagged Command goes up inside a TC[11,4], which BALKAN-2-SIM answers under
+                // the wrapper's request ID; its own sequence count is only answered when it runs.
+                var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
+                if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
+                  return null;
+                }
+                if (valueOf(subtype) === stage) {
+                  return true;
+                }
+                if (valueOf(subtype) === stage + 1) {
+                  return reason == null || reason.value == null ? "no reason given" : String(reason.value);
+                }
+                return null;
               </AlgorithmText>
               <InputSet>
                 <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
                 <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/pus11CcsdsSeqCount" inputName="wrapperSeq" />
                 <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
                 <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
                 <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />
@@ -433,12 +458,29 @@
           </AcceptedVerifier>
           <CompleteVerifier name="Completion">
             <CustomAlgorithm name="completion_report">
-              <AlgorithmText language="java">
-                org.yamcs.pus.Pus1Verifier({stage: 7, template: "{reason}"})
+              <AlgorithmText language="JavaScript">
+                var stage = 7;
+                function valueOf(input) {
+                  return input == null || input.value == null ? null : Number(input.value);
+                }
+                // A time-tagged Command goes up inside a TC[11,4], which BALKAN-2-SIM answers under
+                // the wrapper's request ID; its own sequence count is only answered when it runs.
+                var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
+                if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
+                  return null;
+                }
+                if (valueOf(subtype) === stage) {
+                  return true;
+                }
+                if (valueOf(subtype) === stage + 1) {
+                  return reason == null || reason.value == null ? "no reason given" : String(reason.value);
+                }
+                return null;
               </AlgorithmText>
               <InputSet>
                 <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
                 <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/pus11CcsdsSeqCount" inputName="wrapperSeq" />
                 <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
                 <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
                 <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />

@@ -10,15 +10,16 @@ import os
 import socket
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
 
 from thrax.sim.ccsds import tm_frame
 from thrax.sim.housekeeping import OnboardMode, SafeReason
+from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import OnboardSoftware
-from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.onboard.telecommand import decode_tc_frame, decode_tc_packet
 from thrax.sim.tests.command_by_hand import ping_frame_by_hand
 from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_ping import with_packet
@@ -43,11 +44,20 @@ def uplink() -> Iterator[socket.socket]:
         yield receiver
 
 
-def queue_command(name: str, arguments: dict[str, object] | None = None) -> str:
-    """Issue a Command through Yamcs's API, where it waits in the held queue; return its ID."""
+def queue_command(
+    name: str, arguments: dict[str, object] | None = None, *, run_at: datetime | None = None
+) -> str:
+    """Issue a Command through Yamcs's API, where it waits in the held queue; return its ID.
+
+    With `run_at`, Yamcs wraps it in a TC[11,4] insert for the Onboard Schedule.
+    """
+    request: dict[str, object] = {"args": arguments or {}}
+    if run_at is not None:
+        stamp = run_at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        request["extra"] = {"pus11ScheduleAt": {"type": "STRING", "stringValue": stamp}}
     response = httpx2.post(
         f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/{name}",
-        json={"args": arguments or {}},
+        json=request,
         timeout=10,
     )
     response.raise_for_status()
@@ -244,3 +254,44 @@ def test_a_rejected_command_never_goes_up_and_records_why():
     assert attributes["Acknowledge_Released_Status"] == "NOK"
     assert str(attributes["Acknowledge_Released_Message"]).startswith("Rejected by")
     assert command_id not in held()
+
+
+def test_a_time_tagged_ping_goes_up_inside_an_insert_and_completes_once_stored(uplink):
+    run_at = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=250_000)
+    command_id = queue_command("PING", run_at=run_at)
+    release(command_id)
+    frame, _ = uplink.recvfrom(2048)
+
+    insert = decode_tc_frame(frame)
+    entry = decode_insert(insert.application_data)
+    inner = decode_tc_packet(entry.packet)
+    attributes = history(command_id)
+    assert (insert.service, insert.subtype) == (11, 4)
+    assert insert.sequence_count == attributes["pus11CcsdsSeqCount"]
+    assert entry.release_utc == run_at
+    assert (inner.service, inner.subtype) == (17, 1)
+    assert inner.sequence_count == attributes["ccsds-seqcount"]
+
+    software = onboard_software()
+    software.receive(frame, datetime.now(UTC))
+    downlink(software)
+
+    attributes = history_once(command_id, "Verifier_Completion_Status")
+    assert attributes["Verifier_Acceptance_Status"] == "OK"
+    assert attributes["Verifier_Completion_Status"] == "OK"
+    assert len(software.state.schedule) == 1
+
+
+def test_an_insert_refused_onboard_fails_with_its_reason(uplink):
+    command_id = queue_command("PING", run_at=datetime.now(UTC) + timedelta(hours=1))
+    release(command_id)
+    frame, _ = uplink.recvfrom(2048)
+
+    software = onboard_software()
+    # By the time it arrives, its time has passed.
+    software.receive(frame, datetime.now(UTC) + timedelta(hours=2))
+    downlink(software)
+
+    attributes = history_once(command_id, "Verifier_Acceptance_Status")
+    assert attributes["Verifier_Acceptance_Status"] == "NOK"
+    assert attributes["Verifier_Acceptance_Message"] == "its time has passed"

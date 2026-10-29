@@ -69,10 +69,11 @@ def decode_tc_frame(frame: bytes) -> Telecommand:
         raise DroppedFrame(f"the length field says {frame_length} octets, {len(frame)} arrived")
     if crc16_ccitt(frame[:-_CRC_LENGTH]) != int.from_bytes(frame[-_CRC_LENGTH:]):
         raise DroppedFrame("the Frame's CRC is wrong")
-    return _decode_packet(frame[_FRAME_HEADER.size : -_CRC_LENGTH])
+    return decode_tc_packet(frame[_FRAME_HEADER.size : -_CRC_LENGTH])
 
 
-def _decode_packet(packet: bytes) -> Telecommand:
+def decode_tc_packet(packet: bytes) -> Telecommand:
+    """Return the Command one TC packet carries, its CRC included; raises DroppedFrame."""
     if len(packet) < _PACKET_HEADER.size + _CRC_LENGTH:
         raise DroppedFrame(f"a {len(packet)}-octet packet is shorter than its header")
     identification, sequence, data_length = _PACKET_HEADER.unpack_from(packet)
@@ -86,7 +87,7 @@ def _decode_packet(packet: bytes) -> Telecommand:
         raise DroppedFrame("a TM packet in a TC Frame")
     if apid != COMMAND_APID:
         raise DroppedFrame(f"APID {apid}")
-    # A Frame carries exactly one packet, so the packet fills the Frame's data field.
+    # A Frame carries exactly one packet, and an insert exactly one Command, so it fills the rest.
     if data_length + 1 + _PACKET_HEADER.size != len(packet):
         raise DroppedFrame(
             f"the packet's length field says {data_length + 7} octets, "

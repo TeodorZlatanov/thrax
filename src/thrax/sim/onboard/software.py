@@ -16,11 +16,20 @@ from thrax.sim.housekeeping import (
     TransmitterState,
     housekeeping_packet,
 )
+from thrax.sim.onboard.schedule import (
+    CAPACITY,
+    INSERT,
+    SCHEDULING_SERVICE,
+    MalformedInsert,
+    ScheduleEntry,
+    decode_insert,
+)
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
     DroppedFrame,
     Telecommand,
     decode_tc_frame,
+    decode_tc_packet,
 )
 
 OUTBOX_SIZE = 256
@@ -107,6 +116,12 @@ class FailureReason(IntEnum):
     UNKNOWN_COMMAND = 1
     ARGUMENT_OUT_OF_RANGE = 2
     NOT_ALLOWED_IN_SAFE_MODE = 3
+    SKIPPED_SUSPENDED = 4
+    SKIPPED_DISABLED = 5
+    SCHEDULE_FULL = 6
+    RELEASE_TIME_PASSED = 7
+    NO_SUCH_ENTRY = 8
+    TIME_TAGGED_AGAIN = 9
 
 
 class CommandRefused(Exception):
@@ -142,6 +157,8 @@ class SoftwareState:
     interval_s: int = 1
     interval_before_safe_s: int = 1
     """The interval safe mode replaced, which NOMINAL restores."""
+    schedule: tuple[ScheduleEntry, ...] = ()
+    """The Onboard Schedule's entries still to run, soonest first."""
 
 
 @dataclass(frozen=True)
@@ -288,7 +305,7 @@ class OnboardSoftware:
             logger.info("Dropped an uplink Frame: %s", reason)
             return
         try:
-            run = self._accept(command)
+            run = self._accept(command, utc)
         except CommandRefused as refusal:
             self._report(ACCEPTANCE_FAILURE, command.request_id + bytes([refusal.reason]), utc)
             return
@@ -345,9 +362,11 @@ class OnboardSoftware:
             interval_s=state.interval_before_safe_s,
         )
 
-    def _accept(self, command: Telecommand) -> Callable[[datetime], None]:
-        """Check `command` and return what running it does; raises CommandRefused."""
+    def _accept(self, command: Telecommand, utc: datetime) -> Callable[[datetime], None]:
+        """Check `command` at `utc` and return what running it does; raises CommandRefused."""
         kind = (command.service, command.subtype)
+        if kind == (SCHEDULING_SERVICE, INSERT):
+            return self._accept_insert(command.application_data, utc)
         if kind == (TEST_SERVICE, PING):
             return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
@@ -355,6 +374,33 @@ class OnboardSoftware:
         if command.service == HOUSEKEEPING_SERVICE:
             return self._accept_housekeeping(command.subtype, command.application_data)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _accept_insert(self, data: bytes, utc: datetime) -> Callable[[datetime], None]:
+        """Check a time-tagged Command as if it ran now, except that the Mode may change first."""
+        try:
+            entry = decode_insert(data)
+            inner = decode_tc_packet(entry.packet)
+        except (MalformedInsert, DroppedFrame) as reason:
+            logger.info("Refused an insert: %s", reason)
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE) from reason
+        if inner.service == SCHEDULING_SERVICE:
+            raise CommandRefused(FailureReason.TIME_TAGGED_AGAIN)
+        try:
+            self._accept(inner, utc)
+        except CommandRefused as refusal:
+            if refusal.reason is not FailureReason.NOT_ALLOWED_IN_SAFE_MODE:
+                raise
+        if entry.release_utc <= utc:
+            raise CommandRefused(FailureReason.RELEASE_TIME_PASSED)
+        if len(self._state.schedule) >= CAPACITY:
+            raise CommandRefused(FailureReason.SCHEDULE_FULL)
+
+        def store(_: datetime) -> None:
+            entries = (*self._state.schedule, entry)
+            schedule = tuple(sorted(entries, key=lambda stored: stored.release_utc))
+            self._state = replace(self._state, schedule=schedule)
+
+        return store
 
     def _refuse_in_safe_mode(self) -> None:
         if self._state.mode is OnboardMode.SAFE:

@@ -7,6 +7,7 @@ import type { HistoryEntry } from "./commandingApi";
 import {
   type CommandingContactInputs,
   commandingContactView,
+  formatRunTime,
   historyRow,
   historyRows,
   LOST_TO_RESTART_AFTER_MS,
@@ -238,6 +239,24 @@ describe("a command history row", () => {
       "newer",
       "older",
     ]);
+  });
+
+  it("says when a time-tagged Command will run once it is stored", () => {
+    const runAt = Date.parse("2026-10-29T18:00:00Z");
+    const stored = entry({
+      ...SENT,
+      pus11ScheduleAt: runAt,
+      Verifier_Acceptance_Status: "OK",
+      Verifier_Completion_Status: "OK",
+    });
+
+    expect(historyRow(stored, null, NOW_MS)).toMatchObject({
+      stage: "COMPLETED",
+      message: "Stored for 18:00:00 UTC",
+      runAtMs: runAt,
+    });
+    expect(formatRunTime(runAt + 24 * 60 * 60 * 1000, NOW_MS)).toBe("2026-10-30 18:00:00 UTC");
+    expect(historyRow(entry(SENT)).runAtMs).toBeNull();
   });
 
   it("colours a chip by its stage", () => {

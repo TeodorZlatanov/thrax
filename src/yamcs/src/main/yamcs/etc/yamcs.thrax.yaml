@@ -70,6 +70,11 @@ dataLinks:
         commandPostprocessorArgs:
           errorDetection:
             type: CRC-16-CCIIT
+          # A Command issued with the pus11ScheduleAt option goes up wrapped in a TC[11,4], to be
+          # stored in the Onboard Schedule. Without time correlation its release time is a CUC
+          # time (4 octets of seconds, 2 of 1/65536 s) counted from the Unix epoch.
+          pus11:
+            sourceId: 0
 
 mdb:
   - type: xtce

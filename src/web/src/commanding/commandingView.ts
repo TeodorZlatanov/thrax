@@ -138,6 +138,8 @@ export type HistoryRow = {
   message: string;
   sequenceCount: number | null;
   steps: StageStep[];
+  /** When a time-tagged Command runs onboard; null for one that ran when it arrived. */
+  runAtMs: number | null;
 };
 
 const STEPS: { key: string; name: string }[] = [
@@ -150,6 +152,13 @@ const STEPS: { key: string; name: string }[] = [
 
 function formatClock(ms: number): string {
   return new Date(ms).toISOString().slice(11, 19);
+}
+
+/** "18:00:00 UTC" on the day of `nowMs`, "2026-10-30 18:00:00 UTC" on another. */
+export function formatRunTime(ms: number, nowMs: number): string {
+  const iso = new Date(ms).toISOString();
+  const sameDay = iso.slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10);
+  return `${sameDay ? "" : `${iso.slice(0, 10)} `}${iso.slice(11, 19)} UTC`;
 }
 
 function stageAndMessage(
@@ -202,7 +211,14 @@ function stageAndMessage(
       message: `No completion report within ${COMPLETION_WINDOW_S} s`,
     };
   }
-  if (status("Verifier_Completion") === "OK") return { stage: "COMPLETED", message: "Completed" };
+  if (status("Verifier_Completion") === "OK") {
+    const runAt = attributes.pus11ScheduleAt;
+    return {
+      stage: "COMPLETED",
+      message:
+        typeof runAt === "number" ? `Stored for ${formatRunTime(runAt, nowMs)}` : "Completed",
+    };
+  }
   if (status("Verifier_Acceptance") === "OK") return { stage: "ACCEPTED", message: "Accepted" };
   if (status("Acknowledge_Sent") === "OK") return { stage: "SENT", message: "Sent" };
   return { stage: "QUEUED", message: "Queued" };
@@ -226,6 +242,7 @@ export function historyRow(entry: HistoryEntry, held: HeldIds = null, nowMs = 0)
     sentMs,
     ...stageAndMessage(entry, held, nowMs),
     sequenceCount: typeof sequenceCount === "number" ? sequenceCount : null,
+    runAtMs: typeof attributes.pus11ScheduleAt === "number" ? attributes.pus11ScheduleAt : null,
     steps: STEPS.flatMap(({ key, name }) => {
       const status = attributes[`${key}_Status`];
       if (typeof status !== "string") return [];
