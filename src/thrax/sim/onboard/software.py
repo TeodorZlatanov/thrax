@@ -20,9 +20,12 @@ from thrax.sim.onboard.schedule import (
     CAPACITY,
     INSERT,
     SCHEDULING_SERVICE,
+    SUMMARY_REPORT,
+    SUMMARY_REPORT_ALL,
     MalformedInsert,
     ScheduleEntry,
     decode_insert,
+    summary_report,
 )
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
@@ -414,6 +417,10 @@ class OnboardSoftware:
         kind = (command.service, command.subtype)
         if kind == (SCHEDULING_SERVICE, INSERT):
             return self._accept_insert(command.application_data, utc)
+        if kind == (SCHEDULING_SERVICE, SUMMARY_REPORT_ALL):
+            return lambda at: self._send(
+                Report(SCHEDULING_SERVICE, SUMMARY_REPORT, summary_report(self._state.schedule), at)
+            )
         if kind == (TEST_SERVICE, PING):
             return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):

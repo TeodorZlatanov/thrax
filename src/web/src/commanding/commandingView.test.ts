@@ -90,6 +90,7 @@ describe("the Commanding contact line", () => {
       warning: false,
       sendBlocked: null,
       target: "PLANA, in contact",
+      nextUplink: null,
     });
   });
 
@@ -101,6 +102,7 @@ describe("the Commanding contact line", () => {
       warning: false,
       sendBlocked: "No uplink station in contact. Next AOS: PLANA 14:32 UTC (in 1:23:45).",
       target: "PLANA 14:32 UTC",
+      nextUplink: "PLANA in 1:23:45",
     });
   });
 
@@ -118,6 +120,7 @@ describe("the Commanding contact line", () => {
       warning: true,
       sendBlocked: "Uplink unknown: the Ground Station Emulator isn't responding. Retrying.",
       target: null,
+      nextUplink: null,
     });
   });
 

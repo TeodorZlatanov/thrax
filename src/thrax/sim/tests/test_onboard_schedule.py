@@ -11,6 +11,7 @@ from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
     INNER_START,
+    SCHEDULE_LIST,
     TIME_TAGGED_HK_INTERVAL_10_S,
     TIME_TAGGED_PING,
     TIME_TAGGED_PING_AT,
@@ -281,3 +282,24 @@ def test_a_run_isnt_ground_contact_for_the_watchdog():
     software.tick(TIME_TAGGED_PING_AT, Charged())
 
     assert software.state.last_valid_command == AT
+
+
+def test_the_list_report_names_each_entry_by_its_time_and_request_id():
+    software = stored(TIME_TAGGED_TX_OFF, TIME_TAGGED_PING)
+
+    software.receive(SCHEDULE_LIST, AT)
+
+    [report] = [r for r in software.take_reports(10_000) if r.service == 11]
+    assert report.subtype == 13
+    assert report.source_data == bytes.fromhex(
+        "02"
+        "6ae389a0 0000 0000 0064 000c"  # PING at 18:00:00, sequence count 12
+        "6ae38bf8 8000 0000 0064 000e"  # TX OFF at 18:10:00.5, sequence count 14
+    )
+
+
+def test_an_empty_schedule_lists_no_entries():
+    software = onboard_software()
+    software.receive(SCHEDULE_LIST, AT)
+
+    assert [r.source_data for r in software.take_reports(10_000) if r.service == 11] == [b"\0"]

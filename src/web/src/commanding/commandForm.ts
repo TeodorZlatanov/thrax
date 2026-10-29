@@ -52,10 +52,13 @@ export function isRisky(command: LibraryCommand, values: FormValues): boolean {
 /** What the confirmation dialog says: its title, its body, and its confirm button. */
 export type Confirmation = { title: string; body: string; confirm: string };
 
-/** Whether the Operator is sending a Command now or holding it for the next pass. */
-export type Action = "send" | "queue";
+/**
+ * Whether the Operator is sending a Command now, holding it for the next pass, or storing it in
+ * the Onboard Schedule to run later.
+ */
+export type Action = "send" | "queue" | "schedule";
 
-type RiskyWords = Confirmation & { queue: string; effect: string };
+type RiskyWords = Confirmation & { queue: string; schedule: string; effect: string };
 
 // The app flow's words for each risky Command (S5), keyed by the Command and, for SET_MODE, its Mode.
 const CONFIRMATIONS: Record<string, RiskyWords> = {
@@ -64,6 +67,7 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     body: "The platform draw drops to 6 W, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
     confirm: "Send SET_MODE SAFE",
     queue: "Queue SET_MODE SAFE",
+    schedule: "Schedule SET_MODE SAFE",
     effect: "Safe mode: 6 W, Housekeeping every 10 s",
   },
   TX_OFF: {
@@ -71,6 +75,7 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     body: "No Telemetry comes down until TX ON runs. Commands still reach the spacecraft.",
     confirm: "Send TX OFF",
     queue: "Queue TX OFF",
+    schedule: "Schedule TX OFF",
     effect: "No Telemetry until TX ON",
   },
   HK_OFF: {
@@ -78,6 +83,7 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     body: "No Housekeeping comes down until it is switched on again. The Onboard store keeps recording.",
     confirm: "Switch Housekeeping off",
     queue: "Queue Housekeeping off",
+    schedule: "Schedule Housekeeping off",
     effect: "No Housekeeping until it is switched on",
   },
 };
@@ -89,7 +95,7 @@ export function riskyName(command: LibraryCommand, values: FormValues): string {
 
 /**
  * The confirmation a risky Command needs before it is sent or queued; null for one that needs
- * none. The button names what it does: "Send TX OFF" or "Queue TX OFF".
+ * none. The button names what it does: "Send TX OFF", "Queue TX OFF" or "Schedule TX OFF".
  */
 export function confirmationFor(
   command: LibraryCommand,
@@ -99,7 +105,7 @@ export function confirmationFor(
   if (!isRisky(command, values)) return null;
   const known = CONFIRMATIONS[riskyName(command, values)];
   if (!known) {
-    const verb = action === "send" ? "Send" : "Queue";
+    const verb = { send: "Send", queue: "Queue", schedule: "Schedule" }[action];
     return {
       title: `${verb} ${command.name}?`,
       body: command.description,
@@ -109,11 +115,23 @@ export function confirmationFor(
   return {
     title: known.title,
     body: known.body,
-    confirm: action === "send" ? known.confirm : known.queue,
+    confirm: { send: known.confirm, queue: known.queue, schedule: known.schedule }[action],
   };
 }
 
 /** What a risky Command will do, in a few words, for the list when releasing a queue. */
 export function riskyEffect(command: LibraryCommand, values: FormValues): string {
   return CONFIRMATIONS[riskyName(command, values)]?.effect ?? command.description;
+}
+
+/** The problems shown, with `name`'s set to `problem`, or taken away when it is null. */
+export function withProblem(
+  shown: Readonly<Record<string, string>>,
+  name: string,
+  problem: string | null,
+): Record<string, string> {
+  const next = { ...shown };
+  if (problem === null) delete next[name];
+  else next[name] = problem;
+  return next;
 }

@@ -92,4 +92,16 @@ describe("risky Commands when queued", () => {
     );
     expect(riskyEffect(txOff, {})).toBe("No Telemetry until TX ON");
   });
+
+  it("names the button for storing one in the Onboard Schedule", () => {
+    const txOff = command("TX_OFF", { risky: { kind: "always" } });
+
+    expect(confirmationFor(txOff, {}, "schedule")).toMatchObject({
+      title: "Switch the transmitter off?",
+      confirm: "Schedule TX OFF",
+    });
+    expect(
+      confirmationFor(command("ODD", { risky: { kind: "always" } }), {}, "schedule")?.confirm,
+    ).toBe("Schedule ODD");
+  });
 });

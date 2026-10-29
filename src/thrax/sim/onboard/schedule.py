@@ -53,6 +53,16 @@ class ScheduleEntry:
         return int.from_bytes(self.packet[2:4]) & 0x3FFF
 
 
+def release_time_octets(utc: datetime) -> bytes:
+    """Return `utc` as the 6-octet CUC release time an insert carries, to 1/65536 s."""
+    since = utc - UNIX_EPOCH
+    seconds = since.days * 86_400 + since.seconds
+    fraction = round(since.microseconds * _FRACTIONS_PER_SECOND / 1_000_000)
+    if fraction == _FRACTIONS_PER_SECOND:
+        seconds, fraction = seconds + 1, 0
+    return seconds.to_bytes(4) + fraction.to_bytes(2)
+
+
 def release_time(data: bytes) -> datetime:
     """Return the UTC a 6-octet CUC release time names."""
     seconds = int.from_bytes(data[:4])
@@ -70,3 +80,17 @@ def decode_insert(application_data: bytes) -> ScheduleEntry:
         release_utc=release_time(application_data[1 : 1 + _RELEASE_TIME_LENGTH]),
         packet=application_data[1 + _RELEASE_TIME_LENGTH :],
     )
+
+
+def summary_report(entries: tuple[ScheduleEntry, ...]) -> bytes:
+    """Return a TM[11,13]'s source data: N, then each entry's release time and request ID.
+
+    The request ID is the source ID, the APID and the sequence count of the Command to run, two
+    octets each, as the standard's summary report names an activity.
+    """
+    data = bytearray([len(entries)])
+    for entry in entries:
+        source_id = int.from_bytes(entry.packet[9:11])
+        data += release_time_octets(entry.release_utc)
+        data += source_id.to_bytes(2) + entry.apid.to_bytes(2) + entry.sequence_count.to_bytes(2)
+    return bytes(data)

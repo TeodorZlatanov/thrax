@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+
+import type { HistoryEntry } from "../commanding/commandingApi";
+import type { CommandingContactView } from "../commanding/commandingView";
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassList } from "../passes/passesApi";
+import type { ScheduleReport } from "./scheduleApi";
+import {
+  parseRunTime,
+  reportLine,
+  runTimeProblem,
+  scheduleNotice,
+  scheduleRows,
+  stationAt,
+} from "./scheduleView";
+
+const NOW_MS = Date.parse("2026-10-29T14:40:00Z");
+const PING_AT = Date.parse("2026-10-29T18:00:00Z");
+const TX_OFF_AT = Date.parse("2026-10-29T18:10:00.500Z");
+
+function timeTagged(
+  id: string,
+  name: string,
+  sequenceCount: number,
+  runAtMs: number,
+  sentMs: number,
+  extra: Record<string, string | number> = {},
+): HistoryEntry {
+  return {
+    id,
+    name,
+    generationMs: sentMs - 5,
+    arguments: name === "SET_MODE" ? [{ name: "mode", value: "SAFE" }] : [],
+    attributes: {
+      Acknowledge_Queued_Status: "OK",
+      Acknowledge_Released_Status: "OK",
+      Acknowledge_Sent_Status: "OK",
+      Acknowledge_Sent_Time: sentMs,
+      "ccsds-seqcount": sequenceCount,
+      pus11ScheduleAt: runAtMs,
+      ...extra,
+    },
+  };
+}
+
+const REPORT: ScheduleReport = {
+  generationMs: Date.parse("2026-10-29T14:32:07Z"),
+  entries: [
+    { runAtMs: PING_AT, apid: 100, sequenceCount: 12 },
+    { runAtMs: TX_OFF_AT, apid: 100, sequenceCount: 14 },
+  ],
+};
+
+const PING = timeTagged("ping", "PING", 12, PING_AT, Date.parse("2026-10-29T14:30:00Z"));
+const TX_OFF = timeTagged("tx-off", "TX_OFF", 14, TX_OFF_AT, Date.parse("2026-10-29T14:31:00Z"));
+
+describe("the Onboard Schedule's entries", () => {
+  it("lists the reported entries soonest first, named from the command history", () => {
+    expect(scheduleRows(REPORT, [TX_OFF, PING], NOW_MS)).toMatchObject([
+      { command: "PING", runAt: "18:00:00 UTC", unconfirmed: false, sequenceCount: 12 },
+      { command: "TX_OFF", runAt: "18:10:00 UTC", unconfirmed: false, sequenceCount: 14 },
+    ]);
+  });
+
+  it("names an entry the history doesn't know by its APID and sequence count", () => {
+    expect(scheduleRows(REPORT, [], NOW_MS).map((row) => row.command)).toEqual([
+      "Command 100/12",
+      "Command 100/14",
+    ]);
+  });
+
+  it("adds what was sent since the report, marked, until a report includes it", () => {
+    const later = timeTagged(
+      "mode",
+      "SET_MODE",
+      20,
+      Date.parse("2026-10-29T17:00:00Z"),
+      Date.parse("2026-10-29T14:35:00Z"),
+    );
+
+    const rows = scheduleRows(REPORT, [PING, TX_OFF, later], NOW_MS);
+    expect(rows[0]).toMatchObject({
+      command: "SET_MODE",
+      arguments: "mode=SAFE",
+      unconfirmed: true,
+    });
+    const included = {
+      ...REPORT,
+      generationMs: NOW_MS - 1000,
+      entries: [
+        ...REPORT.entries,
+        {
+          runAtMs: Date.parse("2026-10-29T17:00:00Z"),
+          apid: 100,
+          sequenceCount: 20,
+        },
+      ],
+    };
+    expect(scheduleRows(included, [PING, TX_OFF, later], NOW_MS)[0].unconfirmed).toBe(false);
+  });
+
+  it("leaves out an insert still queued, refused or removed", () => {
+    const sentAt = Date.parse("2026-10-29T14:35:00Z");
+    const queued = {
+      ...timeTagged("q", "PING", 21, PING_AT + 1000, sentAt),
+      attributes: {
+        Acknowledge_Queued_Status: "OK",
+        "ccsds-seqcount": 21,
+        pus11ScheduleAt: PING_AT + 1000,
+      },
+    };
+    const refused = timeTagged("r", "PING", 22, PING_AT + 2000, sentAt, {
+      Verifier_Acceptance_Status: "NOK",
+    });
+
+    expect(scheduleRows(null, [queued, refused], NOW_MS)).toEqual([]);
+  });
+
+  it("drops entries whose time has passed: they have run or been skipped", () => {
+    expect(scheduleRows(REPORT, [PING, TX_OFF], PING_AT).map((row) => row.command)).toEqual([
+      "TX_OFF",
+    ]);
+  });
+});
+
+const STATIONS = [{ id: "plana", name: "Plana" }] as GroundStation[];
+
+describe("the report line", () => {
+  it("says when the list was made, through which station, and how many entries", () => {
+    expect(reportLine(REPORT, "PLANA")).toBe("Reported 14:32:07 UTC via PLANA · 2 entries");
+    expect(reportLine({ ...REPORT, entries: REPORT.entries.slice(1) }, null)).toBe(
+      "Reported 14:32:07 UTC · 1 entry",
+    );
+  });
+
+  it("finds the station from the Pass in progress or the last one", () => {
+    const passes = {
+      kind: "passes",
+      passes: [{ station_id: "plana", aos: "2026-10-29T14:28:00Z", los: "2026-10-29T14:38:00Z" }],
+    } as unknown as PassList;
+    const at = REPORT.generationMs;
+
+    expect(stationAt(at, passes, [], STATIONS)).toBe("PLANA");
+    const last = [{ station_id: "plana", los: "2026-10-29T14:38:00Z" }] as never[];
+    expect(stationAt(at, null, last, STATIONS)).toBe("PLANA");
+    expect(stationAt(at, null, [], STATIONS)).toBeNull();
+  });
+});
+
+const CONTACT = {
+  line: "",
+  warning: false,
+  sendBlocked: "No uplink station in contact.",
+  target: null,
+  nextUplink: "PLANA in 1:23:45",
+} satisfies CommandingContactView;
+
+describe("what the table says without rows", () => {
+  it("asks for a list at the next pass before any has come down", () => {
+    expect(scheduleNotice(null, [], CONTACT)).toBe(
+      "No list from BALKAN-2-SIM yet. Request one during the next pass: PLANA in 1:23:45.",
+    );
+    expect(scheduleNotice(null, [], { ...CONTACT, sendBlocked: null, nextUplink: null })).toBe(
+      "No list from BALKAN-2-SIM yet. Request one now, during this pass.",
+    );
+  });
+
+  it("says when the Onboard Schedule is empty", () => {
+    expect(scheduleNotice({ ...REPORT, entries: [] }, [], CONTACT)).toBe(
+      "The Onboard Schedule is empty. Add an entry to time-tag a Command.",
+    );
+    expect(scheduleNotice(REPORT, [{} as never], CONTACT)).toBeNull();
+  });
+});
+
+describe("the run time field", () => {
+  it("reads a UTC time with or without its zone", () => {
+    expect(parseRunTime("2026-10-29 18:00:00")).toBe(PING_AT);
+    expect(parseRunTime(" 2026-10-29 18:00:00 UTC ")).toBe(PING_AT);
+    expect(parseRunTime("2026-10-29T18:00:00Z")).toBe(PING_AT);
+  });
+
+  it("refuses an empty, malformed, impossible or past time, with an example", () => {
+    for (const text of [
+      "",
+      "18:00",
+      "2026-02-30 18:00:00",
+      "2026-10-29 24:00:00",
+      "2026-10-29 14:00:00",
+    ]) {
+      expect(runTimeProblem(text, NOW_MS)).toBe(
+        "Enter a time after now, as 2026-10-29 15:00:00 UTC",
+      );
+    }
+    expect(runTimeProblem("2026-10-29 18:00:00", NOW_MS)).toBeNull();
+  });
+});

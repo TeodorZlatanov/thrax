@@ -56,7 +56,8 @@ export type HistoryEntry = {
 const GROUP_KEY = "Thrax:Group";
 const RISKY_KEY = "Thrax:Risky";
 
-function fail(what: string): never {
+/** Throw for an answer from Yamcs that isn't the shape expected, naming what it should have been. */
+export function fail(what: string): never {
   throw new Error(`Yamcs sent an unexpected ${what}`);
 }
 
@@ -235,7 +236,8 @@ const REQUEST_ID_OCTET = 19;
 const REASON_OCTET = 23;
 const FAILURE_SUBTYPES = new Set([2, 4, 8]);
 
-function decodeBase64(text: string): Uint8Array {
+/** The octets of a base64 field in a Yamcs answer, such as an archived packet. */
+export function decodeBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
 }
 
@@ -278,6 +280,14 @@ export function reportsUrl(nowMs: number): string {
   return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packets?${names}&start=${encodeURIComponent(start)}&limit=1000`;
 }
 
+/** The Onboard Schedule's own Commands' group: on its screen, not in S5's library. */
+export const SCHEDULE_GROUP = "SCHEDULE";
+
+/** Whether S5's library, and the add entry form, offer `command`. */
+export function inLibrary(command: LibraryCommand): boolean {
+  return command.group !== SCHEDULE_GROUP;
+}
+
 /** Yamcs's Command list, for the library. */
 export const COMMAND_LIST_URL = `${YAMCS_API}/mdb/${YAMCS_INSTANCE}/commands?noAbstract=true`;
 
@@ -307,15 +317,24 @@ export async function releaseCommand(id: string, action: "accept" | "reject"): P
  * resolves with its command id. Rejects with Yamcs's own reason when it refuses the Command.
  */
 export async function issueCommand(
-  command: LibraryCommand,
+  command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
   values: Readonly<Record<string, string>>,
+  runAtMs: number | null = null,
 ): Promise<string> {
+  const request: Record<string, unknown> = { args: commandArgs(command, values) };
+  // Yamcs wraps a Command with this option in a TC[11,4] insert for the Onboard Schedule. A
+  // TIMESTAMP value would be Yamcs's own time, 37 leap seconds off, so the time goes as UTC text.
+  if (runAtMs !== null) {
+    request.extra = {
+      pus11ScheduleAt: { type: "STRING", stringValue: new Date(runAtMs).toISOString() },
+    };
+  }
   const response = await fetch(
     `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/commands${command.qualifiedName}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ args: commandArgs(command, values) }),
+      body: JSON.stringify(request),
     },
   );
   if (!response.ok) throw new Error(await yamcsReason(response));
@@ -326,7 +345,7 @@ export async function issueCommand(
 
 /** The Operator's values as Yamcs takes them: numbers for integers, labels for enumerations. */
 export function commandArgs(
-  command: LibraryCommand,
+  command: Pick<LibraryCommand, "arguments">,
   values: Readonly<Record<string, string>>,
 ): Record<string, string | number> {
   return Object.fromEntries(

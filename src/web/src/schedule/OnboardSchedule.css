@@ -1,0 +1,25 @@
+/* The Onboard Schedule: the add entry form above the entries, both the full content width. */
+.schedule-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Sent since the last list report: muted until a report includes it. */
+.history-table tr.unconfirmed td {
+  color: var(--muted);
+}
+
+.schedule-entries .empty-state + .history-table {
+  margin-top: var(--space-3);
+}
+
+/* The time, then the Command taking the room, then the mark and the row's buttons at the right. */
+.schedule-entries .history-table .time {
+  width: 180px;
+}
+
+.schedule-entries .history-table .row-actions {
+  width: 1%;
+  white-space: nowrap;
+}

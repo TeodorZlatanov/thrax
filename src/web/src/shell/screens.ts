@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** The screens the rail leads to, in rail order. */
-export type Screen = "orbit-tracking" | "telemetry" | "ground-stations" | "commanding";
+export type Screen =
+  | "orbit-tracking"
+  | "telemetry"
+  | "ground-stations"
+  | "commanding"
+  | "onboard-schedule";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
 export const SCREEN_PATHS: Record<Screen, string> = {
@@ -9,6 +14,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   telemetry: "/telemetry",
   "ground-stations": "/ground-stations",
   commanding: "/commanding",
+  "onboard-schedule": "/onboard-schedule",
 };
 
 /** The screen for an address; anything unknown opens Orbit Tracking. */

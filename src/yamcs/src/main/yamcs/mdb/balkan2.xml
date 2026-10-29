@@ -166,6 +166,31 @@
           <Enumeration value="9" label="already time-tagged" />
         </EnumerationList>
       </EnumeratedParameterType>
+
+      <!-- The Onboard Schedule's summary report: one entry per Command waiting to run. The release
+           time counts from the Unix epoch, as the insert Yamcs built carried it. -->
+      <AggregateParameterType name="schedule_entry">
+        <MemberList>
+          <Member name="release_seconds" typeRef="uint32" />
+          <Member name="release_fraction" typeRef="uint16" />
+          <Member name="source_id" typeRef="uint16" />
+          <Member name="apid" typeRef="uint16" />
+          <Member name="sequence_count" typeRef="uint16" />
+        </MemberList>
+      </AggregateParameterType>
+      <ArrayParameterType name="schedule_entries" arrayTypeRef="schedule_entry">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+            <EndingIndex>
+              <DynamicValue>
+                <ParameterInstanceRef parameterRef="SCHEDULE_COUNT" />
+                <LinearAdjustment intercept="-1" />
+              </DynamicValue>
+            </EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayParameterType>
     </ParameterTypeSet>
 
     <ParameterSet>
@@ -210,6 +235,10 @@
       <Parameter name="request_apid" parameterTypeRef="uint11" />
       <Parameter name="request_sequence_count" parameterTypeRef="uint14" />
       <Parameter name="failure_reason" parameterTypeRef="failure_reason" />
+
+      <!-- PUS 11: the Onboard Schedule's summary report. -->
+      <Parameter name="SCHEDULE_COUNT" parameterTypeRef="uint8" shortDescription="Onboard Schedule entries" />
+      <Parameter name="SCHEDULE_ENTRIES" parameterTypeRef="schedule_entries" shortDescription="Onboard Schedule entries, soonest first" />
     </ParameterSet>
 
     <ContainerSet>
@@ -340,6 +369,23 @@
         <BaseContainer containerRef="verification_report">
           <RestrictionCriteria>
             <Comparison parameterRef="subtype" comparisonOperator="==" value="8" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- PUS 11,13: the answer to SCHEDULE_LIST. -->
+      <SequenceContainer name="schedule_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="SCHEDULE_COUNT" />
+          <ParameterRefEntry parameterRef="SCHEDULE_ENTRIES" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="11" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="13" />
+            </ComparisonList>
           </RestrictionCriteria>
         </BaseContainer>
       </SequenceContainer>
@@ -653,6 +699,35 @@
             <ArgumentRefEntry argumentRef="interval" />
           </EntryList>
           <BaseContainer containerRef="housekeeping_structure" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 11: the Onboard Schedule's own Commands, on its screen rather than in the library. -->
+      <MetaCommand name="schedule" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="schedule">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_LIST" shortDescription="Ask for the Onboard Schedule's entries.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="17" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_LIST">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
         </CommandContainer>
       </MetaCommand>
     </MetaCommandSet>

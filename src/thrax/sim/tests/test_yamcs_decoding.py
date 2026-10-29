@@ -22,6 +22,8 @@ from thrax.sim.housekeeping import (
     TransmitterState,
     housekeeping_packet,
 )
+from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.recorded_schedule import SCHEDULE_LIST, TIME_TAGGED_PING, TIME_TAGGED_TX_OFF
 
 pytestmark = pytest.mark.yamcs
 
@@ -229,4 +231,47 @@ def test_the_spacecraft_database_gives_state_of_charges_alarm_ranges():
     assert body["type"]["defaultAlarm"]["staticAlarmRanges"] == [
         {"level": "WARNING", "minInclusive": 40.0},
         {"level": "CRITICAL", "minInclusive": 20.0},
+    ]
+
+
+def test_the_schedule_list_report_decodes_into_its_entries(moment):
+    utc = moment + timedelta(seconds=50)
+    software = onboard_software()
+    for frame in (TIME_TAGGED_PING, TIME_TAGGED_TX_OFF):
+        software.receive(frame, datetime(2026, 10, 29, 13, 56, tzinfo=UTC))
+    software.take_reports(10_000)
+    software.receive(SCHEDULE_LIST, utc)
+    [report] = [r for r in software.take_reports(10_000) if r.service == 11]
+    send(tm_frame([report.packet(7)], master_count=7, virtual_count=7))
+
+    count = archived("SCHEDULE_COUNT", utc)
+    entries = archived("SCHEDULE_ENTRIES", utc)
+    assert count is not None and engineering_value(count) == 2
+    assert entries is not None
+    members = [
+        {
+            name: int(next(v for k, v in value.items() if k != "type"))
+            for name, value in zip(
+                element["aggregateValue"]["name"],
+                element["aggregateValue"]["value"],
+                strict=True,
+            )
+        }
+        for element in entries["engValue"]["arrayValue"]
+    ]
+    assert members == [
+        {
+            "release_seconds": 0x6AE389A0,
+            "release_fraction": 0,
+            "source_id": 0,
+            "apid": 100,
+            "sequence_count": 12,
+        },
+        {
+            "release_seconds": 0x6AE38BF8,
+            "release_fraction": 0x8000,
+            "source_id": 0,
+            "apid": 100,
+            "sequence_count": 14,
+        },
     ]

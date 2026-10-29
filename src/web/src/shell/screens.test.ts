@@ -8,6 +8,7 @@ describe("screen addresses", () => {
     expect(screenForPath(SCREEN_PATHS.telemetry)).toBe("telemetry");
     expect(screenForPath(SCREEN_PATHS["ground-stations"])).toBe("ground-stations");
     expect(screenForPath(SCREEN_PATHS.commanding)).toBe("commanding");
+    expect(screenForPath(SCREEN_PATHS["onboard-schedule"])).toBe("onboard-schedule");
   });
 
   it("ignores a trailing slash", () => {

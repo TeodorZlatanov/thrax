@@ -1,0 +1,200 @@
+import type { HistoryEntry } from "../commanding/commandingApi";
+import {
+  type CommandingContactView,
+  formatRunTime,
+  historyRow,
+} from "../commanding/commandingView";
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassesAnswer } from "../passes/passesApi";
+import type { LastPass } from "../telemetry/contactApi";
+import type { ScheduleReport } from "./scheduleApi";
+
+/** One row of the entries table. */
+export type ScheduleRow = {
+  key: string;
+  runAtMs: number;
+  /** "18:00:00 UTC" today, "2026-10-30 18:00:00 UTC" on another day. */
+  runAt: string;
+  command: string;
+  /** "mode=SAFE", or empty. */
+  arguments: string;
+  /** Sent since the latest list report, which doesn't include it yet. */
+  unconfirmed: boolean;
+  /** The entry's Command, by APID and sequence count, as the delete Command names it. */
+  apid: number;
+  sequenceCount: number;
+};
+
+// Every Command BALKAN-2-SIM takes is on its one application, APID 100.
+const COMMAND_APID = 100;
+
+// A list report gives release times to 1/65536 s and Yamcs's history to the millisecond.
+const SAME_TIME_MS = 1;
+
+type TimeTagged = {
+  entry: HistoryEntry;
+  runAtMs: number;
+  sequenceCount: number;
+  sentMs: number | null;
+};
+
+function timeTagged(history: readonly HistoryEntry[]): TimeTagged[] {
+  return history.flatMap((entry) => {
+    const runAt = entry.attributes.pus11ScheduleAt;
+    const sequenceCount = entry.attributes["ccsds-seqcount"];
+    const sent = entry.attributes.Acknowledge_Sent_Time;
+    if (typeof runAt !== "number" || typeof sequenceCount !== "number") return [];
+    return [
+      {
+        entry,
+        runAtMs: runAt,
+        sequenceCount,
+        sentMs:
+          entry.attributes.Acknowledge_Sent_Status === "OK" && typeof sent === "number"
+            ? sent
+            : null,
+      },
+    ];
+  });
+}
+
+function argumentsOf(entry: HistoryEntry): string {
+  return entry.arguments.map((argument) => `${argument.name}=${argument.value}`).join(" ");
+}
+
+/**
+ * The entries table: the latest list report's entries, named from the command history, and the
+ * time-tagged Commands sent since that report, marked unconfirmed. An entry whose time has passed
+ * has run or been skipped onboard, so it leaves the table, as it leaves the Onboard Schedule.
+ */
+export function scheduleRows(
+  report: ScheduleReport | null,
+  history: readonly HistoryEntry[],
+  nowMs: number,
+): ScheduleRow[] {
+  const tagged = timeTagged(history);
+  const named = (sequenceCount: number, runAtMs: number) =>
+    tagged.find(
+      (candidate) =>
+        candidate.sequenceCount === sequenceCount &&
+        Math.abs(candidate.runAtMs - runAtMs) <= SAME_TIME_MS,
+    );
+  const reported = (report?.entries ?? []).map((reportedEntry) => {
+    const found = named(reportedEntry.sequenceCount, reportedEntry.runAtMs);
+    return {
+      key: `reported-${reportedEntry.apid}-${reportedEntry.sequenceCount}-${reportedEntry.runAtMs}`,
+      runAtMs: reportedEntry.runAtMs,
+      runAt: formatRunTime(reportedEntry.runAtMs, nowMs),
+      command: found?.entry.name ?? `Command ${reportedEntry.apid}/${reportedEntry.sequenceCount}`,
+      arguments: found ? argumentsOf(found.entry) : "",
+      unconfirmed: false,
+      apid: reportedEntry.apid,
+      sequenceCount: reportedEntry.sequenceCount,
+    };
+  });
+  const inReport = (candidate: TimeTagged) =>
+    (report?.entries ?? []).some(
+      (reportedEntry) =>
+        reportedEntry.sequenceCount === candidate.sequenceCount &&
+        Math.abs(reportedEntry.runAtMs - candidate.runAtMs) <= SAME_TIME_MS,
+    );
+  const sentSince = tagged
+    .filter(
+      (candidate) =>
+        candidate.sentMs !== null &&
+        (report === null || candidate.sentMs > report.generationMs) &&
+        !inReport(candidate) &&
+        !["FAILED", "REMOVED"].includes(historyRow(candidate.entry).stage),
+    )
+    .map((candidate) => ({
+      key: candidate.entry.id,
+      runAtMs: candidate.runAtMs,
+      runAt: formatRunTime(candidate.runAtMs, nowMs),
+      command: candidate.entry.name,
+      arguments: argumentsOf(candidate.entry),
+      unconfirmed: true,
+      apid: COMMAND_APID,
+      sequenceCount: candidate.sequenceCount,
+    }));
+  return [...reported, ...sentSince]
+    .filter((row) => row.runAtMs > nowMs)
+    .toSorted((first, second) => first.runAtMs - second.runAtMs);
+}
+
+/** The station whose Pass held `ms`, from the passes predicted and each station's last Pass. */
+export function stationAt(
+  ms: number,
+  passes: PassesAnswer | null,
+  lastPasses: readonly LastPass[],
+  stations: readonly GroundStation[],
+): string | null {
+  const predicted = passes?.kind === "passes" ? passes.passes : [];
+  const pass = predicted.find(
+    (candidate) => Date.parse(candidate.aos) <= ms && ms <= Date.parse(candidate.los),
+  );
+  // A Pass that has ended is no longer predicted; a station's last one ended at its LOS, and no
+  // Pass lasts longer than about 15 minutes.
+  const last = lastPasses.find((candidate) => {
+    const los = Date.parse(candidate.los);
+    return ms <= los && los - ms <= 15 * 60_000;
+  });
+  const id = pass?.station_id ?? last?.station_id;
+  if (!id) return null;
+  return (stations.find((station) => station.id === id)?.name ?? id).toUpperCase();
+}
+
+/** The line under the title: "Reported 14:32:07 UTC via PLANA · 4 entries". */
+export function reportLine(report: ScheduleReport, station: string | null): string {
+  const time = new Date(report.generationMs).toISOString().slice(11, 19);
+  const count = report.entries.length;
+  const via = station ? ` via ${station}` : "";
+  return `Reported ${time} UTC${via} · ${count} ${count === 1 ? "entry" : "entries"}`;
+}
+
+/** What the table says instead of rows, or above them while no list has come down. */
+export function scheduleNotice(
+  report: ScheduleReport | null,
+  rows: readonly ScheduleRow[],
+  contact: CommandingContactView,
+): string | null {
+  if (report === null) {
+    const when = contact.nextUplink
+      ? `during the next pass: ${contact.nextUplink}.`
+      : contact.sendBlocked === null
+        ? "now, during this pass."
+        : "during the next pass.";
+    return `No list from BALKAN-2-SIM yet. Request one ${when}`;
+  }
+  if (rows.length === 0)
+    return "The Onboard Schedule is empty. Add an entry to time-tag a Command.";
+  return null;
+}
+
+const RUN_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\s*(?:UTC|Z))?$/i;
+
+/** The time a run time field names, in ms since the epoch; null when it isn't one. */
+export function parseRunTime(text: string): number | null {
+  const match = RUN_TIME.exec(text.trim());
+  if (!match) return null;
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
+  const back = new Date(ms);
+  // Date.UTC rolls 2026-02-30 over into March; a real date comes back unchanged.
+  if (back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day || hour > 23) return null;
+  if (minute > 59 || second > 59) return null;
+  return ms;
+}
+
+/** The next whole hour after `nowMs`, as the time field's example: "2026-10-29 18:00:00". */
+export function runTimeExample(nowMs: number): string {
+  const hour = Math.floor(nowMs / 3_600_000) * 3_600_000 + 3_600_000;
+  return new Date(hour).toISOString().slice(0, 19).replace("T", " ");
+}
+
+/** What is wrong with a run time, as the line under the field says it; null if nothing. */
+export function runTimeProblem(text: string, nowMs: number): string | null {
+  const ms = parseRunTime(text);
+  return ms !== null && ms > nowMs
+    ? null
+    : `Enter a time after now, as ${runTimeExample(nowMs)} UTC`;
+}

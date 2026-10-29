@@ -18,6 +18,8 @@ export type CommandingContactView = {
   sendBlocked: string | null;
   /** The pass the next-pass queue waits for, "PLANA 14:32 UTC", or the uplink station in contact. */
   target: string | null;
+  /** Outside contact, the next uplink pass and how soon: "PLANA in 1:23:45". */
+  nextUplink: string | null;
 };
 
 /** The inputs to `commandingContactView`, as the app's polls hold them. */
@@ -41,7 +43,13 @@ function formatUtcMinute(ms: number): string {
 export function commandingContactView(inputs: CommandingContactInputs): CommandingContactView {
   const { contact, contactLost, yamcsLost, passes, stations, nowMs } = inputs;
   if (contactLost) {
-    return { line: EMULATOR_LOST, warning: true, sendBlocked: EMULATOR_LOST, target: null };
+    return {
+      line: EMULATOR_LOST,
+      warning: true,
+      sendBlocked: EMULATOR_LOST,
+      target: null,
+      nextUplink: null,
+    };
   }
   if (contact === null) {
     return {
@@ -49,6 +57,7 @@ export function commandingContactView(inputs: CommandingContactInputs): Commandi
       warning: false,
       sendBlocked: "Checking the uplink.",
       target: null,
+      nextUplink: null,
     };
   }
   const names = new Map(stations.map((station) => [station.id, station.name.toUpperCase()]));
@@ -67,6 +76,7 @@ export function commandingContactView(inputs: CommandingContactInputs): Commandi
       warning: false,
       sendBlocked: yamcsLost ? YAMCS_LOST : null,
       target: `${name}, in contact`,
+      nextUplink: null,
     };
   }
   const transmitting = new Set(
@@ -81,6 +91,7 @@ export function commandingContactView(inputs: CommandingContactInputs): Commandi
       warning: false,
       sendBlocked: "No uplink station in contact.",
       target: null,
+      nextUplink: null,
     };
   }
   if (!next) {
@@ -89,6 +100,7 @@ export function commandingContactView(inputs: CommandingContactInputs): Commandi
       warning: false,
       sendBlocked: "No uplink station in contact. No uplink pass in the next 24 hours.",
       target: null,
+      nextUplink: null,
     };
   }
   const name = names.get(next.station_id) ?? next.station_id.toUpperCase();
@@ -99,6 +111,7 @@ export function commandingContactView(inputs: CommandingContactInputs): Commandi
     warning: false,
     sendBlocked: `No uplink station in contact. Next AOS: ${name} ${formatUtcMinute(aosMs)} (in ${countdown}).`,
     target: `${name} ${formatUtcMinute(aosMs)}`,
+    nextUplink: `${name} in ${countdown}`,
   };
 }
 

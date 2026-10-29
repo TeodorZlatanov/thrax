@@ -28,3 +28,6 @@ WRAPPER_START = 5
 """Where the TC[11,4] packet starts in the Frame, after the Frame header."""
 INNER_START = WRAPPER_START + 6 + 5 + 1 + 6
 """Where the Command inside starts: after the wrapper's headers, N and the release time."""
+
+SCHEDULE_LIST = bytes.fromhex("20b20013001864c00000062f0b110000af15c618")
+"""SCHEDULE_LIST (TC[11,17]), sequence count 0."""

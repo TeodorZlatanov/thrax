@@ -1,8 +1,6 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
-import { Select } from "../controls/Select";
-
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -10,8 +8,6 @@ import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
   type Action,
-  argumentHelp,
-  argumentLabel,
   argumentProblem,
   type Confirmation,
   confirmationFor,
@@ -20,11 +16,12 @@ import {
   isRisky,
   riskyEffect,
   riskyName,
+  withProblem,
 } from "./commandForm";
 import {
-  type CommandArgument,
   COMMAND_LIST_URL,
   historyUrl,
+  inLibrary,
   parseVerificationReports,
   reportsUrl,
   type LibraryCommand,
@@ -44,6 +41,7 @@ import {
   queueRows,
   stageTone,
 } from "./commandingView";
+import { ArgumentField } from "./ArgumentField";
 import "./Commanding.css";
 
 // Once a second, so each stage shows as Yamcs records it.
@@ -130,74 +128,6 @@ type CommandFormProps = {
   yamcsLost: boolean;
   onSent: (id: string) => void;
 };
-
-type ArgumentFieldProps = {
-  argument: CommandArgument;
-  value: string;
-  problem: string | null;
-  onChange: (value: string) => void;
-  onLeave: () => void;
-};
-
-function ArgumentField({ argument, value, problem, onChange, onLeave }: ArgumentFieldProps) {
-  const id = useId();
-  const label = argumentLabel(argument);
-  const help = argumentHelp(argument);
-  const problemId = `${id}-problem`;
-  return (
-    <div className="argument-field" data-argument={argument.name}>
-      {argument.kind === "enumeration" ? (
-        <Select
-          label={label}
-          value={value}
-          options={[
-            { value: "", label: `Choose a ${label}` },
-            ...argument.choices.map((choice) => ({ value: choice, label: choice })),
-          ]}
-          onChange={onChange}
-        />
-      ) : (
-        <>
-          <label htmlFor={id} className="field-label">
-            {label}
-          </label>
-          {help && (
-            <p id={`${id}-help`} className="field-help">
-              {help}
-            </p>
-          )}
-          <input
-            id={id}
-            className={problem ? "field-input mono invalid" : "field-input mono"}
-            inputMode="numeric"
-            value={value}
-            aria-invalid={problem !== null}
-            aria-describedby={[help ? `${id}-help` : "", problem ? problemId : ""].join(" ").trim()}
-            onChange={(event) => onChange(event.target.value)}
-            onBlur={onLeave}
-          />
-        </>
-      )}
-      {problem && (
-        <p id={problemId} className="field-problem">
-          {problem}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** The problems shown, with `name`'s set to `problem`, or taken away when it is null. */
-function withProblem(
-  shown: Readonly<Record<string, string>>,
-  name: string,
-  problem: string | null,
-): Record<string, string> {
-  const next = { ...shown };
-  if (problem === null) delete next[name];
-  else next[name] = problem;
-  return next;
-}
 
 function CommandForm({
   command,
@@ -562,7 +492,6 @@ function History({ rows, greyed, onSendAgain }: HistoryProps) {
   );
 }
 
-/** The Commanding screen (S5): send a Command during contact and follow it to completion. */
 /** The Commands held in the queue that need a second confirmation, as the release dialog lists them. */
 function riskyHeld(
   queued: readonly QueuedCommand[],
@@ -692,7 +621,7 @@ export function Commanding({
       )}
       <div className="grid commanding-cards">
         <Library
-          commands={library.latest}
+          commands={library.latest?.filter(inLibrary) ?? null}
           chosen={chosen}
           onChoose={(command) => choose(command)}
         />
