@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from itertools import pairwise
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from thrax.astro.ground_track import ground_track
@@ -17,7 +18,7 @@ from thrax.flight_dynamics.tests.fakes import (
     FakeSimClock,
     element_set_with_epoch,
 )
-from thrax.ground_stations.catalogue import load_station_catalogue
+from thrax.ground_stations.catalogue import STATION_CATALOGUE_FILE, load_station_catalogue
 
 AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
 DAY = timedelta(hours=24)
@@ -231,3 +232,59 @@ def test_an_unknown_pass_answers_404(tmp_path):
         answer = client.get("/passes/plana-20990101T000000Z")
 
     assert answer.status_code == 404
+
+
+def test_a_pass_carries_no_maintenance_when_its_station_plans_none(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = passes_when_ready(client)
+        detail = client.get(f"/passes/{answer['passes'][0]['id']}").json()
+
+    assert all(each["maintenance"] is None for each in answer["passes"])
+    assert all(each["next_pass"]["maintenance"] is None for each in answer["after_24_hours"])
+    assert detail["maintenance"] is None
+
+
+def plana_with_windows(tmp_path, *windows: dict):
+    catalogue = yaml.safe_load(STATION_CATALOGUE_FILE.read_text())
+    plana = next(station for station in catalogue["stations"] if station["id"] == "plana")
+    plana["maintenance_windows"] = list(windows)
+    path = tmp_path / "stations.yaml"
+    path.write_text(yaml.safe_dump(catalogue))
+    return path
+
+
+def test_a_pass_overlapping_a_window_at_all_carries_the_first_one_it_overlaps(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        before = passes_when_ready(client)
+    first, second = [each for each in before["passes"] if each["station_id"] == "plana"][:2]
+    later = next(e for e in before["after_24_hours"] if e["station_id"] == "plana")["next_pass"]
+    # Overlaps the first pass by its last second, ends exactly at the second's AOS, and covers
+    # the pass after the 24 hours.
+    tail = {"start": utc(first["los"]) - timedelta(seconds=1), "reason": "Antenna service"}
+    tail["end"] = utc(second["aos"])
+    covering = {
+        "start": utc(later["aos"]) - timedelta(minutes=5),
+        "end": utc(later["los"]) + timedelta(minutes=5),
+        "reason": "Rotator check",
+    }
+    catalogue = plana_with_windows(tmp_path, covering, tail)
+
+    with flight_dynamics(
+        tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH), station_catalogue=catalogue
+    ) as client:
+        answer = passes_when_ready(client)
+        detail = client.get(f"/passes/{first['id']}").json()
+
+    by_id = {each["id"]: each for each in answer["passes"]}
+    expected_tail = {
+        "start": tail["start"].isoformat().replace("+00:00", "Z"),
+        "end": tail["end"].isoformat().replace("+00:00", "Z"),
+        "reason": "Antenna service",
+    }
+    assert by_id[first["id"]]["maintenance"] == expected_tail
+    assert detail["maintenance"] == expected_tail
+    assert by_id[second["id"]]["maintenance"] is None
+    plana_later = next(e for e in answer["after_24_hours"] if e["station_id"] == "plana")
+    assert plana_later["next_pass"]["maintenance"]["reason"] == "Rotator check"
+    others = [each for each in answer["passes"] if each["station_id"] != "plana"]
+    assert all(each["maintenance"] is None for each in others)

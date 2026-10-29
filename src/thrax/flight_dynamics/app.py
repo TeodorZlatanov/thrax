@@ -36,8 +36,10 @@ from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, Simulat
 from thrax.ground_stations.catalogue import (
     STATION_CATALOGUE_FILE,
     GroundStation,
+    MaintenanceWindow,
     load_station_catalogue,
 )
+from thrax.ground_stations.status import window_overlapping
 
 CHECK_EVERY = timedelta(minutes=5)
 LIST_SPAN = timedelta(hours=24)
@@ -182,7 +184,10 @@ class IlluminationChangeModel(BaseModel):
 
 
 class PassSummary(BaseModel):
-    """One pass as the pass panel lists it; azimuths in degrees clockwise from north."""
+    """One pass as the pass panel lists it; azimuths in degrees clockwise from north.
+
+    `maintenance` is the first window of the station's that the pass overlaps at all, or None.
+    """
 
     id: str
     station_id: str
@@ -197,6 +202,7 @@ class PassSummary(BaseModel):
     los_compass: str
     sunlit_at_aos: bool
     illumination_changes: list[IlluminationChangeModel]
+    maintenance: MaintenanceWindow | None
 
 
 class StationNextPass(BaseModel):
@@ -267,6 +273,7 @@ def _pass_summary(station_pass: StationPass, prediction: Prediction) -> PassSumm
         illumination_changes=[
             IlluminationChangeModel(utc=change.utc, sunlit=change.sunlit) for change in changes
         ],
+        maintenance=window_overlapping(station_pass.station, found.aos, found.los),
     )
 
 
