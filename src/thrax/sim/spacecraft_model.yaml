@@ -1,0 +1,50 @@
+# The figures BALKAN-2-SIM is modelled with (D10), each with its Provenance. "Thrax assumption"
+# marks a value no maker publishes. Sources are in the milestone 2 research notes and tech.md.
+power:
+  solar_generation:
+    watts: 38.4
+    source:
+      name: "EnduroSat 6U deployable solar array: up to 38.4 W, taken as facing the Sun (no attitude yet)"
+      url: https://www.endurosat.com/products/6u-deployable-solar-array/
+  platform_draw:
+    watts: 10.0
+    source:
+      name: "Thrax assumption: the low end of EnduroSat's 6U average-power class"
+  transmitter_draw:
+    watts: 5.5
+    source:
+      name: "EnduroSat UHF Transceiver II: 5.5 W DC while transmitting"
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  battery:
+    capacity_wh: 99.0
+    cells_in_series: 4
+    source:
+      name: "EnduroSat CubeSat EPS: 99 Wh per pack, 4S2P Li-ion, one pack for a 6U"
+      url: https://www.endurosat.com/products/cubesat-eps/
+  cell_voltage:
+    # Rested cell voltage at 0%, 10%, ... 100% State of charge, the mean of discharge and charge.
+    volts_by_state_of_charge: [3.264, 3.475, 3.566, 3.605, 3.632, 3.669, 3.758, 3.844, 3.944, 4.050, 4.176]
+    source:
+      name: "CALCE, University of Maryland: incremental OCV test of a Samsung INR18650-20R at 25 °C"
+      url: https://calce.umd.edu/battery-data
+radio:
+  frequency_mhz:
+    value: 401.360
+    source:
+      name: "SatNOGS DB entry for BALKAN-2 (unconfirmed there; BALKAN-1 is received on it)"
+      url: https://db.satnogs.org/
+  transmit_power_dbm:
+    value: 30.0
+    source:
+      name: "EnduroSat UHF Transceiver II: 30 dBm in the 400 to 403 MHz band"
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  data_rate_bps:
+    value: 9600
+    source:
+      name: "EnduroSat UHF Transceiver II: GMSK, 1.2 to 19.6 kbit/s"
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: "EnduroSat UHF antenna: omnidirectional, \"> 0 dBi\", taken as 0 dBi"
+      url: https://endurosat.com/products/uhf-antenna-iii

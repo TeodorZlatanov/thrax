@@ -59,14 +59,19 @@ services:
       - cache:/workspace/.cache
     command: ["sleep", "infinity"]
 
-  # The Live Mission clock state lives in its own volume, so it survives a rebuild.
+  # The Live Mission clock and onboard state live in their own volume, so they survive a rebuild.
   sim:
     <<: *app
     command: ["python", "-m", "thrax.sim"]
-    environment: { THRAX_RELOAD: "1", THRAX_SIM_STATE: /var/lib/thrax/sim-state }
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_SIM_STATE: /var/lib/thrax/sim-state
+      THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
+    # The Simulator flies the element sets Flight Dynamics stores; it never writes them.
     volumes:
       - .:/workspace
       - sim-state:/var/lib/thrax/sim-state
+      - orbit-data:/var/lib/thrax/orbit-data:ro
       - venv:/workspace/.venv
       - node-modules:/workspace/node_modules
       - web-node-modules:/workspace/src/web/node_modules

@@ -13,8 +13,13 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from thrax.element_sets.store import ElementSetStore
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
+from thrax.sim.onboard_state import OnboardStateStore
+from thrax.sim.spacecraft import Spacecraft
+from thrax.sim.spacecraft_model import SpacecraftModel, load_spacecraft_model
+from thrax.sim.true_position import TruePosition
 
 SAVE_EVERY = timedelta(seconds=60)
 
@@ -29,19 +34,49 @@ class ClockReading(BaseModel):
     mode: Literal["live"]
 
 
+class Position(BaseModel):
+    """BALKAN-2-SIM's true position at a Sim Clock time, in the TEME frame."""
+
+    kind: Literal["position"] = "position"
+    utc: datetime
+    teme_km: tuple[float, float, float]
+
+
+class NoOrbitData(BaseModel):
+    """There is no element set yet, so there is no position."""
+
+    kind: Literal["no_orbit_data"] = "no_orbit_data"
+    utc: datetime
+
+
 def create_app(
     *,
     state_folder: Path,
+    orbit_data_folder: Path,
     now: Callable[[], datetime],
+    spacecraft_model: SpacecraftModel | None = None,
     save_every: timedelta = SAVE_EVERY,
 ) -> FastAPI:
-    """Build the Simulator, keeping its clock state in `state_folder` and reading time from `now`.
+    """Build the Simulator, keeping its state in `state_folder` and reading time from `now`.
 
-    On start it reads the saved state and carries on at the current time; while running it saves
-    the state every `save_every`, and once more on shutdown.
+    It flies the newest element set in `orbit_data_folder`, which it only reads. On start it
+    reads the saved state, carries the clock on at the current time and works the battery forward
+    through the time it was off. While running it saves the state every `save_every`, and once
+    more on shutdown.
     """
     clock = SimClock(utc_now=now)
     store = ClockStateStore(state_folder)
+    onboard_store = OnboardStateStore(state_folder)
+    figures = (spacecraft_model or load_spacecraft_model()).power.figures()
+    spacecraft = Spacecraft(
+        onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
+        figures=figures,
+        true_position=TruePosition(ElementSetStore(orbit_data_folder)),
+    )
+
+    def save_onboard_state() -> None:
+        spacecraft.advance_to(clock.now())
+        onboard_store.save(spacecraft.state)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
@@ -50,15 +85,21 @@ def create_app(
         logger.info("Live Mission resumes; the clock was last saved %s ago", now - saved.saved_at)
         state = replace(saved, saved_at=now)
         store.save(state)
+        save_onboard_state()
+        logger.info(
+            "Battery at %.1f%% after catching up",
+            spacecraft.power_readings().state_of_charge_pct,
+        )
 
         async def save_periodically() -> None:
             while True:
                 await asyncio.sleep(save_every.total_seconds())
                 try:
                     store.save(replace(state, saved_at=clock.now()))
+                    save_onboard_state()
                 except OSError:
                     # The clock still runs; keep trying, a later save may succeed.
-                    logger.exception("Couldn't save the clock state")
+                    logger.exception("Couldn't save the Simulator's state")
 
         saver = asyncio.create_task(save_periodically())
         try:
@@ -68,6 +109,7 @@ def create_app(
             with suppress(asyncio.CancelledError):
                 await saver
             store.save(replace(state, saved_at=clock.now()))
+            save_onboard_state()
 
     app = FastAPI(title="Thrax Simulator", lifespan=lifespan)
 
@@ -81,10 +123,20 @@ def create_app(
             mode="live",
         )
 
+    @app.get("/position")
+    def read_position() -> Position | NoOrbitData:
+        """Return the true position now; only the Ground Station Emulator asks for it."""
+        current = clock.now()
+        position = spacecraft.position(current)
+        if position is None:
+            return NoOrbitData(utc=current)
+        return Position(utc=current, teme_km=(position.x, position.y, position.z))
+
     return app
 
 
 app = create_app(
     state_folder=Path(os.environ.get("THRAX_SIM_STATE", "/var/lib/thrax/sim-state")),
+    orbit_data_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
     now=lambda: datetime.now(UTC),
 )

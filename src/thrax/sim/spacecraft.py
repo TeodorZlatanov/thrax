@@ -1,0 +1,82 @@
+"""BALKAN-2-SIM as the Simulator flies it: the true position and the onboard power state."""
+
+import logging
+from dataclasses import replace
+from datetime import datetime
+
+from thrax.astro.eclipse import find_eclipses, shadow
+from thrax.astro.propagation import PropagationError
+from thrax.astro.sun import sun_position
+from thrax.astro.vector import Vector
+from thrax.sim.onboard_state import OnboardState
+from thrax.sim.power import PowerFigures, PowerReadings, advance_through, readings
+from thrax.sim.true_position import TruePosition
+
+logger = logging.getLogger(__name__)
+
+
+class Spacecraft:
+    """The simulated spacecraft, moved forward in time by `advance_to`.
+
+    The battery is advanced over the eclipses between the last time and now, whether that is one
+    second or the hours the platform was off, so the live and catch-up paths are the same.
+    """
+
+    def __init__(
+        self, state: OnboardState, *, figures: PowerFigures, true_position: TruePosition
+    ) -> None:
+        """Start from `state`, as loaded from disk or fresh."""
+        self._state = state
+        self._figures = figures
+        self._true_position = true_position
+
+    @property
+    def state(self) -> OnboardState:
+        """The onboard state as of the last `advance_to`."""
+        return self._state
+
+    def position(self, utc: datetime) -> Vector | None:
+        """Return the TEME position in km, or None with no element set or when SGP4 fails."""
+        orbit = self._true_position.orbit(utc)
+        if orbit is None:
+            return None
+        try:
+            return orbit.state_at(utc).position_km
+        except PropagationError:
+            logger.exception("Can't propagate to %s", utc.isoformat())
+            return None
+
+    def advance_to(self, now: datetime) -> None:
+        """Bring the battery forward to `now`; without an orbit, it holds its energy."""
+        start = self._state.at
+        if now <= start:
+            return
+        orbit = self._true_position.orbit(now)
+        energy_wh = self._state.energy_wh
+        if orbit is not None:
+            try:
+                eclipses = find_eclipses(orbit, start=start, end=now)
+                energy_wh = advance_through(
+                    energy_wh, self._figures, start=start, end=now, eclipses=eclipses
+                )
+            except PropagationError:
+                logger.exception("Can't propagate between %s and %s", start, now)
+        self._state = replace(self._state, energy_wh=energy_wh, at=now)
+
+    def power_readings(self) -> PowerReadings:
+        """Return the power sensors' readings at the time of the last `advance_to`.
+
+        Without a position the spacecraft can't tell sunlight from eclipse, and reads as sunlit.
+        """
+        utc = self._state.at
+        position = self.position(utc)
+        sunlit = position is None or not shadow(position, sun_position(utc)).in_eclipse
+        return readings(self._state.energy_wh, self._figures, sunlit=sunlit)
+
+    def count_downlink(self) -> None:
+        """Count one Frame and one packet sent."""
+        self._state = replace(
+            self._state,
+            frames_sent=self._state.frames_sent + 1,
+            packets_sent=self._state.packets_sent + 1,
+        )
