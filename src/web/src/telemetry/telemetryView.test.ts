@@ -8,6 +8,7 @@ import {
   formatValue,
   gaugeFill,
   LATE_AFTER_MS,
+  modeView,
   type TelemetryInputs,
   telemetryView,
 } from "./telemetryView";
@@ -235,5 +236,45 @@ describe("the emulator's contact answer", () => {
         stations: [{ ...plyachka, maintenance: { ...plyachka.maintenance, end: "later" } }],
       }),
     ).toThrow();
+  });
+});
+
+function value(value: number | string) {
+  return { value, generationMs: PACKET_MS, limit: "none" as const, warning: null, alarm: null };
+}
+
+describe("safe mode on the Telemetry screen", () => {
+  const SAFE: TelemetrySnapshot = {
+    ...SNAPSHOT,
+    OBC_MODE: value("SAFE"),
+    SAFE_REASON: value("LOW_CHARGE"),
+    SAFE_SINCE: value("2026-10-29T03:14:00.000Z"),
+    HK_INTERVAL: value(10),
+  };
+
+  it("gives the Mode chip, and in safe mode why and since when", () => {
+    expect(modeView({ ...SNAPSHOT, OBC_MODE: value("NOMINAL") })).toEqual({ mode: "NOMINAL" });
+    expect(modeView(SAFE)).toEqual({
+      mode: "SAFE",
+      line: "Safe mode since 03:14 UTC · State of charge below 20%",
+    });
+    expect(modeView({ ...SAFE, SAFE_REASON: value("WATCHDOG") })).toMatchObject({
+      line: "Safe mode since 03:14 UTC · no valid Command for 48 h",
+    });
+    expect(modeView({ ...SAFE, SAFE_REASON: value("COMMANDED") })).toMatchObject({
+      line: "Safe mode since 03:14 UTC · commanded",
+    });
+    expect(modeView(SNAPSHOT)).toBeNull();
+  });
+
+  it("says 1 packet/10 s, and isn't late between packets 10 s apart", () => {
+    const view = telemetryView(inputs({ snapshot: SAFE, nowMs: PACKET_MS + 9500 }));
+
+    expect(view).toMatchObject({ kind: "values", late: false });
+    expect(view.kind === "values" && view.headline).toBe(
+      "Real-time · 1 packet/10 s · receiving via PLANA",
+    );
+    const overdue = telemetryView(inputs({ snapshot: SAFE, nowMs: PACKET_MS + 14_000 }));
+    expect(overdue).toMatchObject({ late: true });
   });
 });

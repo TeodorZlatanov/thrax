@@ -7,6 +7,7 @@ from thrax.astro.propagation import Orbit
 from thrax.astro.sun import sun_position
 from thrax.sim.power import (
     NOMINAL,
+    Loads,
     PowerFigures,
     advance,
     advance_through,
@@ -98,3 +99,17 @@ def test_ten_hours_by_stretches_matches_stepping_second_by_second():
         by_seconds = advance(by_seconds, FIGURES, seconds=1, sunlit=sunlit)
 
     assert 100 * abs(by_stretches - by_seconds) / FIGURES.battery_capacity_wh < 0.01
+
+
+def test_the_load_follows_the_safe_mode_draw_and_the_transmitter():
+    def load(platform_safe: bool, transmitter_on: bool) -> float:
+        return FIGURES.load_w(Loads(platform_safe=platform_safe, transmitter_on=transmitter_on))
+
+    assert (load(False, True), load(True, True)) == (15.5, 11.5)
+    assert (load(False, False), load(True, False)) == (10.0, 6.0)
+
+
+def test_readings_give_safe_modes_bus_load():
+    safe = Loads(platform_safe=True, transmitter_on=True)
+
+    assert readings(HALF_FULL_WH, FIGURES, sunlit=False, loads=safe).bus_load_w == 11.5

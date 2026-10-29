@@ -106,8 +106,31 @@
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
           <Enumeration value="1" label="NOMINAL" />
+          <Enumeration value="2" label="SAFE" />
         </EnumerationList>
       </EnumeratedParameterType>
+      <EnumeratedParameterType name="safe_reason">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="LOW_CHARGE" />
+          <Enumeration value="2" label="WATCHDOG" />
+          <Enumeration value="3" label="COMMANDED" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <!-- Whole GPS seconds; 0 (the GPS epoch) while NOMINAL. -->
+      <AbsoluteTimeParameterType name="gps_time">
+        <Encoding>
+          <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        </Encoding>
+        <ReferenceTime>
+          <Epoch>GPS</Epoch>
+        </ReferenceTime>
+      </AbsoluteTimeParameterType>
+      <IntegerParameterType name="interval" signed="false">
+        <UnitSet><Unit>s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerParameterType>
       <IntegerParameterType name="uptime" signed="false" sizeInBits="32">
         <UnitSet><Unit>s</Unit></UnitSet>
         <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
@@ -133,6 +156,8 @@
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
           <Enumeration value="1" label="unknown Command" />
+          <Enumeration value="2" label="argument out of range" />
+          <Enumeration value="3" label="not allowed in safe mode" />
         </EnumerationList>
       </EnumeratedParameterType>
     </ParameterTypeSet>
@@ -167,6 +192,9 @@
       <Parameter name="TX_STATE" parameterTypeRef="transmitter_state" shortDescription="Transmitter" />
       <Parameter name="TX_POWER" parameterTypeRef="transmit_power" shortDescription="Transmit power" />
       <Parameter name="HK_COUNT" parameterTypeRef="uint32" shortDescription="Packets sent" />
+      <Parameter name="SAFE_REASON" parameterTypeRef="safe_reason" shortDescription="Why safe mode began" />
+      <Parameter name="SAFE_SINCE" parameterTypeRef="gps_time" shortDescription="When safe mode began" />
+      <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -236,6 +264,9 @@
           <ParameterRefEntry parameterRef="TX_STATE" />
           <ParameterRefEntry parameterRef="TX_POWER" />
           <ParameterRefEntry parameterRef="HK_COUNT" />
+          <ParameterRefEntry parameterRef="SAFE_REASON" />
+          <ParameterRefEntry parameterRef="SAFE_SINCE" />
+          <ParameterRefEntry parameterRef="HK_INTERVAL" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -337,6 +368,13 @@
       <IntegerArgumentType name="uint16" signed="false">
         <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
       </IntegerArgumentType>
+      <EnumeratedArgumentType name="mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="NOMINAL" />
+          <Enumeration value="2" label="SAFE" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
     </ArgumentTypeSet>
 
     <MetaCommandSet>
@@ -420,6 +458,48 @@
         <CommandContainer name="PING">
           <EntryList />
           <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 8,1: perform a function, named by a 16-bit function ID (Thrax assumption). -->
+      <MetaCommand name="perform_function" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="8" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="function_id" argumentTypeRef="uint16" />
+        </ArgumentList>
+        <CommandContainer name="perform_function">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="function_id" />
+          </EntryList>
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- Thrax:Risky says when the Commanding screen asks for a second confirmation. -->
+      <MetaCommand name="SET_MODE" shortDescription="Put BALKAN-2-SIM in a Mode: NOMINAL, or SAFE to protect it.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">MODE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=SAFE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="mode" />
+        </ArgumentList>
+        <CommandContainer name="SET_MODE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
         </CommandContainer>
       </MetaCommand>
     </MetaCommandSet>

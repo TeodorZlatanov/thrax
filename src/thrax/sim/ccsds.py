@@ -47,8 +47,8 @@ def crc16_ccitt(data: bytes) -> int:
     return crc
 
 
-def cuc_time(utc: datetime) -> bytes:
-    """Return `utc` as a 6-octet CUC time: 4 octets of GPS seconds and 2 of 1/65536 s.
+def gps_seconds(utc: datetime) -> int:
+    """Return the whole GPS seconds at `utc`.
 
     GPS time counts every second since its epoch, so it runs `GPS_MINUS_UTC_S` ahead of UTC.
     Raises ValueError before 2017, when fewer leap seconds separated them.
@@ -56,9 +56,13 @@ def cuc_time(utc: datetime) -> bytes:
     if utc < GPS_MINUS_UTC_SINCE:
         raise ValueError(f"{utc} is before {GPS_MINUS_UTC_SINCE}; the leap seconds differ")
     since_epoch = utc - GPS_EPOCH
-    whole_seconds = since_epoch.days * 86_400 + since_epoch.seconds + GPS_MINUS_UTC_S
-    fraction = since_epoch.microseconds * CUC_FRACTION_STEPS // 1_000_000
-    return struct.pack(">IH", whole_seconds, fraction)
+    return since_epoch.days * 86_400 + since_epoch.seconds + GPS_MINUS_UTC_S
+
+
+def cuc_time(utc: datetime) -> bytes:
+    """Return `utc` as a 6-octet CUC time: 4 octets of GPS seconds and 2 of 1/65536 s."""
+    fraction = (utc - GPS_EPOCH).microseconds * CUC_FRACTION_STEPS // 1_000_000
+    return struct.pack(">IH", gps_seconds(utc), fraction)
 
 
 def space_packet(

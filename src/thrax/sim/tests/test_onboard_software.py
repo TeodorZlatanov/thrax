@@ -1,11 +1,18 @@
 import struct
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from thrax.sim.ccsds import crc16_ccitt, cuc_time
-from thrax.sim.onboard.software import OUTBOX_SIZE, FailureReason, OnboardSoftware
+from thrax.sim.housekeeping import OnboardMode, SafeReason
+from thrax.sim.onboard.software import (
+    OUTBOX_SIZE,
+    FailureReason,
+    HousekeepingDue,
+    OnboardSoftware,
+)
 from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import (
     RECORDED_PING_FRAME,
     RECORDED_PING_SEQUENCE_COUNT,
@@ -132,3 +139,95 @@ def test_a_full_outbox_drops_the_oldest_report():
     assert len(waiting) == OUTBOX_SIZE
     # 22 PINGs make 66 reports; the oldest two, the first PING's acceptance and reply, are gone.
     assert (waiting[0].service, waiting[0].subtype) == (1, 7)
+
+
+class Sensors:
+    """Power readings for the Onboard Software, at a State of charge."""
+
+    def __init__(self, state_of_charge_pct: float = 87.0) -> None:
+        self.state_of_charge_pct = state_of_charge_pct
+        self.battery_voltage_v = 15.9
+        self.battery_current_a = -0.9
+        self.solar_input_w = 0.0
+        self.solar_array_current_a = 0.0
+        self.bus_load_w = 15.5
+
+
+def fresh() -> OnboardSoftware:
+    return OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+
+
+def housekeeping_seconds(software: OnboardSoftware, start: datetime, seconds: int) -> list[int]:
+    """The seconds after `start` at which a Housekeeping packet was waiting."""
+    found = []
+    for second in range(seconds):
+        software.tick(start + timedelta(seconds=second), Sensors())
+        if any(isinstance(packet, HousekeepingDue) for packet in software.take_packets(10_000)):
+            found.append(second)
+    return found
+
+
+def test_set_mode_safe_enters_safe_mode_commanded():
+    software = fresh()
+
+    software.receive(SET_MODE_SAFE, AT)
+
+    assert [(r.service, r.subtype) for r in software.take_reports(10_000)] == [(1, 1), (1, 7)]
+    assert software.state.mode is OnboardMode.SAFE
+    assert software.state.safe_reason is SafeReason.COMMANDED
+    assert software.state.safe_since == AT
+    assert software.state.last_valid_command == AT
+    assert software.platform_draw_safe
+    assert software.transmitter_on
+
+
+def test_safe_mode_sends_housekeeping_every_10_s_and_nominal_restores_the_interval():
+    software = fresh()
+    start = datetime(2026, 10, 29, 14, 0, 0, tzinfo=UTC)
+    assert housekeeping_seconds(software, start, 3) == [0, 1, 2]
+
+    software.receive(SET_MODE_SAFE, start)
+    assert housekeeping_seconds(software, start, 25) == [0, 10, 20]
+
+    software.receive(SET_MODE_NOMINAL, start)
+    assert software.state.mode is OnboardMode.NOMINAL
+    assert software.state.safe_reason is SafeReason.NONE
+    assert software.state.safe_since is None
+    assert not software.platform_draw_safe
+    assert housekeeping_seconds(software, start, 3) == [0, 1, 2]
+
+
+def test_housekeeping_carries_the_mode_reason_start_and_interval():
+    software = fresh()
+    start = datetime(2026, 10, 29, 14, 0, 0, tzinfo=UTC)
+    software.receive(SET_MODE_SAFE, start)
+    software.tick(start, Sensors())
+
+    [housekeeping] = [p for p in software.take_packets(10_000) if isinstance(p, HousekeepingDue)]
+
+    sample = housekeeping.sample
+    assert (sample.mode, sample.safe_reason) == (OnboardMode.SAFE, SafeReason.COMMANDED)
+    assert (sample.safe_since, sample.interval_s) == (start, 10)
+
+
+def test_entering_safe_mode_again_completes_and_changes_nothing():
+    software = fresh()
+    software.receive(SET_MODE_SAFE, AT)
+    later = AT + timedelta(minutes=5)
+
+    software.receive(SET_MODE_SAFE, later)
+
+    assert software.state.safe_since == AT
+    assert software.state.interval_before_safe_s == 1
+
+
+def test_an_unknown_mode_fails_acceptance_as_out_of_range():
+    packet = with_byte(SET_MODE_SAFE[5:-2], 13, 9)
+    software = fresh()
+
+    software.receive(with_packet(SET_MODE_SAFE, packet), AT)
+
+    [report] = software.take_reports(10_000)
+    assert (report.subtype, report.source_data[-1]) == (2, FailureReason.ARGUMENT_OUT_OF_RANGE)
+    assert software.state.mode is OnboardMode.NOMINAL
+    assert software.state.last_valid_command is None

@@ -43,7 +43,7 @@ class FakeFrameLink:
 def housekeeping_of(frame: bytes) -> tuple:
     """The frame counter, packet sequence count, and raw Housekeeping values of a Frame."""
     sequence_count = struct.unpack(">H", frame[8:10])[0] & 0x3FFF
-    return frame[3], sequence_count, struct.unpack(">BHHhHHHBIBhI", frame[25:50])
+    return frame[3], sequence_count, struct.unpack(">BHHhHHHBIBhIBIB", frame[25:56])
 
 
 def test_each_second_sends_one_frame_with_the_next_counters(tmp_path):

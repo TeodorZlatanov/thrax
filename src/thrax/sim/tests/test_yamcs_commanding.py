@@ -16,6 +16,7 @@ import httpx2
 import pytest
 
 from thrax.sim.ccsds import tm_frame
+from thrax.sim.housekeeping import OnboardMode, SafeReason
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.tests.command_by_hand import ping_frame_by_hand
@@ -40,15 +41,20 @@ def uplink() -> Iterator[socket.socket]:
         yield receiver
 
 
-def send_ping() -> str:
-    """Send PING through Yamcs's API, and return its command ID."""
+def send_command(name: str, arguments: dict[str, object] | None = None) -> str:
+    """Send a Command through Yamcs's API, and return its command ID."""
     response = httpx2.post(
-        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/PING",
-        json={},
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/{name}",
+        json={"args": arguments or {}},
         timeout=10,
     )
     response.raise_for_status()
     return response.json()["id"]
+
+
+def send_ping() -> str:
+    """Send PING through Yamcs's API, and return its command ID."""
+    return send_command("PING")
 
 
 def history(command_id: str) -> dict[str, str | int]:
@@ -133,3 +139,21 @@ def test_every_octet_yamcs_sends_matches_the_hand_method(uplink):
 
     # Sign-off check 4: both CRCs included, for whatever sequence count Yamcs gave it.
     assert frame == ping_frame_by_hand(decode_tc_frame(frame).sequence_count)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"), [("SAFE", OnboardMode.SAFE), ("NOMINAL", OnboardMode.NOMINAL)]
+)
+def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
+    send_command("SET_MODE", {"mode": mode})
+    frame, _ = uplink.recvfrom(2048)
+
+    command = decode_tc_frame(frame)
+    assert (command.service, command.subtype) == (8, 1)
+    assert command.application_data == bytes([0, 1, expected])
+    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software.enter_safe_mode(
+        SafeReason.LOW_CHARGE, datetime.now(UTC)
+    ) if mode == "NOMINAL" else None
+    software.receive(frame, datetime.now(UTC))
+    assert software.state.mode is expected

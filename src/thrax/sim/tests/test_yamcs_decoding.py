@@ -15,7 +15,13 @@ import httpx2
 import pytest
 
 from thrax.sim.ccsds import tm_frame
-from thrax.sim.housekeeping import Housekeeping, OnboardMode, TransmitterState, housekeeping_packet
+from thrax.sim.housekeeping import (
+    Housekeeping,
+    OnboardMode,
+    SafeReason,
+    TransmitterState,
+    housekeeping_packet,
+)
 
 pytestmark = pytest.mark.yamcs
 
@@ -36,6 +42,9 @@ SAMPLE = Housekeeping(
     transmitter=TransmitterState.ON,
     transmit_power_dbm=30.0,
     packets_sent=4321,
+    safe_reason=SafeReason.NONE,
+    safe_since=None,
+    interval_s=1,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -49,6 +58,8 @@ EXPECTED = {
     "TX_STATE": "ON",
     "TX_POWER": 30.0,
     "HK_COUNT": 4321,
+    "SAFE_REASON": "NONE",
+    "HK_INTERVAL": 1,
 }
 
 
@@ -96,7 +107,7 @@ def engineering_value(sample: dict) -> float | int | str:
             return value.get("floatValue", value.get("doubleValue"))
         case "UINT32" | "UINT64":
             return int(value.get("uint32Value", value.get("uint64Value")))
-        case "ENUMERATED" | "STRING":
+        case "ENUMERATED" | "STRING" | "TIMESTAMP":
             return value["stringValue"]
         case other:
             raise AssertionError(f"Unexpected value type {other}")
@@ -119,6 +130,30 @@ def test_every_housekeeping_value_decodes_through_the_xtce_database(moment):
             assert value == pytest.approx(expected, abs=0.001), name
         else:
             assert value == expected, name
+
+
+def test_safe_mode_decodes_with_its_reason_start_and_interval(moment):
+    utc = moment + timedelta(seconds=40)
+    since = datetime(2026, 10, 29, 3, 14, tzinfo=UTC)
+    safe = replace(
+        SAMPLE,
+        mode=OnboardMode.SAFE,
+        safe_reason=SafeReason.LOW_CHARGE,
+        safe_since=since,
+        interval_s=10,
+    )
+
+    send(frame_of(safe, utc))
+
+    values = {name: archived(name, utc) for name in ("OBC_MODE", "SAFE_REASON", "SAFE_SINCE")}
+    assert {name: engineering_value(sample) for name, sample in values.items() if sample} == {
+        "OBC_MODE": "SAFE",
+        "SAFE_REASON": "LOW_CHARGE",
+        "SAFE_SINCE": "2026-10-29T03:14:00.000Z",
+    }
+    interval = archived("HK_INTERVAL", utc)
+    assert interval is not None
+    assert engineering_value(interval) == 10
 
 
 @pytest.mark.parametrize(

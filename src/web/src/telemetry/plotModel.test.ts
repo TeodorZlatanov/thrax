@@ -36,6 +36,21 @@ describe("the plot's runs", () => {
     ]);
   });
 
+  it("keeps safe mode's Housekeeping every 10 s in one run, across the change from 1 s", () => {
+    const samples = [0, 1000, 2000, 12_000, 22_000, 32_000].map((timeMs) => ({ timeMs, value: 1 }));
+
+    expect(splitIntoRuns(samples)).toHaveLength(1);
+  });
+
+  it("still breaks a 10 s stream at the gap between passes", () => {
+    const samples = [0, 10_000, 20_000, 5_400_000, 5_410_000].map((timeMs) => ({
+      timeMs,
+      value: 1,
+    }));
+
+    expect(splitIntoRuns(samples).map((run) => run.length)).toEqual([3, 2]);
+  });
+
   it("draws one run per pass, with nothing across the gap between them", () => {
     const firstPass = samplesEverySecond(NOW - 3 * 3600_000, 600);
     const secondPass = samplesEverySecond(NOW - 3600_000, 480);

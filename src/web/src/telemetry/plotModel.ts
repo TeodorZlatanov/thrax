@@ -59,7 +59,7 @@ export type PlotModel = {
   valueTicks: PlotTick[];
   /** The samples inside the window, oldest first; the keyboard moves through them. */
   samples: PlottedSample[];
-  /** The line, one run per stretch of samples with no gap longer than `GAP_MS`. */
+  /** The line, one run per stretch of samples between gaps (`splitIntoRuns`). */
   runs: PlottedSample[][];
   bands: EclipseBand[];
   limits: LimitLine[];
@@ -168,18 +168,27 @@ export function timeTicksMs(startMs: number, endMs: number): number[] {
   return ticks;
 }
 
-/** Split samples, oldest first, wherever two neighbours are more than `GAP_MS` apart. */
+/** How much longer than the steps beside it a step must be to be a gap. */
+export const GAP_STEP_RATIO = 1.5;
+
+/**
+ * Split samples, oldest first, at each gap: a step longer than `GAP_MS` and over `GAP_STEP_RATIO`
+ * times the longer step beside it. So Housekeeping every 10 s in safe mode draws as a line, while
+ * the time between passes, or Frames lost in a pass, still breaks it.
+ */
 export function splitIntoRuns<T extends { timeMs: number }>(samples: readonly T[]): T[][] {
+  const steps = samples.slice(1).map((sample, index) => sample.timeMs - samples[index].timeMs);
   const runs: T[][] = [];
   let run: T[] = [];
-  for (const sample of samples) {
-    const previous = run.at(-1);
-    if (previous !== undefined && sample.timeMs - previous.timeMs > GAP_MS) {
+  samples.forEach((sample, index) => {
+    const step = index > 0 ? steps[index - 1] : 0;
+    const beside = Math.max(steps[index - 2] ?? 0, steps[index] ?? 0);
+    if (index > 0 && step > GAP_MS && step > GAP_STEP_RATIO * beside) {
       runs.push(run);
       run = [];
     }
     run.push(sample);
-  }
+  });
   if (run.length > 0) runs.push(run);
   return runs;
 }

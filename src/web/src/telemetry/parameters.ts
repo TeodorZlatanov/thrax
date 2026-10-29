@@ -22,6 +22,13 @@ export const PARAMETERS: readonly ParameterInfo[] = [
   { name: "BUS_P", label: "Bus load", group: "Power", unit: "W", decimals: 2 },
   { name: "OBC_MODE", label: "Mode", group: "Platform", unit: "", decimals: 0 },
   { name: "OBC_UPTIME", label: "Uptime", group: "Platform", unit: "", decimals: 0 },
+  {
+    name: "HK_INTERVAL",
+    label: "Housekeeping interval",
+    group: "Platform",
+    unit: "s",
+    decimals: 0,
+  },
   { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
   { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
   { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },
@@ -35,8 +42,13 @@ export const GAUGES = [
   { name: "BUS_P", label: "Bus load", unit: "W", decimals: 1, min: 0, max: 30 },
 ] as const;
 
+/** Housekeeping values the header reads but the table doesn't list: why and when safe mode began. */
+export const MODE_PARAMETERS = ["SAFE_REASON", "SAFE_SINCE"] as const;
+
 /** The request body for Yamcs's batch get of every parameter's latest value. */
 export const BATCH_GET_BODY = JSON.stringify({
-  id: PARAMETERS.map((parameter) => ({ name: `/BALKAN2/${parameter.name}` })),
+  id: [...PARAMETERS.map((parameter) => parameter.name), ...MODE_PARAMETERS].map((name) => ({
+    name: `/BALKAN2/${name}`,
+  })),
   fromCache: true,
 });

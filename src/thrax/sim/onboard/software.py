@@ -2,14 +2,26 @@
 
 import logging
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import IntEnum
 from typing import Protocol
 
 from thrax.sim.ccsds import pus_tm_packet
-from thrax.sim.housekeeping import Housekeeping, OnboardMode, TransmitterState, housekeeping_packet
-from thrax.sim.onboard.telecommand import COMMAND_APID, DroppedFrame, decode_tc_frame
+from thrax.sim.housekeeping import (
+    Housekeeping,
+    OnboardMode,
+    SafeReason,
+    TransmitterState,
+    housekeeping_packet,
+)
+from thrax.sim.onboard.telecommand import (
+    COMMAND_APID,
+    DroppedFrame,
+    Telecommand,
+    decode_tc_frame,
+)
 
 OUTBOX_SIZE = 64
 """Reports waiting to go down: far more than one Pass's Commands make."""
@@ -21,6 +33,12 @@ COMPLETION_SUCCESS = 7
 TEST_SERVICE = 17
 PING = 1
 PING_REPLY = 2
+FUNCTION_MANAGEMENT_SERVICE = 8
+PERFORM_FUNCTION = 1
+SET_MODE_FUNCTION = 1
+
+SAFE_MODE_INTERVAL_S = 10
+"""Housekeeping's interval in safe mode, to save power and downlink."""
 
 _TM_HEADERS_LENGTH = 6 + 13 + 2
 """The primary and PUS-C secondary headers and the CRC around a TM packet's source data."""
@@ -79,6 +97,33 @@ class FailureReason(IntEnum):
     """Why a Command failed, as its failure report carries it (Thrax assumption, as in XTCE)."""
 
     UNKNOWN_COMMAND = 1
+    ARGUMENT_OUT_OF_RANGE = 2
+    NOT_ALLOWED_IN_SAFE_MODE = 3
+
+
+class CommandRefused(Exception):
+    """A Command the Onboard Software won't run; its acceptance failure report gives why."""
+
+    def __init__(self, reason: FailureReason) -> None:
+        """Refuse a Command for `reason`."""
+        super().__init__(reason.name)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class SoftwareState:
+    """The Onboard Software's state that must survive a restart (D7)."""
+
+    mode: OnboardMode = OnboardMode.NOMINAL
+    safe_reason: SafeReason = SafeReason.NONE
+    safe_since: datetime | None = None
+    last_valid_command: datetime | None = None
+    """When the last Command passed acceptance; the ground-contact watchdog counts from it."""
+    transmitter_on: bool = True
+    housekeeping_on: bool = True
+    interval_s: int = 1
+    interval_before_safe_s: int = 1
+    """The interval safe mode replaced, which NOMINAL restores."""
 
 
 @dataclass(frozen=True)
@@ -137,25 +182,46 @@ class OnboardSoftware:
     The physics follows the two switches it sets, `platform_draw_safe` and `transmitter_on`.
     """
 
-    def __init__(self, *, live_mission_start: datetime, transmit_power_dbm: float) -> None:
-        """Start with nothing waiting; Housekeeping's uptime counts from `live_mission_start`."""
+    def __init__(
+        self,
+        *,
+        live_mission_start: datetime,
+        transmit_power_dbm: float,
+        state: SoftwareState | None = None,
+    ) -> None:
+        """Start from `state` (a fresh spacecraft without one) with nothing waiting.
+
+        Housekeeping's uptime counts from `live_mission_start`.
+        """
         self._live_mission_start = live_mission_start
         self._transmit_power_dbm = transmit_power_dbm
+        self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
         self._housekeeping: HousekeepingDue | None = None
 
     @property
+    def state(self) -> SoftwareState:
+        """The state to save."""
+        return self._state
+
+    @property
     def platform_draw_safe(self) -> bool:
         """Whether the platform runs at its safe mode draw."""
-        return False
+        return self._state.mode is OnboardMode.SAFE
 
     @property
     def transmitter_on(self) -> bool:
         """Whether the transmitter is on; with it off, nothing goes down."""
-        return True
+        return self._state.transmitter_on
 
     def tick(self, utc: datetime, readings: Readings) -> None:
-        """Take the sensors' readings at `utc`, once a second, and sample Housekeeping."""
+        """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
+
+        Housekeeping is due on each whole multiple of its interval.
+        """
+        state = self._state
+        if not state.housekeeping_on or int(utc.timestamp()) % state.interval_s != 0:
+            return
         self._housekeeping = HousekeepingDue(
             Housekeeping(
                 state_of_charge_pct=readings.state_of_charge_pct,
@@ -164,11 +230,14 @@ class OnboardSoftware:
                 solar_input_w=readings.solar_input_w,
                 solar_array_current_a=readings.solar_array_current_a,
                 bus_load_w=readings.bus_load_w,
-                mode=OnboardMode.NOMINAL,
+                mode=state.mode,
                 uptime_s=int((utc - self._live_mission_start).total_seconds()),
-                transmitter=TransmitterState.ON,
+                transmitter=TransmitterState.ON if state.transmitter_on else TransmitterState.OFF,
                 transmit_power_dbm=self._transmit_power_dbm,
                 packets_sent=0,
+                safe_reason=state.safe_reason,
+                safe_since=state.safe_since,
+                interval_s=state.interval_s,
             ),
             utc,
         )
@@ -189,16 +258,64 @@ class OnboardSoftware:
         except DroppedFrame as reason:
             logger.info("Dropped an uplink Frame: %s", reason)
             return
-        if (command.service, command.subtype) == (TEST_SERVICE, PING):
-            self._report(ACCEPTANCE_SUCCESS, command.request_id, utc)
-            self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
-            self._report(COMPLETION_SUCCESS, command.request_id, utc)
-        else:
-            self._report(
-                ACCEPTANCE_FAILURE,
-                command.request_id + bytes([FailureReason.UNKNOWN_COMMAND]),
-                utc,
-            )
+        try:
+            run = self._accept(command)
+        except CommandRefused as refusal:
+            self._report(ACCEPTANCE_FAILURE, command.request_id + bytes([refusal.reason]), utc)
+            return
+        self._report(ACCEPTANCE_SUCCESS, command.request_id, utc)
+        self._state = replace(self._state, last_valid_command=utc)
+        run(utc)
+        self._report(COMPLETION_SUCCESS, command.request_id, utc)
+
+    def enter_safe_mode(self, reason: SafeReason, utc: datetime) -> None:
+        """Enter safe mode for `reason`; already in it, nothing changes."""
+        state = self._state
+        if state.mode is OnboardMode.SAFE:
+            return
+        self._state = replace(
+            state,
+            mode=OnboardMode.SAFE,
+            safe_reason=reason,
+            safe_since=utc,
+            transmitter_on=True,
+            interval_before_safe_s=state.interval_s,
+            interval_s=SAFE_MODE_INTERVAL_S,
+        )
+        logger.warning("Entered safe mode at %s: %s", utc.isoformat(), reason.name)
+
+    def _return_to_nominal(self) -> None:
+        state = self._state
+        if state.mode is OnboardMode.NOMINAL:
+            return
+        self._state = replace(
+            state,
+            mode=OnboardMode.NOMINAL,
+            safe_reason=SafeReason.NONE,
+            safe_since=None,
+            interval_s=state.interval_before_safe_s,
+        )
+
+    def _accept(self, command: Telecommand) -> Callable[[datetime], None]:
+        """Check `command` and return what running it does; raises CommandRefused."""
+        kind = (command.service, command.subtype)
+        if kind == (TEST_SERVICE, PING):
+            return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
+        if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
+            return self._accept_function(command.application_data)
+        raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _accept_function(self, data: bytes) -> Callable[[datetime], None]:
+        if len(data) < 2:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        function, arguments = int.from_bytes(data[:2]), data[2:]
+        if function == SET_MODE_FUNCTION:
+            if len(arguments) != 1 or arguments[0] not in iter(OnboardMode):
+                raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+            if arguments[0] == OnboardMode.SAFE:
+                return lambda utc: self.enter_safe_mode(SafeReason.COMMANDED, utc)
+            return lambda _: self._return_to_nominal()
+        raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
 
     def take_reports(self, room: int) -> list[Report]:
         """Remove and return the oldest waiting reports that fit together in `room` octets."""

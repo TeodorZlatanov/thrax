@@ -362,3 +362,16 @@
     animation: none;
   }
 }
+
+/* The Mode chip and, in safe mode, why and since when, beside the title. */
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.safe-mode-line {
+  color: var(--warning);
+  font-size: 13px;
+}

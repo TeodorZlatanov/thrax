@@ -56,11 +56,14 @@ export function telemetryView(inputs: TelemetryInputs): TelemetryView {
   const knownContact = contactLost ? null : contact;
   const via = knownContact ? primeStationName(knownContact) : null;
   const receiving = via !== null && !yamcsLost;
-  const late = receiving && nowMs - packetMs >= LATE_AFTER_MS;
+  const interval = housekeepingInterval(snapshot);
+  // A packet is late once its next one is LATE_AFTER_MS overdue, whatever the interval.
+  const late = receiving && nowMs - packetMs >= LATE_AFTER_MS + (interval - 1) * 1000;
 
   let headline: string;
   if (receiving) {
-    headline = `Real-time · 1 packet/s · receiving via ${via.toUpperCase()}`;
+    const rate = interval === 1 ? "1 packet/s" : `1 packet/${interval} s`;
+    headline = `Real-time · ${rate} · receiving via ${via.toUpperCase()}`;
   } else {
     const lastVia = knownContact?.last_frame?.station_name;
     const lastFrame = `Last frame ${formatUtcTime(packetMs)}${lastVia ? ` via ${lastVia.toUpperCase()}` : ""}`;
@@ -95,4 +98,32 @@ export function formatValue(
   if (name === "OBC_UPTIME") return formatUptime(value.value);
   const number = value.value.toFixed(decimals);
   return unit ? `${number} ${unit}` : number;
+}
+
+/** Housekeeping's interval in seconds, from the newest packet; 1 s before it says. */
+export function housekeepingInterval(snapshot: TelemetrySnapshot): number {
+  const value = snapshot.HK_INTERVAL?.value;
+  return typeof value === "number" && value >= 1 ? value : 1;
+}
+
+/** The Mode chip beside the title, and in safe mode the line that says why and since when. */
+export type ModeView = { mode: "NOMINAL" } | { mode: "SAFE"; line: string };
+
+const SAFE_REASONS: Record<string, string> = {
+  LOW_CHARGE: "State of charge below 20%",
+  WATCHDOG: "no valid Command for 48 h",
+  COMMANDED: "commanded",
+};
+
+/** The Mode from the newest packet, or null before any packet has said. */
+export function modeView(snapshot: TelemetrySnapshot | null): ModeView | null {
+  const mode = snapshot?.OBC_MODE?.value;
+  if (mode === "NOMINAL") return { mode };
+  if (mode !== "SAFE") return null;
+  const reason = SAFE_REASONS[String(snapshot?.SAFE_REASON?.value)];
+  const since = Date.parse(String(snapshot?.SAFE_SINCE?.value));
+  const start = Number.isNaN(since)
+    ? "Safe mode"
+    : `Safe mode since ${new Date(since).toISOString().slice(11, 16)} UTC`;
+  return { mode, line: reason ? `${start} · ${reason}` : start };
 }

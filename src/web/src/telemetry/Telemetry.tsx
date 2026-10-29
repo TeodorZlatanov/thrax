@@ -11,7 +11,13 @@ import { LimitChip } from "./LimitChip";
 import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
 import { readPlotParameter, savePlotParameter } from "./plotParameter";
 import { TelemetryPlot } from "./TelemetryPlot";
-import { formatUtcTime, formatValue, telemetryView, type TelemetryView } from "./telemetryView";
+import {
+  formatUtcTime,
+  formatValue,
+  modeView,
+  telemetryView,
+  type TelemetryView,
+} from "./telemetryView";
 import { useArchivedValues } from "./useArchivedValues";
 import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
@@ -142,6 +148,7 @@ export function Telemetry({ passes, pastEclipses, stations, contact, nowMs }: Te
     nowMs,
   });
   const values = view.kind === "values" ? view : null;
+  const mode = modeView(values?.snapshot ?? null);
   const greyed = values === null || !values.receiving || values.paused;
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
   const [plotted, setPlotted] = useState(readPlotParameter);
@@ -169,7 +176,15 @@ export function Telemetry({ passes, pastEclipses, stations, contact, nowMs }: Te
     <section className="screen telemetry" aria-labelledby="telemetry-title">
       <header className="screen-head">
         <div>
-          <h1 id="telemetry-title">Telemetry</h1>
+          <div className="title-row">
+            <h1 id="telemetry-title">Telemetry</h1>
+            {mode && (
+              <span className={mode.mode === "SAFE" ? "chip warning" : "chip nominal"}>
+                {mode.mode}
+              </span>
+            )}
+            {mode?.mode === "SAFE" && <span className="safe-mode-line">{mode.line}</span>}
+          </div>
           <p className={values?.receiving ? "screen-line receiving" : "screen-line"}>
             {values?.receiving && <span className="status-dot nominal" aria-hidden="true" />}
             {headlineFor(view)}

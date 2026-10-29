@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
 
-from thrax.sim.ccsds import pus_tm_packet
+from thrax.sim.ccsds import gps_seconds, pus_tm_packet
 
 HOUSEKEEPING_APID = 100
 """Thrax assumption: BALKAN-2's real APIDs aren't published."""
@@ -20,9 +20,19 @@ STRUCTURE_ID = 1
 
 
 class OnboardMode(IntEnum):
-    """The onboard computer's mode; only NOMINAL exists until safe mode arrives."""
+    """The Onboard Software's Mode."""
 
     NOMINAL = 1
+    SAFE = 2
+
+
+class SafeReason(IntEnum):
+    """Why BALKAN-2-SIM entered safe mode; NONE while it is NOMINAL."""
+
+    NONE = 0
+    LOW_CHARGE = 1
+    WATCHDOG = 2
+    COMMANDED = 3
 
 
 class TransmitterState(IntEnum):
@@ -49,10 +59,15 @@ class Housekeeping:
     transmitter: TransmitterState
     transmit_power_dbm: float
     packets_sent: int
+    safe_reason: SafeReason
+    safe_since: datetime | None
+    """None while NOMINAL."""
+    interval_s: int
+    """How often Housekeeping comes down."""
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhI")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIB")
 
 
 def _raw(value: float, resolution: float) -> int:
@@ -74,6 +89,9 @@ def source_data(sample: Housekeeping) -> bytes:
         sample.transmitter,
         _raw(sample.transmit_power_dbm, 0.1),
         sample.packets_sent % (1 << 32),
+        sample.safe_reason,
+        gps_seconds(sample.safe_since) if sample.safe_since else 0,
+        sample.interval_s,
     )
 
 
