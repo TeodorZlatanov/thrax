@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { commandArgs, historyUrl, parseCommandHistory, parseCommandList } from "./commandingApi";
+import {
+  commandArgs,
+  historyUrl,
+  parseCommandHistory,
+  parseCommandList,
+  parseQueue,
+} from "./commandingApi";
 
 // Trimmed from Yamcs 5.13.7's real answers.
 const COMMAND_LIST = {
@@ -184,5 +190,20 @@ describe("Yamcs's command history", () => {
     expect(url).toBe(
       "/yamcs/api/archive/thrax/commands?start=2026-10-28T14%3A12%3A00.000Z&limit=200",
     );
+  });
+});
+
+describe("Yamcs's next-pass queue", () => {
+  it("lists the held Commands oldest first, with the Operator's arguments", () => {
+    const [command] = HISTORY.commands;
+    const later = { ...command, id: "later", generationTime: "2026-10-29T14:20:00.000Z" };
+
+    expect(parseQueue({ commands: [later, command] }).map((held) => held.id)).toEqual([
+      command.id,
+      "later",
+    ]);
+    expect(parseQueue({ commands: [command] })[0].values).toEqual({ mode: "SAFE" });
+    expect(parseQueue({})).toEqual([]);
+    expect(() => parseQueue({ commands: "PING" })).toThrow();
   });
 });

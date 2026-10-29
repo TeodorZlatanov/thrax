@@ -293,3 +293,32 @@
   color: var(--alarm);
   font-size: 12px;
 }
+
+.form-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.queue-number {
+  color: var(--muted);
+}
+
+/* The release dialog's list: each risky Command in mono, then what it will do. */
+.risky-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.risky-list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.risky-list .mono {
+  color: var(--text);
+  font-size: 12px;
+}

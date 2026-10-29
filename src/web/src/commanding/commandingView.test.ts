@@ -9,6 +9,8 @@ import {
   commandingContactView,
   historyRow,
   historyRows,
+  LOST_TO_RESTART_AFTER_MS,
+  queueRows,
   stageTone,
 } from "./commandingView";
 
@@ -85,6 +87,7 @@ describe("the Commanding contact line", () => {
       line: "Uplink via PLANA · LOS in 7:42",
       warning: false,
       sendBlocked: null,
+      target: "PLANA, in contact",
     });
   });
 
@@ -95,6 +98,7 @@ describe("the Commanding contact line", () => {
       line: "No uplink station in contact · next AOS PLANA in 1:23:45",
       warning: false,
       sendBlocked: "No uplink station in contact. Next AOS: PLANA 14:32 UTC (in 1:23:45).",
+      target: "PLANA 14:32 UTC",
     });
   });
 
@@ -111,6 +115,7 @@ describe("the Commanding contact line", () => {
       line: "Uplink unknown: the Ground Station Emulator isn't responding. Retrying.",
       warning: true,
       sendBlocked: "Uplink unknown: the Ground Station Emulator isn't responding. Retrying.",
+      target: null,
     });
   });
 
@@ -244,5 +249,62 @@ describe("a command history row", () => {
     expect(stageTone("COMPLETED")).toBe("nominal");
     expect(stageTone("FAILED")).toBe("alarm");
     expect(stageTone("TIMED OUT")).toBe("warning");
+  });
+});
+
+describe("the next-pass queue in the history", () => {
+  const QUEUED_ONLY = entry({});
+
+  it("shows a held Command as QUEUED", () => {
+    const held = new Set([QUEUED_ONLY.id]);
+
+    expect(historyRow(QUEUED_ONLY, held, SENT_MS + 60_000)).toMatchObject({
+      stage: "QUEUED",
+      message: "Waiting in the queue",
+    });
+  });
+
+  it("shows a removed Command as REMOVED", () => {
+    const removed = entry({
+      Acknowledge_Released_Status: "NOK",
+      Acknowledge_Released_Message: "Rejected by guest",
+    });
+
+    expect(historyRow(removed, new Set(), SENT_MS)).toMatchObject({
+      stage: "REMOVED",
+      message: "Removed from the queue",
+    });
+    expect(stageTone("REMOVED")).toBe("neutral");
+  });
+
+  it("shows a Command lost to a Yamcs restart as REMOVED, once it has had time to be released", () => {
+    const soon = QUEUED_ONLY.generationMs + LOST_TO_RESTART_AFTER_MS - 1;
+    const later = QUEUED_ONLY.generationMs + LOST_TO_RESTART_AFTER_MS + 1;
+
+    expect(historyRow(QUEUED_ONLY, new Set(), soon).stage).toBe("QUEUED");
+    expect(historyRow(QUEUED_ONLY, new Set(), later)).toMatchObject({
+      stage: "REMOVED",
+      message: "Yamcs restarted",
+    });
+    // Before the queue has answered, nothing is called lost.
+    expect(historyRow(QUEUED_ONLY, null, later).stage).toBe("QUEUED");
+  });
+
+  it("numbers the held Commands in the order they go up", () => {
+    const rows = queueRows([
+      { id: "a", name: "PING", generationMs: SENT_MS, values: {} },
+      { id: "b", name: "SET_MODE", generationMs: SENT_MS + 2000, values: { mode: "NOMINAL" } },
+    ]);
+
+    expect(rows).toEqual([
+      { id: "a", number: "001", command: "PING", arguments: "", queuedAt: "13:07:19" },
+      {
+        id: "b",
+        number: "002",
+        command: "SET_MODE",
+        arguments: "mode=NOMINAL",
+        queuedAt: "13:07:21",
+      },
+    ]);
   });
 });

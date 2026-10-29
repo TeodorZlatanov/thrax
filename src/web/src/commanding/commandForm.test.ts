@@ -6,6 +6,7 @@ import {
   confirmationFor,
   formProblems,
   isRisky,
+  riskyEffect,
 } from "./commandForm";
 import type { CommandArgument, LibraryCommand } from "./commandingApi";
 
@@ -78,5 +79,17 @@ describe("risky Commands", () => {
       confirm: "Switch Housekeeping off",
     });
     expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
+  });
+});
+
+describe("risky Commands when queued", () => {
+  it("names the button for queueing, and says in a few words what each will do", () => {
+    const txOff = command("TX_OFF", { risky: { kind: "always" } });
+
+    expect(confirmationFor(txOff, {}, "queue")?.confirm).toBe("Queue TX OFF");
+    expect(confirmationFor(SET_MODE, { mode: "SAFE" }, "queue")?.confirm).toBe(
+      "Queue SET_MODE SAFE",
+    );
+    expect(riskyEffect(txOff, {})).toBe("No Telemetry until TX ON");
   });
 });

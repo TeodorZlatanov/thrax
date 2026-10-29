@@ -52,22 +52,33 @@ export function isRisky(command: LibraryCommand, values: FormValues): boolean {
 /** What the confirmation dialog says: its title, its body, and its confirm button. */
 export type Confirmation = { title: string; body: string; confirm: string };
 
+/** Whether the Operator is sending a Command now or holding it for the next pass. */
+export type Action = "send" | "queue";
+
+type RiskyWords = Confirmation & { queue: string; effect: string };
+
 // The app flow's words for each risky Command (S5), keyed by the Command and, for SET_MODE, its Mode.
-const CONFIRMATIONS: Record<string, Confirmation> = {
+const CONFIRMATIONS: Record<string, RiskyWords> = {
   "SET_MODE SAFE": {
     title: "Switch BALKAN-2-SIM to safe mode?",
     body: "The platform draw drops to 6 W, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
     confirm: "Send SET_MODE SAFE",
+    queue: "Queue SET_MODE SAFE",
+    effect: "Safe mode: 6 W, Housekeeping every 10 s",
   },
   TX_OFF: {
     title: "Switch the transmitter off?",
     body: "No Telemetry comes down until TX ON runs. Commands still reach the spacecraft.",
     confirm: "Send TX OFF",
+    queue: "Queue TX OFF",
+    effect: "No Telemetry until TX ON",
   },
   HK_OFF: {
     title: "Switch Housekeeping off?",
     body: "No Housekeeping comes down until it is switched on again. The Onboard store keeps recording.",
     confirm: "Switch Housekeeping off",
+    queue: "Queue Housekeeping off",
+    effect: "No Housekeeping until it is switched on",
   },
 };
 
@@ -76,15 +87,33 @@ export function riskyName(command: LibraryCommand, values: FormValues): string {
   return command.name === "SET_MODE" ? `SET_MODE ${values.mode}` : command.name;
 }
 
-/** The confirmation a risky Command needs before it is sent; null for one that needs none. */
-export function confirmationFor(command: LibraryCommand, values: FormValues): Confirmation | null {
+/**
+ * The confirmation a risky Command needs before it is sent or queued; null for one that needs
+ * none. The button names what it does: "Send TX OFF" or "Queue TX OFF".
+ */
+export function confirmationFor(
+  command: LibraryCommand,
+  values: FormValues,
+  action: Action = "send",
+): Confirmation | null {
   if (!isRisky(command, values)) return null;
   const known = CONFIRMATIONS[riskyName(command, values)];
-  return (
-    known ?? {
-      title: `Send ${command.name}?`,
+  if (!known) {
+    const verb = action === "send" ? "Send" : "Queue";
+    return {
+      title: `${verb} ${command.name}?`,
       body: command.description,
-      confirm: `Send ${command.name}`,
-    }
-  );
+      confirm: `${verb} ${command.name}`,
+    };
+  }
+  return {
+    title: known.title,
+    body: known.body,
+    confirm: action === "send" ? known.confirm : known.queue,
+  };
+}
+
+/** What a risky Command will do, in a few words, for the list when releasing a queue. */
+export function riskyEffect(command: LibraryCommand, values: FormValues): string {
+  return CONFIRMATIONS[riskyName(command, values)]?.effect ?? command.description;
 }

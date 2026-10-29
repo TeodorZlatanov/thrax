@@ -30,6 +30,15 @@ export type LibraryCommand = {
   risky: RiskyRule;
 };
 
+/** A Command waiting in the next-pass queue, oldest first. */
+export type QueuedCommand = {
+  id: string;
+  name: string;
+  generationMs: number;
+  /** The Operator's arguments by name. */
+  values: Record<string, string>;
+};
+
 /** One Command from Yamcs's command history, its attributes as plain values. */
 export type HistoryEntry = {
   id: string;
@@ -166,6 +175,24 @@ function historyEntry(command: unknown): HistoryEntry {
   };
 }
 
+/** Check Yamcs's list of the Commands held in the next-pass queue; throws on a bad shape. */
+export function parseQueue(body: unknown): QueuedCommand[] {
+  if (!isRecord(body)) fail("queue answer");
+  const commands = body.commands ?? [];
+  if (!Array.isArray(commands)) fail("queue answer");
+  return commands
+    .map((command) => {
+      const entry = historyEntry(command);
+      return {
+        id: entry.id,
+        name: entry.name,
+        generationMs: entry.generationMs,
+        values: Object.fromEntries(entry.arguments.map(({ name, value }) => [name, value])),
+      };
+    })
+    .toSorted((first, second) => first.generationMs - second.generationMs);
+}
+
 /** Check Yamcs's command history answer; throws on a bad shape. */
 export function parseCommandHistory(body: unknown): HistoryEntry[] {
   if (!isRecord(body)) fail("command history");
@@ -184,11 +211,32 @@ export function historyUrl(nowMs: number): string {
 /** Yamcs's Command list, for the library. */
 export const COMMAND_LIST_URL = `${YAMCS_API}/mdb/${YAMCS_INSTANCE}/commands?noAbstract=true`;
 
+/** The Commands held in the next-pass queue, the only Command queue (D13). */
+export const QUEUE_URL = `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/queues/next-pass/commands`;
+
+async function yamcsReason(response: Response): Promise<string> {
+  const body: unknown = await response.json().catch(() => null);
+  return isRecord(body) && typeof body.msg === "string"
+    ? body.msg
+    : `Yamcs refused (HTTP ${response.status}).`;
+}
+
 /**
- * Send a Command through Yamcs's realtime processor; resolves with its command id.
- * Rejects with Yamcs's own reason when it refuses the Command.
+ * Release a held Command (accept) or take it out of the queue (reject); Yamcs records a rejected
+ * one as never released. Rejects with Yamcs's reason when it refuses.
  */
-export async function sendCommand(
+export async function releaseCommand(id: string, action: "accept" | "reject"): Promise<void> {
+  const response = await fetch(`${QUEUE_URL}/${encodeURIComponent(id)}:${action}`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error(await yamcsReason(response));
+}
+
+/**
+ * Issue a Command through Yamcs's realtime processor, where it waits in the next-pass queue;
+ * resolves with its command id. Rejects with Yamcs's own reason when it refuses the Command.
+ */
+export async function issueCommand(
   command: LibraryCommand,
   values: Readonly<Record<string, string>>,
 ): Promise<string> {
@@ -200,11 +248,8 @@ export async function sendCommand(
       body: JSON.stringify({ args: commandArgs(command, values) }),
     },
   );
+  if (!response.ok) throw new Error(await yamcsReason(response));
   const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const reason = isRecord(body) && typeof body.msg === "string" ? body.msg : null;
-    throw new Error(reason ?? `Yamcs refused the Command (HTTP ${response.status}).`);
-  }
   if (!isRecord(body) || typeof body.id !== "string") fail("answer to a sent Command");
   return body.id;
 }

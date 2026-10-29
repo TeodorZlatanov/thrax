@@ -9,6 +9,7 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
+  type Action,
   argumentHelp,
   argumentLabel,
   argumentProblem,
@@ -16,6 +17,9 @@ import {
   confirmationFor,
   type FormValues,
   formProblems,
+  isRisky,
+  riskyEffect,
+  riskyName,
 } from "./commandForm";
 import {
   type CommandArgument,
@@ -24,9 +28,20 @@ import {
   type LibraryCommand,
   parseCommandHistory,
   parseCommandList,
-  sendCommand,
+  issueCommand,
+  parseQueue,
+  QUEUE_URL,
+  type QueuedCommand,
+  releaseCommand,
 } from "./commandingApi";
-import { commandingContactView, type HistoryRow, historyRows, stageTone } from "./commandingView";
+import {
+  commandingContactView,
+  type HistoryRow,
+  historyRows,
+  type QueueRow,
+  queueRows,
+  stageTone,
+} from "./commandingView";
 import "./Commanding.css";
 
 // Once a second, so each stage shows as Yamcs records it.
@@ -104,7 +119,10 @@ type CommandFormProps = {
   initialValues: FormValues;
   /** Counts the Operator's choices, so choosing the same Command again still moves focus. */
   choice: number;
+  /** Why Send can't release a Command now; null during contact. */
   sendBlocked: string | null;
+  /** Yamcs isn't answering, so nothing can even be queued. */
+  yamcsLost: boolean;
   onSent: (id: string) => void;
 };
 
@@ -176,13 +194,20 @@ function withProblem(
   return next;
 }
 
-function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: CommandFormProps) {
+function CommandForm({
+  command,
+  initialValues,
+  choice,
+  sendBlocked,
+  yamcsLost,
+  onSent,
+}: CommandFormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(initialValues);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<Confirmation | null>(null);
+  const [confirming, setConfirming] = useState<(Confirmation & { action: Action }) | null>(null);
   // Focus goes to the first argument, or straight to Send for a Command without arguments. The
   // form is keyed by its Command, so choosing another one starts it afresh.
   useEffect(() => {
@@ -196,19 +221,22 @@ function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: Co
     );
   }
   const problems = formProblems(command, values);
-  const send = async () => {
+  // Every Command waits in the next-pass queue; Send releases its own at once.
+  const send = async (action: Action) => {
     setConfirming(null);
     setSending(true);
     setRefusal(null);
     try {
-      onSent(await sendCommand(command, values));
+      const id = await issueCommand(command, values);
+      if (action === "send") await releaseCommand(id, "accept");
+      onSent(id);
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
     } finally {
       setSending(false);
     }
   };
-  const submit = () => {
+  const submit = (action: Action) => {
     setShown(problems);
     const first = command.arguments.find((argument) => problems[argument.name]);
     if (first) {
@@ -217,9 +245,9 @@ function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: Co
         ?.focus();
       return;
     }
-    const confirmation = confirmationFor(command, values);
-    if (confirmation) setConfirming(confirmation);
-    else void send();
+    const confirmation = confirmationFor(command, values, action);
+    if (confirmation) setConfirming({ ...confirmation, action });
+    else void send(action);
   };
   return (
     <section className="glass card command-form" aria-labelledby="command-form-title">
@@ -233,7 +261,7 @@ function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: Co
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          if (sendBlocked === null) submit("send");
         }}
       >
         {command.arguments.map((argument) => (
@@ -260,14 +288,25 @@ function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: Co
           />
         ))}
         <div className="form-actions">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={sendBlocked !== null || sending}
-            aria-describedby={sendBlocked ? "send-blocked" : undefined}
-          >
-            Send
-          </button>
+          {/* The main action is Send in contact, and Queue for next pass outside it. */}
+          <div className="form-buttons">
+            <button
+              type="submit"
+              className={sendBlocked ? "button" : "button primary"}
+              disabled={sendBlocked !== null || sending}
+              aria-describedby={sendBlocked ? "send-blocked" : undefined}
+            >
+              Send
+            </button>
+            <button
+              type="button"
+              className={sendBlocked ? "button primary" : "button"}
+              disabled={yamcsLost || sending}
+              onClick={() => submit("queue")}
+            >
+              Queue for next pass
+            </button>
+          </div>
           {sendBlocked && (
             <p id="send-blocked" className="action-reason">
               {sendBlocked}
@@ -284,11 +323,79 @@ function CommandForm({ command, initialValues, choice, sendBlocked, onSent }: Co
         <ConfirmDialog
           title={confirming.title}
           confirm={confirming.confirm}
-          onConfirm={() => void send()}
+          onConfirm={() => void send(confirming.action)}
           onCancel={() => setConfirming(null)}
         >
           {confirming.body}
         </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+type QueueCardProps = {
+  rows: readonly QueueRow[] | null;
+  target: string | null;
+  greyed: boolean;
+  onRemove: (id: string) => void;
+};
+
+function QueueCard({ rows, target, greyed, onRemove }: QueueCardProps) {
+  return (
+    <section
+      id="next-pass-queue"
+      className="glass card next-pass-queue"
+      aria-labelledby="next-pass-queue-title"
+      tabIndex={-1}
+    >
+      <div className="card-head">
+        <h3 id="next-pass-queue-title">Next-pass queue</h3>
+        {target && <span className="chip info">Target: {target}</span>}
+      </div>
+      {rows === null ? (
+        <div className="history-skeleton" aria-busy="true">
+          <span className="skeleton" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="empty-state">
+          Nothing queued. Outside a pass, Queue for next pass keeps Commands here until you release
+          them.
+        </p>
+      ) : (
+        <table className={greyed ? "history-table greyed" : "history-table"}>
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Command</th>
+              <th scope="col">Queued (UTC)</th>
+              <th scope="col">
+                <span className="visually-hidden">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="mono queue-number">{row.number}</td>
+                <td className="mono">
+                  {row.command}
+                  {row.arguments && <span className="arguments"> {row.arguments}</span>}
+                </td>
+                <td className="mono time">{row.queuedAt}</td>
+                <td className="row-actions">
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={greyed}
+                    onClick={() => onRemove(row.id)}
+                  >
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </section>
   );
@@ -437,16 +544,39 @@ function History({ rows, greyed, onSendAgain }: HistoryProps) {
 }
 
 /** The Commanding screen (S5): send a Command during contact and follow it to completion. */
+/** The Commands held in the queue that need a second confirmation, as the release dialog lists them. */
+function riskyHeld(
+  queued: readonly QueuedCommand[],
+  library: readonly LibraryCommand[],
+): { id: string; name: string; effect: string }[] {
+  return queued.flatMap((held) => {
+    const command = library.find((candidate) => candidate.name === held.name);
+    if (!command || !isRisky(command, held.values)) return [];
+    return [
+      {
+        id: held.id,
+        name: riskyName(command, held.values),
+        effect: riskyEffect(command, held.values),
+      },
+    ];
+  });
+}
+
+/** The Commanding screen (S5): send a Command during contact and follow it to completion. */
 export function Commanding({ passes, stations, contact, nowMs }: CommandingProps) {
   const library = usePoll(COMMAND_LIST_URL, COMMAND_LIST_POLL_MS, parseCommandList);
   const [lastSent, setLastSent] = useState("");
   const history = usePoll(historyUrl(nowMs), HISTORY_POLL_MS, parseCommandHistory, {
     refreshKey: lastSent,
   });
-  const yamcsLost = isLost(history) || isLost(library);
+  const queue = usePoll(QUEUE_URL, HISTORY_POLL_MS, parseQueue, { refreshKey: lastSent });
+  const yamcsLost = isLost(history) || isLost(library) || isLost(queue);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
   const [initialValues, setInitialValues] = useState<FormValues>({});
   const [choice, setChoice] = useState(0);
+  const [releasing, setReleasing] = useState(false);
+  const [confirmingRelease, setConfirmingRelease] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const choose = (command: LibraryCommand, values: FormValues = {}) => {
     setChosen(command);
     setInitialValues(values);
@@ -465,7 +595,36 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
     stations,
     nowMs,
   });
-  const rows = history.latest === null ? null : historyRows(history.latest, nowMs);
+  const queued = queue.latest ?? [];
+  const held = queue.latest === null ? null : new Set(queued.map((command) => command.id));
+  const rows = history.latest === null ? null : historyRows(history.latest, nowMs, held);
+  const risky = riskyHeld(queued, library.latest ?? []);
+  const canRelease = view.sendBlocked === null && queued.length > 0 && !releasing;
+
+  // The held Commands go up in the order they were queued, one at a time.
+  const releaseQueue = async () => {
+    setConfirmingRelease(false);
+    setReleasing(true);
+    setQueueError(null);
+    try {
+      for (const command of queued) await releaseCommand(command.id, "accept");
+    } catch (error) {
+      setQueueError(error instanceof Error ? error.message : "Yamcs refused the release.");
+    } finally {
+      setReleasing(false);
+      setLastSent(`release-${Date.now()}`);
+    }
+  };
+  const remove = async (id: string) => {
+    setQueueError(null);
+    try {
+      await releaseCommand(id, "reject");
+    } catch (error) {
+      setQueueError(error instanceof Error ? error.message : "Yamcs refused to remove it.");
+    } finally {
+      setLastSent(`remove-${id}`);
+    }
+  };
 
   return (
     <section className="screen commanding" aria-labelledby="commanding-title">
@@ -477,12 +636,25 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
           </p>
         </div>
         <div className="actions">
+          <button
+            type="button"
+            className="button"
+            disabled={!canRelease}
+            onClick={() => (risky.length > 0 ? setConfirmingRelease(true) : void releaseQueue())}
+          >
+            Release queue ({queued.length})
+          </button>
           <NotesButton screen="commanding" className="screen-notes-button" />
         </div>
       </header>
       {yamcsLost && (
         <p className="commanding-paused" role="status">
           Commanding paused: Yamcs isn&apos;t responding. Retrying.
+        </p>
+      )}
+      {queueError && (
+        <p className="commanding-paused" role="alert">
+          {queueError}
         </p>
       )}
       <div className="grid commanding-cards">
@@ -498,11 +670,35 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
             initialValues={initialValues}
             choice={choice}
             sendBlocked={view.sendBlocked}
+            yamcsLost={yamcsLost}
             onSent={setLastSent}
+          />
+          <QueueCard
+            rows={queue.latest === null ? null : queueRows(queued)}
+            target={view.target}
+            greyed={yamcsLost}
+            onRemove={(id) => void remove(id)}
           />
           <History rows={rows} greyed={yamcsLost} onSendAgain={sendAgain} />
         </div>
       </div>
+      {confirmingRelease && (
+        <ConfirmDialog
+          title={`Release ${queued.length} queued ${queued.length === 1 ? "Command" : "Commands"}?`}
+          confirm="Release queue"
+          onConfirm={() => void releaseQueue()}
+          onCancel={() => setConfirmingRelease(false)}
+        >
+          <ul className="risky-list">
+            {risky.map((command) => (
+              <li key={command.id}>
+                <span className="mono">{command.name}</span>
+                <span>{command.effect}</span>
+              </li>
+            ))}
+          </ul>
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

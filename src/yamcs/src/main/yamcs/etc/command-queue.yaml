@@ -1,3 +1,6 @@
-# The Command queues (D13). Every Command goes through the default queue, which releases it at once.
-default:
-  state: enabled
+# The Command queue (D13). Yamcs chooses a queue only by user, group, significance or name, never
+# per Command, and every Command here comes from the same user. So there is one queue, held: every
+# Command waits in it, from the Commanding screen or from Yamcs's web interface. Send accepts its
+# Command at once; Queue for next pass leaves it held until Release queue accepts it.
+next-pass:
+  state: blocked

@@ -30,6 +30,7 @@ YAMCS_INSTANCE = "thrax-test"
 YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10017)
 COMMANDS_FROM_YAMCS = ("127.0.0.1", 10019)
 HISTORY_WAIT_S = 15
+QUEUE_URL = f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/queues/next-pass"
 LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 
 
@@ -42,8 +43,8 @@ def uplink() -> Iterator[socket.socket]:
         yield receiver
 
 
-def send_command(name: str, arguments: dict[str, object] | None = None) -> str:
-    """Send a Command through Yamcs's API, and return its command ID."""
+def queue_command(name: str, arguments: dict[str, object] | None = None) -> str:
+    """Issue a Command through Yamcs's API, where it waits in the held queue; return its ID."""
     response = httpx2.post(
         f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/{name}",
         json={"args": arguments or {}},
@@ -51,6 +52,22 @@ def send_command(name: str, arguments: dict[str, object] | None = None) -> str:
     )
     response.raise_for_status()
     return response.json()["id"]
+
+
+def release(command_id: str, action: str = "accept") -> None:
+    """Accept or reject a Command waiting in the next-pass queue."""
+    response = httpx2.post(
+        f"{QUEUE_URL}/commands/{command_id}:{action}",
+        timeout=10,
+    )
+    response.raise_for_status()
+
+
+def send_command(name: str, arguments: dict[str, object] | None = None) -> str:
+    """Send a Command as the Commanding screen's Send does: issue it, then accept it at once."""
+    command_id = queue_command(name, arguments)
+    release(command_id)
+    return command_id
 
 
 def send_ping() -> str:
@@ -195,3 +212,35 @@ def test_yamcs_refuses_an_interval_out_of_range(interval):
 
     assert response.status_code == 400
     assert "not in the range [1,60]" in response.json()["msg"]
+
+
+def held() -> list[str]:
+    response = httpx2.get(f"{QUEUE_URL}/commands", timeout=10)
+    response.raise_for_status()
+    return [command["id"] for command in response.json().get("commands", [])]
+
+
+def test_a_queued_command_waits_and_goes_up_once_accepted(uplink):
+    command_id = queue_command("PING")
+
+    assert command_id in held()
+    with pytest.raises(TimeoutError):
+        uplink.settimeout(1)
+        uplink.recvfrom(2048)
+
+    release(command_id)
+    uplink.settimeout(5)
+    frame, _ = uplink.recvfrom(2048)
+    assert decode_tc_frame(frame).sequence_count == history(command_id)["ccsds-seqcount"]
+    assert command_id not in held()
+
+
+def test_a_rejected_command_never_goes_up_and_records_why():
+    command_id = queue_command("PING")
+
+    release(command_id, "reject")
+
+    attributes = history(command_id)
+    assert attributes["Acknowledge_Released_Status"] == "NOK"
+    assert str(attributes["Acknowledge_Released_Message"]).startswith("Rejected by")
+    assert command_id not in held()
