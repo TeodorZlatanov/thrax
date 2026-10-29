@@ -181,3 +181,68 @@
     transition: none;
   }
 }
+
+.history-row {
+  cursor: pointer;
+}
+
+/* The row's time is its disclosure button, so the keyboard can expand it too. */
+.row-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.row-actions {
+  text-align: right;
+}
+
+.history-table tr.open td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.history-expanded td {
+  height: auto;
+  padding: 0 10px var(--space-3);
+  border-top: 0;
+}
+
+/* Each stage and its time, as a key-value list. */
+.history-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.history-details dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.history-details dd {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* Yamcs isn't answering: the last rows stay, in Inactive text. */
+.history-table.greyed td,
+.history-table.greyed .arguments,
+.history-table.greyed .message {
+  color: var(--inactive);
+}
+
+.older-commands {
+  display: inline-block;
+  margin-top: var(--space-3);
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.older-commands:hover {
+  text-decoration: underline;
+}

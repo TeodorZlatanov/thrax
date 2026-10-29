@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
@@ -158,9 +158,40 @@ function StageChip({ row }: { row: HistoryRow }) {
 
 type HistoryProps = {
   rows: readonly HistoryRow[] | null;
+  /** Yamcs isn't answering: the last rows stay, greyed. */
+  greyed: boolean;
+  onSendAgain: (row: HistoryRow) => void;
 };
 
-function History({ rows }: HistoryProps) {
+// Yamcs's own command history, which keeps every Command forever.
+const OLDER_COMMANDS_URL = "/yamcs/commanding/history?c=thrax";
+
+function HistoryDetails({ row }: { row: HistoryRow }) {
+  return (
+    <dl className="history-details">
+      {row.steps.map((step) => (
+        <div key={step.name}>
+          <dt>{step.name}</dt>
+          <dd className="mono">
+            {step.status}
+            {step.time && ` · ${step.time} UTC`}
+          </dd>
+        </div>
+      ))}
+      <div>
+        <dt>Sequence count</dt>
+        <dd className="mono">{row.sequenceCount ?? "Not sent yet"}</dd>
+      </div>
+      <div>
+        <dt>Report</dt>
+        <dd>{row.message}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function History({ rows, greyed, onSendAgain }: HistoryProps) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <section className="glass card command-history" aria-labelledby="command-history-title">
       <div className="card-head">
@@ -178,32 +209,87 @@ function History({ rows }: HistoryProps) {
           No Commands sent yet. Choose one from the library to send the first.
         </p>
       ) : (
-        <table className="history-table">
+        <table className={greyed ? "history-table greyed" : "history-table"}>
           <thead>
             <tr>
               <th scope="col">Sent (UTC)</th>
               <th scope="col">Command</th>
               <th scope="col">Stage</th>
               <th scope="col">Report</th>
+              <th scope="col">
+                <span className="visually-hidden">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td className="mono time">{row.sentAt}</td>
-                <td className="mono">
-                  {row.command}
-                  {row.arguments && <span className="arguments"> {row.arguments}</span>}
-                </td>
-                <td>
-                  <StageChip row={row} />
-                </td>
-                <td className="message">{row.message}</td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const open = expanded === row.id;
+              const detailsId = `history-details-${row.id}`;
+              return (
+                <Fragment key={row.id}>
+                  <tr
+                    className={open ? "history-row open" : "history-row"}
+                    onClick={() => setExpanded(open ? null : row.id)}
+                  >
+                    <td className="mono time">
+                      <button
+                        type="button"
+                        className="row-toggle"
+                        aria-expanded={open}
+                        aria-controls={detailsId}
+                        aria-label={`${row.command} sent ${row.sentAt} UTC: ${open ? "hide" : "show"} each stage`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setExpanded(open ? null : row.id);
+                        }}
+                      >
+                        {row.sentAt}
+                      </button>
+                    </td>
+                    <td className="mono">
+                      {row.command}
+                      {row.arguments && <span className="arguments"> {row.arguments}</span>}
+                    </td>
+                    <td>
+                      <StageChip row={row} />
+                    </td>
+                    <td className="message">{row.message}</td>
+                    <td className="row-actions">
+                      {row.stage === "TIMED OUT" && (
+                        <button
+                          type="button"
+                          className="button small"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSendAgain(row);
+                          }}
+                        >
+                          Send again
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr id={detailsId} className="history-expanded">
+                      <td colSpan={5}>
+                        <HistoryDetails row={row} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       )}
+      <a
+        className="older-commands"
+        href={OLDER_COMMANDS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Older Commands in Yamcs
+      </a>
     </section>
   );
 }
@@ -221,6 +307,11 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
   const choose = (command: LibraryCommand) => {
     setChosen(command);
     setChoice((count) => count + 1);
+  };
+  // Send again only fills the form: nothing goes up until Send is clicked.
+  const sendAgain = (row: HistoryRow) => {
+    const command = library.latest?.find((candidate) => candidate.name === row.command);
+    if (command) choose(command);
   };
   const view = commandingContactView({
     contact: contact.latest,
@@ -260,7 +351,7 @@ export function Commanding({ passes, stations, contact, nowMs }: CommandingProps
             sendBlocked={view.sendBlocked}
             onSent={setLastSent}
           />
-          <History rows={rows} />
+          <History rows={rows} greyed={yamcsLost} onSendAgain={sendAgain} />
         </div>
       </div>
     </section>
