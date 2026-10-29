@@ -26,6 +26,13 @@ function station(id: string, name: string): GroundStation {
     altitude: { metres: 160, approximate: false, source: PROVENANCE },
     elevation_mask: { degrees: 5, source: PROVENANCE },
     bands: { names: ["UHF"], source: PROVENANCE },
+    uhf_transmit:
+      id === "satnogs-4111"
+        ? null
+        : {
+            transmit_power: { watts: 50, source: PROVENANCE },
+            antenna_gain: { dbic: 15.5, source: PROVENANCE },
+          },
     maintenance_windows: [],
   };
 }
@@ -47,6 +54,7 @@ const PLANA_LINK: StationLink = {
   link_margin_db: 7.2,
   frames_received: 312,
   frames_lost: 9,
+  uplink: { eb_n0_db: 36.24, link_margin_db: 21.84, command_frames_sent: 2 },
 };
 const PLYACHKA_LINK: StationLink = {
   ...PLANA_LINK,
@@ -54,6 +62,7 @@ const PLYACHKA_LINK: StationLink = {
   station_name: "SatNOGS Plyachka",
   eb_n0_db: 5.4,
   link_margin_db: -1.2,
+  uplink: null,
 };
 
 const CONTACT: Contact = {
@@ -61,19 +70,22 @@ const CONTACT: Contact = {
   utc: "2026-10-29T09:52:00Z",
   links: [PLANA_LINK, PLYACHKA_LINK],
   prime: "plana",
+  uplink_station: "plana",
+  command_frames_dropped: 0,
   last_passes: [
     {
       station_id: "hartebeesthoek",
       los: "2026-10-29T09:40:00Z",
       frames_received: 480,
       frames_lost: 2,
+      command_frames_sent: 0,
     },
   ],
   last_frame: null,
   stations: [
-    { station_id: "plana", status: "online", maintenance: null },
-    { station_id: "satnogs-4111", status: "online", maintenance: null },
-    { station_id: "hartebeesthoek", status: "online", maintenance: null },
+    { station_id: "plana", status: "online", maintenance: null, can_transmit: true },
+    { station_id: "satnogs-4111", status: "online", maintenance: null, can_transmit: false },
+    { station_id: "hartebeesthoek", status: "online", maintenance: null, can_transmit: true },
   ],
 };
 
@@ -165,10 +177,46 @@ describe("groundStationsView", () => {
       marginState: "ok",
       dopplerShift: "+7.81 kHz",
       frames: "312 received · 9 lost",
+      uplink: { linkMargin: "21.8 dB", marginState: "ok", commandFrames: "2 sent" },
     });
     expect(plana.prime).toBe(true);
     expect(plyachka.prime).toBe(false);
     expect(plyachka.link).toMatchObject({ linkMargin: "−1.2 dB", marginState: "alarm" });
+  });
+
+  it("puts the UPLINK chip on the uplink station and says Plyachka is receive only", () => {
+    const [plana, plyachka, hartebeesthoek] = cards();
+    expect([plana.uplink, plyachka.uplink, hartebeesthoek.uplink]).toEqual([true, false, false]);
+    expect([plana.receiveOnly, plyachka.receiveOnly, hartebeesthoek.receiveOnly]).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(plyachka.link).toMatchObject({ uplink: null });
+  });
+
+  it("moves the UPLINK chip with the uplink station, and drops it with none in contact", () => {
+    const moved = cards({
+      contact: { ...CONTACT, uplink_station: "hartebeesthoek" },
+    });
+    expect(moved.map((card) => card.uplink)).toEqual([false, false, true]);
+    const none = cards({ contact: { ...CONTACT, uplink_station: null } });
+    expect(none.some((card) => card.uplink)).toBe(false);
+  });
+
+  it("keeps Receive only while the emulator is lost: it comes from the catalogue", () => {
+    expect(cards({ contact: null, contactLost: true })[1].receiveOnly).toBe(true);
+  });
+
+  it("adds the Command Frames sent to the last Pass's totals when there were any", () => {
+    const contact = {
+      ...CONTACT,
+      last_passes: [{ ...CONTACT.last_passes[0], command_frames_sent: 1 }],
+    };
+    expect(cards({ contact })[2].link).toEqual({
+      kind: "totals",
+      text: "480 frames, 2 lost · 1 Command Frame sent",
+    });
   });
 
   it("shows the last Pass's totals after LOS", () => {
@@ -273,7 +321,12 @@ const HARTEBEESTHOEK_IN_MAINTENANCE: Contact = {
   stations: [
     CONTACT.stations[0],
     CONTACT.stations[1],
-    { station_id: "hartebeesthoek", status: "maintenance", maintenance: ANTENNA_SERVICE },
+    {
+      station_id: "hartebeesthoek",
+      status: "maintenance",
+      maintenance: ANTENNA_SERVICE,
+      can_transmit: true,
+    },
   ],
 };
 

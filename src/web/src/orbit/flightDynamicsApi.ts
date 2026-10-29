@@ -91,6 +91,11 @@ export type GroundStation = {
   altitude: { metres: number; approximate: boolean; source: Provenance };
   elevation_mask: { degrees: number; source: Provenance };
   bands: { names: string[]; source: Provenance };
+  /** Null for a receive-only station: it can't send Commands up. */
+  uhf_transmit: {
+    transmit_power: { watts: number; source: Provenance };
+    antenna_gain: { dbic: number; source: Provenance };
+  } | null;
   maintenance_windows: MaintenanceWindow[];
 };
 
@@ -179,6 +184,7 @@ function isGroundStation(value: unknown): value is GroundStation {
     isRecord(bands) &&
     Array.isArray(bands.names) &&
     isProvenance(bands.source) &&
+    (value.uhf_transmit === null || isRecord(value.uhf_transmit)) &&
     Array.isArray(value.maintenance_windows) &&
     value.maintenance_windows.every(isMaintenanceWindow)
   );

@@ -15,11 +15,18 @@ const CONTACT: Contact = {
   utc: "2026-10-29T09:52:00Z",
   links: [],
   prime: null,
+  uplink_station: null,
+  command_frames_dropped: 0,
   last_passes: [],
   last_frame: null,
   stations: [
-    { station_id: "plana", status: "online", maintenance: null },
-    { station_id: "hartebeesthoek", status: "maintenance", maintenance: ANTENNA_SERVICE },
+    { station_id: "plana", status: "online", maintenance: null, can_transmit: true },
+    {
+      station_id: "hartebeesthoek",
+      status: "maintenance",
+      maintenance: ANTENNA_SERVICE,
+      can_transmit: true,
+    },
   ],
 };
 

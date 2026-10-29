@@ -30,6 +30,8 @@ export type LiveLinkView = {
   marginState: MarginState;
   dopplerShift: string;
   frames: string;
+  /** Null for a receive-only station. */
+  uplink: { linkMargin: string; marginState: MarginState; commandFrames: string } | null;
 };
 
 /** What a card shows of the link: live during contact, the last Pass's totals after LOS, or nothing. */
@@ -83,6 +85,10 @@ export type StationCardView = {
   location: string;
   status: StationStatusKind;
   prime: boolean;
+  /** Commands go up through this station: the UPLINK chip. */
+  uplink: boolean;
+  /** The station has no transmitter, so the card says "Receive only". */
+  receiveOnly: boolean;
   maintenance: MaintenanceLineView;
   nextPass: NextPassView;
   /** Flight Dynamics isn't answering, so the next pass is greyed and may be out of date. */
@@ -151,7 +157,16 @@ export function liveLinkView(link: StationLink): LiveLinkView {
     marginState: marginState(link.link_margin_db),
     dopplerShift: `${formatSigned(link.doppler_shift_hz / 1000, 2)} kHz`,
     frames: `${link.frames_received.toLocaleString("en-GB")} received · ${link.frames_lost.toLocaleString("en-GB")} lost`,
+    uplink: link.uplink && {
+      linkMargin: `${formatWithMinus(link.uplink.link_margin_db, 1)} dB`,
+      marginState: marginState(link.uplink.link_margin_db),
+      commandFrames: `${link.uplink.command_frames_sent.toLocaleString("en-GB")} sent`,
+    },
   };
+}
+
+function commandFramesSent(count: number): string {
+  return `${count.toLocaleString("en-GB")} Command ${count === 1 ? "Frame" : "Frames"} sent`;
 }
 
 function cardLink(contact: Contact | null, stationId: string): CardLinkView {
@@ -161,9 +176,13 @@ function cardLink(contact: Contact | null, stationId: string): CardLinkView {
   const last = contact.last_passes.find((pass) => pass.station_id === stationId);
   if (last) {
     const received = last.frames_received.toLocaleString("en-GB");
+    const downlink = `${received} ${last.frames_received === 1 ? "frame" : "frames"}, ${last.frames_lost.toLocaleString("en-GB")} lost`;
     return {
       kind: "totals",
-      text: `${received} ${last.frames_received === 1 ? "frame" : "frames"}, ${last.frames_lost.toLocaleString("en-GB")} lost`,
+      text:
+        last.command_frames_sent > 0
+          ? `${downlink} · ${commandFramesSent(last.command_frames_sent)}`
+          : downlink,
     };
   }
   return { kind: "idle" };
@@ -324,6 +343,8 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
     location: `${formatLatitude(station.location.latitude_deg)}, ${formatLongitude(station.location.longitude_deg)}`,
     status: stationStatus(station.id, contact, contactLost).kind,
     prime: knownContact?.prime === station.id,
+    uplink: knownContact?.uplink_station === station.id,
+    receiveOnly: station.uhf_transmit === null,
     maintenance: maintenanceLineView(station, nowMs),
     nextPass: nextPassView(passes, station.id, nowMs, greying),
     predictionsPaused: passesLost,

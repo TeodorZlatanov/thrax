@@ -28,24 +28,34 @@ const LINK = {
   frames_received: 312,
   frames_lost: 0,
 };
-const PLANA = { ...LINK, station_id: "plana", station_name: "Plana", link_margin_db: 7.2 };
+const PLANA = {
+  ...LINK,
+  station_id: "plana",
+  station_name: "Plana",
+  link_margin_db: 7.2,
+  uplink: { eb_n0_db: 36.2, link_margin_db: 21.8, command_frames_sent: 0 },
+};
 const PLYACHKA = {
   ...LINK,
   station_id: "satnogs-4111",
   station_name: "SatNOGS Plyachka",
   link_margin_db: -6.0,
+  uplink: null,
 };
 const IN_CONTACT: Contact = {
   kind: "contact",
   utc: "2026-10-29T14:32:08Z",
   links: [PLANA, PLYACHKA],
   prime: "plana",
+  uplink_station: "plana",
+  command_frames_dropped: 0,
   last_passes: [],
   last_frame: { utc: "2026-10-29T14:32:07Z", station_id: "plana", station_name: "Plana" },
   stations: [
-    { station_id: "plana", status: "online", maintenance: null },
+    { station_id: "plana", status: "online", maintenance: null, can_transmit: true },
     {
       station_id: "satnogs-4111",
+      can_transmit: false,
       status: "maintenance",
       maintenance: {
         start: "2026-10-29T14:00:00Z",
@@ -59,8 +69,15 @@ const OUT_OF_CONTACT: Contact = {
   ...IN_CONTACT,
   links: [],
   prime: null,
+  uplink_station: null,
   last_passes: [
-    { station_id: "plana", los: "2026-10-29T14:40:00Z", frames_received: 312, frames_lost: 9 },
+    {
+      station_id: "plana",
+      los: "2026-10-29T14:40:00Z",
+      frames_received: 312,
+      frames_lost: 9,
+      command_frames_sent: 0,
+    },
   ],
 };
 const NEXT_PASS = {
@@ -196,6 +213,12 @@ describe("the emulator's contact answer", () => {
     expect(() => parseContact({ ...IN_CONTACT, last_passes: undefined })).toThrow();
     expect(() => parseContact({ ...IN_CONTACT, prime: 3 })).toThrow();
     expect(() => parseContact({ ...IN_CONTACT, stations: undefined })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, uplink_station: 3 })).toThrow();
+    expect(() => parseContact({ ...IN_CONTACT, command_frames_dropped: undefined })).toThrow();
+    const [plana] = IN_CONTACT.stations;
+    expect(() =>
+      parseContact({ ...IN_CONTACT, stations: [{ ...plana, can_transmit: undefined }] }),
+    ).toThrow();
   });
 
   it("refuses a Station status it doesn't know, or maintenance without its window", () => {

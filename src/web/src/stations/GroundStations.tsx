@@ -119,6 +119,14 @@ function LinkRows({ link }: { link: CardLinkView }) {
       <dd className="mono">{link.dopplerShift}</dd>
       <dt>Frames</dt>
       <dd className="mono">{link.frames}</dd>
+      {link.uplink && (
+        <>
+          <dt>Uplink margin</dt>
+          <dd className={`mono margin ${link.uplink.marginState}`}>{link.uplink.linkMargin}</dd>
+          <dt>Command Frames</dt>
+          <dd className="mono">{link.uplink.commandFrames}</dd>
+        </>
+      )}
     </>
   );
 }
@@ -170,9 +178,11 @@ function GroundStationCard({
         <div className="station-title">
           <h2 id={nameId}>{card.name}</h2>
           <small className="mono">{card.location}</small>
+          {card.receiveOnly && <small className="receive-only">Receive only</small>}
         </div>
         <div className="station-chips">
           {card.prime && <span className="chip info">PRIME</span>}
+          {card.uplink && <span className="chip info">UPLINK</span>}
           <StatusChip status={card.status} />
         </div>
       </div>

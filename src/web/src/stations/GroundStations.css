@@ -19,14 +19,15 @@
 }
 
 /*
- * Tall enough for the live link and a one-line maintenance line, so a card growing at AOS doesn't
- * move the row below. Only a station with several windows planned is taller.
+ * Tall enough for a Yagi station's live links, uplink included, and a one-line maintenance line,
+ * so a card growing at AOS doesn't move the row below. Only a station with several windows planned
+ * is taller.
  */
 .card.station {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 379px;
+  min-height: 429px;
 }
 
 .station-head {
@@ -72,7 +73,7 @@
   font-size: 12px;
 }
 
-/* The status chip joins PRIME here, on the right of the head. */
+/* The status chip joins PRIME and UPLINK here, on the right of the head. */
 .station-chips {
   display: flex;
   gap: var(--space-2);

@@ -1,6 +1,14 @@
 import { isMaintenanceWindow, type MaintenanceWindow } from "../orbit/flightDynamicsApi";
 
-/** A station in contact: its live link, and the Frames it has heard this Pass. */
+/** A station that can transmit, in contact: its uplink budget and the Command Frames it sent. */
+export type UplinkLink = {
+  eb_n0_db: number;
+  link_margin_db: number;
+  /** This Pass, lost ones included: the station can't tell which the spacecraft lost. */
+  command_frames_sent: number;
+};
+
+/** A station in contact: its live links, and the Frames it has heard this Pass. */
 export type StationLink = {
   station_id: string;
   station_name: string;
@@ -16,6 +24,8 @@ export type StationLink = {
   link_margin_db: number;
   frames_received: number;
   frames_lost: number;
+  /** Null for a receive-only station. */
+  uplink: UplinkLink | null;
 };
 
 /** A station's last Pass, kept from its LOS until its next AOS. */
@@ -24,6 +34,7 @@ export type LastPass = {
   los: string;
   frames_received: number;
   frames_lost: number;
+  command_frames_sent: number;
 };
 
 /** A station's Station status as the emulator decides it, with the window that is running. */
@@ -31,6 +42,7 @@ export type StationStatusEntry = {
   station_id: string;
   status: "online" | "maintenance";
   maintenance: MaintenanceWindow | null;
+  can_transmit: boolean;
 };
 
 /** The Ground Station Emulator's `/contact`: each live link, the Prime station, and the last Frame. */
@@ -41,6 +53,10 @@ export type Contact = {
   links: StationLink[];
   /** The station id Frames are forwarded through, or null when none is in contact. */
   prime: string | null;
+  /** The station id Commands go up through, or null when no station that can transmit is in contact. */
+  uplink_station: string | null;
+  /** Command Frames dropped with no uplink station in contact, since the emulator started. */
+  command_frames_dropped: number;
   last_passes: LastPass[];
   /** The last Frame forwarded, named by the Prime station it came through. */
   last_frame: { utc: string; station_id: string; station_name: string } | null;
@@ -52,6 +68,7 @@ function isStationStatusEntry(value: unknown): value is StationStatusEntry {
   const entry = value as StationStatusEntry | null;
   return (
     typeof entry?.station_id === "string" &&
+    typeof entry.can_transmit === "boolean" &&
     ((entry.status === "online" && entry.maintenance === null) ||
       (entry.status === "maintenance" && isMaintenanceWindow(entry.maintenance)))
   );
@@ -66,7 +83,9 @@ export function parseContact(body: unknown): Contact {
     !Array.isArray(contact.last_passes) ||
     !Array.isArray(contact.stations) ||
     !contact.stations.every(isStationStatusEntry) ||
-    (contact.prime !== null && typeof contact.prime !== "string")
+    (contact.prime !== null && typeof contact.prime !== "string") ||
+    (contact.uplink_station !== null && typeof contact.uplink_station !== "string") ||
+    typeof contact.command_frames_dropped !== "number"
   ) {
     throw new Error("Not a contact answer");
   }
