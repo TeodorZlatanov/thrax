@@ -254,6 +254,10 @@ a.rail-item {
   text-decoration: none;
 }
 
+.screen-notes-button {
+  background: var(--surface-strong);
+}
+
 .card {
   padding: 18px;
 }

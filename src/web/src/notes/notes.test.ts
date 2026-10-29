@@ -20,6 +20,12 @@ describe("the notes on Telemetry", () => {
   });
 });
 
+describe("the notes on Ground Stations", () => {
+  it("lists the link budget note", () => {
+    expect(noteEntries(files, "ground-stations").map((note) => note.id)).toEqual(["link-budget"]);
+  });
+});
+
 describe("the notes on Orbit Tracking", () => {
   it("lists the five milestone 1 notes in the order they were built", () => {
     expect(noteEntries(files, "orbit-tracking").map((note) => note.id)).toEqual([

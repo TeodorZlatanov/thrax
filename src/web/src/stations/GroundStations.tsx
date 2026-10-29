@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { type Contact, parseContact } from "../telemetry/contactApi";
@@ -250,6 +251,9 @@ export function GroundStations({
         <div>
           <h1 id="ground-stations-title">Ground Stations</h1>
           <p className="screen-line">{headline}</p>
+        </div>
+        <div className="actions">
+          <NotesButton screen="ground-stations" className="screen-notes-button" />
         </div>
       </header>
       <p className="emulator-lost" role="status">

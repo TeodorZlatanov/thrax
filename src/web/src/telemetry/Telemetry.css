@@ -1,8 +1,4 @@
 /* The Telemetry screen (S3). */
-.screen-notes-button {
-  background: var(--surface-strong);
-}
-
 .telemetry-paused {
   margin-bottom: var(--space-4);
   color: var(--warning);
