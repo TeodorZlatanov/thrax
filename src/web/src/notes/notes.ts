@@ -1,3 +1,5 @@
+import type { Screen } from "../shell/screens";
+
 /** One note in the notes drawer; `body` is null when its file hasn't been written. */
 export type NoteEntry = { id: string; title: string; notebook: string; body: string | null };
 
@@ -5,27 +7,33 @@ export type NoteEntry = { id: string; title: string; notebook: string; body: str
 export const MISSING_NOTE =
   "This note hasn't been written yet. It's planned for the stage that builds this feature.";
 
-// The notes behind Orbit Tracking, in the order they were built. The title here is used only
+// The notes behind each screen, in the order they were built. The title here is used only
 // while a note's file is missing; otherwise its own first heading is.
-const ORBIT_TRACKING_NOTES = [
-  { id: "orbital-period", plannedTitle: "Orbital period" },
-  { id: "inertial-to-geodetic", plannedTitle: "Inertial frame to latitude and longitude" },
-  { id: "footprint-radius", plannedTitle: "Footprint radius" },
-  { id: "look-angles", plannedTitle: "Look angles" },
-  { id: "eclipse", plannedTitle: "Eclipse" },
-];
+const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
+  "orbit-tracking": [
+    { id: "orbital-period", plannedTitle: "Orbital period" },
+    { id: "inertial-to-geodetic", plannedTitle: "Inertial frame to latitude and longitude" },
+    { id: "footprint-radius", plannedTitle: "Footprint radius" },
+    { id: "look-angles", plannedTitle: "Look angles" },
+    { id: "eclipse", plannedTitle: "Eclipse" },
+  ],
+  telemetry: [
+    { id: "state-of-charge", plannedTitle: "State of charge" },
+    { id: "frame-decoding", plannedTitle: "Decoding a Frame" },
+  ],
+};
 
 const TITLE = /^# (.+)\n+/;
 
-/** The notes for Orbit Tracking from the bundled `docs/notes` files, keyed by import path. */
-export function noteEntries(files: Record<string, string>): NoteEntry[] {
+/** The notes behind `screen` from the `docs/notes` files, keyed by import path. */
+export function noteEntries(files: Record<string, string>, screen: Screen): NoteEntry[] {
   const byId = new Map(
     Object.entries(files).map(([path, text]) => [
       path.split("/").at(-1)?.replace(/\.md$/, ""),
       text,
     ]),
   );
-  return ORBIT_TRACKING_NOTES.map(({ id, plannedTitle }) => {
+  return SCREEN_NOTES[screen].map(({ id, plannedTitle }) => {
     const text = byId.get(id);
     const title = text?.match(TITLE)?.[1];
     return {
@@ -37,11 +45,14 @@ export function noteEntries(files: Record<string, string>): NoteEntry[] {
   });
 }
 
-/** The notes as built into the page, so the drawer opens without loading anything. */
-export const BUNDLED_NOTES = noteEntries(
-  import.meta.glob<string>("../../../../docs/notes/*.md", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }),
-);
+// Built into the page, so the drawer opens without loading anything.
+const BUNDLED_FILES = import.meta.glob<string>("../../../../docs/notes/*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+/** The notes behind `screen`, from the files built into the page. */
+export function bundledNotes(screen: Screen): NoteEntry[] {
+  return noteEntries(BUNDLED_FILES, screen);
+}

@@ -1,0 +1,97 @@
+import type { PassSummary } from "../passes/passesApi";
+import { formatCountdown, nextPass } from "../passes/passTimes";
+import type { Contact } from "./contactApi";
+import type { TelemetrySnapshot, TelemetryValue } from "./yamcsApi";
+
+/** How old the last packet may be during a pass before its time turns amber. */
+export const LATE_AFTER_MS = 5000;
+
+/** What the Telemetry screen shows, decided from Yamcs, the emulator and the Sim Clock. */
+export type TelemetryView =
+  | { kind: "loading" }
+  | { kind: "unreachable" }
+  | { kind: "no-telemetry"; nextAos: string | null }
+  | {
+      kind: "values";
+      snapshot: TelemetrySnapshot;
+      packetMs: number;
+      receiving: boolean;
+      late: boolean;
+      paused: boolean;
+      headline: string;
+    };
+
+/** The inputs to `telemetryView`, as the screen's polls hold them. */
+export type TelemetryInputs = {
+  snapshot: TelemetrySnapshot | null;
+  yamcsLost: boolean;
+  contact: Contact | null;
+  contactLost: boolean;
+  passes: readonly PassSummary[];
+  stationNames: ReadonlyMap<string, string>;
+  nowMs: number;
+};
+
+function nextAosText({ passes, stationNames, nowMs }: TelemetryInputs): string | null {
+  const next = nextPass(passes, nowMs);
+  if (!next) return null;
+  const name = (stationNames.get(next.station_id) ?? next.station_id).toUpperCase();
+  return `${name} in ${formatCountdown(Date.parse(next.aos) - nowMs)}`;
+}
+
+/** A UTC time of day, "14:32:07 UTC". */
+export function formatUtcTime(ms: number): string {
+  return `${new Date(ms).toISOString().slice(11, 19)} UTC`;
+}
+
+/** Decide what the screen shows now. */
+export function telemetryView(inputs: TelemetryInputs): TelemetryView {
+  const { snapshot, yamcsLost, contact, contactLost, nowMs } = inputs;
+  if (snapshot === null) return { kind: yamcsLost ? "unreachable" : "loading" };
+  const values = Object.values(snapshot);
+  if (values.length === 0) return { kind: "no-telemetry", nextAos: nextAosText(inputs) };
+
+  const packetMs = Math.max(...values.map((value) => value.generationMs));
+  const knownContact = contactLost ? null : contact;
+  const via = knownContact?.in_view[0]?.name ?? null;
+  const receiving = via !== null && !yamcsLost;
+  const late = receiving && nowMs - packetMs >= LATE_AFTER_MS;
+
+  let headline: string;
+  if (receiving) {
+    headline = `Real-time · 1 packet/s · receiving via ${via.toUpperCase()}`;
+  } else {
+    const lastVia = knownContact?.last_frame?.station_name;
+    const lastFrame = `Last frame ${formatUtcTime(packetMs)}${lastVia ? ` via ${lastVia.toUpperCase()}` : ""}`;
+    const nextAos = nextAosText(inputs);
+    headline = nextAos ? `${lastFrame} · next AOS ${nextAos}` : lastFrame;
+  }
+  return { kind: "values", snapshot, packetMs, receiving, late, paused: yamcsLost, headline };
+}
+
+/** Uptime as days, hours and minutes: "179 d 05 h 12 min". */
+export function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${days} d ${pad(hours)} h ${pad(minutes)} min`;
+}
+
+/** How far along its scale a gauge is filled, from 0 to 1. */
+export function gaugeFill(value: number, min: number, max: number): number {
+  return Math.min(Math.max((value - min) / (max - min), 0), 1);
+}
+
+/** A value with its unit as the latest values card shows it. */
+export function formatValue(
+  value: TelemetryValue,
+  decimals: number,
+  unit: string,
+  name: string,
+): string {
+  if (typeof value.value === "string") return value.value;
+  if (name === "OBC_UPTIME") return formatUptime(value.value);
+  const number = value.value.toFixed(decimals);
+  return unit ? `${number} ${unit}` : number;
+}

@@ -22,17 +22,24 @@ export function isLost(poll: Poll<unknown>): boolean {
   return poll.waitingSinceMs !== null && poll.checkedAtMs - poll.waitingSinceMs >= LOST_AFTER_MS;
 }
 
+/** Options for `usePoll`. */
+export type PollOptions = {
+  /** A change asks again at once, for an answer known to be out of date. */
+  refreshKey?: string;
+  /** Sent as a JSON POST body, for an API that reads with POST (Yamcs's batch get). */
+  postJson?: string;
+};
+
 /**
  * Poll `url` every `everyMs`, checking each answer with `parse` (which throws on a bad shape).
- * `parse` must be a stable function, such as one defined at module level. A change of
- * `refreshKey` asks again at once, for an answer known to be out of date. A `url` of null
+ * `parse` must be a stable function, such as one defined at module level. A `url` of null
  * pauses polling and keeps the last answer.
  */
 export function usePoll<T>(
   url: string | null,
   everyMs: number,
   parse: (body: unknown) => T,
-  refreshKey?: string,
+  { refreshKey, postJson }: PollOptions = {},
 ): Poll<T> {
   const [poll, setPoll] = useState<Poll<T>>(() => {
     const now = Date.now();
@@ -62,7 +69,17 @@ export function usePoll<T>(
         // A slow answer still counts, so a request may run until the endpoint would be lost.
         const timeoutMs = Math.max(everyMs, LOST_AFTER_MS);
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(timeoutMs)]);
-        const response = await fetch(url, { signal });
+        const response = await fetch(
+          url,
+          postJson === undefined
+            ? { signal }
+            : {
+                signal,
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: postJson,
+              },
+        );
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const latest = parse(await response.json());
         if (!cancelled) setPoll({ latest, waitingSinceMs: null, checkedAtMs: Date.now() });
@@ -84,7 +101,7 @@ export function usePoll<T>(
       clearInterval(timer);
       clearTimeout(lostCheck);
     };
-  }, [url, everyMs, parse, refreshKey]);
+  }, [url, everyMs, parse, refreshKey, postJson]);
 
   return poll;
 }

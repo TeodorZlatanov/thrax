@@ -1,0 +1,18 @@
+import { describe, expect, it } from "vitest";
+
+import { SCREEN_PATHS, screenForPath } from "./screens";
+
+describe("screen addresses", () => {
+  it("maps each screen's path back to it", () => {
+    expect(screenForPath(SCREEN_PATHS["orbit-tracking"])).toBe("orbit-tracking");
+    expect(screenForPath(SCREEN_PATHS.telemetry)).toBe("telemetry");
+  });
+
+  it("ignores a trailing slash", () => {
+    expect(screenForPath("/telemetry/")).toBe("telemetry");
+  });
+
+  it("opens Orbit Tracking for an unknown path", () => {
+    expect(screenForPath("/nowhere")).toBe("orbit-tracking");
+  });
+});

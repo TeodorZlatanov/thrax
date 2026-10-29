@@ -1,9 +1,12 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
+import type { Screen } from "../shell/screens";
+import { bundledNotes } from "./notes";
 import { NotesDrawer } from "./NotesDrawer";
 
-/** The "?" button at the top right of the globe, and the notes drawer it opens. */
-export function NotesButton() {
+/** The "?" button on a screen, and the notes drawer it opens with that screen's notes. */
+export function NotesButton({ screen, className }: { screen: Screen; className: string }) {
+  const notes = useMemo(() => bundledNotes(screen), [screen]);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -11,7 +14,7 @@ export function NotesButton() {
       <button
         ref={button}
         type="button"
-        className="icon-button notes-button"
+        className={`icon-button ${className}`}
         aria-label="Notes on this screen"
         data-tooltip="Notes on this screen"
         aria-haspopup="dialog"
@@ -31,7 +34,12 @@ export function NotesButton() {
           <path d="M12 17h.01" />
         </svg>
       </button>
-      <NotesDrawer open={open} onClose={() => setOpen(false)} returnFocusTo={button} />
+      <NotesDrawer
+        notes={notes}
+        open={open}
+        onClose={() => setOpen(false)}
+        returnFocusTo={button}
+      />
     </>
   );
 }

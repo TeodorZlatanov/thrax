@@ -1,0 +1,42 @@
+/** A group of Telemetry parameters, as the latest values card lists them. */
+export type ParameterGroup = "Power" | "Platform" | "Link";
+
+/** How to show one Telemetry parameter of BALKAN-2-SIM's Housekeeping. */
+export type ParameterInfo = {
+  /** Its name in the XTCE database, under /BALKAN2. */
+  name: string;
+  label: string;
+  group: ParameterGroup;
+  unit: string;
+  /** Decimal places for a number; uptime has its own format. */
+  decimals: number;
+};
+
+/** Every Housekeeping parameter, in the order the card lists them. */
+export const PARAMETERS: readonly ParameterInfo[] = [
+  { name: "BAT_SOC", label: "State of charge", group: "Power", unit: "%", decimals: 1 },
+  { name: "BAT_V", label: "Battery voltage", group: "Power", unit: "V", decimals: 3 },
+  { name: "BAT_I", label: "Battery current", group: "Power", unit: "A", decimals: 3 },
+  { name: "SA_P", label: "Solar input", group: "Power", unit: "W", decimals: 2 },
+  { name: "SA_I", label: "Solar array current", group: "Power", unit: "A", decimals: 3 },
+  { name: "BUS_P", label: "Bus load", group: "Power", unit: "W", decimals: 2 },
+  { name: "OBC_MODE", label: "Mode", group: "Platform", unit: "", decimals: 0 },
+  { name: "OBC_UPTIME", label: "Uptime", group: "Platform", unit: "", decimals: 0 },
+  { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
+  { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
+  { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },
+];
+
+/** The four gauges at the top of the screen, each with its scale and the decimals that fit it. */
+export const GAUGES = [
+  { name: "BAT_SOC", label: "State of charge", unit: "%", decimals: 0, min: 0, max: 100 },
+  { name: "BAT_V", label: "Battery voltage", unit: "V", decimals: 2, min: 12, max: 17 },
+  { name: "SA_P", label: "Solar input", unit: "W", decimals: 1, min: 0, max: 40 },
+  { name: "BUS_P", label: "Bus load", unit: "W", decimals: 1, min: 0, max: 30 },
+] as const;
+
+/** The request body for Yamcs's batch get of every parameter's latest value. */
+export const BATCH_GET_BODY = JSON.stringify({
+  id: PARAMETERS.map((parameter) => ({ name: `/BALKAN2/${parameter.name}` })),
+  fromCache: true,
+});

@@ -55,12 +55,9 @@ export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTr
   const state = latest?.kind === "spacecraft_state" ? latest : null;
   const stale = isLost(statePoll);
   // A new element set changes the whole track, so it is fetched again at once.
-  const trackPoll = usePoll(
-    `/api/fd/track${lookAhead}`,
-    TRACK_POLL_MS,
-    parseTrack,
-    state?.element_set_epoch,
-  );
+  const trackPoll = usePoll(`/api/fd/track${lookAhead}`, TRACK_POLL_MS, parseTrack, {
+    refreshKey: state?.element_set_epoch,
+  });
   const trackAnswer = trackPoll.latest?.kind === "track" ? trackPoll.latest : null;
   const { track, ring } = useMemo(() => {
     if (!state || !trackAnswer) return { track: null, ring: null };
@@ -167,7 +164,7 @@ export function OrbitTracking({ passes, eclipses, nowMs, stationsLoad }: OrbitTr
         selectedPassId={selectedPassId}
         onSelectPass={setChosenPassId}
       />
-      <NotesButton />
+      <NotesButton screen="orbit-tracking" className="notes-button" />
       <div className="orbit-tracking-bottom">
         <div className="orbit-tracking-readouts">
           <div className="orbit-tracking-badges">

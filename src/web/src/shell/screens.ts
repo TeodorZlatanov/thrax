@@ -1,0 +1,36 @@
+import { useEffect, useState } from "react";
+
+/** The screens the rail leads to, in rail order. */
+export type Screen = "orbit-tracking" | "telemetry";
+
+/** Each screen's address, so a reload or a shared link opens the same screen. */
+export const SCREEN_PATHS: Record<Screen, string> = {
+  "orbit-tracking": "/",
+  telemetry: "/telemetry",
+};
+
+/** The screen for an address; anything unknown opens Orbit Tracking. */
+export function screenForPath(path: string): Screen {
+  const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  const found = Object.entries(SCREEN_PATHS).find(([, screenPath]) => screenPath === trimmed);
+  return (found?.[0] as Screen | undefined) ?? "orbit-tracking";
+}
+
+/** The screen shown now, and a way to open another one that Back and Forward understand. */
+export function useScreen(): [Screen, (screen: Screen) => void] {
+  const [screen, setScreen] = useState(() => screenForPath(window.location.pathname));
+
+  useEffect(() => {
+    const follow = () => setScreen(screenForPath(window.location.pathname));
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, []);
+
+  const open = (next: Screen) => {
+    if (screenForPath(window.location.pathname) !== next) {
+      window.history.pushState(null, "", SCREEN_PATHS[next]);
+    }
+    setScreen(next);
+  };
+  return [screen, open];
+}

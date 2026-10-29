@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
@@ -5,11 +7,14 @@ import { OrbitTracking } from "../orbit/OrbitTracking";
 import { PassNotices } from "../passes/PassNotices";
 import { passStatus } from "../passes/passStatus";
 import { parsePasses } from "../passes/passesApi";
+import { showPassCard } from "../passes/passCard";
 import { PassStatusPill } from "../passes/PassStatusPill";
 import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
+import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
+import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
 
 const HEALTH_POLL_MS = 2000;
 
@@ -40,8 +45,43 @@ function ServicesDownNotice() {
   );
 }
 
+const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
+  {
+    screen: "orbit-tracking",
+    name: "Orbit Tracking",
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+        <path d="M5 7.5c2 .8 4.4 1.2 7 1.2s5-.4 7-1.2M5 16.5c2-.8 4.4-1.2 7-1.2s5 .4 7 1.2" />
+      </>
+    ),
+  },
+  {
+    screen: "telemetry",
+    name: "Telemetry",
+    // The mock's gauge icon.
+    icon: (
+      <>
+        <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+        <path d="m12 13 3.5-4.5" />
+        <circle cx="12" cy="13" r="1.2" />
+      </>
+    ),
+  },
+];
+
 /** The rail and top bar around every screen. */
 export function AppShell() {
+  const [screen, openScreen] = useScreen();
+  // The pill opens Orbit Tracking first when it's clicked on another screen.
+  const passCardWanted = useRef(false);
+  useEffect(() => {
+    if (passCardWanted.current && screen === "orbit-tracking") {
+      passCardWanted.current = false;
+      showPassCard();
+    }
+  }, [screen]);
   const clock = useSimClock();
   const flightDynamicsHealth = usePoll("/api/fd/health", HEALTH_POLL_MS, parseHealth);
   const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
@@ -69,29 +109,62 @@ export function AppShell() {
             </svg>
           </div>
           <hr />
-          <button className="rail-item active" aria-current="page" title="Orbit Tracking">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
-              <path d="M5 7.5c2 .8 4.4 1.2 7 1.2s5-.4 7-1.2M5 16.5c2-.8 4.4-1.2 7-1.2s5 .4 7 1.2" />
-            </svg>
-          </button>
+          {RAIL.map((entry) => (
+            <a
+              key={entry.screen}
+              href={SCREEN_PATHS[entry.screen]}
+              className={entry.screen === screen ? "rail-item active" : "rail-item"}
+              aria-current={entry.screen === screen ? "page" : undefined}
+              aria-label={entry.name}
+              title={entry.name}
+              onClick={(event) => {
+                // A new tab or window opens as the browser does it; a plain click stays here.
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                openScreen(entry.screen);
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                {entry.icon}
+              </svg>
+            </a>
+          ))}
         </nav>
 
-        <main className="main">
-          <OrbitTracking
-            passes={passes}
-            eclipses={eclipses}
-            nowMs={nowMs}
-            stationsLoad={stationsLoad}
-          />
+        <main className={screen === "orbit-tracking" ? "main" : "main dim"}>
+          {screen === "orbit-tracking" ? (
+            <OrbitTracking
+              passes={passes}
+              eclipses={eclipses}
+              nowMs={nowMs}
+              stationsLoad={stationsLoad}
+            />
+          ) : (
+            <Telemetry passes={passes.latest} stations={stationsLoad.stations} nowMs={nowMs} />
+          )}
           <PassNotices answer={passes.latest} nowMs={nowMs} stations={stationsLoad.stations} />
           <header className="topbar">
             <div className="glass spacecraft">
               <b>BALKAN-2-SIM</b>
               <small>6U · NORAD 69024 (shadowed)</small>
             </div>
-            <PassStatusPill status={status} />
+            <PassStatusPill
+              status={status}
+              onShow={() => {
+                if (screen === "orbit-tracking") showPassCard();
+                else {
+                  passCardWanted.current = true;
+                  openScreen("orbit-tracking");
+                }
+              }}
+            />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">
               <svg
                 viewBox="0 0 24 24"

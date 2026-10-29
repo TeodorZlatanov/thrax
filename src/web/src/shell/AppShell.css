@@ -60,6 +60,10 @@
   background: rgba(255, 255, 255, 0.07);
 }
 
+a.rail-item {
+  color: #dbe7f7;
+}
+
 .rail-item.active {
   background: linear-gradient(160deg, #7096c9, #3c5d90);
   color: #fff;
@@ -78,6 +82,15 @@
       transparent 72%
     ),
     radial-gradient(ellipse 95% 85% at 58% 42%, #1f72d8 0%, #1153ad 38%, #08306f 74%, #041840 100%);
+}
+
+/* Screens other than Orbit Tracking sit on the sky with a dimmed wash, as in the mock. */
+.main.dim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(3, 16, 44, 0.25), rgba(3, 16, 44, 0.55));
+  pointer-events: none;
 }
 
 .topbar {

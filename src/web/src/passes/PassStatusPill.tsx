@@ -1,16 +1,6 @@
 import type { PassStatus } from "./passStatus";
 import "./PassStatusPill.css";
 
-/** The element the pill moves focus to: the panel's pass card, or the panel when it has none. */
-export const PASS_CARD_ID = "pass-panel-card";
-export const PASS_PANEL_ID = "pass-panel";
-
-function showPassCard() {
-  const target = document.getElementById(PASS_CARD_ID) ?? document.getElementById(PASS_PANEL_ID);
-  target?.scrollIntoView({ block: "nearest" });
-  target?.focus();
-}
-
 function PillIcon({ tone }: { tone: PassStatus["tone"] }) {
   return (
     <svg
@@ -39,9 +29,9 @@ function PillIcon({ tone }: { tone: PassStatus["tone"] }) {
  * that takes the Operator to the pass card; its text isn't a live region, so a screen reader
  * isn't read a countdown every second.
  */
-export function PassStatusPill({ status }: { status: PassStatus }) {
+export function PassStatusPill({ status, onShow }: { status: PassStatus; onShow: () => void }) {
   return (
-    <button type="button" className={`pass-pill ${status.tone}`} onClick={showPassCard}>
+    <button type="button" className={`pass-pill ${status.tone}`} onClick={onShow}>
       <PillIcon tone={status.tone} />
       <span>{status.lead}</span>
       {status.detail && (

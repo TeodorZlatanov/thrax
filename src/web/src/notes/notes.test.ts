@@ -11,9 +11,18 @@ const files = {
   "../../../../docs/notes/unrelated.md": "# Not one of the five\n",
 };
 
+describe("the notes on Telemetry", () => {
+  it("lists the battery note, then the frame decoding note", () => {
+    expect(noteEntries(files, "telemetry").map((note) => note.id)).toEqual([
+      "state-of-charge",
+      "frame-decoding",
+    ]);
+  });
+});
+
 describe("the notes on Orbit Tracking", () => {
   it("lists the five milestone 1 notes in the order they were built", () => {
-    expect(noteEntries(files).map((note) => note.id)).toEqual([
+    expect(noteEntries(files, "orbit-tracking").map((note) => note.id)).toEqual([
       "orbital-period",
       "inertial-to-geodetic",
       "footprint-radius",
@@ -23,7 +32,7 @@ describe("the notes on Orbit Tracking", () => {
   });
 
   it("takes each title from the note's first heading and drops it from the body", () => {
-    const [first] = noteEntries(files);
+    const [first] = noteEntries(files, "orbit-tracking");
 
     expect(first.title).toBe("How long one orbit takes");
     expect(first.body).toBe("Body one.\n");
@@ -31,7 +40,7 @@ describe("the notes on Orbit Tracking", () => {
   });
 
   it("keeps a listed note with no file, with its planned title and no body", () => {
-    const eclipse = noteEntries(files).at(-1);
+    const eclipse = noteEntries(files, "orbit-tracking").at(-1);
 
     expect(eclipse).toMatchObject({ id: "eclipse", body: null });
     expect(eclipse?.title).toBe("Eclipse");

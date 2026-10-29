@@ -13,7 +13,7 @@ import { Select } from "../controls/Select";
 import { LightIcon } from "../eclipses/LightIcon";
 import "./PassPanel.css";
 import { passIllumination, passIlluminationChanges } from "./passIllumination";
-import { PASS_CARD_ID, PASS_PANEL_ID } from "./PassStatusPill";
+import { PASS_CARD_ID, PASS_PANEL_ID } from "./passCard";
 import {
   formatCountdown,
   formatDuration,

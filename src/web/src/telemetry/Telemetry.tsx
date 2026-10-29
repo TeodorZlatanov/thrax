@@ -1,0 +1,165 @@
+import { useMemo } from "react";
+
+import { NotesButton } from "../notes/NotesButton";
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassesAnswer } from "../passes/passesApi";
+import { isLost, usePoll } from "../polling/usePoll";
+import { parseContact } from "./contactApi";
+import { Gauge } from "./Gauge";
+import { LimitChip } from "./LimitChip";
+import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
+import { formatUtcTime, formatValue, telemetryView, type TelemetryView } from "./telemetryView";
+import { useArchivedValues } from "./useArchivedValues";
+import { parseBatchGet } from "./yamcsApi";
+import "./Telemetry.css";
+
+const VALUES_POLL_MS = 1000;
+const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "Link"];
+
+type TelemetryProps = {
+  passes: PassesAnswer | null;
+  stations: readonly GroundStation[];
+  nowMs: number;
+};
+
+function headlineFor(view: TelemetryView): string {
+  switch (view.kind) {
+    case "loading":
+      return "Connecting to Yamcs";
+    case "unreachable":
+      return "Telemetry paused";
+    case "no-telemetry":
+      return "No telemetry yet";
+    case "values":
+      return view.headline;
+  }
+}
+
+function LatestValues({ view }: { view: TelemetryView }) {
+  const values = view.kind === "values" ? view : null;
+  const greyed = values === null || !values.receiving || values.paused;
+  return (
+    <section className="glass card latest-values" aria-labelledby="latest-values-title">
+      <div className="card-head">
+        <h3 id="latest-values-title">Latest values</h3>
+        {values && (
+          <span className={`mono packet-time${values.late ? " late" : ""}`}>
+            Packet {formatUtcTime(values.packetMs)}
+          </span>
+        )}
+      </div>
+      {view.kind === "no-telemetry" && (
+        <p className="empty-state">
+          No telemetry yet. The first frames arrive at the next AOS
+          {view.nextAos ? `: ${view.nextAos}` : ""}.
+        </p>
+      )}
+      <table className={`telemetry-table${greyed ? " greyed" : ""}`}>
+        {GROUPS.map((group) => (
+          <tbody key={group}>
+            <tr>
+              <th scope="rowgroup" colSpan={3}>
+                {group}
+              </th>
+            </tr>
+            {PARAMETERS.filter((parameter) => parameter.group === group).map((parameter) => {
+              const value = values?.snapshot[parameter.name] ?? null;
+              return (
+                <tr key={parameter.name}>
+                  <th scope="row">
+                    {parameter.label} <span className="mono parameter-name">{parameter.name}</span>
+                  </th>
+                  <td className="mono value">
+                    {view.kind === "loading" ? (
+                      <span className="skeleton" />
+                    ) : value === null ? (
+                      <span className="muted">No data</span>
+                    ) : (
+                      formatValue(value, parameter.decimals, parameter.unit, parameter.name)
+                    )}
+                  </td>
+                  <td className="limit">
+                    {value && <LimitChip limit={value.limit} greyed={greyed} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
+      </table>
+    </section>
+  );
+}
+
+/**
+ * The Telemetry screen (S3): BALKAN-2-SIM's latest Housekeeping from Yamcs, and whether it is
+ * arriving now. Values grey between passes, when no station can hear the spacecraft.
+ */
+export function Telemetry({ passes, stations, nowMs }: TelemetryProps) {
+  const yamcs = usePoll(
+    "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
+    VALUES_POLL_MS,
+    parseBatchGet,
+    { postJson: BATCH_GET_BODY },
+  );
+  const contact = usePoll("/api/stations/contact", VALUES_POLL_MS, parseContact);
+  const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
+  const archived = useArchivedValues(realtimeEmpty);
+  const archivedAny = archived !== null && Object.keys(archived).length > 0;
+  const stationNames = useMemo(
+    () => new Map(stations.map((station) => [station.id, station.name])),
+    [stations],
+  );
+  const view = telemetryView({
+    snapshot: realtimeEmpty && archivedAny ? archived : yamcs.latest,
+    yamcsLost: isLost(yamcs),
+    contact: contact.latest,
+    contactLost: isLost(contact),
+    passes: passes?.kind === "passes" ? passes.passes : [],
+    stationNames,
+    nowMs,
+  });
+  const values = view.kind === "values" ? view : null;
+  const greyed = values === null || !values.receiving || values.paused;
+  const paused = view.kind === "unreachable" || (values?.paused ?? false);
+
+  return (
+    <section className="screen telemetry" aria-labelledby="telemetry-title">
+      <header className="screen-head">
+        <div>
+          <h1 id="telemetry-title">Telemetry</h1>
+          <p className={values?.receiving ? "screen-line receiving" : "screen-line"}>
+            {values?.receiving && <span className="status-dot nominal" aria-hidden="true" />}
+            {headlineFor(view)}
+          </p>
+        </div>
+        <div className="actions">
+          <a className="button" href="/yamcs/" target="_blank" rel="noopener noreferrer">
+            Open in Yamcs
+          </a>
+          <NotesButton screen="telemetry" className="screen-notes-button" />
+        </div>
+      </header>
+      {paused && (
+        <p className="telemetry-paused" role="status">
+          Telemetry paused: Yamcs isn&apos;t responding. Retrying.
+        </p>
+      )}
+      <div className="grid gauges">
+        {GAUGES.map((gauge) => (
+          <Gauge
+            key={gauge.name}
+            label={gauge.label}
+            unit={gauge.unit}
+            decimals={gauge.decimals}
+            min={gauge.min}
+            max={gauge.max}
+            value={values?.snapshot[gauge.name] ?? null}
+            greyed={greyed}
+          />
+        ))}
+      </div>
+      <LatestValues view={view} />
+    </section>
+  );
+}

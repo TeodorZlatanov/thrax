@@ -1,0 +1,270 @@
+/* The Telemetry screen (S3), in the mock's screen layout over the dimmed sky. */
+.screen {
+  position: absolute;
+  inset: 104px var(--space-6) var(--space-6);
+  z-index: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  animation: screen-enter var(--duration-enter) ease;
+}
+
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.screen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.screen-head h1 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.screen-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-line.receiving {
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.actions .button {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.screen-notes-button {
+  background: var(--surface-strong);
+}
+
+.telemetry-paused {
+  margin-bottom: var(--space-4);
+  color: var(--warning);
+}
+
+.grid.gauges {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.card {
+  padding: 18px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.card-head h3 {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* The brief's arc gauge. */
+.gauge {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.gauge svg {
+  width: 100%;
+  max-width: 200px;
+}
+
+.gauge-tick {
+  stroke: rgba(200, 224, 255, 0.35);
+  stroke-width: 1.5;
+}
+
+.gauge-track,
+.gauge-fill {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.gauge-track {
+  stroke: rgba(255, 255, 255, 0.1);
+}
+
+.gauge-fill {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 6px var(--accent));
+  transition: stroke var(--duration-color);
+}
+
+.gauge.warn .gauge-fill {
+  stroke: var(--warning);
+  filter: drop-shadow(0 0 6px var(--warning));
+}
+
+.gauge.alarm .gauge-fill {
+  stroke: var(--alarm);
+  filter: drop-shadow(0 0 6px var(--alarm));
+}
+
+.gauge.greyed .gauge-fill {
+  stroke: var(--inactive);
+  filter: none;
+}
+
+.gauge-value {
+  fill: var(--text);
+  font-family: var(--font-sans);
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+
+.gauge.greyed .gauge-value {
+  fill: var(--muted);
+}
+
+.gauge-unit {
+  fill: var(--muted);
+  font-size: 12px;
+  text-anchor: middle;
+}
+
+.gauge figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: -8px;
+}
+
+.gauge-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The latest values card: full width until the plot arrives beside it in Stage 7. */
+.packet-time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.packet-time.late {
+  color: var(--warning);
+}
+
+.empty-state {
+  margin-bottom: var(--space-3);
+  color: var(--muted);
+}
+
+.telemetry-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.telemetry-table th[scope="rowgroup"] {
+  padding: var(--space-4) 10px var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.telemetry-table tbody:first-child th[scope="rowgroup"] {
+  padding-top: 0;
+}
+
+.telemetry-table th[scope="row"],
+.telemetry-table td {
+  height: 44px;
+  padding: 0 10px;
+  border-top: 1px solid var(--divider);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.telemetry-table tr:hover th[scope="row"],
+.telemetry-table tr:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.parameter-name {
+  margin-left: var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.telemetry-table td.value {
+  font-size: 13px;
+  text-align: right;
+}
+
+.telemetry-table td.limit {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.telemetry-table.greyed td.value {
+  color: var(--muted);
+}
+
+.latest-values .skeleton {
+  display: inline-block;
+  width: 72px;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen,
+  .latest-values .skeleton {
+    animation: none;
+  }
+}

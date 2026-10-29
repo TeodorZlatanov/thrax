@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { BUNDLED_NOTES, MISSING_NOTE } from "./notes";
+import { MISSING_NOTE, type NoteEntry } from "./notes";
 import "./NotesDrawer.css";
 
 // The drawer's own heading is an H2, so a note's `##` sections sit under it as H3.
 const NOTE_HEADINGS = { h1: "h3", h2: "h3", h3: "h4", h4: "h5" } as const;
 
 type NotesDrawerProps = {
+  /** The notes behind the screen the drawer was opened from, at least one. */
+  notes: readonly NoteEntry[];
   open: boolean;
   onClose: () => void;
   /** The control that opened the drawer, which gets focus back when it closes. */
@@ -16,15 +18,15 @@ type NotesDrawerProps = {
 };
 
 /**
- * The notes drawer (S2): a modal dialog from the right edge with the notes behind Orbit
- * Tracking. The native dialog makes the screen behind it inert, keeps focus inside, and closes
+ * The notes drawer (S2): a modal dialog from the right edge with the notes behind the screen
+ * it was opened from. The native dialog makes the screen behind it inert, keeps focus inside, and closes
  * on Esc; a click on the backdrop closes it too.
  */
-export function NotesDrawer({ open, onClose, returnFocusTo }: NotesDrawerProps) {
+export function NotesDrawer({ notes, open, onClose, returnFocusTo }: NotesDrawerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Kept while the page is open, so the drawer reopens on the note last read.
-  const [noteId, setNoteId] = useState(BUNDLED_NOTES[0].id);
-  const note = BUNDLED_NOTES.find((entry) => entry.id === noteId) ?? BUNDLED_NOTES[0];
+  const [noteId, setNoteId] = useState(notes[0].id);
+  const note = notes.find((entry) => entry.id === noteId) ?? notes[0];
 
   useEffect(() => {
     const element = dialog.current;
@@ -70,7 +72,7 @@ export function NotesDrawer({ open, onClose, returnFocusTo }: NotesDrawerProps) 
         </header>
         <nav aria-label="Notes on this screen">
           <ul className="notes-list">
-            {BUNDLED_NOTES.map((entry) => (
+            {notes.map((entry) => (
               <li key={entry.id}>
                 <button
                   type="button"

@@ -103,6 +103,12 @@ button {
   color: var(--warning);
 }
 
+.chip.alarm {
+  border-color: rgba(255, 107, 122, 0.35);
+  background: rgba(255, 107, 122, 0.14);
+  color: var(--alarm);
+}
+
 /* The design brief's status dot: always next to a text label, never alone. */
 .status-dot {
   display: inline-block;
