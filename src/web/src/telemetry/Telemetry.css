@@ -16,7 +16,10 @@
   }
 }
 
+/* Above the cards, whose glass blur would otherwise cover the "?" tooltip. */
 .screen-head {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
