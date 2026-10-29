@@ -1,6 +1,6 @@
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "../orbit/formatPosition";
-import type { PassesAnswer } from "../passes/passesApi";
+import type { PassesAnswer, PassSummary, SkyPathPoint } from "../passes/passesApi";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
 import type { Contact, StationLink } from "../telemetry/contactApi";
 
@@ -33,6 +33,22 @@ export type NextPassView =
   | { kind: "pass"; aos: string; countdown: string; maxElevation: string }
   | { kind: "none"; text: string };
 
+/** What a card's sky plot draws: the current or next pass, or an empty sky. */
+export type SkyPlotView =
+  | { kind: "empty"; description: string }
+  | {
+      kind: "pass";
+      passId: string;
+      /** Null until the pass detail has been fetched. */
+      path: readonly SkyPathPoint[] | null;
+      /** Between passes the next pass is drawn faded. */
+      inProgress: boolean;
+      /** The emulator's live azimuth and elevation during contact. */
+      spacecraft: { azimuth_deg: number; elevation_deg: number } | null;
+      /** The plot's text alternative: where the pass rises and sets, and how high it goes. */
+      description: string;
+    };
+
 /** One Ground Stations card. */
 export type StationCardView = {
   stationId: string;
@@ -43,6 +59,7 @@ export type StationCardView = {
   /** Flight Dynamics isn't answering, so the next pass is greyed and may be out of date. */
   predictionsPaused: boolean;
   link: CardLinkView;
+  skyPlot: SkyPlotView;
 };
 
 /** What the Ground Stations screen shows. */
@@ -59,6 +76,8 @@ export type GroundStationsInputs = {
   passesLost: boolean;
   contact: Contact | null;
   contactLost: boolean;
+  /** Each fetched pass's sky path, by pass id. */
+  skyPaths: ReadonlyMap<string, readonly SkyPathPoint[]>;
   nowMs: number;
 };
 
@@ -128,9 +147,51 @@ function nextPassView(answer: PassesAnswer | null, stationId: string, nowMs: num
   };
 }
 
+/** The station's pass in progress at `nowMs`, or else its next one; null if neither is listed. */
+export function currentOrNextPass(
+  answer: PassesAnswer | null,
+  stationId: string,
+  nowMs: number,
+): PassSummary | null {
+  if (answer?.kind !== "passes") return null;
+  return (
+    answer.passes.find((pass) => pass.station_id === stationId && Date.parse(pass.los) > nowMs) ??
+    null
+  );
+}
+
+/** The pass ids whose sky paths the cards draw: each station's current or next pass. */
+export function skyPlotPassIds(
+  answer: PassesAnswer | null,
+  stations: readonly GroundStation[],
+  nowMs: number,
+): string[] {
+  return stations.flatMap((station) => currentOrNextPass(answer, station.id, nowMs)?.id ?? []);
+}
+
+function skyPlotView(
+  pass: PassSummary | null,
+  skyPaths: ReadonlyMap<string, readonly SkyPathPoint[]>,
+  link: StationLink | undefined,
+  nowMs: number,
+): SkyPlotView {
+  if (pass === null) return { kind: "empty", description: "Sky plot: no pass to show" };
+  const inProgress = Date.parse(pass.aos) <= nowMs;
+  const highest = Math.round(pass.max_elevation_deg);
+  return {
+    kind: "pass",
+    passId: pass.id,
+    path: skyPaths.get(pass.id) ?? null,
+    inProgress,
+    spacecraft: link ? { azimuth_deg: link.azimuth_deg, elevation_deg: link.elevation_deg } : null,
+    description: `${inProgress ? "Pass in progress" : "Next pass"} from ${pass.aos_compass} to ${pass.los_compass}, highest ${highest}°`,
+  };
+}
+
 /** Decide every card on the Ground Stations screen, in catalogue order. */
 export function groundStationsView(inputs: GroundStationsInputs): GroundStationsView {
-  const { stations, stationsStatus, passes, passesLost, contact, contactLost, nowMs } = inputs;
+  const { stations, stationsStatus, passes, passesLost, contact, contactLost, skyPaths, nowMs } =
+    inputs;
   if (stations.length === 0) {
     return stationsStatus === "unavailable" ? { kind: "no-stations" } : { kind: "loading" };
   }
@@ -144,6 +205,12 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
     nextPass: nextPassView(passes, station.id, nowMs),
     predictionsPaused: passesLost,
     link: cardLink(knownContact, station.id),
+    skyPlot: skyPlotView(
+      currentOrNextPass(passes, station.id, nowMs),
+      skyPaths,
+      knownContact?.links.find((link) => link.station_id === station.id),
+      nowMs,
+    ),
   }));
   const primeName =
     knownContact?.links.find((link) => link.station_id === knownContact.prime)?.station_name ??

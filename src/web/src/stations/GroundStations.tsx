@@ -9,10 +9,13 @@ import {
   groundStationsView,
   type NextPassView,
   primeChangeNotice,
+  skyPlotPassIds,
   type StationCardView,
 } from "./groundStationsView";
 import "./GroundStations.css";
+import { SkyPlot } from "./SkyPlot";
 import { showStationCard, stationCardId } from "./stationCard";
+import { useSkyPaths } from "./useSkyPaths";
 
 const CONTACT_POLL_MS = 1000;
 const SKELETON_CARDS = 6;
@@ -138,10 +141,13 @@ function GroundStationCard({
           {card.prime && <span className="chip info">PRIME</span>}
         </div>
       </div>
-      <dl className="station-values">
-        <LinkRows link={card.link} />
-        <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
-      </dl>
+      <div className="station-body">
+        <SkyPlot view={card.skyPlot} />
+        <dl className="station-values">
+          <LinkRows link={card.link} />
+          <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
+        </dl>
+      </div>
       <a
         className="show-on-globe"
         href="/"
@@ -167,11 +173,14 @@ function SkeletonCard() {
           <span className="skeleton line" />
         </div>
       </div>
-      <div className="station-values">
-        <span className="skeleton line" />
-        <span className="skeleton short" />
-        <span className="skeleton line" />
-        <span className="skeleton short" />
+      <div className="station-body">
+        <span className="skeleton sky" />
+        <div className="station-values">
+          <span className="skeleton line" />
+          <span className="skeleton short" />
+          <span className="skeleton line" />
+          <span className="skeleton short" />
+        </div>
       </div>
     </div>
   );
@@ -209,6 +218,7 @@ export function GroundStations({
   const contact = usePoll("/api/stations/contact", CONTACT_POLL_MS, parseContact);
   const contactLost = isLost(contact);
   usePrimeChange(contactLost ? null : contact.latest, onPrimeChange);
+  const skyPaths = useSkyPaths(skyPlotPassIds(passes.latest, stationsLoad.stations, nowMs));
   const view = groundStationsView({
     stations: stationsLoad.stations,
     stationsStatus: stationsLoad.status,
@@ -216,6 +226,7 @@ export function GroundStations({
     passesLost: isLost(passes),
     contact: contact.latest,
     contactLost,
+    skyPaths,
     nowMs,
   });
 

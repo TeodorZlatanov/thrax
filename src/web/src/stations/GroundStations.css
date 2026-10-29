@@ -1,4 +1,4 @@
-/* The Ground Stations screen (S4): the brief's station cards, three to a row. */
+/* The Ground Stations screen (S4): the brief's station cards, three to a row, or two when narrow. */
 .emulator-lost:not(:empty) {
   margin-bottom: var(--space-4);
   color: var(--warning);
@@ -9,6 +9,13 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-4);
+}
+
+/* Below this a third column leaves the list beside the sky plot too narrow, and live values wrap. */
+@media (max-width: 1500px) {
+  .station-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* Tall enough for the live link, so a card growing at AOS doesn't move the row below. */
@@ -73,6 +80,60 @@
   border-color: rgba(108, 196, 255, 0.35);
   background: rgba(108, 196, 255, 0.14);
   color: var(--accent);
+}
+
+/*
+ * The mock's card body: the sky plot on the left, the key-value list beside it. Top-aligned, not
+ * centred as in the mock, so the plot stays put when the live link lengthens the list at AOS.
+ */
+.station-body {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.sky-plot {
+  display: block;
+  width: 110px;
+  height: 110px;
+}
+
+.sky-plot-horizon {
+  fill: rgba(0, 0, 0, 0.2);
+  stroke: var(--border);
+}
+
+.sky-plot-ring {
+  fill: none;
+  stroke: rgba(150, 200, 255, 0.18);
+}
+
+.sky-plot-cross {
+  stroke: rgba(150, 200, 255, 0.15);
+}
+
+.sky-plot-north {
+  fill: var(--muted);
+  font-size: 6px;
+}
+
+.sky-plot-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+
+/* Between passes the next pass is a preview, not where the antenna points now. */
+.sky-plot-path.faded {
+  opacity: 0.5;
+}
+
+.sky-plot-spacecraft {
+  fill: #fff;
 }
 
 .station-values {
@@ -174,6 +235,12 @@
 .skeleton-card .skeleton.line {
   width: 100%;
   height: 12px;
+}
+
+.skeleton-card .skeleton.sky {
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
 }
 
 .skeleton-card .skeleton.short {

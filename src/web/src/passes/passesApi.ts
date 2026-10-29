@@ -137,11 +137,33 @@ export function parseLookAngles(body: unknown): LookAnglesNow | NoOrbitData {
   return body as LookAnglesNow;
 }
 
-/** `GET /api/fd/passes/{id}`: one pass with its ground track from AOS to LOS. */
+/** Where the spacecraft is in a station's sky; azimuth in degrees clockwise from north. */
+export type SkyPathPoint = { utc: string; azimuth_deg: number; elevation_deg: number };
+
+/** `GET /api/fd/passes/{id}`: one pass with its ground track and sky path from AOS to LOS. */
 export type PassDetail = PassSummary & {
   kind: "pass";
   ground_track: { utc: string; latitude_deg: number; longitude_deg: number }[];
+  sky_path: SkyPathPoint[];
 };
+
+function isTrackPoint(point: unknown): boolean {
+  return (
+    isRecord(point) && Number.isFinite(point.latitude_deg) && Number.isFinite(point.longitude_deg)
+  );
+}
+
+function isSkyPathPoint(point: unknown): boolean {
+  return (
+    isRecord(point) &&
+    typeof point.utc === "string" &&
+    !Number.isNaN(Date.parse(point.utc)) &&
+    Number.isFinite(point.azimuth_deg) &&
+    Number.isFinite(point.elevation_deg) &&
+    (point.elevation_deg as number) >= -90 &&
+    (point.elevation_deg as number) <= 90
+  );
+}
 
 /** Check the shape of a one-pass response; throws when it isn't one. */
 export function parsePassDetail(body: unknown): PassDetail {
@@ -149,12 +171,9 @@ export function parsePassDetail(body: unknown): PassDetail {
     !isPass(body) ||
     (body as Record<string, unknown>).kind !== "pass" ||
     !Array.isArray((body as Record<string, unknown>).ground_track) ||
-    !((body as Record<string, unknown>).ground_track as unknown[]).every(
-      (point) =>
-        isRecord(point) &&
-        Number.isFinite(point.latitude_deg) &&
-        Number.isFinite(point.longitude_deg),
-    )
+    !((body as Record<string, unknown>).ground_track as unknown[]).every(isTrackPoint) ||
+    !Array.isArray((body as Record<string, unknown>).sky_path) ||
+    !((body as Record<string, unknown>).sky_path as unknown[]).every(isSkyPathPoint)
   ) {
     throw new Error("Flight Dynamics sent an unexpected pass response");
   }

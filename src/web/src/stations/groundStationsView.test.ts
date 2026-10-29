@@ -10,6 +10,7 @@ import {
   liveLinkView,
   marginState,
   primeChangeNotice,
+  skyPlotPassIds,
   type StationCardView,
 } from "./groundStationsView";
 
@@ -75,7 +76,24 @@ const NEXT_PLANA = {
   aos: "2026-10-29T11:30:05Z",
   los: "2026-10-29T11:38:00Z",
   max_elevation_deg: 27.04,
+  aos_compass: "NW",
+  los_compass: "SE",
 } as PassSummary;
+
+const PLANA_NOW = {
+  ...NEXT_PLANA,
+  id: "plana-1",
+  aos: "2026-10-29T09:48:00Z",
+  los: "2026-10-29T09:57:00Z",
+  max_elevation_deg: 41.6,
+  aos_compass: "SW",
+  los_compass: "NE",
+} as PassSummary;
+
+const NEXT_PLANA_SKY_PATH = [
+  { utc: "2026-10-29T11:30:05Z", azimuth_deg: 315, elevation_deg: 5 },
+  { utc: "2026-10-29T11:38:00Z", azimuth_deg: 135, elevation_deg: 5 },
+];
 
 const PASSES: PassList = {
   kind: "passes",
@@ -93,6 +111,7 @@ function inputs(overrides: Partial<GroundStationsInputs> = {}): GroundStationsIn
     passesLost: false,
     contact: CONTACT,
     contactLost: false,
+    skyPaths: new Map(),
     nowMs: NOW_MS,
     ...overrides,
   };
@@ -197,6 +216,66 @@ describe("groundStationsView", () => {
 
   it("names the Prime station", () => {
     expect(groundStationsView(inputs())).toMatchObject({ primeName: "Plana" });
+  });
+});
+
+describe("sky plot", () => {
+  it("fades the next pass between passes and names where it rises, sets and peaks", () => {
+    const hartebeesthoekPasses = {
+      ...PASSES,
+      passes: [{ ...NEXT_PLANA, station_id: "hartebeesthoek" }],
+    };
+    const [, , hartebeesthoek] = cards({
+      passes: hartebeesthoekPasses,
+      skyPaths: new Map([["plana-2", NEXT_PLANA_SKY_PATH]]),
+    });
+    expect(hartebeesthoek.skyPlot).toEqual({
+      kind: "pass",
+      passId: "plana-2",
+      path: NEXT_PLANA_SKY_PATH,
+      inProgress: false,
+      spacecraft: null,
+      description: "Next pass from NW to SE, highest 27°",
+    });
+  });
+
+  it("draws the pass in progress with the spacecraft at the emulator's live look angles", () => {
+    const [plana] = cards({ passes: { ...PASSES, passes: [PLANA_NOW, NEXT_PLANA] } });
+    expect(plana.skyPlot).toEqual({
+      kind: "pass",
+      passId: "plana-1",
+      path: null,
+      inProgress: true,
+      spacecraft: { azimuth_deg: 141.2, elevation_deg: 34.24 },
+      description: "Pass in progress from SW to NE, highest 42°",
+    });
+  });
+
+  it("has no path until the pass detail is fetched", () => {
+    const [plana] = cards();
+    expect(plana.skyPlot.kind === "pass" && plana.skyPlot.path).toBeNull();
+  });
+
+  it("shows an empty sky when the station has no pass listed", () => {
+    const [, plyachka] = cards({ contact: { ...CONTACT, links: [] } });
+    expect(plyachka.skyPlot).toEqual({ kind: "empty", description: "Sky plot: no pass to show" });
+  });
+});
+
+describe("skyPlotPassIds", () => {
+  it("asks for each station's current or next pass, and none for a station without one", () => {
+    const passes = { ...PASSES, passes: [PLANA_NOW, NEXT_PLANA] };
+    expect(skyPlotPassIds(passes, [PLANA, PLYACHKA, HARTEBEESTHOEK], NOW_MS)).toEqual(["plana-1"]);
+  });
+
+  it("moves on to the next pass once the current one has ended", () => {
+    const passes = { ...PASSES, passes: [PLANA_NOW, NEXT_PLANA] };
+    const afterLos = Date.parse(PLANA_NOW.los) + 1000;
+    expect(skyPlotPassIds(passes, [PLANA], afterLos)).toEqual(["plana-2"]);
+  });
+
+  it("asks for nothing before the passes are predicted", () => {
+    expect(skyPlotPassIds({ kind: "computing", sim_clock_utc: "x" }, [PLANA], NOW_MS)).toEqual([]);
   });
 });
 
