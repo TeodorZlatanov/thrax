@@ -31,4 +31,5 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 - `.venv`, `node_modules` and `.cache` are Docker volumes, so they look empty on the host. An editor outside the dev container can't see the installed packages. `docker compose --profile dev down -v` deletes them (and the clock and orbit data); `./manage.py up` reinstalls.
 - Yamcs's first start downloads it from Maven Central and takes a few minutes; `docker compose logs -f yamcs` shows the progress. Later starts take seconds, from the `maven-cache` volume. Its archive is the `yamcs-data` volume.
 - Yamcs's versions (in `src/yamcs/pom.xml` and `yamcs.Dockerfile`) aren't covered by the package managers' five-day rule. Check a release's date by hand before bumping one.
+- A new note in `docs/notes/` shows in the notes drawer only after `docker compose restart web`: the folder is outside the web app, so Vite doesn't watch it for new files. Edits to an existing note do reload.
 - Never run `uv`, `pnpm` or `npm` on the host. The package guard refuses it; go through `./manage.py`.
