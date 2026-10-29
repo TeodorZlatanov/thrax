@@ -9,6 +9,7 @@ import {
   splitIntoRuns,
   stepSample,
   timeTicksMs,
+  valueDomain,
   WINDOW_MS,
 } from "./plotModel";
 
@@ -89,17 +90,13 @@ describe("the plot's time ticks", () => {
 
 describe("the plot's value ticks", () => {
   it.each([
-    [87.2, 91.4, [86, 88, 90, 92]],
-    [0, 100, [0, 25, 50, 75, 100]],
-    [15.1, 16.4, [15, 15.5, 16, 16.5]],
-    [-0.97, 2.41, [-1, 0, 1, 2, 3]],
-    [90, 90, [89, 89.5, 90, 90.5, 91]],
-  ])("covers %d to %d with round values", (min, max, expected) => {
-    const ticks = niceTicks(min, max);
-
-    expect(ticks[0]).toBeLessThanOrEqual(min);
-    expect(ticks.at(-1)).toBeGreaterThanOrEqual(max);
-    expect(ticks).toEqual(expected);
+    [86.99, 91.61, [87, 88, 89, 90, 91]],
+    [-5, 105, [0, 25, 50, 75, 100]],
+    [15.035, 16.465, [15.25, 15.5, 15.75, 16, 16.25]],
+    [-1.139, 2.579, [-1, 0, 1, 2]],
+    [89, 91, [89, 89.5, 90, 90.5, 91]],
+  ])("puts round values inside %d to %d", (low, high, expected) => {
+    expect(niceTicks(low, high)).toEqual(expected);
   });
 
   it.each([
@@ -113,9 +110,13 @@ describe("the plot's value ticks", () => {
     [0.001, 0.004],
     [1, 4.9],
     [3, 3.3],
-  ])("gives 4 or 5 ticks for %d to %d", (min, max) => {
-    expect(niceTicks(min, max).length).toBeGreaterThanOrEqual(4);
-    expect(niceTicks(min, max).length).toBeLessThanOrEqual(5);
+  ])("gives 2 to 5 ticks for %d to %d, all inside it", (low, high) => {
+    const ticks = niceTicks(low, high);
+
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    expect(ticks.length).toBeLessThanOrEqual(5);
+    expect(ticks[0]).toBeGreaterThanOrEqual(low);
+    expect(ticks.at(-1)).toBeLessThanOrEqual(high);
   });
 
   it("labels each tick with the decimals its step needs", () => {
@@ -126,19 +127,13 @@ describe("the plot's value ticks", () => {
 
     const model = plotModel({ samples, endMs: NOW, ...SIZE });
 
-    expect(model.valueTicks.map((tick) => tick.label)).toEqual(["15.0", "15.5", "16.0", "16.5"]);
-  });
-
-  it("puts the lowest tick at the bottom of the area and the highest at the top", () => {
-    const samples = [
-      { timeMs: NOW - 2000, value: 0 },
-      { timeMs: NOW - 1000, value: 100 },
-    ];
-
-    const { area, valueTicks } = plotModel({ samples, endMs: NOW, ...SIZE });
-
-    expect(valueTicks[0]?.at).toBe(area.bottom);
-    expect(valueTicks.at(-1)?.at).toBe(area.top);
+    expect(model.valueTicks.map((tick) => tick.label)).toEqual([
+      "15.25",
+      "15.50",
+      "15.75",
+      "16.00",
+      "16.25",
+    ]);
   });
 
   it("labels an enumerated parameter's axis with its states", () => {
@@ -154,6 +149,50 @@ describe("the plot's value ticks", () => {
     const model = plotModel({ samples, states, endMs: NOW, ...SIZE });
 
     expect(model.valueTicks.map((tick) => tick.label)).toEqual(["OFF", "ON"]);
+  });
+});
+
+describe("the plot's value axis", () => {
+  it("fits the data with 5% of its span either side", () => {
+    expect(valueDomain([91, 100])).toEqual({ low: 90.55, high: 100.45 });
+  });
+
+  it("widens a flat line to 2% of its value, centred on it", () => {
+    const { low, high } = valueDomain([100, 100]);
+
+    expect(low).toBeCloseTo(98.9);
+    expect(high).toBeCloseTo(101.1);
+  });
+
+  it("widens a flat line at zero to 1", () => {
+    expect(valueDomain([0])).toEqual({ low: -0.55, high: 0.55 });
+  });
+
+  it("spreads a 9% eclipse drop in charge over most of the area's height", () => {
+    const samples = [
+      { timeMs: NOW - 3000, value: 100 },
+      { timeMs: NOW - 2000, value: 91 },
+      { timeMs: NOW - 1000, value: 100 },
+    ];
+
+    const { area, samples: plotted } = plotModel({ samples, endMs: NOW, ...SIZE });
+    const drop = (plotted[1]?.y ?? 0) - (plotted[0]?.y ?? 0);
+
+    expect(drop / (area.bottom - area.top)).toBeGreaterThan(0.9);
+  });
+
+  it("keeps every sample inside the area", () => {
+    const samples = [
+      { timeMs: NOW - 2000, value: 0 },
+      { timeMs: NOW - 1000, value: 100 },
+    ];
+
+    const { area, samples: plotted } = plotModel({ samples, endMs: NOW, ...SIZE });
+
+    for (const sample of plotted) {
+      expect(sample.y).toBeGreaterThan(area.top);
+      expect(sample.y).toBeLessThan(area.bottom);
+    }
   });
 });
 
@@ -201,13 +240,17 @@ describe("the plot's limit lines", () => {
     { level: "warn", value: 40 },
     { level: "alarm", value: 20 },
   ] as const;
+  const deepDischarge = [
+    { timeMs: NOW - 2000, value: 15 },
+    { timeMs: NOW - 1000, value: 95 },
+  ];
   const charge = [
     { timeMs: NOW - 2000, value: 87.2 },
     { timeMs: NOW - 1000, value: 91.4 },
   ];
 
   it("draws each limit labelled with its level, value and unit", () => {
-    const model = plotModel({ samples: charge, limits, unit: "%", endMs: NOW, ...SIZE });
+    const model = plotModel({ samples: deepDischarge, limits, unit: "%", endMs: NOW, ...SIZE });
 
     expect(model.limits.map((line) => [line.level, line.label])).toEqual([
       ["warn", "WARN 40%"],
@@ -215,8 +258,13 @@ describe("the plot's limit lines", () => {
     ]);
   });
 
-  it("stretches the value axis to the limits so they are inside the area", () => {
-    const { area, limits: lines } = plotModel({ samples: charge, limits, endMs: NOW, ...SIZE });
+  it("draws a limit inside the area when the data reaches near it", () => {
+    const { area, limits: lines } = plotModel({
+      samples: deepDischarge,
+      limits,
+      endMs: NOW,
+      ...SIZE,
+    });
 
     for (const line of lines) {
       expect(line.y).toBeGreaterThanOrEqual(area.top);
@@ -224,10 +272,23 @@ describe("the plot's limit lines", () => {
     }
   });
 
+  it("leaves out a limit outside the value axis instead of stretching it", () => {
+    const halfway = [{ level: "warn", value: 50 }, ...limits] as const;
+
+    const model = plotModel({ samples: charge, limits: halfway, endMs: NOW, ...SIZE });
+
+    expect(model.limits).toEqual([]);
+    expect(model.valueTicks[0]?.label).toBe("87");
+  });
+
   it("labels a unit other than % after a space", () => {
+    const battery = [
+      { timeMs: NOW - 2000, value: 14.1 },
+      { timeMs: NOW - 1000, value: 14.4 },
+    ];
     const voltage = [{ level: "alarm", value: 14.264 }] as const;
 
-    const model = plotModel({ samples: charge, limits: voltage, unit: "V", endMs: NOW, ...SIZE });
+    const model = plotModel({ samples: battery, limits: voltage, unit: "V", endMs: NOW, ...SIZE });
 
     expect(model.limits[0]?.label).toBe("ALARM 14.264 V");
   });

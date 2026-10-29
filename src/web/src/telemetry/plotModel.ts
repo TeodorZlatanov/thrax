@@ -98,6 +98,8 @@ const TOP_PX = 8;
 const RIGHT_PX = 8;
 const BOTTOM_PX = 24;
 const NICE_STEPS = [1, 2, 2.5, 5];
+const PADDING_FRACTION = 0.05;
+const MIN_SPAN_FRACTION = 0.02;
 /** The moon is 12 px; a narrower band would crowd it. */
 const MOON_MIN_BAND_PX = 24;
 /** The pointer reads a sample this close to it; further from every sample it is over a gap. */
@@ -112,18 +114,17 @@ function decimalsOf(step: number): number {
 }
 
 /**
- * Four or five round values covering `min` to `max`: the smallest step of 1, 2, 2.5 or 5 times a
- * power of ten that needs no more than five. A flat series is widened by 1 either side.
+ * Up to five round values inside `low` to `high`: the smallest step of 1, 2, 2.5 or 5 times a power
+ * of ten that puts no more than five there.
  */
-export function niceTicks(min: number, max: number): number[] {
-  const low = min === max ? min - 1 : min;
-  const high = min === max ? max + 1 : max;
+export function niceTicks(low: number, high: number): number[] {
+  if (!(high > low)) throw new Error(`No nice ticks for ${low} to ${high}`);
   const magnitude = 10 ** Math.floor(Math.log10((high - low) / 4));
   for (const scale of [magnitude / 10, magnitude, magnitude * 10]) {
     for (const nice of NICE_STEPS) {
       const step = nice * scale;
-      const first = Math.floor(low / step + 1e-9);
-      const last = Math.ceil(high / step - 1e-9);
+      const first = Math.ceil(low / step - 1e-9);
+      const last = Math.floor(high / step + 1e-9);
       if (last - first + 1 <= 5) {
         const decimals = decimalsOf(step);
         return Array.from({ length: last - first + 1 }, (_, index) =>
@@ -132,7 +133,26 @@ export function niceTicks(min: number, max: number): number[] {
       }
     }
   }
-  throw new Error(`No nice ticks for ${min} to ${max}`);
+  throw new Error(`No nice ticks for ${low} to ${high}`);
+}
+
+/** The value axis's range, from its bottom to its top. */
+export type ValueDomain = { low: number; high: number };
+
+/**
+ * The value axis fitted to the data: its lowest to highest value, padded by 5% of that span either
+ * side. A span under 2% of the values' size (a flat line) is widened to that, or to 1 around zero,
+ * so a steady value sits mid-height on a readable scale.
+ */
+export function valueDomain(values: readonly number[]): ValueDomain {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const size = Math.max(Math.abs(min), Math.abs(max));
+  const minimumSpan = size === 0 ? 1 : size * MIN_SPAN_FRACTION;
+  const span = Math.max(max - min, minimumSpan);
+  const middle = (min + max) / 2;
+  const padded = span * (1 + 2 * PADDING_FRACTION);
+  return { low: middle - padded / 2, high: middle + padded / 2 };
 }
 
 /** The UTC hours divisible by 3 inside the window, from the left. */
@@ -164,19 +184,27 @@ export function splitIntoRuns<T extends { timeMs: number }>(samples: readonly T[
   return runs;
 }
 
-function valueTickLabels(
+type ValueScale = { domain: ValueDomain; ticks: { value: number; label: string }[] };
+
+/** An enumerated parameter's axis runs through its states; a number's is fitted to the data. */
+function valueScale(
   values: readonly number[],
   states: ReadonlyMap<number, string> | undefined,
-): { value: number; label: string }[] {
+): ValueScale {
   if (states !== undefined && states.size > 0) {
-    return [...states.entries()]
+    const ticks = [...states.entries()]
       .sort(([a], [b]) => a - b)
       .map(([value, label]) => ({ value, label }));
+    return {
+      domain: { low: ticks[0]?.value ?? 0, high: ticks.at(-1)?.value ?? 1 },
+      ticks,
+    };
   }
-  if (values.length === 0) return [];
-  const ticks = niceTicks(Math.min(...values), Math.max(...values));
+  if (values.length === 0) return { domain: { low: 0, high: 1 }, ticks: [] };
+  const domain = valueDomain(values);
+  const ticks = niceTicks(domain.low, domain.high);
   const decimals = Math.max(...ticks.map(decimalsOf));
-  return ticks.map((value) => ({ value, label: value.toFixed(decimals) }));
+  return { domain, ticks: ticks.map((value) => ({ value, label: value.toFixed(decimals) })) };
 }
 
 /** The eclipse bands inside the window, each clipped to it, oldest first. */
@@ -220,9 +248,7 @@ export function plotModel({
   const enumerated = states !== undefined && states.size > 0;
   const drawnLimits = enumerated ? [] : limits;
   const values = shown.map((sample) => sample.value);
-  // The scale reaches the limits, so how close the value came to them shows.
-  const scaled = values.length > 0 ? [...values, ...drawnLimits.map((limit) => limit.value)] : [];
-  const labels = valueTickLabels(scaled, states);
+  const { domain, ticks: labels } = valueScale(values, states);
   const widestLabel = Math.max(0, ...labels.map(({ label }) => label.length));
   const area: PlotArea = {
     left: widestLabel * LABEL_CHAR_PX + LABEL_GAP_PX,
@@ -233,14 +259,12 @@ export function plotModel({
 
   const x = (timeMs: number) =>
     area.left + ((timeMs - startMs) / WINDOW_MS) * (area.right - area.left);
-  const lowest = labels[0]?.value ?? 0;
-  const highest = labels.at(-1)?.value ?? 1;
   // A single state has no span; it sits mid-height.
-  const span = highest - lowest;
+  const span = domain.high - domain.low;
   const y = (value: number) =>
     span === 0
       ? (area.top + area.bottom) / 2
-      : area.bottom - ((value - lowest) / span) * (area.bottom - area.top);
+      : area.bottom - ((value - domain.low) / span) * (area.bottom - area.top);
   const plotted = shown.map((sample) => ({ ...sample, x: x(sample.timeMs), y: y(sample.value) }));
 
   return {
@@ -255,11 +279,13 @@ export function plotModel({
     bands: eclipseBands(eclipses, startMs, endMs, x),
     limits:
       values.length > 0
-        ? drawnLimits.map((limit) => ({
-            level: limit.level,
-            y: y(limit.value),
-            label: limitLabel(limit, unit),
-          }))
+        ? drawnLimits
+            .filter((limit) => limit.value >= domain.low && limit.value <= domain.high)
+            .map((limit) => ({
+              level: limit.level,
+              y: y(limit.value),
+              label: limitLabel(limit, unit),
+            }))
         : [],
     startMs,
     endMs,
