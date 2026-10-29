@@ -25,6 +25,8 @@ import {
   type CommandArgument,
   COMMAND_LIST_URL,
   historyUrl,
+  parseVerificationReports,
+  reportsUrl,
   type LibraryCommand,
   parseCommandHistory,
   parseCommandList,
@@ -434,6 +436,20 @@ function HistoryDetails({ row }: { row: HistoryRow }) {
         <dt>Sequence count</dt>
         <dd className="mono">{row.sequenceCount ?? "Not sent yet"}</dd>
       </div>
+      {row.runAtMs !== null && (
+        <div>
+          <dt>Runs</dt>
+          <dd className="mono">
+            {new Date(row.runAtMs).toISOString().slice(0, 19).replace("T", " ")} UTC
+          </dd>
+        </div>
+      )}
+      {row.run !== null && (
+        <div>
+          <dt>Run</dt>
+          <dd>{row.run}</dd>
+        </div>
+      )}
       <div>
         <dt>Report</dt>
         <dd>{row.message}</dd>
@@ -580,6 +596,7 @@ export function Commanding({
     refreshKey: lastSent,
   });
   const queue = usePoll(QUEUE_URL, HISTORY_POLL_MS, parseQueue, { refreshKey: lastSent });
+  const reports = usePoll(reportsUrl(nowMs), HISTORY_POLL_MS, parseVerificationReports);
   const yamcsLost = isLost(history) || isLost(library) || isLost(queue);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
   const [initialValues, setInitialValues] = useState<FormValues>({});
@@ -612,7 +629,8 @@ export function Commanding({
   }, [focusQueue, onQueueFocused]);
   const queued = queue.latest ?? [];
   const held = queue.latest === null ? null : new Set(queued.map((command) => command.id));
-  const rows = history.latest === null ? null : historyRows(history.latest, nowMs, held);
+  const rows =
+    history.latest === null ? null : historyRows(history.latest, nowMs, held, reports.latest ?? []);
   const risky = riskyHeld(queued, library.latest ?? []);
   const canRelease = view.sendBlocked === null && queued.length > 0 && !releasing;
 

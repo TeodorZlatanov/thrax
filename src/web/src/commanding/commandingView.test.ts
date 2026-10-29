@@ -12,6 +12,7 @@ import {
   historyRows,
   LOST_TO_RESTART_AFTER_MS,
   queueRows,
+  runLine,
   stageTone,
 } from "./commandingView";
 
@@ -325,5 +326,52 @@ describe("the next-pass queue in the history", () => {
         queuedAt: "13:07:21",
       },
     ]);
+  });
+});
+
+describe("a time-tagged Command's later run", () => {
+  const RUN_AT = Date.parse("2026-10-29T18:00:00Z");
+  const report = (subtype: number, reason: number | null = null, late = 0) => ({
+    subtype,
+    apid: 100,
+    sequenceCount: 12,
+    reason,
+    generationMs: RUN_AT + late,
+  });
+
+  it("says when it ran and that it completed", () => {
+    expect(runLine(RUN_AT, 12, [report(1, null, 3000), report(7, null, 3000)])).toBe(
+      "Ran 18:00:03 UTC · COMPLETED",
+    );
+  });
+
+  it("gives the reason a run failed", () => {
+    expect(runLine(RUN_AT, 12, [report(2, 3)])).toBe(
+      "Ran 18:00:00 UTC · FAILED: not allowed in safe mode",
+    );
+  });
+
+  it("says why an entry was skipped", () => {
+    expect(runLine(RUN_AT, 12, [report(4, 4)])).toBe("Skipped 18:00:00 UTC · safe mode");
+    expect(runLine(RUN_AT, 12, [report(4, 5)])).toBe("Skipped 18:00:00 UTC · schedule disabled");
+  });
+
+  it("ignores reports about another Command or from another time", () => {
+    expect(runLine(RUN_AT, 13, [report(7)])).toBeNull();
+    expect(runLine(RUN_AT, 12, [report(7, null, -60_000), report(7, null, 60_000)])).toBeNull();
+  });
+
+  it("shows the run in the history row's message once its reports are down", () => {
+    const stored = entry({
+      ...SENT,
+      "ccsds-seqcount": 12,
+      pus11ScheduleAt: RUN_AT,
+      Verifier_Acceptance_Status: "OK",
+      Verifier_Completion_Status: "OK",
+    });
+
+    const row = historyRow(stored, null, NOW_MS, [report(1), report(7)]);
+    expect(row).toMatchObject({ stage: "COMPLETED", run: "Ran 18:00:00 UTC · COMPLETED" });
+    expect(row.message).toBe("Ran 18:00:00 UTC · COMPLETED");
   });
 });

@@ -35,6 +35,13 @@ from thrax.sim.onboard.telecommand import (
 OUTBOX_SIZE = 256
 """Reports waiting to go down, while the transmitter is off as well as between Frames."""
 
+HELD_REPORTS_SIZE = 64
+"""Reports from Onboard Schedule entries, held until a Command shows a station is listening.
+
+Every insert is such a Command, so a full schedule's runs (16 entries, 3 reports at most each)
+never fill it; the bound is there in case that changes.
+"""
+
 VERIFICATION_SERVICE = 1
 ACCEPTANCE_SUCCESS = 1
 ACCEPTANCE_FAILURE = 2
@@ -144,24 +151,6 @@ class SafeModeFigures:
 
 
 @dataclass(frozen=True)
-class SoftwareState:
-    """The Onboard Software's state that must survive a restart (D7)."""
-
-    mode: OnboardMode = OnboardMode.NOMINAL
-    safe_reason: SafeReason = SafeReason.NONE
-    safe_since: datetime | None = None
-    last_valid_command: datetime | None = None
-    """When the last Command passed acceptance; the ground-contact watchdog counts from it."""
-    transmitter_on: bool = True
-    housekeeping_on: bool = True
-    interval_s: int = 1
-    interval_before_safe_s: int = 1
-    """The interval safe mode replaced, which NOMINAL restores."""
-    schedule: tuple[ScheduleEntry, ...] = ()
-    """The Onboard Schedule's entries still to run, soonest first."""
-
-
-@dataclass(frozen=True)
 class Report:
     """A TM packet waiting to go down, still without its sequence count."""
 
@@ -186,6 +175,26 @@ class Report:
             utc=self.utc,
             source_data=self.source_data,
         )
+
+
+@dataclass(frozen=True)
+class SoftwareState:
+    """The Onboard Software's state that must survive a restart (D7)."""
+
+    mode: OnboardMode = OnboardMode.NOMINAL
+    safe_reason: SafeReason = SafeReason.NONE
+    safe_since: datetime | None = None
+    last_valid_command: datetime | None = None
+    """When the last Command passed acceptance; the ground-contact watchdog counts from it."""
+    transmitter_on: bool = True
+    housekeeping_on: bool = True
+    interval_s: int = 1
+    interval_before_safe_s: int = 1
+    """The interval safe mode replaced, which NOMINAL restores."""
+    schedule: tuple[ScheduleEntry, ...] = ()
+    """The Onboard Schedule's entries still to run, soonest first."""
+    held_reports: tuple[Report, ...] = ()
+    """What entries reported when they ran, oldest first, waiting for the next ground Command."""
 
 
 @dataclass(frozen=True)
@@ -237,6 +246,8 @@ class OnboardSoftware:
         self._housekeeping: HousekeepingDue | None = None
         # TX OFF's completion report: the transmitter stays on until it has gone down.
         self._last_before_off: Report | None = None
+        # While an entry runs, its reports are held instead of sent.
+        self._holding = False
 
     @property
     def state(self) -> SoftwareState:
@@ -262,6 +273,7 @@ class OnboardSoftware:
         Housekeeping is due on each whole multiple of its interval.
         """
         self.check_safe_mode(utc, readings.state_of_charge_pct)
+        self.run_due_entries(utc)
         state = self._state
         if not state.housekeeping_on or int(utc.timestamp()) % state.interval_s != 0:
             return
@@ -316,6 +328,41 @@ class OnboardSoftware:
         completion = self._report(COMPLETION_SUCCESS, command.request_id, utc)
         if was_on and not self._state.transmitter_on:
             self._last_before_off = completion
+        self._release_held_reports()
+
+    def run_due_entries(self, utc: datetime) -> None:
+        """Run, in time order, every Onboard Schedule entry whose release time has come by `utc`.
+
+        Each runs at its own release time, through the same checks as a Command from the ground,
+        and its reports are held for the next ground Command. A run isn't ground contact, so the
+        watchdog doesn't hear of it.
+        """
+        while self._state.schedule and self._state.schedule[0].release_utc <= utc:
+            entry, *rest = self._state.schedule
+            self._state = replace(self._state, schedule=tuple(rest))
+            self._holding = True
+            try:
+                self._run_entry(entry)
+            finally:
+                self._holding = False
+
+    def _run_entry(self, entry: ScheduleEntry) -> None:
+        at = entry.release_utc
+        command = decode_tc_packet(entry.packet)
+        try:
+            run = self._accept(command, at)
+        except CommandRefused as refusal:
+            self._report(ACCEPTANCE_FAILURE, command.request_id + bytes([refusal.reason]), at)
+            return
+        self._report(ACCEPTANCE_SUCCESS, command.request_id, at)
+        run(at)
+        self._report(COMPLETION_SUCCESS, command.request_id, at)
+
+    def _release_held_reports(self) -> None:
+        held = self._state.held_reports
+        self._state = replace(self._state, held_reports=())
+        for report in held:
+            self._send(report)
 
     def check_safe_mode(self, utc: datetime, state_of_charge_pct: float) -> None:
         """Enter safe mode if the watchdog has run out or the State of charge is too low.
@@ -464,6 +511,9 @@ class OnboardSoftware:
         return report
 
     def _send(self, report: Report) -> None:
+        if self._holding:
+            self._hold(report)
+            return
         if len(self._outbox) == OUTBOX_SIZE:
             dropped = self._outbox.popleft()
             logger.warning(
@@ -473,3 +523,15 @@ class OnboardSoftware:
                 dropped.utc.isoformat(),
             )
         self._outbox.append(report)
+
+    def _hold(self, report: Report) -> None:
+        held = self._state.held_reports
+        if len(held) == HELD_REPORTS_SIZE:
+            logger.warning(
+                "The held reports are full; dropped TM[%d,%d] from %s",
+                held[0].service,
+                held[0].subtype,
+                held[0].utc.isoformat(),
+            )
+            held = held[1:]
+        self._state = replace(self._state, held_reports=(*held, report))

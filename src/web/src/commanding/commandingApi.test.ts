@@ -6,6 +6,8 @@ import {
   parseCommandHistory,
   parseCommandList,
   parseQueue,
+  parseVerificationReports,
+  reportsUrl,
 } from "./commandingApi";
 
 // Trimmed from Yamcs 5.13.7's real answers.
@@ -205,5 +207,42 @@ describe("Yamcs's next-pass queue", () => {
     expect(parseQueue({ commands: [command] })[0].values).toEqual({ mode: "SAFE" });
     expect(parseQueue({})).toEqual([]);
     expect(() => parseQueue({ commands: "PING" })).toThrow();
+  });
+});
+
+describe("Yamcs's archived PUS 1 reports", () => {
+  // An acceptance failure as Yamcs 5.13.7 archived it: "its time has passed", about sequence 15.
+  const REFUSED = {
+    packet: "CGTAAQATIAECAAEAAFgOSQuxNxhkwA8H+0E=",
+    sequenceNumber: 140820481,
+    id: { name: "/BALKAN2/acceptance_failure" },
+    generationTime: "2026-10-29T17:46:33.693Z",
+    size: 26,
+  };
+
+  it("reads each report's subtype, the Command it is about, its reason and when it was made", () => {
+    expect(parseVerificationReports({ packet: [REFUSED] })).toEqual([
+      {
+        subtype: 2,
+        apid: 100,
+        sequenceCount: 15,
+        reason: 7,
+        generationMs: Date.parse("2026-10-29T17:46:33.693Z"),
+      },
+    ]);
+  });
+
+  it("is empty with no reports, and refuses an answer that isn't one", () => {
+    expect(parseVerificationReports({})).toEqual([]);
+    expect(() => parseVerificationReports({ packet: [{ ...REFUSED, packet: 3 }] })).toThrow();
+    expect(() => parseVerificationReports({ packet: [{ ...REFUSED, packet: "AAAA" }] })).toThrow();
+  });
+
+  it("asks for every report container over the history's 24 hours", () => {
+    const url = reportsUrl(Date.parse("2026-10-29T14:12:19.651Z"));
+    expect(url).toContain(
+      "name=%2FBALKAN2%2Fverification_report&name=%2FBALKAN2%2Facceptance_failure",
+    );
+    expect(url).toContain("start=2026-10-28T14%3A12%3A00.000Z&limit=1000");
   });
 });

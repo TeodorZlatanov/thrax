@@ -208,6 +208,76 @@ export function historyUrl(nowMs: number): string {
   return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/commands?start=${encodeURIComponent(start)}&limit=200`;
 }
 
+/** A PUS 1 report BALKAN-2-SIM sent down, as Yamcs archived it. */
+export type VerificationReport = {
+  /** 1 accepted, 2 refused, 4 skipped, 7 completed, 8 failed. */
+  subtype: number;
+  /** The APID and sequence count of the Command it is about. */
+  apid: number;
+  sequenceCount: number;
+  /** The failure reason's number, for subtypes 2, 4 and 8; null otherwise. */
+  reason: number | null;
+  /** When BALKAN-2-SIM made it: for a time-tagged Command, when it ran or was skipped. */
+  generationMs: number;
+};
+
+// Every container a PUS 1 report is archived under: Yamcs files a packet under its most specific one.
+const REPORT_CONTAINERS = [
+  "verification_report",
+  "acceptance_failure",
+  "start_failure",
+  "completion_failure",
+];
+
+// Octets into the packet, after the primary header (6) and the PUS-C TM secondary header (13).
+const SUBTYPE_OCTET = 8;
+const REQUEST_ID_OCTET = 19;
+const REASON_OCTET = 23;
+const FAILURE_SUBTYPES = new Set([2, 4, 8]);
+
+function decodeBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
+}
+
+function verificationReport(packet: unknown): VerificationReport {
+  if (
+    !isRecord(packet) ||
+    typeof packet.packet !== "string" ||
+    typeof packet.generationTime !== "string"
+  ) {
+    fail("archived report");
+  }
+  const generationMs = Date.parse(packet.generationTime);
+  const octets = decodeBase64(packet.packet);
+  if (Number.isNaN(generationMs) || octets.length < REASON_OCTET) fail("archived report");
+  const subtype = octets[SUBTYPE_OCTET];
+  const word = (at: number) => (octets[at] << 8) | octets[at + 1];
+  return {
+    subtype,
+    apid: word(REQUEST_ID_OCTET) & 0x7ff,
+    sequenceCount: word(REQUEST_ID_OCTET + 2) & 0x3fff,
+    reason:
+      FAILURE_SUBTYPES.has(subtype) && octets.length > REASON_OCTET ? octets[REASON_OCTET] : null,
+    generationMs,
+  };
+}
+
+/** Check Yamcs's archived PUS 1 reports; throws on a bad shape. */
+export function parseVerificationReports(body: unknown): VerificationReport[] {
+  if (!isRecord(body)) fail("archived reports");
+  const packets = body.packet ?? [];
+  if (!Array.isArray(packets)) fail("archived reports");
+  return packets.map(verificationReport);
+}
+
+/** The archived PUS 1 reports' address, for the same 24 hours as the command history. */
+export function reportsUrl(nowMs: number): string {
+  const minute = Math.floor(nowMs / 60_000) * 60_000;
+  const start = new Date(minute - 24 * 60 * 60 * 1000).toISOString();
+  const names = REPORT_CONTAINERS.map((name) => `name=%2FBALKAN2%2F${name}`).join("&");
+  return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packets?${names}&start=${encodeURIComponent(start)}&limit=1000`;
+}
+
 /** Yamcs's Command list, for the library. */
 export const COMMAND_LIST_URL = `${YAMCS_API}/mdb/${YAMCS_INSTANCE}/commands?noAbstract=true`;
 

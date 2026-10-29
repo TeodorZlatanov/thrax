@@ -8,7 +8,7 @@ from thrax.sim.onboard.schedule import CAPACITY, decode_insert
 from thrax.sim.onboard.software import FailureReason, OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.tests.onboard import onboard_software
-from thrax.sim.tests.recorded_ping import with_packet
+from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
     INNER_START,
     TIME_TAGGED_HK_INTERVAL_10_S,
@@ -153,7 +153,131 @@ def test_a_command_refused_only_in_safe_mode_can_still_be_stored_in_it():
     assert len(software.state.schedule) == 1
 
 
+def with_byte(data: bytes, index: int, value: int) -> bytes:
+    changed = bytearray(data)
+    changed[index] = value
+    return bytes(changed)
+
+
 def inner_crc_fixed(application_data: bytes) -> bytes:
     """Return the insert's application data with the inner packet's CRC made valid again."""
     inner = application_data[7:-2]
     return application_data[:7] + inner + crc16_ccitt(inner).to_bytes(2)
+
+
+class Charged:
+    """Sensor readings with the battery well charged, so nothing but the schedule acts."""
+
+    state_of_charge_pct = 80.0
+    battery_voltage_v = 15.6
+    battery_current_a = 0.1
+    solar_input_w = 12.0
+    solar_array_current_a = 0.8
+    bus_load_w = 15.5
+
+
+PING_REQUEST_ID = TIME_TAGGED_PING[INNER_START : INNER_START + 4]
+TX_OFF_REQUEST_ID = TIME_TAGGED_TX_OFF[INNER_START : INNER_START + 4]
+
+
+def stored(*frames: bytes) -> OnboardSoftware:
+    software = onboard_software()
+    for frame in frames:
+        software.receive(frame, AT)
+    reports(software)
+    return software
+
+
+def held(software: OnboardSoftware) -> list[tuple[int, int, bytes, datetime]]:
+    return [
+        (report.service, report.subtype, report.source_data, report.utc)
+        for report in software.state.held_reports
+    ]
+
+
+def test_an_entry_runs_at_its_release_time_and_is_gone():
+    software = stored(TIME_TAGGED_PING)
+
+    software.tick(TIME_TAGGED_PING_AT - timedelta(seconds=1), Charged())
+    assert len(software.state.schedule) == 1
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+
+    assert software.state.schedule == ()
+    assert held(software) == [
+        (1, 1, PING_REQUEST_ID, TIME_TAGGED_PING_AT),
+        (17, 2, b"", TIME_TAGGED_PING_AT),
+        (1, 7, PING_REQUEST_ID, TIME_TAGGED_PING_AT),
+    ]
+
+
+def test_entries_due_together_run_in_time_order_each_at_its_own_time():
+    software = stored(TIME_TAGGED_TX_OFF, TIME_TAGGED_PING)
+
+    software.tick(TIME_TAGGED_TX_OFF_AT + timedelta(minutes=1), Charged())
+
+    assert [(subtype, at) for _, subtype, _, at in held(software) if subtype == 7] == [
+        (7, TIME_TAGGED_PING_AT),
+        (7, TIME_TAGGED_TX_OFF_AT),
+    ]
+    assert not software.transmitter_on
+
+
+def test_held_reports_go_down_only_after_the_next_command_behind_its_own_reports():
+    software = stored(TIME_TAGGED_PING)
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+    assert reports(software) == []
+
+    later = TIME_TAGGED_PING_AT + timedelta(hours=1)
+    software.receive(RECORDED_PING_FRAME, later)
+
+    sent = reports(software)
+    assert [(service, subtype) for service, subtype, _ in sent] == [
+        (1, 1),
+        (17, 2),
+        (1, 7),
+        (1, 1),
+        (17, 2),
+        (1, 7),
+    ]
+    assert [data for _, subtype, data in sent if subtype == 7] == [
+        RECORDED_PING_FRAME[5:9],
+        PING_REQUEST_ID,
+    ]
+    assert software.state.held_reports == ()
+
+
+def test_a_refused_command_doesnt_release_the_held_reports():
+    software = stored(TIME_TAGGED_PING)
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+
+    software.receive(
+        with_packet(RECORDED_PING_FRAME, with_byte(recorded_packet(), 8, 99)), TIME_TAGGED_PING_AT
+    )
+
+    assert [subtype for _, subtype, _ in reports(software)] == [2]
+    assert len(software.state.held_reports) == 3
+
+
+def test_an_entry_refused_when_it_runs_reports_why():
+    software = stored(TIME_TAGGED_TX_OFF)
+    software.enter_safe_mode(SafeReason.COMMANDED, AT)
+
+    software.tick(TIME_TAGGED_TX_OFF_AT, Charged())
+
+    assert held(software) == [
+        (
+            1,
+            2,
+            TX_OFF_REQUEST_ID + bytes([FailureReason.NOT_ALLOWED_IN_SAFE_MODE]),
+            TIME_TAGGED_TX_OFF_AT,
+        ),
+    ]
+    assert software.transmitter_on
+
+
+def test_a_run_isnt_ground_contact_for_the_watchdog():
+    software = stored(TIME_TAGGED_PING)
+
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+
+    assert software.state.last_valid_command == AT

@@ -3,7 +3,7 @@ import { usablePasses } from "../passes/passGreying";
 import type { PassesAnswer } from "../passes/passesApi";
 import { formatCountdown, nextPass } from "../passes/passTimes";
 import type { Contact } from "../telemetry/contactApi";
-import type { HistoryEntry, QueuedCommand } from "./commandingApi";
+import type { HistoryEntry, QueuedCommand, VerificationReport } from "./commandingApi";
 
 /** The Acceptance and Completion verifiers' windows, in the XTCE database. */
 export const ACCEPTANCE_WINDOW_S = 10;
@@ -140,7 +140,55 @@ export type HistoryRow = {
   steps: StageStep[];
   /** When a time-tagged Command runs onboard; null for one that ran when it arrived. */
   runAtMs: number | null;
+  /** What happened when it ran: "Ran 18:00:03 UTC · COMPLETED"; null until its reports are down. */
+  run: string | null;
 };
+
+/** The failure reasons BALKAN-2-SIM's reports carry, by number, as XTCE labels them. */
+export const FAILURE_REASONS: Record<number, string> = {
+  1: "unknown Command",
+  2: "argument out of range",
+  3: "not allowed in safe mode",
+  4: "skipped in safe mode",
+  5: "skipped, the Onboard Schedule disabled",
+  6: "the Onboard Schedule is full",
+  7: "its time has passed",
+  8: "no such entry",
+  9: "already time-tagged",
+};
+
+// How a skip report's reason reads after "Skipped 18:00:00 UTC ·".
+const SKIP_REASONS: Record<number, string> = { 4: "safe mode", 5: "schedule disabled" };
+
+// An entry runs at the Simulator's first tick at or after its time, a second apart at most; a
+// report about the same sequence count further off is about another Command.
+const RUN_REPORT_WINDOW_MS = 5000;
+
+/** What a time-tagged Command's reports say happened when it ran, or null before they came. */
+export function runLine(
+  runAtMs: number,
+  sequenceCount: number,
+  reports: readonly VerificationReport[],
+): string | null {
+  const its = reports
+    .filter(
+      (report) =>
+        report.sequenceCount === sequenceCount &&
+        report.generationMs >= runAtMs - 1000 &&
+        report.generationMs <= runAtMs + RUN_REPORT_WINDOW_MS,
+    )
+    .toSorted((first, second) => first.generationMs - second.generationMs);
+  if (its.length === 0) return null;
+  const at = `${formatClock(its[0].generationMs)} UTC`;
+  const reason = (report: VerificationReport) =>
+    FAILURE_REASONS[report.reason ?? 0] ?? "no reason given";
+  const skipped = its.find((report) => report.subtype === 4);
+  if (skipped) return `Skipped ${at} · ${SKIP_REASONS[skipped.reason ?? 0] ?? reason(skipped)}`;
+  const failed = its.find((report) => report.subtype === 2 || report.subtype === 8);
+  if (failed) return `Ran ${at} · FAILED: ${reason(failed)}`;
+  if (its.some((report) => report.subtype === 7)) return `Ran ${at} · COMPLETED`;
+  return `Ran ${at} · ACCEPTED`;
+}
 
 const STEPS: { key: string; name: string }[] = [
   { key: "Acknowledge_Queued", name: "Queued" },
@@ -228,11 +276,23 @@ function stageAndMessage(
  * Turn one Yamcs command history entry into the row the history shows. `held` tells a Command
  * waiting in the queue from one a Yamcs restart lost; null until the queue has answered.
  */
-export function historyRow(entry: HistoryEntry, held: HeldIds = null, nowMs = 0): HistoryRow {
+export function historyRow(
+  entry: HistoryEntry,
+  held: HeldIds = null,
+  nowMs = 0,
+  reports: readonly VerificationReport[] = [],
+): HistoryRow {
   const { attributes } = entry;
+  const runAt = attributes.pus11ScheduleAt;
+  const runAtMs = typeof runAt === "number" ? runAt : null;
   const sentTime = attributes.Acknowledge_Sent_Time;
   const sentMs = typeof sentTime === "number" ? sentTime : entry.generationMs;
   const sequenceCount = attributes["ccsds-seqcount"];
+  const run =
+    runAtMs !== null && typeof sequenceCount === "number"
+      ? runLine(runAtMs, sequenceCount, reports)
+      : null;
+  const stage = stageAndMessage(entry, held, nowMs);
   return {
     id: entry.id,
     command: entry.name,
@@ -240,9 +300,11 @@ export function historyRow(entry: HistoryEntry, held: HeldIds = null, nowMs = 0)
     values: Object.fromEntries(entry.arguments.map((argument) => [argument.name, argument.value])),
     sentAt: formatClock(sentMs),
     sentMs,
-    ...stageAndMessage(entry, held, nowMs),
+    ...stage,
+    message: run ?? stage.message,
     sequenceCount: typeof sequenceCount === "number" ? sequenceCount : null,
-    runAtMs: typeof attributes.pus11ScheduleAt === "number" ? attributes.pus11ScheduleAt : null,
+    runAtMs,
+    run,
     steps: STEPS.flatMap(({ key, name }) => {
       const status = attributes[`${key}_Status`];
       if (typeof status !== "string") return [];
@@ -257,11 +319,12 @@ export function historyRows(
   entries: readonly HistoryEntry[],
   nowMs: number,
   held: HeldIds = null,
+  reports: readonly VerificationReport[] = [],
 ): HistoryRow[] {
   const since = nowMs - 24 * 60 * 60 * 1000;
   return entries
     .filter((entry) => entry.generationMs >= since)
-    .map((entry) => historyRow(entry, held, nowMs))
+    .map((entry) => historyRow(entry, held, nowMs, reports))
     .toSorted((first, second) => second.sentMs - first.sentMs);
 }
 
