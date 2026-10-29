@@ -20,6 +20,7 @@ from thrax.sim.housekeeping import OnboardMode, SafeReason
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.tests.command_by_hand import ping_frame_by_hand
+from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_ping import with_packet
 
 pytestmark = pytest.mark.yamcs
@@ -95,7 +96,7 @@ def test_ping_goes_up_decodes_onboard_and_completes(uplink):
     assert (command.service, command.subtype) == (17, 1)
     assert command.sequence_count == history(command_id)["ccsds-seqcount"]
 
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.receive(frame, datetime.now(UTC))
     downlink(software)
 
@@ -124,7 +125,7 @@ def test_an_acceptance_failure_report_fails_the_command_with_its_reason(uplink):
     packet = bytearray(frame[5:-2])
     packet[8] = 99
 
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.receive(with_packet(frame, bytes(packet)), datetime.now(UTC))
     downlink(software)
 
@@ -151,7 +152,7 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
     command = decode_tc_frame(frame)
     assert (command.service, command.subtype) == (8, 1)
     assert command.application_data == bytes([0, 1, expected])
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.enter_safe_mode(
         SafeReason.LOW_CHARGE, datetime.now(UTC)
     ) if mode == "NOMINAL" else None

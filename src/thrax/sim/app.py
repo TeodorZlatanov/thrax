@@ -15,10 +15,11 @@ from pydantic import BaseModel
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.links.udp import UdpFrameLink
+from thrax.sim.catch_up import catch_up
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink
-from thrax.sim.onboard.software import OnboardSoftware
+from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
@@ -94,10 +95,6 @@ def create_app(
         true_position=TruePosition(ElementSetStore(orbit_data_folder)),
     )
 
-    def save_onboard_state() -> None:
-        spacecraft.advance_to(clock.now())
-        onboard_store.save(spacecraft.state)
-
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         now = clock.now()
@@ -105,14 +102,26 @@ def create_app(
         logger.info("Live Mission resumes; the clock was last saved %s ago", now - saved.saved_at)
         state = replace(saved, saved_at=now)
         store.save(state)
-        save_onboard_state()
-        logger.info(
-            "Battery at %.1f%% after catching up",
-            spacecraft.power_readings().state_of_charge_pct,
-        )
         onboard_software = OnboardSoftware(
             live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
             transmit_power_dbm=model.radio.transmit_power_dbm.value,
+            safe_mode=SafeModeFigures(
+                low_state_of_charge_pct=model.safe_mode.low_state_of_charge_pct.value,
+                watchdog=timedelta(hours=model.safe_mode.watchdog_hours.value),
+            ),
+            state=spacecraft.state.software,
+        )
+
+        def save_onboard_state() -> None:
+            spacecraft.advance_to(clock.now())
+            onboard_store.save(replace(spacecraft.state, software=onboard_software.state))
+
+        catch_up(spacecraft, onboard_software, now)
+        save_onboard_state()
+        logger.info(
+            "After catching up: battery at %.1f%%, %s",
+            spacecraft.power_readings().state_of_charge_pct,
+            onboard_software.state.mode.name,
         )
         downlink = Downlink(
             spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None

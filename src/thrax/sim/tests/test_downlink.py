@@ -13,6 +13,7 @@ from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
+from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
 from thrax.sim.true_position import TruePosition
@@ -56,7 +57,7 @@ def test_each_second_sends_one_frame_with_the_next_counters(tmp_path):
     link = FakeFrameLink()
     downlink = Downlink(
         spacecraft,
-        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
+        onboard_software(),
         link.send,
     )
 
@@ -122,7 +123,7 @@ def downlink_with(tmp_path, software: OnboardSoftware, link: FakeFrameLink) -> D
 
 def test_waiting_reports_follow_housekeeping_in_the_same_frame(tmp_path):
     software, link = (
-        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
+        onboard_software(),
         FakeFrameLink(),
     )
     downlink = downlink_with(tmp_path, software, link)
@@ -139,7 +140,7 @@ def test_waiting_reports_follow_housekeeping_in_the_same_frame(tmp_path):
 
 def test_reports_that_dont_fit_wait_for_the_next_frame(tmp_path):
     software, link = (
-        OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0),
+        onboard_software(),
         FakeFrameLink(),
     )
     downlink = downlink_with(tmp_path, software, link)

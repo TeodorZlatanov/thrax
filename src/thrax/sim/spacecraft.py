@@ -1,10 +1,11 @@
 """BALKAN-2-SIM as the Simulator flies it: the true position and the onboard power state."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 
-from thrax.astro.eclipse import find_eclipses, shadow
+from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
 from thrax.sim.onboard_state import OnboardState
@@ -57,8 +58,23 @@ class Spacecraft:
             logger.exception("Can't propagate to %s", utc.isoformat())
             return None
 
-    def advance_to(self, now: datetime) -> None:
-        """Bring the battery forward to `now`; without an orbit, it holds its energy."""
+    def eclipses_between(self, start: datetime, end: datetime) -> list[Eclipse] | None:
+        """Return the eclipses between `start` and `end`; None without an orbit or a propagation."""
+        orbit = self._true_position.orbit(end)
+        if orbit is None:
+            return None
+        try:
+            return find_eclipses(orbit, start=start, end=end)
+        except PropagationError:
+            logger.exception("Can't propagate between %s and %s", start, end)
+            return None
+
+    def advance_to(self, now: datetime, *, eclipses: Sequence[Eclipse] | None = None) -> None:
+        """Bring the battery forward to `now`; without an orbit, it holds its energy.
+
+        `eclipses`, when given, are ones found already over a span that covers this one, so a
+        catch-up through hours of steps searches for them only once.
+        """
         start = self._state.at
         if now <= start:
             return
@@ -66,7 +82,9 @@ class Spacecraft:
         energy_wh = self._state.energy_wh
         if orbit is not None:
             try:
-                eclipses = find_eclipses(orbit, start=start, end=now)
+                if eclipses is None:
+                    eclipses = find_eclipses(orbit, start=start, end=now)
+                eclipses = [e for e in eclipses if e.exit > start and e.entry < now]
                 energy_wh = advance_through(
                     energy_wh,
                     self._figures,

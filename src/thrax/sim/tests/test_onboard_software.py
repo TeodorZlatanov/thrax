@@ -12,6 +12,7 @@ from thrax.sim.onboard.software import (
     OnboardSoftware,
 )
 from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import (
     RECORDED_PING_FRAME,
@@ -27,7 +28,7 @@ PING_REQUEST_ID = RECORDED_PING_FRAME[5:9]
 
 
 def reports_for(frame: bytes) -> list[tuple[int, int, bytes]]:
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.receive(frame, AT)
     return [
         (report.service, report.subtype, report.source_data)
@@ -102,7 +103,7 @@ def test_a_frame_that_cant_be_trusted_is_dropped_with_no_report(what, frame):
 
 
 def test_a_report_packet_carries_its_sequence_count_time_and_crc():
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.receive(RECORDED_PING_FRAME, AT)
     accepted = software.take_reports(10_000)[0]
 
@@ -119,7 +120,7 @@ def test_a_report_packet_carries_its_sequence_count_time_and_crc():
 
 
 def test_reports_are_taken_oldest_first_while_they_fit():
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     software.receive(RECORDED_PING_FRAME, AT)
 
     first = software.take_reports(25 + 21)
@@ -130,7 +131,7 @@ def test_reports_are_taken_oldest_first_while_they_fit():
 
 
 def test_a_full_outbox_drops_the_oldest_report():
-    software = OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    software = onboard_software()
     for _ in range(OUTBOX_SIZE // 3 + 1):
         software.receive(RECORDED_PING_FRAME, AT)
 
@@ -154,7 +155,7 @@ class Sensors:
 
 
 def fresh() -> OnboardSoftware:
-    return OnboardSoftware(live_mission_start=LIVE_MISSION_START, transmit_power_dbm=30.0)
+    return onboard_software()
 
 
 def housekeeping_seconds(software: OnboardSoftware, start: datetime, seconds: int) -> list[int]:

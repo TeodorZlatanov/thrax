@@ -73,9 +73,12 @@ class Downlink:
         return frame
 
     def _apply_switches(self) -> None:
-        self._spacecraft.switch(
-            Loads(
-                platform_safe=self._onboard_software.platform_draw_safe,
-                transmitter_on=self._onboard_software.transmitter_on,
-            )
-        )
+        self._spacecraft.switch(loads_of(self._onboard_software))
+
+
+def loads_of(onboard_software: OnboardSoftware) -> Loads:
+    """Return the loads the Onboard Software has switched, for the physics to follow."""
+    return Loads(
+        platform_safe=onboard_software.platform_draw_safe,
+        transmitter_on=onboard_software.transmitter_on,
+    )

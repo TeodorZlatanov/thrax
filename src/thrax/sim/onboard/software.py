@@ -4,7 +4,7 @@ import logging
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import Protocol
 
@@ -111,6 +111,16 @@ class CommandRefused(Exception):
 
 
 @dataclass(frozen=True)
+class SafeModeFigures:
+    """What the Onboard Software enters safe mode by, from the spacecraft model file."""
+
+    low_state_of_charge_pct: float
+    """Below this, it enters safe mode."""
+    watchdog: timedelta
+    """This long without a valid Command, it enters safe mode."""
+
+
+@dataclass(frozen=True)
 class SoftwareState:
     """The Onboard Software's state that must survive a restart (D7)."""
 
@@ -187,6 +197,7 @@ class OnboardSoftware:
         *,
         live_mission_start: datetime,
         transmit_power_dbm: float,
+        safe_mode: SafeModeFigures,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
@@ -195,6 +206,7 @@ class OnboardSoftware:
         """
         self._live_mission_start = live_mission_start
         self._transmit_power_dbm = transmit_power_dbm
+        self._safe_mode = safe_mode
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
         self._housekeeping: HousekeepingDue | None = None
@@ -219,6 +231,7 @@ class OnboardSoftware:
 
         Housekeeping is due on each whole multiple of its interval.
         """
+        self.check_safe_mode(utc, readings.state_of_charge_pct)
         state = self._state
         if not state.housekeeping_on or int(utc.timestamp()) % state.interval_s != 0:
             return
@@ -267,6 +280,23 @@ class OnboardSoftware:
         self._state = replace(self._state, last_valid_command=utc)
         run(utc)
         self._report(COMPLETION_SUCCESS, command.request_id, utc)
+
+    def check_safe_mode(self, utc: datetime, state_of_charge_pct: float) -> None:
+        """Enter safe mode if the watchdog has run out or the State of charge is too low.
+
+        The watchdog's entry is timed when it ran out, which may be before `utc` when this is
+        called less often than once a second, as in the catch-up.
+        """
+        state = self._state
+        if state.mode is OnboardMode.SAFE:
+            return
+        if state.last_valid_command is not None:
+            runs_out = state.last_valid_command + self._safe_mode.watchdog
+            if utc >= runs_out:
+                self.enter_safe_mode(SafeReason.WATCHDOG, runs_out)
+                return
+        if state_of_charge_pct < self._safe_mode.low_state_of_charge_pct:
+            self.enter_safe_mode(SafeReason.LOW_CHARGE, utc)
 
     def enter_safe_mode(self, reason: SafeReason, utc: datetime) -> None:
         """Enter safe mode for `reason`; already in it, nothing changes."""

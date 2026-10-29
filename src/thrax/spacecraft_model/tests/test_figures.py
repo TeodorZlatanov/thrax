@@ -15,3 +15,17 @@ def test_the_uplink_and_the_spacecraft_receiver_load_with_their_provenance():
     ):
         assert figure.source.name.startswith("Thrax assumption")
     assert model.receiver.antenna_gain_dbi.source.url
+
+
+def test_the_safe_mode_figures_load_with_their_provenance():
+    model = load_spacecraft_model()
+
+    assert model.power.platform_draw_safe_mode.watts == 6.0
+    assert model.safe_mode.low_state_of_charge_pct.value == 20
+    assert model.safe_mode.watchdog_hours.value == 48
+    for source in (
+        model.power.platform_draw_safe_mode.source,
+        model.safe_mode.low_state_of_charge_pct.source,
+        model.safe_mode.watchdog_hours.source,
+    ):
+        assert source.name.startswith("Thrax assumption")
