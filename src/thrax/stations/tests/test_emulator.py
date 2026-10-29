@@ -7,8 +7,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from thrax.astro.frames import greenwich_mean_sidereal_time
+from thrax.astro.frames import EARTH_ROTATION_RAD_PER_S, greenwich_mean_sidereal_time
 from thrax.astro.look_angles import earth_fixed_position
+from thrax.astro.propagation import TemeState
 from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import load_station_catalogue
 from thrax.spacecraft_model.figures import load_spacecraft_model
@@ -24,21 +25,43 @@ NOW = datetime(2026, 10, 29, 9, 0, tzinfo=UTC)
 FRAME = b"\x2b\x20" + bytes(254)
 
 
-def overhead(station, utc: datetime, *, altitude_km: float = 500) -> Vector:
-    """The TEME position straight above `station` at `utc`, `altitude_km` up."""
-    ground = earth_fixed_position(station.position())
-    scale = (ground.magnitude() + altitude_km) / ground.magnitude()
+def to_teme(earth_fixed: Vector, utc: datetime) -> Vector:
     angle = greenwich_mean_sidereal_time(utc)
-    x, y = ground.x * scale, ground.y * scale
     return Vector(
-        x * math.cos(angle) - y * math.sin(angle),
-        x * math.sin(angle) + y * math.cos(angle),
-        ground.z * scale,
+        earth_fixed.x * math.cos(angle) - earth_fixed.y * math.sin(angle),
+        earth_fixed.x * math.sin(angle) + earth_fixed.y * math.cos(angle),
+        earth_fixed.z,
     )
 
 
-def antipode(position: Vector) -> Vector:
-    return Vector(-position.x, -position.y, -position.z)
+def overhead(
+    station, utc: datetime, *, altitude_km: float = 500, climbing_km_per_s: float = 0
+) -> TemeState:
+    """The TEME state straight above `station` at `utc`, `altitude_km` up.
+
+    Over the turning Earth it moves only along the line to the Earth's centre, away from the
+    station at `climbing_km_per_s`.
+    """
+    ground = earth_fixed_position(station.position())
+    length = ground.magnitude()
+    scale = (length + altitude_km) / length
+    position = Vector(ground.x * scale, ground.y * scale, ground.z * scale)
+    climb = climbing_km_per_s / length
+    # Back in TEME the velocity gains the Earth's turning, ω x r.
+    velocity = Vector(
+        ground.x * climb - EARTH_ROTATION_RAD_PER_S * position.y,
+        ground.y * climb + EARTH_ROTATION_RAD_PER_S * position.x,
+        ground.z * climb,
+    )
+    return TemeState(to_teme(position, utc), to_teme(velocity, utc))
+
+
+def antipode(state: TemeState) -> TemeState:
+    position, velocity = state.position_km, state.velocity_km_per_s
+    return TemeState(
+        Vector(-position.x, -position.y, -position.z),
+        Vector(-velocity.x, -velocity.y, -velocity.z),
+    )
 
 
 class Draws(random.Random):
@@ -105,6 +128,23 @@ def test_a_yagi_is_worth_16_db_of_margin_over_the_satnogs_omni():
     assert links[0].look_angles.elevation_deg > 89
     assert plana.link_margin_db - plyachka.link_margin_db == pytest.approx(16, abs=0.1)
     assert emulator.prime(NOW) == PLANA
+
+
+@pytest.mark.parametrize(
+    ("climbing_km_per_s", "expected_doppler_shift_hz"),
+    # 401.36 MHz * 5 / 299,792.458 km/s = 6,693.96 Hz.
+    [(-5, 6693.96), (5, -6693.96)],
+)
+def test_each_link_carries_its_range_rate_and_doppler_shift(
+    climbing_km_per_s, expected_doppler_shift_hz
+):
+    emulator = emulator_for([PLANA], FakeYamcs())
+    emulator.update_position(NOW, overhead(PLANA, NOW, climbing_km_per_s=climbing_km_per_s))
+
+    [link] = emulator.links(NOW)
+
+    assert link.range_rate_km_per_s == pytest.approx(climbing_km_per_s, abs=1e-6)
+    assert link.doppler_shift_hz == pytest.approx(expected_doppler_shift_hz, abs=0.01)
 
 
 def test_a_draw_under_the_loss_probability_loses_the_frame_and_one_over_forwards_it():
@@ -230,7 +270,7 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
         stations=STATIONS,
         transmitter=TRANSMITTER,
         draws=random.Random(0),
-        read_position=lambda: PositionReading(utc=NOW, teme_km=overhead(PLANA, NOW)),
+        read_position=lambda: PositionReading(utc=NOW, teme=overhead(PLANA, NOW)),
         yamcs_link=yamcs,
         frames_port=port,
         now=lambda: NOW,
@@ -255,6 +295,8 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
         "elevation_deg",
         "azimuth_deg",
         "range_km",
+        "range_rate_km_s",
+        "doppler_shift_hz",
         "path_loss_db",
         "eb_n0_db",
         "link_margin_db",
@@ -264,6 +306,8 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
     assert plana["station_name"] == "Plana"
     assert plana["elevation_deg"] > 89
     assert plana["range_km"] == pytest.approx(500, abs=1)
+    assert plana["range_rate_km_s"] == pytest.approx(0, abs=1e-6)
+    assert plana["doppler_shift_hz"] == pytest.approx(0, abs=0.01)
     assert plana["link_margin_db"] > 20
     assert plana["frames_received"] >= 1
     assert plana["frames_lost"] == 0
@@ -275,11 +319,11 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
 def test_contact_lists_a_station_s_last_pass_after_its_los():
     readings = iter(
         [
-            PositionReading(utc=NOW, teme_km=overhead(PLANA, NOW)),
-            PositionReading(utc=NOW, teme_km=antipode(overhead(PLANA, NOW))),
+            PositionReading(utc=NOW, teme=overhead(PLANA, NOW)),
+            PositionReading(utc=NOW, teme=antipode(overhead(PLANA, NOW))),
         ]
     )
-    last = PositionReading(utc=NOW, teme_km=antipode(overhead(PLANA, NOW)))
+    last = PositionReading(utc=NOW, teme=antipode(overhead(PLANA, NOW)))
     app = create_app(
         stations=STATIONS,
         transmitter=TRANSMITTER,

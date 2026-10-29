@@ -21,6 +21,8 @@ const LINK = {
   elevation_deg: 23.1,
   azimuth_deg: 141.2,
   range_km: 1184,
+  range_rate_km_s: -5.82,
+  doppler_shift_hz: 7810,
   path_loss_db: 146.0,
   eb_n0_db: 21.6,
   frames_received: 312,

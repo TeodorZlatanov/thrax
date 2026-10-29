@@ -46,6 +46,10 @@ class Link(BaseModel):
     elevation_deg: float
     azimuth_deg: float
     range_km: float
+    range_rate_km_s: float
+    """Negative while the spacecraft approaches."""
+    doppler_shift_hz: float
+    """Positive while the spacecraft approaches."""
     path_loss_db: float
     eb_n0_db: float
     link_margin_db: float
@@ -115,7 +119,7 @@ def create_app(
             if reading is None:
                 emulator.update_position(now(), None)
             else:
-                emulator.update_position(reading.utc, reading.teme_km)
+                emulator.update_position(reading.utc, reading.teme)
             await asyncio.sleep(position_every_s)
 
     @asynccontextmanager
@@ -155,6 +159,8 @@ def create_app(
                     elevation_deg=link.look_angles.elevation_deg,
                     azimuth_deg=link.look_angles.azimuth_deg,
                     range_km=link.look_angles.range_km,
+                    range_rate_km_s=link.range_rate_km_per_s,
+                    doppler_shift_hz=link.doppler_shift_hz,
                     path_loss_db=link.budget.path_loss_db,
                     eb_n0_db=link.budget.eb_n0_db,
                     link_margin_db=link.budget.link_margin_db,

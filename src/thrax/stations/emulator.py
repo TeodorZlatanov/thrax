@@ -5,10 +5,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from thrax.astro.frames import teme_to_earth_fixed
+from thrax.astro.frames import teme_state_to_earth_fixed
 from thrax.astro.link_budget import LinkBudget, Transmitter, link_budget
 from thrax.astro.look_angles import LookAngles, look_angles
-from thrax.astro.vector import Vector
+from thrax.astro.propagation import TemeState
+from thrax.astro.range_rate import doppler_shift, range_rate
 from thrax.ground_stations.catalogue import GroundStation
 
 POSITION_GOOD_FOR = timedelta(seconds=3)
@@ -21,6 +22,8 @@ class StationLink:
 
     station: GroundStation
     look_angles: LookAngles
+    range_rate_km_per_s: float
+    doppler_shift_hz: float
     budget: LinkBudget
     frames_received: int
     frames_lost: int
@@ -54,6 +57,8 @@ class _PassCounts:
 class _LiveLink:
     station: GroundStation
     look_angles: LookAngles
+    range_rate_km_per_s: float
+    doppler_shift_hz: float
     budget: LinkBudget
 
 
@@ -87,22 +92,30 @@ class GroundStationEmulator:
         self._last_passes: dict[str, LastPass] = {}
         self._last_forwarded: ForwardedFrame | None = None
 
-    def update_position(self, utc: datetime, teme_km: Vector | None) -> None:
-        """Take the spacecraft's true position at `utc`; None when the Simulator has none.
+    def update_position(self, utc: datetime, teme: TemeState | None) -> None:
+        """Take the spacecraft's true position and velocity at `utc`; None when there is none.
 
         A station's Pass starts at the first position above its mask and ends at the first one
         below it. With no position, nothing is in contact but no Pass ends.
         """
-        if teme_km is None:
+        if teme is None:
             self._position_at, self._in_contact, self._prime = None, [], None
             return
-        earth_fixed = teme_to_earth_fixed(teme_km, utc)
+        earth_fixed = teme_state_to_earth_fixed(teme, utc)
         in_contact = []
         for station in self._stations:
-            angles = look_angles(station.position(), earth_fixed)
+            angles = look_angles(station.position(), earth_fixed.position_km)
             if angles.elevation_deg > station.elevation_mask.degrees:
-                budget = link_budget(angles.range_km, self._transmitter, station.receiver())
-                in_contact.append(_LiveLink(station, angles, budget))
+                rate = range_rate(station.position(), earth_fixed)
+                in_contact.append(
+                    _LiveLink(
+                        station,
+                        angles,
+                        rate,
+                        doppler_shift(self._transmitter.frequency_mhz, rate),
+                        link_budget(angles.range_km, self._transmitter, station.receiver()),
+                    )
+                )
                 self._start_pass(station)
             else:
                 self._end_pass(station, utc)
@@ -134,6 +147,8 @@ class GroundStationEmulator:
             StationLink(
                 station=seen.station,
                 look_angles=seen.look_angles,
+                range_rate_km_per_s=seen.range_rate_km_per_s,
+                doppler_shift_hz=seen.doppler_shift_hz,
                 budget=seen.budget,
                 frames_received=self._passes[seen.station.id].frames_received,
                 frames_lost=self._passes[seen.station.id].frames_lost,

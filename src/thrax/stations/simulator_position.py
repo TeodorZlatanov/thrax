@@ -6,15 +6,16 @@ from datetime import UTC, datetime
 
 import httpx2
 
+from thrax.astro.propagation import TemeState
 from thrax.astro.vector import Vector
 
 
 @dataclass(frozen=True)
 class PositionReading:
-    """The true TEME position at a Sim Clock time, or None when the Simulator has no orbit."""
+    """The true TEME state at a Sim Clock time, or None when the Simulator has no orbit."""
 
     utc: datetime
-    teme_km: Vector | None
+    teme: TemeState | None
 
 
 class SimulatorPosition:
@@ -41,9 +42,13 @@ class SimulatorPosition:
             answer = response.json()
             utc = datetime.fromisoformat(answer["utc"]).astimezone(UTC)
             if answer["kind"] == "no_orbit_data":
-                return PositionReading(utc=utc, teme_km=None)
+                return PositionReading(utc=utc, teme=None)
             x, y, z = (float(value) for value in answer["teme_km"])
+            vx, vy, vz = (float(value) for value in answer["teme_km_per_s"])
         except httpx2.HTTPError, ValueError, KeyError, TypeError:
             self._next_try = time.monotonic() + self._retry_after_s
             return None
-        return PositionReading(utc=utc, teme_km=Vector(x, y, z))
+        return PositionReading(
+            utc=utc,
+            teme=TemeState(position_km=Vector(x, y, z), velocity_km_per_s=Vector(vx, vy, vz)),
+        )

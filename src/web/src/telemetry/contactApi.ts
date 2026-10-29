@@ -5,6 +5,10 @@ export type StationLink = {
   elevation_deg: number;
   azimuth_deg: number;
   range_km: number;
+  /** km/s, negative while the spacecraft approaches. */
+  range_rate_km_s: number;
+  /** Hz, positive while the spacecraft approaches. */
+  doppler_shift_hz: number;
   path_loss_db: number;
   eb_n0_db: number;
   link_margin_db: number;
