@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER
-
+BALKAN_2_CATALOGUE_NUMBER = 69024
 LAST_ATTEMPT_FILE_NAME = "last-fetch-attempt.json"
 
 logger = logging.getLogger(__name__)

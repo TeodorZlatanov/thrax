@@ -7,11 +7,6 @@ import yaml
 from fastapi.testclient import TestClient
 
 from thrax.flight_dynamics.app import create_app
-from thrax.flight_dynamics.stations import (
-    STATION_CATALOGUE_FILE,
-    StationCatalogueError,
-    load_station_catalogue,
-)
 from thrax.flight_dynamics.tests.fakes import (
     RECORDED_ELEMENT_SET,
     RECORDED_EPOCH,
@@ -19,6 +14,11 @@ from thrax.flight_dynamics.tests.fakes import (
     FakeSimClock,
     no_eclipses,
     no_passes,
+)
+from thrax.ground_stations.catalogue import (
+    STATION_CATALOGUE_FILE,
+    StationCatalogueError,
+    load_station_catalogue,
 )
 
 THE_SIX_STATIONS = [

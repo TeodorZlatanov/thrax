@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from thrax.astro.eclipse import Eclipse, find_eclipses
 from thrax.astro.passes import Pass, PassStation, find_passes
 from thrax.astro.propagation import Orbit
-from thrax.flight_dynamics.stations import GroundStation
+from thrax.ground_stations.catalogue import GroundStation
 
 PREDICTION_SPAN = timedelta(days=7)
 RECOMPUTE_WHEN_LEFT = timedelta(days=6)

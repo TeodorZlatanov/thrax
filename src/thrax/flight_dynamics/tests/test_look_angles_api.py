@@ -7,7 +7,6 @@ from thrax.astro.frames import teme_to_earth_fixed
 from thrax.astro.look_angles import compass_point, look_angles
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.app import create_app
-from thrax.flight_dynamics.stations import load_station_catalogue
 from thrax.flight_dynamics.tests.fakes import (
     RECORDED_ELEMENT_SET,
     RECORDED_EPOCH,
@@ -16,6 +15,7 @@ from thrax.flight_dynamics.tests.fakes import (
     no_eclipses,
     no_passes,
 )
+from thrax.ground_stations.catalogue import load_station_catalogue
 
 AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
 

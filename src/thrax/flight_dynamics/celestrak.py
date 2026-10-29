@@ -6,8 +6,8 @@ from typing import Protocol
 import httpx2
 
 from thrax.astro.propagation import Orbit
+from thrax.element_sets.store import BALKAN_2_CATALOGUE_NUMBER
 
-BALKAN_2_CATALOGUE_NUMBER = 69024
 CELESTRAK_URL = (
     f"https://celestrak.org/NORAD/elements/gp.php?CATNR={BALKAN_2_CATALOGUE_NUMBER}&FORMAT=JSON"
 )

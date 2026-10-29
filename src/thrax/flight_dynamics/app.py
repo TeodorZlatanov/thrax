@@ -21,8 +21,8 @@ from thrax.astro.look_angles import compass_point, look_angles
 from thrax.astro.passes import find_passes
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point, sun_position
-from thrax.flight_dynamics.celestrak import BALKAN_2_CATALOGUE_NUMBER, CelesTrak, CelesTrakSource
-from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt
+from thrax.element_sets.store import BALKAN_2_CATALOGUE_NUMBER, ElementSetStore, FetchAttempt
+from thrax.flight_dynamics.celestrak import CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
 from thrax.flight_dynamics.predictions import (
     EclipseFinder,
@@ -33,7 +33,7 @@ from thrax.flight_dynamics.predictions import (
     illumination_over,
 )
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
-from thrax.flight_dynamics.stations import (
+from thrax.ground_stations.catalogue import (
     STATION_CATALOGUE_FILE,
     GroundStation,
     load_station_catalogue,

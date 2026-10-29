@@ -10,7 +10,6 @@ from thrax.astro.ground_track import ground_track
 from thrax.astro.passes import PassStation, find_passes
 from thrax.astro.propagation import Orbit
 from thrax.flight_dynamics.app import create_app
-from thrax.flight_dynamics.stations import load_station_catalogue
 from thrax.flight_dynamics.tests.fakes import (
     RECORDED_ELEMENT_SET,
     RECORDED_EPOCH,
@@ -18,6 +17,7 @@ from thrax.flight_dynamics.tests.fakes import (
     FakeSimClock,
     element_set_with_epoch,
 )
+from thrax.ground_stations.catalogue import load_station_catalogue
 
 AN_HOUR_AFTER_EPOCH = RECORDED_EPOCH + timedelta(hours=1)
 DAY = timedelta(hours=24)

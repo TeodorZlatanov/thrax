@@ -71,9 +71,10 @@ name = "Services are independent"
 type = "independence"
 modules = ["thrax.sim", "thrax.flight_dynamics"]
 
-# astro is the shared maths; it knows nothing about the services that use it.
+# astro is the shared maths, and element_sets and ground_stations are shared data. None of them
+# knows anything about the services that use them.
 [[tool.importlinter.contracts]]
-name = "astro depends on no service"
+name = "Shared packages depend on no service"
 type = "forbidden"
-source_modules = ["thrax.astro"]
+source_modules = ["thrax.astro", "thrax.element_sets", "thrax.ground_stations"]
 forbidden_modules = ["thrax.sim", "thrax.flight_dynamics"]

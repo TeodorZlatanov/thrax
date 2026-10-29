@@ -7,8 +7,8 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from thrax.astro.propagation import Orbit
+from thrax.element_sets.store import ElementSetStore, FetchAttempt, StoredElementSet
 from thrax.flight_dynamics.celestrak import CelesTrakSource, CelesTrakUnavailable
-from thrax.flight_dynamics.element_sets import ElementSetStore, FetchAttempt, StoredElementSet
 
 FETCH_WINDOW = timedelta(hours=2)
 """CelesTrak updates every 2 hours; more than one request per update returns HTTP 403."""
