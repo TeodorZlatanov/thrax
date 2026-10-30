@@ -81,6 +81,11 @@ describe("risky Commands", () => {
       title: "Switch Housekeeping off?",
       confirm: "Switch Housekeeping off",
     });
+    expect(confirmationFor(command("CLEAR_STORE", { risky: { kind: "always" } }), {})).toEqual({
+      title: "Clear the Onboard store?",
+      body: "Every recorded packet not yet dumped is lost. This can't be undone.",
+      confirm: "Clear Onboard store",
+    });
     expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
   });
 });

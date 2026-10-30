@@ -375,3 +375,29 @@
   color: var(--warning);
   font-size: 13px;
 }
+
+/* The Onboard store's fill: its words over a Progress bar the width of the words. */
+.store-fill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
+.progress-bar {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.progress-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent-deep);
+}
+
+.telemetry-table.greyed .progress-bar i {
+  background: var(--muted);
+}

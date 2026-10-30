@@ -9,6 +9,7 @@ import {
   gaugeFill,
   LATE_AFTER_MS,
   modeView,
+  storeFill,
   type TelemetryInputs,
   telemetryView,
 } from "./telemetryView";
@@ -297,5 +298,17 @@ describe("a pass with the transmitter off", () => {
     expect(telemetryView(inputs({ snapshot, contact: OUT_OF_CONTACT }))).toMatchObject({
       transmitterOff: false,
     });
+  });
+});
+
+describe("the Onboard store's fill", () => {
+  it("gives the percentage of a week and the days recorded", () => {
+    expect(storeFill(6250)).toEqual({ text: "62% · 4.3 days", fraction: 6250 / 10_080 });
+    expect(storeFill(0)).toEqual({ text: "0% · 0.0 days", fraction: 0 });
+    expect(storeFill(10_080)).toEqual({ text: "100% · 7.0 days", fraction: 1 });
+  });
+
+  it("is what the latest values card shows for STORE_COUNT", () => {
+    expect(formatValue({ value: 6250 }, 0, "", "STORE_COUNT")).toBe("62% · 4.3 days");
   });
 });

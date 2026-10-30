@@ -15,6 +15,7 @@ import { TelemetryPlot } from "./TelemetryPlot";
 import {
   formatUtcTime,
   formatValue,
+  storeFill,
   modeView,
   telemetryView,
   type TelemetryView,
@@ -105,6 +106,8 @@ function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
                       <span className="skeleton" />
                     ) : value === null ? (
                       <span className="muted">No data</span>
+                    ) : parameter.name === "STORE_COUNT" && typeof value.value === "number" ? (
+                      <StoreFill count={value.value} />
                     ) : (
                       formatValue(value, parameter.decimals, parameter.unit, parameter.name)
                     )}
@@ -119,6 +122,19 @@ function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
         ))}
       </table>
     </section>
+  );
+}
+
+/** The Onboard store's fill: "62% · 4.3 days" over a Progress bar, with no status colour. */
+function StoreFill({ count }: { count: number }) {
+  const fill = storeFill(count);
+  return (
+    <span className="store-fill">
+      {fill.text}
+      <span className="progress-bar" aria-hidden="true">
+        <i style={{ width: `${fill.fraction * 100}%` }} />
+      </span>
+    </span>
   );
 }
 

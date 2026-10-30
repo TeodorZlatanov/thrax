@@ -35,11 +35,13 @@ from thrax.sim.onboard.schedule import (
 )
 from thrax.sim.onboard.store import (
     BY_TIME_RANGE_RETRIEVAL,
+    DELETE_UP_TO,
     RECORD_EVERY_S,
     STORAGE_SERVICE,
     STORE_CAPACITY,
     MalformedSpan,
     decode_span,
+    decode_up_to,
 )
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
@@ -329,6 +331,7 @@ class OnboardSoftware:
                 safe_since=state.safe_since,
                 interval_s=state.interval_s,
                 schedule_state=state.schedule_state,
+                store_count=len(state.store),
             ),
             utc,
         )
@@ -487,6 +490,8 @@ class OnboardSoftware:
             )
         if kind == (STORAGE_SERVICE, BY_TIME_RANGE_RETRIEVAL):
             return self._accept_dump(command.application_data)
+        if kind == (STORAGE_SERVICE, DELETE_UP_TO):
+            return self._accept_delete_up_to(command.application_data)
         if kind == (TEST_SERVICE, PING):
             return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
@@ -553,6 +558,21 @@ class OnboardSoftware:
             self._dumping = deque(packets)
 
         return start_dump
+
+    def _accept_delete_up_to(self, data: bytes) -> Callable[[datetime], None]:
+        """Check a delete of everything recorded up to a time, which a running Dump loses too."""
+        try:
+            end = decode_up_to(data)
+        except MalformedSpan as reason:
+            logger.info("Refused a delete from the Onboard store: %s", reason)
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE) from reason
+
+        def delete(_: datetime) -> None:
+            kept = tuple(sample for sample in self._state.store if sample.utc > end)
+            self._state = replace(self._state, store=kept)
+            self._dumping = deque(sample for sample in self._dumping if sample.utc > end)
+
+        return delete
 
     def _set_schedule(self, schedule: tuple[ScheduleEntry, ...]) -> Callable[[datetime], None]:
         def run(_: datetime) -> None:

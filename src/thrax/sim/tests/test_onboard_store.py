@@ -4,12 +4,19 @@ from datetime import datetime, timedelta
 import pytest
 
 from thrax.sim.housekeeping import OnboardMode, TransmitterState
-from thrax.sim.onboard.software import FailureReason, OnboardSoftware
+from thrax.sim.onboard.software import FailureReason, HousekeepingDue, OnboardSoftware, Report
 from thrax.sim.onboard.store import STORE_CAPACITY
 from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_commands import HK_OFF, SET_MODE_SAFE, TX_OFF
 from thrax.sim.tests.recorded_ping import CRC_LENGTH, FRAME_HEADER_LENGTH, with_packet
-from thrax.sim.tests.recorded_store import DUMP, DUMP_FROM, DUMP_REVERSED, DUMP_TO, SPAN_START
+from thrax.sim.tests.recorded_store import (
+    CLEAR_STORE,
+    DUMP,
+    DUMP_FROM,
+    DUMP_REVERSED,
+    DUMP_TO,
+    SPAN_START,
+)
 
 DUMP_REQUEST_ID = DUMP[FRAME_HEADER_LENGTH : FRAME_HEADER_LENGTH + 4]
 REVERSED_REQUEST_ID = DUMP_REVERSED[FRAME_HEADER_LENGTH : FRAME_HEADER_LENGTH + 4]
@@ -167,3 +174,43 @@ def test_a_dump_of_another_packet_store_is_refused():
     assert reports(software) == [
         (1, 2, DUMP_REQUEST_ID + bytes([FailureReason.ARGUMENT_OUT_OF_RANGE]))
     ]
+
+
+def test_housekeeping_says_how_many_samples_the_store_holds():
+    software = recording(DUMP_FROM, DUMP_FROM + 4 * MINUTE)
+
+    software.tick(DUMP_FROM + 4 * MINUTE + timedelta(seconds=1), Charged())
+
+    [housekeeping] = software.take_packets(10_000)
+    assert isinstance(housekeeping, HousekeepingDue)
+    assert housekeeping.sample.store_count == 5
+
+
+def test_clear_store_empties_the_store_and_housekeeping_says_so():
+    software = recording(DUMP_FROM, DUMP_FROM + 4 * MINUTE)
+    clear_request_id = CLEAR_STORE[FRAME_HEADER_LENGTH : FRAME_HEADER_LENGTH + 4]
+
+    software.receive(CLEAR_STORE, DUMP_FROM + 4 * MINUTE)
+    software.tick(DUMP_FROM + 4 * MINUTE + timedelta(seconds=1), Charged())
+
+    assert software.state.store == ()
+    housekeeping, *verification = software.take_packets(10_000)
+    assert isinstance(housekeeping, HousekeepingDue)
+    assert housekeeping.sample.store_count == 0
+    assert [
+        (report.subtype, report.source_data)
+        for report in verification
+        if isinstance(report, Report)
+    ] == [
+        (1, clear_request_id),
+        (7, clear_request_id),
+    ]
+
+
+def test_clear_store_loses_what_a_running_dump_had_not_sent():
+    software = recording(DUMP_FROM, DUMP_FROM + 5 * MINUTE)
+    software.receive(DUMP, DUMP_TO)
+
+    software.receive(CLEAR_STORE, DUMP_TO)
+
+    assert dumped_times(software) == []

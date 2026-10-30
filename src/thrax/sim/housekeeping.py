@@ -73,10 +73,12 @@ class Housekeeping:
     interval_s: int
     """How often Housekeeping comes down."""
     schedule_state: ScheduleState
+    store_count: int
+    """Samples in the Onboard store."""
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBB")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH")
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 
@@ -103,6 +105,7 @@ def source_data(sample: Housekeeping) -> bytes:
         gps_seconds(sample.safe_since) if sample.safe_since else 0,
         sample.interval_s,
         sample.schedule_state,
+        sample.store_count,
     )
 
 
@@ -125,6 +128,7 @@ def from_source_data(data: bytes) -> Housekeeping:
         safe_since,
         interval_s,
         schedule_state,
+        store_count,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -142,6 +146,7 @@ def from_source_data(data: bytes) -> Housekeeping:
         safe_since=from_gps_seconds(safe_since) if safe_since else None,
         interval_s=interval_s,
         schedule_state=ScheduleState(schedule_state),
+        store_count=store_count,
     )
 
 

@@ -196,6 +196,7 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("HK_ON", {}, 3, 5, bytes([1])),
         ("HK_OFF", {}, 3, 6, bytes([1])),
         ("HK_INTERVAL", {"interval": 60}, 3, 31, bytes([1, 0, 60])),
+        ("CLEAR_STORE", {}, 15, 11, bytes([1, 0xFF, 0xFF, 0xFF, 0xFF])),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(

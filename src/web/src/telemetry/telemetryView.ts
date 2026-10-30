@@ -96,6 +96,17 @@ export function formatUptime(seconds: number): string {
   return `${days} d ${pad(hours)} h ${pad(minutes)} min`;
 }
 
+/** Samples the Onboard store holds when full: 7 days at one a minute. */
+export const STORE_CAPACITY = 10_080;
+const STORE_SAMPLE_S = 60;
+
+/** How full the Onboard store is, as its row says it ("62% · 4.3 days") and its bar fills (0 to 1). */
+export function storeFill(count: number): { text: string; fraction: number } {
+  const fraction = Math.min(Math.max(count / STORE_CAPACITY, 0), 1);
+  const days = (count * STORE_SAMPLE_S) / 86_400;
+  return { text: `${Math.round(fraction * 100)}% · ${days.toFixed(1)} days`, fraction };
+}
+
 /** How far along its scale a gauge is filled, from 0 to 1. */
 export function gaugeFill(value: number, min: number, max: number): number {
   return Math.min(Math.max((value - min) / (max - min), 0), 1);
@@ -110,6 +121,7 @@ export function formatValue(
 ): string {
   if (typeof value.value === "string") return value.value;
   if (name === "OBC_UPTIME") return formatUptime(value.value);
+  if (name === "STORE_COUNT") return storeFill(value.value).text;
   const number = value.value.toFixed(decimals);
   return unit ? `${number} ${unit}` : number;
 }

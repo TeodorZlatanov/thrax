@@ -108,6 +108,14 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     schedule: "Schedule TX OFF",
     effect: "No Telemetry until TX ON",
   },
+  CLEAR_STORE: {
+    title: "Clear the Onboard store?",
+    body: "Every recorded packet not yet dumped is lost. This can't be undone.",
+    confirm: "Clear Onboard store",
+    queue: "Queue clearing the Onboard store",
+    schedule: "Schedule clearing the Onboard store",
+    effect: "Every recorded packet not yet dumped is lost",
+  },
   HK_OFF: {
     title: "Switch Housekeeping off?",
     body: "No Housekeeping comes down until it is switched on again. The Onboard store keeps recording.",

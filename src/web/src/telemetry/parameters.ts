@@ -29,6 +29,7 @@ export const PARAMETERS: readonly ParameterInfo[] = [
     unit: "s",
     decimals: 0,
   },
+  { name: "STORE_COUNT", label: "Onboard store", group: "Platform", unit: "", decimals: 0 },
   { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
   { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
   { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },

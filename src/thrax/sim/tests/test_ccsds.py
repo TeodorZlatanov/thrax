@@ -39,6 +39,7 @@ A_SAMPLE = Housekeeping(
     safe_since=None,
     interval_s=1,
     schedule_state=ScheduleState.ENABLED,
+    store_count=2016,
 )
 AT = datetime(2026, 10, 28, 7, 21, 6, 500_000, tzinfo=UTC)
 
@@ -114,8 +115,26 @@ def test_the_housekeeping_packet_headers():
 def test_the_housekeeping_values_go_down_as_raw_integers():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
 
-    values = struct.unpack(">BHHhHHHBIBhIBIBB", packet[19:-2])
-    assert values == (1, 8725, 15912, -974, 0, 0, 1550, 1, 15_552_000, 1, 300, 4321, 0, 0, 1, 1)
+    values = struct.unpack(">BHHhHHHBIBhIBIBBH", packet[19:-2])
+    assert values == (
+        1,
+        8725,
+        15912,
+        -974,
+        0,
+        0,
+        1550,
+        1,
+        15_552_000,
+        1,
+        300,
+        4321,
+        0,
+        0,
+        1,
+        1,
+        2016,
+    )
 
 
 def test_safe_mode_goes_down_with_its_reason_its_start_in_gps_seconds_and_its_interval():
@@ -129,11 +148,11 @@ def test_safe_mode_goes_down_with_its_reason_its_start_in_gps_seconds_and_its_in
     )
 
     values = struct.unpack(
-        ">BHHhHHHBIBhIBIBB", housekeeping_packet(safe, sequence_count=1, utc=AT)[19:-2]
+        ">BHHhHHHBIBhIBIBBH", housekeeping_packet(safe, sequence_count=1, utc=AT)[19:-2]
     )
 
     assert values[7] == 2
-    assert values[12:] == (2, struct.unpack(">I", cuc_time(since)[:4])[0], 10, 1)
+    assert values[12:] == (2, struct.unpack(">I", cuc_time(since)[:4])[0], 10, 1, 2016)
 
 
 @pytest.mark.parametrize(("count", "expected"), [(255, 255), (256, 0), (257, 1)])

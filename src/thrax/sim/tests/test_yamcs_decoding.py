@@ -49,6 +49,7 @@ SAMPLE = Housekeeping(
     safe_since=None,
     interval_s=1,
     schedule_state=ScheduleState.ENABLED,
+    store_count=4321,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -65,6 +66,7 @@ EXPECTED = {
     "SAFE_REASON": "NONE",
     "HK_INTERVAL": 1,
     "SCHEDULE_STATE": "ENABLED",
+    "STORE_COUNT": 4321,
 }
 
 

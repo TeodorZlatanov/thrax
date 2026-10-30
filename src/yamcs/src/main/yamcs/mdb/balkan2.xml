@@ -237,6 +237,7 @@
       <Parameter name="SAFE_SINCE" parameterTypeRef="gps_time" shortDescription="When safe mode began" />
       <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
       <Parameter name="SCHEDULE_STATE" parameterTypeRef="schedule_state" shortDescription="Onboard Schedule" />
+      <Parameter name="STORE_COUNT" parameterTypeRef="uint16" shortDescription="Samples in the Onboard store" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -314,6 +315,7 @@
           <ParameterRefEntry parameterRef="SAFE_SINCE" />
           <ParameterRefEntry parameterRef="HK_INTERVAL" />
           <ParameterRefEntry parameterRef="SCHEDULE_STATE" />
+          <ParameterRefEntry parameterRef="STORE_COUNT" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -873,6 +875,25 @@
           <EntryList>
             <ArgumentRefEntry argumentRef="from" />
             <ArgumentRefEntry argumentRef="to" />
+          </EntryList>
+          <BaseContainer containerRef="onboard_store" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[15,11]: delete everything recorded up to a time, fixed at the largest one, so all. -->
+      <MetaCommand name="CLEAR_STORE" shortDescription="Empty the Onboard store. Every recorded packet not yet dumped is lost.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ONBOARD STORE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="onboard_store">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="CLEAR_STORE">
+          <EntryList>
+            <FixedValueEntry name="up_to" binaryValue="FFFFFFFF" sizeInBits="32" />
           </EntryList>
           <BaseContainer containerRef="onboard_store" />
         </CommandContainer>
