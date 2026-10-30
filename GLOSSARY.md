@@ -84,6 +84,18 @@ _Avoid_: torquer, torque rod, magnetic actuator
 Emptying the Reaction wheels with the Magnetorquers once one passes 80% of its momentum, until all are below 20%. It runs by itself in SUN and NADIR, about once a day.
 _Avoid_: desaturation, unloading, momentum management
 
+**Thermal node**:
+One of the four parts of BALKAN-2-SIM the Simulator gives a temperature: the solar array, the structure, the battery and the onboard computer. Each has one temperature, its heat capacity and its path to the structure.
+_Avoid_: thermal zone, thermal mass, sensor
+
+**Battery heater**:
+A 1 W heater on the battery. In AUTO its thermostat switches it on below 0 °C and off above 10 °C; in OFF it stays off. HEATER sets AUTO or OFF, and safe mode sets AUTO.
+_Avoid_: survival heater, heater element, thermostat (for the heater itself)
+
+**Equilibrium temperature**:
+The temperature at which a Thermal node takes in as much heat as it loses, and where it would settle if nothing changed.
+_Avoid_: steady state, balance temperature
+
 **Onboard store**:
 The spacecraft's own memory for Telemetry recorded between Passes, which keeps the newest and overwrites the oldest when full.
 _Avoid_: recorder, mass memory, packet store (in prose), buffer
