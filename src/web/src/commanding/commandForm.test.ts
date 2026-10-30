@@ -30,6 +30,9 @@ const SET_MODE = command("SET_MODE", {
   risky: { kind: "when", argument: "mode", value: "SAFE" },
 });
 const HK_INTERVAL = command("HK_INTERVAL", { arguments: [INTERVAL] });
+const FROM: CommandArgument = { name: "from", kind: "time" };
+const TO: CommandArgument = { name: "to", kind: "time" };
+const DUMP = command("DUMP", { arguments: [FROM, TO] });
 
 describe("a Command's form", () => {
   it("gives an integer's unit and range as its helper text", () => {
@@ -103,5 +106,32 @@ describe("risky Commands when queued", () => {
     expect(
       confirmationFor(command("ODD", { risky: { kind: "always" } }), {}, "schedule")?.confirm,
     ).toBe("Schedule ODD");
+  });
+});
+
+describe("a time argument", () => {
+  it("says how to write the time, as the Telemetry plot shows it", () => {
+    expect(argumentHelp(FROM)).toBe("As on the Telemetry plot, such as 2026-10-30 03:00:00");
+  });
+
+  it("refuses an empty or malformed time", () => {
+    expect(argumentProblem(FROM, "")).toBe("Enter a time as 2026-10-30 03:00:00");
+    expect(argumentProblem(FROM, "03:00")).toBe("Enter a time as 2026-10-30 03:00:00");
+    expect(argumentProblem(FROM, "2026-10-30 03:00:00")).toBeNull();
+  });
+
+  it("refuses a span that ends before it starts, under its To field", () => {
+    expect(formProblems(DUMP, { from: "2026-10-30 09:30:00", to: "2026-10-30 03:00:00" })).toEqual({
+      to: "Enter a time after From",
+    });
+    expect(formProblems(DUMP, { from: "2026-10-30 03:00:00", to: "2026-10-30 03:00:00" })).toEqual(
+      {},
+    );
+  });
+
+  it("names a malformed To before the span", () => {
+    expect(formProblems(DUMP, { from: "2026-10-30 09:30:00", to: "soon" })).toEqual({
+      to: "Enter a time as 2026-10-30 03:00:00",
+    });
   });
 });

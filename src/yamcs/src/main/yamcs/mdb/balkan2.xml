@@ -172,6 +172,8 @@
           <Enumeration value="7" label="its time has passed" />
           <Enumeration value="8" label="no such entry" />
           <Enumeration value="9" label="already time-tagged" />
+          <Enumeration value="10" label="the span ends before it starts" />
+          <Enumeration value="11" label="nothing recorded in that span" />
         </EnumerationList>
       </EnumeratedParameterType>
 
@@ -467,6 +469,15 @@
           <ValidRange minInclusive="0" maxInclusive="16383" />
         </ValidRangeSet>
       </IntegerArgumentType>
+      <!-- Whole seconds of onboard time from the GPS epoch, the same count as a packet's time. -->
+      <AbsoluteTimeArgumentType name="onboard_time">
+        <Encoding>
+          <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        </Encoding>
+        <ReferenceTime>
+          <Epoch>GPS</Epoch>
+        </ReferenceTime>
+      </AbsoluteTimeArgumentType>
       <EnumeratedArgumentType name="mode">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -824,6 +835,46 @@
             <ArgumentRefEntry argumentRef="entry_sequence_count" />
           </EntryList>
           <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 15: the Onboard store. One store, ID 1 in one octet (Thrax assumption). -->
+      <MetaCommand name="onboard_store" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="15" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="onboard_store">
+          <EntryList>
+            <FixedValueEntry name="packet_store_id" binaryValue="01" sizeInBits="8" />
+          </EntryList>
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[15,9]: by-time-range retrieval. It completes once the Dump has started; the packets
+           follow on virtual channel 1, 3 a second, for as long as the span takes. -->
+      <MetaCommand name="DUMP" shortDescription="Send down the Onboard store's packets recorded between two times.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ONBOARD STORE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="onboard_store">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="9" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="from" argumentTypeRef="onboard_time" />
+          <Argument name="to" argumentTypeRef="onboard_time" />
+        </ArgumentList>
+        <CommandContainer name="DUMP">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="from" />
+            <ArgumentRefEntry argumentRef="to" />
+          </EntryList>
+          <BaseContainer containerRef="onboard_store" />
         </CommandContainer>
       </MetaCommand>
     </MetaCommandSet>

@@ -9,7 +9,7 @@ from thrax.sim.onboard.schedule import CAPACITY, decode_insert
 from thrax.sim.onboard.software import FailureReason, HousekeepingDue, OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
-from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
@@ -170,17 +170,6 @@ def inner_crc_fixed(application_data: bytes) -> bytes:
     """Return the insert's application data with the inner packet's CRC made valid again."""
     inner = application_data[7:-2]
     return application_data[:7] + inner + crc16_ccitt(inner).to_bytes(2)
-
-
-class Charged:
-    """Sensor readings with the battery well charged, so nothing but the schedule acts."""
-
-    state_of_charge_pct = 80.0
-    battery_voltage_v = 15.6
-    battery_current_a = 0.1
-    solar_input_w = 12.0
-    solar_array_current_a = 0.8
-    bus_load_w = 15.5
 
 
 PING_REQUEST_ID = TIME_TAGGED_PING[INNER_START : INNER_START + 4]

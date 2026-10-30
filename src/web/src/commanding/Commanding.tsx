@@ -8,7 +8,6 @@ import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
   type Action,
-  argumentProblem,
   type Confirmation,
   confirmationFor,
   type FormValues,
@@ -216,7 +215,7 @@ function CommandForm({
                 withProblem(
                   previous,
                   argument.name,
-                  argumentProblem(argument, values[argument.name] ?? ""),
+                  formProblems(command, values)[argument.name] ?? null,
                 ),
               )
             }

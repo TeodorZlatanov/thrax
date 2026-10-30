@@ -109,10 +109,11 @@ class Spacecraft:
         )
         return readings(self._state.energy_wh, self._figures, sunlit=sunlit, loads=self._loads)
 
-    def count_downlink(self, packets: int) -> None:
-        """Count one Frame sent, carrying `packets` packets."""
+    def count_downlink(self, packets: int, *, dumped: bool = False) -> None:
+        """Count one Frame sent, carrying `packets` packets; `dumped` for the dump channel's."""
         self._state = replace(
             self._state,
             frames_sent=self._state.frames_sent + 1,
+            dump_frames_sent=self._state.dump_frames_sent + int(dumped),
             packets_sent=self._state.packets_sent + packets,
         )

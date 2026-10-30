@@ -8,14 +8,17 @@ from fastapi.testclient import TestClient
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.sim.app import create_app
+from thrax.sim.ccsds import cuc_time
 from thrax.sim.downlink import Downlink
-from thrax.sim.onboard.software import OnboardSoftware
+from thrax.sim.onboard.software import OnboardSoftware, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.onboard import Charged, onboard_software
+from thrax.sim.tests.recorded_commands import TX_ON
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
+from thrax.sim.tests.recorded_store import DUMP, DUMP_FROM
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -187,3 +190,51 @@ def test_the_running_simulator_answers_a_command_frame_in_its_next_frames(tmp_pa
     sent = [packet[1:] for frame in link.frames for packet in packets_in(frame)]
     reports = [packet for packet in sent if packet != (3, 25)]
     assert reports == [(1, 1), (17, 2), (1, 7)]
+
+
+def recorded_from(start: datetime, minutes: int, *, transmitter_on: bool = True) -> OnboardSoftware:
+    """An Onboard Software that recorded `minutes` whole minutes from `start`."""
+    software = onboard_software(SoftwareState(transmitter_on=transmitter_on))
+    for minute in range(minutes):
+        software.tick(start + timedelta(minutes=minute), Charged())
+    software.take_packets(10_000)
+    return software
+
+
+def channel_and_counts(frame: bytes) -> tuple[int, int, int]:
+    """A Frame's virtual channel, master channel Frame count and virtual channel Frame count."""
+    return (frame[1] >> 1) & 0b111, frame[2], frame[3]
+
+
+def test_a_dump_sends_three_packets_a_second_on_its_own_channel_beside_the_live_frame(tmp_path):
+    software, link = recorded_from(DUMP_FROM, 6), FakeFrameLink()
+    downlink = downlink_with(tmp_path, software, link)
+    software.receive(DUMP, NOW)
+
+    downlink.transmit(NOW + timedelta(seconds=1))
+    downlink.transmit(NOW + timedelta(seconds=2))
+
+    assert [channel_and_counts(frame) for frame in link.frames] == [
+        (0, 42, 42),
+        (1, 43, 1),
+        (0, 44, 43),
+        (1, 45, 2),
+    ]
+    live, dumped = link.frames[:2]
+    assert packets_in(live) == [(42, 3, 25), (43, 1, 1), (44, 1, 7)]
+    assert packets_in(dumped) == [(45, 3, 25), (46, 3, 25), (47, 3, 25)]
+    assert packets_in(link.frames[3]) == [(49, 3, 25), (50, 3, 25), (51, 3, 25)]
+
+
+def test_a_dump_waits_while_the_transmitter_is_off_and_carries_on_at_tx_on(tmp_path):
+    software, link = recorded_from(DUMP_FROM, 6, transmitter_on=False), FakeFrameLink()
+    downlink = downlink_with(tmp_path, software, link)
+    software.receive(DUMP, NOW)
+
+    downlink.transmit(NOW + timedelta(seconds=1))
+    software.receive(TX_ON, NOW + timedelta(seconds=1))
+    downlink.transmit(NOW + timedelta(seconds=2))
+
+    assert [channel_and_counts(frame)[0] for frame in link.frames] == [0, 1]
+    first_dumped = link.frames[1][6 + 6 + 7 : 6 + 6 + 13]
+    assert first_dumped == cuc_time(DUMP_FROM)

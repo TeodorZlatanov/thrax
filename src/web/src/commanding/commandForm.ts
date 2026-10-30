@@ -1,4 +1,8 @@
+import { parseTimeText } from "../clock/timeText";
 import type { CommandArgument, LibraryCommand } from "./commandingApi";
+
+/** How a time argument is written, in its helper text and its problem. */
+const TIME_EXAMPLE = "2026-10-30 03:00:00";
 
 /** The Operator's entries in a Command's form, by argument name, as typed or chosen. */
 export type FormValues = Readonly<Record<string, string>>;
@@ -9,9 +13,10 @@ export function argumentLabel(argument: CommandArgument): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The helper text under an argument's label: its unit and valid range. */
+/** The helper text under an argument's label: its unit and valid range, or how to write a time. */
 export function argumentHelp(argument: CommandArgument): string | null {
   if (argument.kind === "enumeration") return null;
+  if (argument.kind === "time") return `As on the Telemetry plot, such as ${TIME_EXAMPLE}`;
   const unit = argument.unit ? ` ${argument.unit}` : "";
   return `${argument.min} to ${argument.max}${unit}`;
 }
@@ -20,6 +25,9 @@ export function argumentHelp(argument: CommandArgument): string | null {
 export function argumentProblem(argument: CommandArgument, value: string): string | null {
   if (argument.kind === "enumeration") {
     return argument.choices.includes(value) ? null : `Enter a ${argumentLabel(argument)}`;
+  }
+  if (argument.kind === "time") {
+    return parseTimeText(value) === null ? `Enter a time as ${TIME_EXAMPLE}` : null;
   }
   const number = Number(value.trim());
   const valid =
@@ -32,13 +40,35 @@ export function argumentProblem(argument: CommandArgument, value: string): strin
 }
 
 /** Every argument's problem, by name; empty when the Command can go. */
-export function formProblems(command: LibraryCommand, values: FormValues): Record<string, string> {
-  return Object.fromEntries(
+export function formProblems(
+  command: Pick<LibraryCommand, "arguments">,
+  values: FormValues,
+): Record<string, string> {
+  const problems: Record<string, string> = Object.fromEntries(
     command.arguments.flatMap((argument) => {
       const problem = argumentProblem(argument, values[argument.name] ?? "");
       return problem ? [[argument.name, problem]] : [];
     }),
   );
+  const reversed = spanProblem(command, values);
+  if (reversed && !problems.to) problems.to = reversed;
+  return problems;
+}
+
+/**
+ * What is wrong with a span's two times together, said under its `to` field: a span (DUMP's) must
+ * not end before it starts. Null when the Command has no span or either time is still unreadable.
+ */
+export function spanProblem(
+  command: Pick<LibraryCommand, "arguments">,
+  values: FormValues,
+): string | null {
+  const isTime = (name: string) =>
+    command.arguments.some((argument) => argument.name === name && argument.kind === "time");
+  if (!isTime("from") || !isTime("to")) return null;
+  const from = parseTimeText(values.from ?? "");
+  const to = parseTimeText(values.to ?? "");
+  return from !== null && to !== null && to < from ? "Enter a time after From" : null;
 }
 
 /** Whether sending `command` with `values` needs a second confirmation. */

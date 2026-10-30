@@ -16,3 +16,14 @@ def onboard_software(state: SoftwareState | None = None) -> OnboardSoftware:
         safe_mode=SAFE_MODE,
         state=state,
     )
+
+
+class Charged:
+    """Sensor readings with the battery well charged, so nothing but what a test does acts."""
+
+    state_of_charge_pct = 80.0
+    battery_voltage_v = 15.6
+    battery_current_a = 0.1
+    solar_input_w = 12.0
+    solar_array_current_a = 0.8
+    bus_load_w = 15.5

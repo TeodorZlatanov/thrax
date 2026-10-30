@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
 
-from thrax.sim.ccsds import gps_seconds, pus_tm_packet
+from thrax.sim.ccsds import from_gps_seconds, gps_seconds, pus_tm_packet
 
 HOUSEKEEPING_APID = 100
 """Thrax assumption: BALKAN-2's real APIDs aren't published."""
@@ -77,6 +77,7 @@ class Housekeeping:
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
 _SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBB")
+SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 
 def _raw(value: float, resolution: float) -> int:
@@ -102,6 +103,45 @@ def source_data(sample: Housekeeping) -> bytes:
         gps_seconds(sample.safe_since) if sample.safe_since else 0,
         sample.interval_s,
         sample.schedule_state,
+    )
+
+
+def from_source_data(data: bytes) -> Housekeeping:
+    """Return the sample `source_data` packed, to the resolution each parameter goes down at."""
+    (
+        _structure,
+        state_of_charge,
+        battery_voltage,
+        battery_current,
+        solar_input,
+        solar_array_current,
+        bus_load,
+        mode,
+        uptime_s,
+        transmitter,
+        transmit_power,
+        packets_sent,
+        safe_reason,
+        safe_since,
+        interval_s,
+        schedule_state,
+    ) = _SOURCE_DATA.unpack(data)
+    return Housekeeping(
+        state_of_charge_pct=state_of_charge * 0.01,
+        battery_voltage_v=battery_voltage * 0.001,
+        battery_current_a=battery_current * 0.001,
+        solar_input_w=solar_input * 0.01,
+        solar_array_current_a=solar_array_current * 0.001,
+        bus_load_w=bus_load * 0.01,
+        mode=OnboardMode(mode),
+        uptime_s=uptime_s,
+        transmitter=TransmitterState(transmitter),
+        transmit_power_dbm=transmit_power * 0.1,
+        packets_sent=packets_sent,
+        safe_reason=SafeReason(safe_reason),
+        safe_since=from_gps_seconds(safe_since) if safe_since else None,
+        interval_s=interval_s,
+        schedule_state=ScheduleState(schedule_state),
     )
 
 

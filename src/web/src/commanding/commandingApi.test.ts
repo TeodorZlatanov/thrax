@@ -127,6 +127,30 @@ describe("Yamcs's Command list", () => {
     expect(commandArgs(interval, { interval: "10" })).toEqual({ interval: 10 });
   });
 
+  it("reads a time argument, and sends it as Yamcs reads a time", () => {
+    const [dump] = parseCommandList({
+      commands: [
+        {
+          name: "DUMP",
+          qualifiedName: "/BALKAN2/DUMP",
+          ancillaryData: { "Thrax:Group": { value: "ONBOARD STORE" } },
+          argument: [
+            { name: "from", type: { engType: "time" } },
+            { name: "to", type: { engType: "time" } },
+          ],
+        },
+      ],
+    });
+
+    expect(dump.arguments).toEqual([
+      { name: "from", kind: "time" },
+      { name: "to", kind: "time" },
+    ]);
+    expect(
+      commandArgs(dump, { from: "2026-10-30 03:00:00", to: " 2026-10-30 09:30:00 UTC " }),
+    ).toEqual({ from: "2026-10-30T03:00:00Z", to: "2026-10-30T09:30:00Z" });
+  });
+
   it("lists the groups in the app flow's order", () => {
     const named = (name: string, group: string) => ({
       name,

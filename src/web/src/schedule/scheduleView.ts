@@ -1,3 +1,4 @@
+import { parseTimeText } from "../clock/timeText";
 import type { HistoryEntry } from "../commanding/commandingApi";
 import {
   type CommandingContactView,
@@ -193,21 +194,6 @@ export function scheduleNotice(
   return null;
 }
 
-const RUN_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\s*(?:UTC|Z))?$/i;
-
-/** The time a run time field names, in ms since the epoch; null when it isn't one. */
-export function parseRunTime(text: string): number | null {
-  const match = RUN_TIME.exec(text.trim());
-  if (!match) return null;
-  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
-  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
-  const back = new Date(ms);
-  // Date.UTC rolls 2026-02-30 over into March; a real date comes back unchanged.
-  if (back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day || hour > 23) return null;
-  if (minute > 59 || second > 59) return null;
-  return ms;
-}
-
 /** The next whole hour after `nowMs`, as the time field's example: "2026-10-29 18:00:00". */
 export function runTimeExample(nowMs: number): string {
   const hour = Math.floor(nowMs / 3_600_000) * 3_600_000 + 3_600_000;
@@ -216,7 +202,7 @@ export function runTimeExample(nowMs: number): string {
 
 /** What is wrong with a run time, as the line under the field says it; null if nothing. */
 export function runTimeProblem(text: string, nowMs: number): string | null {
-  const ms = parseRunTime(text);
+  const ms = parseTimeText(text);
   return ms !== null && ms > nowMs
     ? null
     : `Enter a time after now, as ${runTimeExample(nowMs)} UTC`;

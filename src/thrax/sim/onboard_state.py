@@ -1,14 +1,23 @@
 """BALKAN-2-SIM's onboard state on disk (D7): what has to survive the Simulator restarting."""
 
+import base64
 import json
 import logging
+import struct
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
-from thrax.sim.housekeeping import OnboardMode, SafeReason, ScheduleState
+from thrax.sim.housekeeping import (
+    SOURCE_DATA_LENGTH,
+    OnboardMode,
+    SafeReason,
+    ScheduleState,
+    from_source_data,
+    source_data,
+)
 from thrax.sim.onboard.schedule import ScheduleEntry
-from thrax.sim.onboard.software import Report, SoftwareState
+from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
 
 STATE_FILE_NAME = "onboard-state.json"
 
@@ -25,7 +34,10 @@ class OnboardState:
     energy_wh: float
     at: datetime
     frames_sent: int
+    """Every Frame sent, on either virtual channel: the master channel's count."""
     packets_sent: int
+    dump_frames_sent: int = 0
+    """The Frames sent on the dump channel; the rest went on the live channel."""
     software: SoftwareState = field(default_factory=SoftwareState)
 
 
@@ -49,10 +61,40 @@ def _report_from(saved: dict) -> Report:
     )
 
 
+_RECORDED_AT = struct.Struct(">q")
+"""A recorded sample's time, in microseconds since the Unix epoch, before its source data."""
+
+
+def _store_to(store: tuple[HousekeepingDue, ...]) -> str:
+    """Pack the Onboard store into one base64 field: a week of samples is about 0.7 MB."""
+    return base64.b64encode(
+        b"".join(
+            _RECORDED_AT.pack(round(recorded.utc.timestamp() * 1_000_000))
+            + source_data(recorded.sample)
+            for recorded in store
+        )
+    ).decode("ascii")
+
+
+def _store_from(text: str) -> tuple[HousekeepingDue, ...]:
+    packed = base64.b64decode(text, validate=True)
+    size = _RECORDED_AT.size + SOURCE_DATA_LENGTH
+    if len(packed) % size:
+        raise ValueError(f"the Onboard store's {len(packed)} octets aren't whole samples")
+    return tuple(
+        HousekeepingDue(
+            from_source_data(packed[start + _RECORDED_AT.size : start + size]),
+            datetime.fromtimestamp(_RECORDED_AT.unpack_from(packed, start)[0] / 1_000_000, UTC),
+        )
+        for start in range(0, len(packed), size)
+    )
+
+
 def _software_from(saved: object, at: datetime) -> SoftwareState:
     """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
 
-    A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held.
+    A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held;
+    one from before the Onboard store starts with it empty.
     """
     if not isinstance(saved, dict):
         return SoftwareState(last_valid_command=at)
@@ -68,6 +110,7 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         schedule=tuple(_entry_from(entry) for entry in saved.get("schedule", [])),
         schedule_state=ScheduleState[saved.get("schedule_state", ScheduleState.ENABLED.name)],
         held_reports=tuple(_report_from(report) for report in saved.get("held_reports", [])),
+        store=_store_from(saved.get("store", "")),
     )
 
 
@@ -97,6 +140,7 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
             }
             for report in software.held_reports
         ],
+        "store": _store_to(software.store),
     }
 
 
@@ -120,6 +164,7 @@ class OnboardStateStore:
                 at=at,
                 frames_sent=int(saved["frames_sent"]),
                 packets_sent=int(saved["packets_sent"]),
+                dump_frames_sent=int(saved.get("dump_frames_sent", 0)),
                 software=_software_from(saved.get("software"), at),
             )
         except FileNotFoundError:
@@ -146,6 +191,7 @@ class OnboardStateStore:
                     "at": state.at.isoformat(),
                     "frames_sent": state.frames_sent,
                     "packets_sent": state.packets_sent,
+                    "dump_frames_sent": state.dump_frames_sent,
                     "software": _software_to(state.software),
                 }
             )

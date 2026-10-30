@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
-from thrax.sim.ccsds import tm_frame
+from thrax.sim.ccsds import DUMP_CHANNEL, LIVE_CHANNEL, tm_frame
 from thrax.sim.housekeeping import (
     Housekeeping,
     OnboardMode,
@@ -79,13 +79,21 @@ def send(frame: bytes) -> None:
         sender.sendto(frame, YAMCS_FRAMES)
 
 
-def frame_of(sample: Housekeeping, utc: datetime, count: int = 1) -> bytes:
+def frame_of(
+    sample: Housekeeping, utc: datetime, count: int = 1, *, channel: int = LIVE_CHANNEL
+) -> bytes:
     packet = housekeeping_packet(sample, sequence_count=count, utc=utc)
-    return tm_frame([packet], master_count=count, virtual_count=count)
+    return tm_frame([packet], master_count=count, virtual_count=count, virtual_channel=channel)
 
 
-def archived(name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S) -> dict | None:
-    """Return the archived sample of BALKAN2/`name` generated at `utc`, waiting for it to land."""
+def archived(
+    name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S, source: str = "replay"
+) -> dict | None:
+    """Return the archived sample of BALKAN2/`name` generated at `utc`, waiting for it to land.
+
+    `source` "replay" decodes the archived packets again; "ParameterArchive" reads the values the
+    parameter archive has built, as the Telemetry plot does.
+    """
     deadline = time.monotonic() + wait_s
     while True:
         response = httpx2.get(
@@ -94,7 +102,7 @@ def archived(name: str, utc: datetime, *, wait_s: float = ARCHIVE_WAIT_S) -> dic
                 # Wide enough for Yamcs's millisecond rounding, narrow enough for one packet.
                 "start": (utc - timedelta(milliseconds=500)).isoformat(),
                 "stop": (utc + timedelta(milliseconds=500)).isoformat(),
-                "source": "replay",
+                "source": source,
             },
             timeout=10,
         )
@@ -278,3 +286,37 @@ def test_the_schedule_list_report_decodes_into_its_entries(moment):
             "sequence_count": 14,
         },
     ]
+
+
+def realtime_value(name: str) -> float | int | str:
+    """The realtime processor's current value of BALKAN2/`name`."""
+    response = httpx2.get(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/parameters/BALKAN2/{name}",
+        timeout=10,
+    )
+    response.raise_for_status()
+    return engineering_value(response.json())
+
+
+def test_a_dumped_packet_is_archived_at_its_own_time_and_leaves_the_live_values_alone(moment):
+    live = replace(SAMPLE, state_of_charge_pct=71.5)
+    send(frame_of(live, moment))
+    assert archived("BAT_SOC", moment) is not None
+    recorded_at = moment - timedelta(hours=3)
+
+    send(frame_of(replace(SAMPLE, state_of_charge_pct=42.25), recorded_at, channel=DUMP_CHANNEL))
+
+    dumped = archived("BAT_SOC", recorded_at)
+    assert dumped is not None
+    assert engineering_value(dumped) == 42.25
+    assert realtime_value("BAT_SOC") == 71.5
+
+
+def test_the_back_filler_puts_a_dumped_value_where_the_plot_reads(moment):
+    recorded_at = moment - timedelta(hours=5)
+
+    send(frame_of(replace(SAMPLE, bus_load_w=11.25), recorded_at, channel=DUMP_CHANNEL))
+
+    dumped = archived("BUS_P", recorded_at, wait_s=40, source="ParameterArchive")
+    assert dumped is not None
+    assert engineering_value(dumped) == 11.25

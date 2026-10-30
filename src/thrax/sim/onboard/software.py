@@ -15,7 +15,9 @@ from thrax.sim.housekeeping import (
     SafeReason,
     ScheduleState,
     TransmitterState,
+    from_source_data,
     housekeeping_packet,
+    source_data,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
@@ -30,6 +32,14 @@ from thrax.sim.onboard.schedule import (
     ScheduleEntry,
     decode_insert,
     summary_report,
+)
+from thrax.sim.onboard.store import (
+    BY_TIME_RANGE_RETRIEVAL,
+    RECORD_EVERY_S,
+    STORAGE_SERVICE,
+    STORE_CAPACITY,
+    MalformedSpan,
+    decode_span,
 )
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
@@ -137,6 +147,8 @@ class FailureReason(IntEnum):
     RELEASE_TIME_PASSED = 7
     NO_SUCH_ENTRY = 8
     TIME_TAGGED_AGAIN = 9
+    SPAN_REVERSED = 10
+    NOTHING_RECORDED = 11
 
 
 class CommandRefused(Exception):
@@ -186,6 +198,30 @@ class Report:
 
 
 @dataclass(frozen=True)
+class HousekeepingDue:
+    """A Housekeeping sample waiting to go down, live or from the Onboard store.
+
+    Its packet counter is its own sequence count, taken when it goes down.
+    """
+
+    sample: Housekeeping
+    utc: datetime
+
+    @property
+    def length(self) -> int:
+        """The octets the packet will take in a Frame."""
+        return len(self.packet(0))
+
+    def packet(self, sequence_count: int) -> bytes:
+        """Return the Housekeeping packet with `sequence_count`, which it also reports as sent."""
+        return housekeeping_packet(
+            replace(self.sample, packets_sent=sequence_count),
+            sequence_count=sequence_count,
+            utc=self.utc,
+        )
+
+
+@dataclass(frozen=True)
 class SoftwareState:
     """The Onboard Software's state that must survive a restart (D7)."""
 
@@ -204,27 +240,8 @@ class SoftwareState:
     schedule_state: ScheduleState = ScheduleState.ENABLED
     held_reports: tuple[Report, ...] = ()
     """What entries reported when they ran, oldest first, waiting for the next ground Command."""
-
-
-@dataclass(frozen=True)
-class HousekeepingDue:
-    """A Housekeeping sample waiting to go down; its packet counter is its own sequence count."""
-
-    sample: Housekeeping
-    utc: datetime
-
-    @property
-    def length(self) -> int:
-        """The octets the packet will take in a Frame."""
-        return len(self.packet(0))
-
-    def packet(self, sequence_count: int) -> bytes:
-        """Return the Housekeeping packet with `sequence_count`, which it also reports as sent."""
-        return housekeeping_packet(
-            replace(self.sample, packets_sent=sequence_count),
-            sequence_count=sequence_count,
-            utc=self.utc,
-        )
+    store: tuple[HousekeepingDue, ...] = ()
+    """The Onboard store: one sample a minute, oldest first, up to `STORE_CAPACITY`."""
 
 
 class OnboardSoftware:
@@ -257,6 +274,8 @@ class OnboardSoftware:
         self._last_before_off: Report | None = None
         # While an entry runs, its reports are held instead of sent.
         self._holding = False
+        # The running Dump's packets still to go down, oldest first.
+        self._dumping: deque[HousekeepingDue] = deque()
 
     @property
     def state(self) -> SoftwareState:
@@ -279,14 +298,21 @@ class OnboardSoftware:
     def tick(self, utc: datetime, readings: Readings) -> None:
         """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
 
-        Housekeeping is due on each whole multiple of its interval.
+        Housekeeping is due on each whole multiple of its interval. The Onboard store records a
+        sample each whole minute, whatever the Mode, the transmitter or Housekeeping's switch.
         """
         self.check_safe_mode(utc, readings.state_of_charge_pct)
         self.run_due_entries(utc)
+        second = int(utc.timestamp())
+        if second % RECORD_EVERY_S == 0:
+            self._record(self._sample(utc, readings))
         state = self._state
-        if not state.housekeeping_on or int(utc.timestamp()) % state.interval_s != 0:
-            return
-        self._housekeeping = HousekeepingDue(
+        if state.housekeeping_on and second % state.interval_s == 0:
+            self._housekeeping = self._sample(utc, readings)
+
+    def _sample(self, utc: datetime, readings: Readings) -> HousekeepingDue:
+        state = self._state
+        return HousekeepingDue(
             Housekeeping(
                 state_of_charge_pct=readings.state_of_charge_pct,
                 battery_voltage_v=readings.battery_voltage_v,
@@ -306,6 +332,21 @@ class OnboardSoftware:
             ),
             utc,
         )
+
+    def _record(self, sample: HousekeepingDue) -> None:
+        # Kept at the resolution it goes down at, so the store saves and loads unchanged.
+        recorded = replace(sample, sample=from_source_data(source_data(sample.sample)))
+        kept = self._state.store[-(STORE_CAPACITY - 1) :]
+        self._state = replace(self._state, store=(*kept, recorded))
+
+    def take_dumped(self, room: int, *, most: int) -> list[HousekeepingDue]:
+        """Remove and return the running Dump's next packets, up to `most` that fit in `room`."""
+        taken: list[HousekeepingDue] = []
+        while self._dumping and len(taken) < most and self._dumping[0].length <= room:
+            sample = self._dumping.popleft()
+            room -= sample.length
+            taken.append(sample)
+        return taken
 
     def take_packets(self, room: int) -> list[Outgoing]:
         """Remove and return what goes down next in `room` octets: Housekeeping, then reports."""
@@ -444,6 +485,8 @@ class OnboardSoftware:
             return lambda at: self._send(
                 Report(SCHEDULING_SERVICE, SUMMARY_REPORT, summary_report(self._state.schedule), at)
             )
+        if kind == (STORAGE_SERVICE, BY_TIME_RANGE_RETRIEVAL):
+            return self._accept_dump(command.application_data)
         if kind == (TEST_SERVICE, PING):
             return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
@@ -492,6 +535,24 @@ class OnboardSoftware:
         if len(kept) == len(self._state.schedule):
             raise CommandRefused(FailureReason.NO_SUCH_ENTRY)
         return self._set_schedule(kept)
+
+    def _accept_dump(self, data: bytes) -> Callable[[datetime], None]:
+        """Check a Dump of a span; running it replaces whatever the last Dump hadn't sent."""
+        try:
+            start, end = decode_span(data)
+        except MalformedSpan as reason:
+            logger.info("Refused a Dump: %s", reason)
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE) from reason
+        if end < start:
+            raise CommandRefused(FailureReason.SPAN_REVERSED)
+        packets = [sample for sample in self._state.store if start <= sample.utc <= end]
+        if not packets:
+            raise CommandRefused(FailureReason.NOTHING_RECORDED)
+
+        def start_dump(_: datetime) -> None:
+            self._dumping = deque(packets)
+
+        return start_dump
 
     def _set_schedule(self, schedule: tuple[ScheduleEntry, ...]) -> Callable[[datetime], None]:
         def run(_: datetime) -> None:

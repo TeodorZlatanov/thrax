@@ -7,7 +7,6 @@ import type { PassList } from "../passes/passesApi";
 import type { ScheduleReport } from "./scheduleApi";
 import {
   marginProblem,
-  parseRunTime,
   reportLine,
   runTimeProblem,
   scheduleNotice,
@@ -200,12 +199,6 @@ describe("what the table says without rows", () => {
 });
 
 describe("the run time field", () => {
-  it("reads a UTC time with or without its zone", () => {
-    expect(parseRunTime("2026-10-29 18:00:00")).toBe(PING_AT);
-    expect(parseRunTime(" 2026-10-29 18:00:00 UTC ")).toBe(PING_AT);
-    expect(parseRunTime("2026-10-29T18:00:00Z")).toBe(PING_AT);
-  });
-
   it("refuses an empty, malformed, impossible or past time, with an example", () => {
     for (const text of [
       "",

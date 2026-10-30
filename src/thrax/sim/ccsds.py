@@ -7,11 +7,17 @@ secondary header: ECSS-E-ST-70-41C. The layouts are derived field by field in
 
 import struct
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 FRAME_LENGTH = 256
 SPACECRAFT_ID = 0x0B2
 """Thrax assumption: BALKAN-2's real CCSDS spacecraft ID isn't published."""
+
+LIVE_CHANNEL = 0
+"""The virtual channel for live Telemetry and reports."""
+DUMP_CHANNEL = 1
+"""The virtual channel for packets dumped from the Onboard store, which Yamcs keeps from the live
+values."""
 
 IDLE_APID = 0x7FF
 IDLE_FILL = 0x55
@@ -57,6 +63,11 @@ def gps_seconds(utc: datetime) -> int:
         raise ValueError(f"{utc} is before {GPS_MINUS_UTC_SINCE}; the leap seconds differ")
     since_epoch = utc - GPS_EPOCH
     return since_epoch.days * 86_400 + since_epoch.seconds + GPS_MINUS_UTC_S
+
+
+def from_gps_seconds(seconds: int) -> datetime:
+    """Return the UTC time `seconds` whole GPS seconds after the GPS epoch; since 2017 only."""
+    return GPS_EPOCH + timedelta(seconds=seconds - GPS_MINUS_UTC_S)
 
 
 def cuc_time(utc: datetime) -> bytes:
@@ -111,8 +122,14 @@ def idle_packet(length: int) -> bytes:
     )
 
 
-def tm_frame(packets: Sequence[bytes], *, master_count: int, virtual_count: int) -> bytes:
-    """Return one `FRAME_LENGTH` TM transfer Frame on virtual channel 0 carrying `packets` in order.
+def tm_frame(
+    packets: Sequence[bytes],
+    *,
+    master_count: int,
+    virtual_count: int,
+    virtual_channel: int = LIVE_CHANNEL,
+) -> bytes:
+    """Return one `FRAME_LENGTH` TM transfer Frame on `virtual_channel` carrying `packets` in order.
 
     The rest of the data field is one idle packet, and the last two octets are the CRC. No packet
     spans two Frames, so the first packet always starts at the data field's first octet.
@@ -121,8 +138,8 @@ def tm_frame(packets: Sequence[bytes], *, master_count: int, virtual_count: int)
     fill = FRAME_DATA_FIELD_LENGTH - len(carried)
     if fill < SMALLEST_IDLE_PACKET:
         raise ValueError(f"{len(carried)} octets of packets leave no room for the idle packet")
-    # Version 0, spacecraft ID, virtual channel 0, no operational control field.
-    identification = (0 << 14) | (SPACECRAFT_ID << 4) | (0 << 1) | 0
+    # Version 0, spacecraft ID, the virtual channel, no operational control field.
+    identification = (0 << 14) | (SPACECRAFT_ID << 4) | (virtual_channel << 1) | 0
     # No secondary header, packets in order, segment length ID 11, a packet starts at octet 0.
     data_field_status = (0b11 << 11) | 0
     header = struct.pack(

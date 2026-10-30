@@ -8,6 +8,7 @@ verification is then read from Yamcs's command history.
 
 import os
 import socket
+import struct
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
-from thrax.sim.ccsds import tm_frame
+from thrax.sim.ccsds import gps_seconds, tm_frame
 from thrax.sim.housekeeping import OnboardMode, SafeReason, ScheduleState
 from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import OnboardSoftware
@@ -343,3 +344,23 @@ def test_disable_decodes_onboard_and_completes(uplink):
         history_once(command_id, "Verifier_Completion_Status")["Verifier_Completion_Status"] == "OK"
     )
     assert software.state.schedule_state is ScheduleState.DISABLED
+
+
+def test_dump_carries_its_span_as_gps_seconds_of_onboard_time(uplink):
+    start = datetime(2026, 10, 30, 3, 0, tzinfo=UTC)
+    end = datetime(2026, 10, 30, 9, 30, tzinfo=UTC)
+    send_command(
+        "DUMP",
+        {
+            "from": start.isoformat().replace("+00:00", "Z"),
+            "to": end.isoformat().replace("+00:00", "Z"),
+        },
+    )
+    frame, _ = uplink.recvfrom(2048)
+
+    command = decode_tc_frame(frame)
+
+    assert (command.service, command.subtype) == (15, 9)
+    assert command.application_data == bytes([1]) + struct.pack(
+        ">II", gps_seconds(start), gps_seconds(end)
+    )

@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { ArgumentField } from "../commanding/ArgumentField";
 import {
-  argumentProblem,
   type Confirmation,
   confirmationFor,
   type FormValues,
@@ -25,6 +24,7 @@ import { Select } from "../controls/Select";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
+import { parseTimeText } from "../clock/timeText";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import { parseBatchGet } from "../telemetry/yamcsApi";
@@ -40,7 +40,6 @@ import {
   STATE_VALUES_URL,
 } from "./scheduleApi";
 import {
-  parseRunTime,
   reportLine,
   runTimeExample,
   runTimeProblem,
@@ -117,7 +116,7 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
   const command = commands.find((candidate) => candidate.name === commandName) ?? null;
 
   const add = async (sendNow: boolean) => {
-    const runAtMs = parseRunTime(runAt);
+    const runAtMs = parseTimeText(runAt);
     if (command === null || runAtMs === null) return;
     setConfirming(null);
     setSending(true);
@@ -232,7 +231,7 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
                 withProblem(
                   previous,
                   argument.name,
-                  argumentProblem(argument, values[argument.name] ?? ""),
+                  formProblems(command, values)[argument.name] ?? null,
                 ),
               )
             }

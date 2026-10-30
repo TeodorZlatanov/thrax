@@ -1,3 +1,4 @@
+import { parseTimeText } from "../clock/timeText";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** Where the Commanding screen reads and sends through Yamcs's API, for the app's instance. */
@@ -7,7 +8,9 @@ export const YAMCS_INSTANCE = "thrax";
 /** One argument the Operator gives a Command, with what Yamcs accepts for it. */
 export type CommandArgument =
   | { name: string; kind: "enumeration"; choices: string[] }
-  | { name: string; kind: "integer"; min: number; max: number; unit: string };
+  | { name: string; kind: "integer"; min: number; max: number; unit: string }
+  /** A time, typed as "2026-10-30 03:00:00", as packet times show it. */
+  | { name: string; kind: "time" };
 
 /**
  * When a Command needs a second confirmation: never, always, or when one argument has one value
@@ -125,6 +128,7 @@ function parseArgument(argument: unknown): CommandArgument {
     const unit = isRecord(units[0]) && typeof units[0].unit === "string" ? units[0].unit : "";
     return { name, kind: "integer", min: type.rangeMin, max: type.rangeMax, unit };
   }
+  if (type.engType === "time") return { name, kind: "time" };
   return fail(`argument type ${String(type.engType)}`);
 }
 
@@ -344,6 +348,12 @@ export async function issueCommand(
 }
 
 /** The Operator's values as Yamcs takes them: numbers for integers, labels for enumerations. */
+/** A time argument as Yamcs reads it, "2026-10-30T03:00:00Z", or the text as typed if it isn't one. */
+function timeArgument(text: string): string {
+  const ms = parseTimeText(text);
+  return ms === null ? text : new Date(ms).toISOString().replace(".000Z", "Z");
+}
+
 export function commandArgs(
   command: Pick<LibraryCommand, "arguments">,
   values: Readonly<Record<string, string>>,
@@ -351,7 +361,9 @@ export function commandArgs(
   return Object.fromEntries(
     command.arguments.map((argument) => {
       const value = values[argument.name] ?? "";
-      return [argument.name, argument.kind === "integer" ? Number(value) : value];
+      if (argument.kind === "integer") return [argument.name, Number(value)];
+      if (argument.kind === "time") return [argument.name, timeArgument(value)];
+      return [argument.name, value];
     }),
   );
 }
