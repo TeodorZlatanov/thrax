@@ -248,6 +248,34 @@ _Avoid_: checklist, runbook, playbook
 Operator-written automation that runs against mission control without a human signing off each step.
 _Avoid_: procedure, macro, automation (as a noun)
 
+**Procedure run**:
+One execution of a Procedure at a given version, with each step's outcome and time: signed off, skipped with a reason, passed or failed. It ends completed or aborted.
+_Avoid_: execution, instance, session
+
+**Alarm**:
+Mission control's record that a Telemetry value left its limits, or that an event needs action, kept until someone acknowledges it and the cause has cleared. A limit state is what a value is now; an Alarm is what someone still has to see.
+_Avoid_: alert, notification, warning (as a noun for the record)
+
+**Acknowledge**:
+To record that an Alarm has been seen, with an optional comment. It doesn't clear the Alarm; the value coming back in limits does.
+_Avoid_: dismiss, accept, clear
+
+**Shelve**:
+To silence an Alarm for a set time, or until the next AOS, without acknowledging it.
+_Avoid_: mute, snooze, suppress
+
+**Logbook**:
+The mission's time-ordered record: automatic entries for passes, Commands, Alarms, mode changes, Procedure runs and Anomalies, and the Operator's notes. Nothing in it is edited; a mistake is corrected by a later note.
+_Avoid_: log (alone), journal, event log (except for the overview's card)
+
+**Logbook entry**:
+One line of the Logbook, with its time and kind.
+_Avoid_: log line, record, event
+
+**Handover**:
+The signed report that ends a shift: what happened since the last Handover, what is still open, and the outgoing Operator's summary.
+_Avoid_: shift report, turnover, hand-off
+
 ## Time
 
 **Sim Clock**:
