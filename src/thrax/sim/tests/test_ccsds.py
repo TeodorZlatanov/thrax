@@ -20,8 +20,11 @@ from thrax.sim.housekeeping import (
     SafeReason,
     ScheduleState,
     TransmitterState,
+    from_source_data,
     housekeeping_packet,
+    source_data,
 )
+from thrax.sim.onboard.adcs import AdcsMode
 
 A_SAMPLE = Housekeeping(
     state_of_charge_pct=87.25,
@@ -40,7 +43,14 @@ A_SAMPLE = Housekeeping(
     interval_s=1,
     schedule_state=ScheduleState.ENABLED,
     store_count=2016,
+    adcs_mode=AdcsMode.SUN,
+    quaternion=(0.6, 0.0, -0.8, 0.0),
+    body_rate_deg_s=(0.12, -0.05, 0.0),
+    wheel_speed_rpm=(1234.0, -567.0, 4800.0),
+    pointing_error_deg=0.37,
+    sun_angle_deg=0.37,
 )
+LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH"
 AT = datetime(2026, 10, 28, 7, 21, 6, 500_000, tzinfo=UTC)
 
 
@@ -115,7 +125,8 @@ def test_the_housekeeping_packet_headers():
 def test_the_housekeeping_values_go_down_as_raw_integers():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
 
-    values = struct.unpack(">BHHhHHHBIBhIBIBBH", packet[19:-2])
+    values = struct.unpack(LAYOUT, packet[19:-2])
+    assert len(packet) == 80
     assert values == (
         1,
         8725,
@@ -134,6 +145,19 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
         1,
         1,
         2016,
+        2,
+        19660,
+        0,
+        -26214,
+        0,
+        12,
+        -5,
+        0,
+        1234,
+        -567,
+        4800,
+        37,
+        37,
     )
 
 
@@ -147,12 +171,10 @@ def test_safe_mode_goes_down_with_its_reason_its_start_in_gps_seconds_and_its_in
         interval_s=10,
     )
 
-    values = struct.unpack(
-        ">BHHhHHHBIBhIBIBBH", housekeeping_packet(safe, sequence_count=1, utc=AT)[19:-2]
-    )
+    values = struct.unpack(LAYOUT, housekeeping_packet(safe, sequence_count=1, utc=AT)[19:-2])
 
     assert values[7] == 2
-    assert values[12:] == (2, struct.unpack(">I", cuc_time(since)[:4])[0], 10, 1, 2016)
+    assert values[12:17] == (2, struct.unpack(">I", cuc_time(since)[:4])[0], 10, 1, 2016)
 
 
 @pytest.mark.parametrize(("count", "expected"), [(255, 255), (256, 0), (257, 1)])
@@ -160,3 +182,20 @@ def test_frame_counters_roll_over_at_256(count, expected):
     frame = tm_frame([b"\x08\x64\xc0\x00\x00\x00\xaa"], master_count=count, virtual_count=count)
 
     assert frame[2] == frame[3] == expected
+
+
+def test_a_sample_goes_through_the_source_data_and_back_to_its_resolution():
+    assert from_source_data(source_data(A_SAMPLE)) == replace(
+        A_SAMPLE, quaternion=(19660 / 32767, 0.0, -26214 / 32767, 0.0)
+    )
+
+
+def test_source_data_from_before_attitude_reads_with_the_attitude_at_zero():
+    before = source_data(A_SAMPLE)[:34]
+
+    sample = from_source_data(before)
+
+    assert sample.store_count == 2016
+    assert sample.adcs_mode is None
+    assert sample.quaternion == (0.0, 0.0, 0.0, 0.0)
+    assert sample.wheel_speed_rpm == (0.0, 0.0, 0.0)

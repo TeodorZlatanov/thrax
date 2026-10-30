@@ -1,7 +1,7 @@
 """Running BALKAN-2-SIM through the time Thrax was off, so it starts where it would have been."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from thrax.astro.sun import sun_position
 from thrax.sim.attitude import AttitudeState, settled_wheel_speeds
@@ -11,6 +11,9 @@ from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.store import RECORD_EVERY_S
 from thrax.sim.rotation import ZERO, cross, from_axes, norm, scale, to_body, unit
 from thrax.sim.spacecraft import Spacecraft
+
+DETUMBLE_WITHIN = timedelta(minutes=190)
+"""Two orbits: how long DETUMBLE is given to bring 5 °/s to rest (tech.md)."""
 
 
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:
@@ -25,9 +28,10 @@ def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: dat
     lowers the load from then on. Nothing is sent: the entries' reports are held for the next
     pass, and the recording waits for a Dump.
 
-    The attitude isn't integrated: a detumble counts as finished, and at each step the attitude is
-    the one its ADCS mode would have settled in, with the wheels' momentum worked forward in
-    closed form.
+    The attitude isn't integrated. At each step it is the one its ADCS mode would have settled in,
+    with the wheels' momentum worked forward in closed form, and a detumble counts as finished.
+    Over a gap shorter than a detumble takes, a detumble is left running instead, its attitude held,
+    so a restart doesn't cut short the first start's tumble.
     """
     start = spacecraft.state.at
     if now <= start:
@@ -35,16 +39,23 @@ def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: dat
     eclipses = spacecraft.eclipses_between(start, now)
     moment = start
     spacecraft.switch(loads_of(onboard_software))
-    onboard_software.settle_attitude()
+    detumbling = onboard_software.state.adcs_mode is AdcsMode.DETUMBLE
+    settle = not detumbling or now - start >= DETUMBLE_WITHIN
+    if settle:
+        onboard_software.settle_attitude()
     while moment < now:
         releases = (entry.release_time for entry in onboard_software.state.schedule)
         due = [at for at in map(onboard_software.sim_time_of, releases) if moment < at]
         step_start, moment = moment, min(_next_whole_minute(moment), now, *due)
-        settled = _settled_attitude(
-            spacecraft,
-            onboard_software,
-            moment,
-            seconds=(moment - step_start).total_seconds(),
+        settled = (
+            _settled_attitude(
+                spacecraft,
+                onboard_software,
+                moment,
+                seconds=(moment - step_start).total_seconds(),
+            )
+            if settle
+            else spacecraft.state.attitude
         )
         spacecraft.advance_to(moment, eclipses=eclipses, settled=settled)
         onboard_software.check_safe_mode(moment, spacecraft.power_readings().state_of_charge_pct)

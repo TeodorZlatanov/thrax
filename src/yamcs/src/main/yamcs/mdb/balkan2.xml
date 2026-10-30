@@ -159,6 +159,73 @@
         </IntegerDataEncoding>
       </FloatParameterType>
 
+      <!-- Attitude. NONE is only in samples the Onboard store recorded before attitude. -->
+      <EnumeratedParameterType name="adcs_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="DETUMBLE" />
+          <Enumeration value="2" label="SUN" />
+          <Enumeration value="3" label="NADIR" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <FloatParameterType name="quaternion_component" sizeInBits="64">
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.0000305185094759972" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="body_rate" sizeInBits="64">
+        <UnitSet><Unit>deg/s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <!-- 4,800 rpm is 80% of a wheel's momentum, where a dump starts; 6,000 rpm is its top speed. -->
+      <FloatParameterType name="wheel_speed" sizeInBits="64">
+        <UnitSet><Unit>rpm</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement" />
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-4800" maxInclusive="4800" />
+            <CriticalRange minExclusive="-6000" maxExclusive="6000" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <!-- Pointing is only expected outside DETUMBLE, so the limit holds only there. -->
+      <FloatParameterType name="pointing_error" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ContextAlarmList>
+          <ContextAlarm>
+            <StaticAlarmRanges>
+              <WarningRange maxInclusive="5" />
+            </StaticAlarmRanges>
+            <ContextMatch>
+              <ComparisonList>
+                <Comparison parameterRef="ADCS_MODE" comparisonOperator="!=" value="DETUMBLE" />
+                <Comparison parameterRef="ADCS_MODE" comparisonOperator="!=" value="NONE" />
+              </ComparisonList>
+            </ContextMatch>
+          </ContextAlarm>
+        </ContextAlarmList>
+      </FloatParameterType>
+      <FloatParameterType name="angle" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+
       <!-- Command verification. The codes are a Thrax assumption, the same as the Onboard Software's. -->
       <EnumeratedParameterType name="failure_reason">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
@@ -238,6 +305,19 @@
       <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
       <Parameter name="SCHEDULE_STATE" parameterTypeRef="schedule_state" shortDescription="Onboard Schedule" />
       <Parameter name="STORE_COUNT" parameterTypeRef="uint16" shortDescription="Samples in the Onboard store" />
+      <Parameter name="ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode" />
+      <Parameter name="ATT_QW" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, scalar part" />
+      <Parameter name="ATT_QX" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, X part" />
+      <Parameter name="ATT_QY" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, Y part" />
+      <Parameter name="ATT_QZ" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, Z part" />
+      <Parameter name="RATE_X" parameterTypeRef="body_rate" shortDescription="Body rate about X" />
+      <Parameter name="RATE_Y" parameterTypeRef="body_rate" shortDescription="Body rate about Y" />
+      <Parameter name="RATE_Z" parameterTypeRef="body_rate" shortDescription="Body rate about Z" />
+      <Parameter name="RW_X" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel X speed" />
+      <Parameter name="RW_Y" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Y speed" />
+      <Parameter name="RW_Z" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Z speed" />
+      <Parameter name="POINT_ERR" parameterTypeRef="pointing_error" shortDescription="Pointing error" />
+      <Parameter name="SUN_ANGLE" parameterTypeRef="angle" shortDescription="Sun angle to the solar arrays" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -316,6 +396,19 @@
           <ParameterRefEntry parameterRef="HK_INTERVAL" />
           <ParameterRefEntry parameterRef="SCHEDULE_STATE" />
           <ParameterRefEntry parameterRef="STORE_COUNT" />
+          <ParameterRefEntry parameterRef="ADCS_MODE" />
+          <ParameterRefEntry parameterRef="ATT_QW" />
+          <ParameterRefEntry parameterRef="ATT_QX" />
+          <ParameterRefEntry parameterRef="ATT_QY" />
+          <ParameterRefEntry parameterRef="ATT_QZ" />
+          <ParameterRefEntry parameterRef="RATE_X" />
+          <ParameterRefEntry parameterRef="RATE_Y" />
+          <ParameterRefEntry parameterRef="RATE_Z" />
+          <ParameterRefEntry parameterRef="RW_X" />
+          <ParameterRefEntry parameterRef="RW_Y" />
+          <ParameterRefEntry parameterRef="RW_Z" />
+          <ParameterRefEntry parameterRef="POINT_ERR" />
+          <ParameterRefEntry parameterRef="SUN_ANGLE" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>

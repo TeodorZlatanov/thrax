@@ -10,6 +10,8 @@ from datetime import datetime
 from enum import IntEnum
 
 from thrax.sim.ccsds import from_gps_seconds, gps_seconds, pus_tm_packet
+from thrax.sim.onboard.adcs import AdcsMode
+from thrax.sim.rotation import IDENTITY, ZERO, Quaternion, Vec3
 
 HOUSEKEEPING_APID = 100
 """Thrax assumption: BALKAN-2's real APIDs aren't published."""
@@ -75,11 +77,25 @@ class Housekeeping:
     schedule_state: ScheduleState
     store_count: int
     """Samples in the Onboard store."""
+    adcs_mode: AdcsMode | None = None
+    """None only in a sample recorded before attitude, whose raw value is 0."""
+    quaternion: Quaternion = IDENTITY
+    """From TEME to the body, scalar first."""
+    body_rate_deg_s: Vec3 = ZERO
+    wheel_speed_rpm: Vec3 = ZERO
+    pointing_error_deg: float = 0.0
+    sun_angle_deg: float = 0.0
+    """Between +Z, the solar arrays' normal, and the Sun."""
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH")
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
+
+SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
+"""The source data before attitude, up to the Onboard store's count: a 55-octet packet."""
+
+QUATERNION_RESOLUTION = 1 / 32767
 
 
 def _raw(value: float, resolution: float) -> int:
@@ -106,11 +122,22 @@ def source_data(sample: Housekeeping) -> bytes:
         sample.interval_s,
         sample.schedule_state,
         sample.store_count,
+        sample.adcs_mode or 0,
+        *(_raw(component, QUATERNION_RESOLUTION) for component in sample.quaternion),
+        *(_raw(rate, 0.01) for rate in sample.body_rate_deg_s),
+        *(round(speed) for speed in sample.wheel_speed_rpm),
+        _raw(sample.pointing_error_deg, 0.01),
+        _raw(sample.sun_angle_deg, 0.01),
     )
 
 
 def from_source_data(data: bytes) -> Housekeeping:
-    """Return the sample `source_data` packed, to the resolution each parameter goes down at."""
+    """Return the sample `source_data` packed, to the resolution each parameter goes down at.
+
+    Source data in the layout from before attitude reads with the attitude's fields at zero.
+    """
+    if len(data) == SOURCE_DATA_LENGTH_BEFORE_ATTITUDE:
+        data += bytes(SOURCE_DATA_LENGTH - SOURCE_DATA_LENGTH_BEFORE_ATTITUDE)
     (
         _structure,
         state_of_charge,
@@ -129,6 +156,19 @@ def from_source_data(data: bytes) -> Housekeeping:
         interval_s,
         schedule_state,
         store_count,
+        adcs_mode,
+        q_w,
+        q_x,
+        q_y,
+        q_z,
+        rate_x,
+        rate_y,
+        rate_z,
+        wheel_x,
+        wheel_y,
+        wheel_z,
+        pointing_error,
+        sun_angle,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -147,6 +187,17 @@ def from_source_data(data: bytes) -> Housekeeping:
         interval_s=interval_s,
         schedule_state=ScheduleState(schedule_state),
         store_count=store_count,
+        adcs_mode=AdcsMode(adcs_mode) if adcs_mode else None,
+        quaternion=(
+            q_w * QUATERNION_RESOLUTION,
+            q_x * QUATERNION_RESOLUTION,
+            q_y * QUATERNION_RESOLUTION,
+            q_z * QUATERNION_RESOLUTION,
+        ),
+        body_rate_deg_s=(rate_x * 0.01, rate_y * 0.01, rate_z * 0.01),
+        wheel_speed_rpm=(float(wheel_x), float(wheel_y), float(wheel_z)),
+        pointing_error_deg=pointing_error * 0.01,
+        sun_angle_deg=sun_angle * 0.01,
     )
 
 

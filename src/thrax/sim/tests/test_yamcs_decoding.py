@@ -23,6 +23,7 @@ from thrax.sim.housekeeping import (
     TransmitterState,
     housekeeping_packet,
 )
+from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_schedule import SCHEDULE_LIST, TIME_TAGGED_PING, TIME_TAGGED_TX_OFF
 
@@ -50,6 +51,12 @@ SAMPLE = Housekeeping(
     interval_s=1,
     schedule_state=ScheduleState.ENABLED,
     store_count=4321,
+    adcs_mode=AdcsMode.SUN,
+    quaternion=(0.6, 0.0, -0.8, 0.0),
+    body_rate_deg_s=(0.12, -0.05, 2.5),
+    wheel_speed_rpm=(1234.0, -567.0, 3000.0),
+    pointing_error_deg=0.37,
+    sun_angle_deg=12.5,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -67,6 +74,19 @@ EXPECTED = {
     "HK_INTERVAL": 1,
     "SCHEDULE_STATE": "ENABLED",
     "STORE_COUNT": 4321,
+    "ADCS_MODE": "SUN",
+    "ATT_QW": 0.6,
+    "ATT_QX": 0.0,
+    "ATT_QY": -0.8,
+    "ATT_QZ": 0.0,
+    "RATE_X": 0.12,
+    "RATE_Y": -0.05,
+    "RATE_Z": 2.5,
+    "RW_X": 1234.0,
+    "RW_Y": -567.0,
+    "RW_Z": 3000.0,
+    "POINT_ERR": 0.37,
+    "SUN_ANGLE": 12.5,
 }
 
 
@@ -183,6 +203,56 @@ def test_state_of_charge_limits(moment, state_of_charge, limit_state):
     sample = archived("BAT_SOC", utc)
     assert sample is not None
     assert sample["monitoringResult"] == limit_state
+
+
+@pytest.mark.parametrize(
+    ("offset_s", "rpm", "limit_state"),
+    [
+        (60, 3000.0, None),
+        (61, 5000.0, "WARNING"),
+        (62, -5000.0, "WARNING"),
+        (63, 6000.0, "CRITICAL"),
+    ],
+)
+def test_wheel_speed_limits(moment, offset_s, rpm, limit_state):
+    utc = moment + timedelta(seconds=offset_s)
+
+    send(frame_of(replace(SAMPLE, wheel_speed_rpm=(0.0, rpm, 0.0)), utc))
+
+    sample = archived("RW_Y", utc)
+    assert sample is not None
+    assert sample.get("monitoringResult", "IN_LIMITS") == (limit_state or "IN_LIMITS")
+
+
+@pytest.mark.parametrize(
+    ("offset_s", "mode", "limit_state"),
+    [
+        (64, AdcsMode.SUN, "WARNING"),
+        (65, AdcsMode.NADIR, "WARNING"),
+        (66, AdcsMode.DETUMBLE, None),
+    ],
+)
+def test_the_pointing_error_warns_above_5_degrees_unless_detumbling(
+    moment, offset_s, mode, limit_state
+):
+    utc = moment + timedelta(seconds=offset_s)
+
+    send(frame_of(replace(SAMPLE, adcs_mode=mode, pointing_error_deg=40.0), utc))
+
+    sample = archived("POINT_ERR", utc)
+    assert sample is not None
+    assert engineering_value(sample) == pytest.approx(40.0)
+    assert sample.get("monitoringResult", "IN_LIMITS") == (limit_state or "IN_LIMITS")
+
+
+def test_a_small_pointing_error_in_sun_is_in_limits(moment):
+    utc = moment + timedelta(seconds=67)
+
+    send(frame_of(SAMPLE, utc))
+
+    sample = archived("POINT_ERR", utc)
+    assert sample is not None
+    assert sample.get("monitoringResult") == "IN_LIMITS"
 
 
 def test_a_frame_with_a_bad_crc_is_not_archived(moment):

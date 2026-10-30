@@ -1,7 +1,9 @@
 """The attitude and the ADCS mode through a restart: the state file and the catch-up."""
 
+import base64
 import json
 import math
+import struct
 from datetime import timedelta
 
 import pytest
@@ -9,6 +11,7 @@ import pytest
 from thrax.element_sets.store import ElementSetStore
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
+from thrax.sim.housekeeping import SOURCE_DATA_LENGTH_BEFORE_ATTITUDE, source_data
 from thrax.sim.onboard.adcs import AdcsMode, pointing_error_rad
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
@@ -87,13 +90,20 @@ def caught_up(folder, attitude: AttitudeState, mode: AdcsMode, *, hours: float):
     return spacecraft, software
 
 
-def test_a_detumble_through_a_gap_ends_settled_in_sun(tmp_path):
-    spacecraft, software = caught_up(tmp_path, TUMBLING, AdcsMode.DETUMBLE, hours=3)
+def test_a_detumble_through_a_gap_of_over_two_orbits_ends_settled_in_sun(tmp_path):
+    spacecraft, software = caught_up(tmp_path, TUMBLING, AdcsMode.DETUMBLE, hours=4)
 
     readings = spacecraft.readings()
     assert software.state.adcs_mode is AdcsMode.SUN
     assert pointing_error_rad(AdcsMode.SUN, readings) < 1e-6
     assert norm(readings.body_rate_rad_s) == 0
+
+
+def test_a_detumble_through_a_short_gap_is_left_running(tmp_path):
+    spacecraft, software = caught_up(tmp_path, TUMBLING, AdcsMode.DETUMBLE, hours=1)
+
+    assert software.state.adcs_mode is AdcsMode.DETUMBLE
+    assert spacecraft.state.attitude == TUMBLING
 
 
 def test_nadir_through_a_gap_ends_on_the_earth_turning_with_the_orbit(tmp_path):
@@ -107,3 +117,46 @@ def test_nadir_through_a_gap_ends_on_the_earth_turning_with_the_orbit(tmp_path):
     rate = readings.body_rate_rad_s
     assert norm(rate) == pytest.approx(readings.orbit_rate_rad_s, rel=1e-6)
     assert norm(cross(rate, normal)) < 1e-6 * norm(rate)
+
+
+def test_a_stage_11_onboard_store_keeps_its_samples_with_the_attitude_at_zero(tmp_path):
+    flown, saved_to = tmp_path / "flown", tmp_path / "state"
+    flown.mkdir()
+    saved_to.mkdir()
+    _, software = caught_up(flown, TURNED, AdcsMode.SUN, hours=1)
+    recorded = software.state.store
+    store = OnboardStateStore(saved_to)
+    store.save(
+        OnboardState(
+            energy_wh=50.0, at=START, frames_sent=0, packets_sent=0, software=software.state
+        )
+    )
+    saved = json.loads((saved_to / STATE_FILE_NAME).read_text())
+    del saved["software"]["store_sample_length"]
+    saved["software"]["store"] = base64.b64encode(
+        b"".join(
+            struct.pack(">q", round(sample.onboard_time.timestamp() * 1_000_000))
+            + source_data(sample.sample)[:SOURCE_DATA_LENGTH_BEFORE_ATTITUDE]
+            for sample in recorded
+        )
+    ).decode("ascii")
+    (saved_to / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+
+    kept = loaded.software.store
+    assert [sample.onboard_time for sample in kept] == [s.onboard_time for s in recorded]
+    assert [sample.sample.store_count for sample in kept] == [
+        s.sample.store_count for s in recorded
+    ]
+    assert {sample.sample.adcs_mode for sample in kept} == {None}
+
+
+def test_the_catch_up_records_the_settled_attitude(tmp_path):
+    _, software = caught_up(tmp_path, TURNED, AdcsMode.SUN, hours=1)
+
+    last = software.state.store[-1].sample
+    assert len(software.state.store) == 60
+    assert last.adcs_mode is AdcsMode.SUN
+    assert last.pointing_error_deg < 0.01
+    assert last.body_rate_deg_s == (0.0, 0.0, 0.0)

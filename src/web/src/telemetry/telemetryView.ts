@@ -123,7 +123,13 @@ export function formatValue(
   if (name === "OBC_UPTIME") return formatUptime(value.value);
   if (name === "STORE_COUNT") return storeFill(value.value).text;
   const number = value.value.toFixed(decimals);
+  if (unit === "°") return `${number}°`;
   return unit ? `${number} ${unit}` : number;
+}
+
+/** The ADCS mode chip's colour: amber while DETUMBLE gives up pointing, blue while it points. */
+export function adcsModeTone(mode: string): "warning" | "info" {
+  return mode === "DETUMBLE" ? "warning" : "info";
 }
 
 /** Housekeeping's interval in seconds, from the newest packet; 1 s before it says. */

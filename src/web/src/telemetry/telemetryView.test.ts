@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { PassSummary } from "../passes/passesApi";
 import type { Contact } from "./contactApi";
 import { parseContact } from "./contactApi";
+import { PARAMETERS } from "./parameters";
 import {
+  adcsModeTone,
   formatUptime,
   formatValue,
   gaugeFill,
@@ -310,5 +312,42 @@ describe("the Onboard store's fill", () => {
 
   it("is what the latest values card shows for STORE_COUNT", () => {
     expect(formatValue({ value: 6250 }, 0, "", "STORE_COUNT")).toBe("62% · 4.3 days");
+  });
+});
+
+describe("the ADCS group", () => {
+  it("lists the attitude between Platform and Link, mode first", () => {
+    const groups = [...new Set(PARAMETERS.map((parameter) => parameter.group))];
+    const adcs = PARAMETERS.filter((parameter) => parameter.group === "ADCS");
+
+    expect(groups).toEqual(["Power", "Platform", "ADCS", "Link"]);
+    expect(adcs.map((parameter) => parameter.name)).toEqual([
+      "ADCS_MODE",
+      "POINT_ERR",
+      "SUN_ANGLE",
+      "RATE_X",
+      "RATE_Y",
+      "RATE_Z",
+      "RW_X",
+      "RW_Y",
+      "RW_Z",
+      "ATT_QW",
+      "ATT_QX",
+      "ATT_QY",
+      "ATT_QZ",
+    ]);
+  });
+
+  it("gives angles in degrees, rates in °/s, wheels in rpm and the quaternion bare", () => {
+    expect(formatValue({ value: 0.37 }, 2, "°", "POINT_ERR")).toBe("0.37°");
+    expect(formatValue({ value: -0.051 }, 2, "°/s", "RATE_Y")).toBe("-0.05 °/s");
+    expect(formatValue({ value: 4801 }, 0, "rpm", "RW_Z")).toBe("4801 rpm");
+    expect(formatValue({ value: -0.79998 }, 4, "", "ATT_QY")).toBe("-0.8000");
+  });
+
+  it("shows DETUMBLE amber and SUN and NADIR blue", () => {
+    expect(adcsModeTone("DETUMBLE")).toBe("warning");
+    expect(adcsModeTone("SUN")).toBe("info");
+    expect(adcsModeTone("NADIR")).toBe("info");
   });
 });

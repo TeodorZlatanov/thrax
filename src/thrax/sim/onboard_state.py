@@ -11,6 +11,7 @@ from pathlib import Path
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.housekeeping import (
     SOURCE_DATA_LENGTH,
+    SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     OnboardMode,
     SafeReason,
     ScheduleState,
@@ -81,9 +82,12 @@ def _store_to(store: tuple[HousekeepingDue, ...]) -> str:
     ).decode("ascii")
 
 
-def _store_from(text: str) -> tuple[HousekeepingDue, ...]:
+def _store_from(text: str, sample_length: int) -> tuple[HousekeepingDue, ...]:
+    """Read the Onboard store, its samples `sample_length` octets of source data each."""
+    if sample_length not in (SOURCE_DATA_LENGTH, SOURCE_DATA_LENGTH_BEFORE_ATTITUDE):
+        raise ValueError(f"no Housekeeping layout has {sample_length} octets")
     packed = base64.b64decode(text, validate=True)
-    size = _RECORDED_AT.size + SOURCE_DATA_LENGTH
+    size = _RECORDED_AT.size + sample_length
     if len(packed) % size:
         raise ValueError(f"the Onboard store's {len(packed)} octets aren't whole samples")
     return tuple(
@@ -95,10 +99,13 @@ def _store_from(text: str) -> tuple[HousekeepingDue, ...]:
     )
 
 
-def _readable_store(text: str) -> tuple[HousekeepingDue, ...]:
-    """Read the Onboard store, or start it empty when its layout changed, keeping the rest."""
+def _readable_store(text: str, sample_length: int) -> tuple[HousekeepingDue, ...]:
+    """Read the Onboard store, or start it empty when it can't be read, keeping the rest.
+
+    Samples recorded before attitude read with the attitude's fields at zero.
+    """
     try:
-        return _store_from(text)
+        return _store_from(text, sample_length)
     except ValueError as error:
         logger.warning("The saved Onboard store is unreadable (%s); it starts empty", error)
         return ()
@@ -150,7 +157,11 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         schedule=tuple(_entry_from(entry) for entry in saved.get("schedule", [])),
         schedule_state=ScheduleState[saved.get("schedule_state", ScheduleState.ENABLED.name)],
         held_reports=tuple(_report_from(report) for report in saved.get("held_reports", [])),
-        store=_readable_store(saved.get("store", "")),
+        # A file from before attitude doesn't say: its samples are the shorter layout.
+        store=_readable_store(
+            saved.get("store", ""),
+            int(saved.get("store_sample_length", SOURCE_DATA_LENGTH_BEFORE_ATTITUDE)),
+        ),
         clock_set_at=_time(saved["clock_set_at"]) if "clock_set_at" in saved else at,
         clock_offset_s=float(saved.get("clock_offset_s", 0.0)),
         # A file from before attitude starts tumbling, so the ADCS starts in DETUMBLE.
@@ -186,6 +197,7 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
             for report in software.held_reports
         ],
         "store": _store_to(software.store),
+        "store_sample_length": SOURCE_DATA_LENGTH,
         "clock_set_at": software.clock_set_at.isoformat() if software.clock_set_at else None,
         "clock_offset_s": software.clock_offset_s,
         "adcs_mode": software.adcs_mode.name,

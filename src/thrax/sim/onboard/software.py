@@ -1,6 +1,7 @@
 """The Onboard Software: it runs each Command that reaches BALKAN-2-SIM, and says what goes down."""
 
 import logging
+import math
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -19,7 +20,15 @@ from thrax.sim.housekeeping import (
     housekeeping_packet,
     source_data,
 )
-from thrax.sim.onboard.adcs import AdcsCommand, AdcsFigures, AdcsMode, AttitudeReadings, decide
+from thrax.sim.onboard.adcs import (
+    AdcsCommand,
+    AdcsFigures,
+    AdcsMode,
+    AttitudeReadings,
+    decide,
+    pointing_error_rad,
+    sun_angle_rad,
+)
 from thrax.sim.onboard.schedule import (
     CAPACITY,
     DELETE_BY_REQUEST_ID,
@@ -87,6 +96,8 @@ INTERVAL_RANGE_S = range(1, 61)
 
 SAFE_MODE_INTERVAL_S = 10
 """Housekeeping's interval in safe mode, to save power and downlink."""
+
+RPM_PER_RAD_S = 60 / (2 * math.pi)
 
 _TM_HEADERS_LENGTH = 6 + 13 + 2
 """The primary and PUS-C secondary headers and the CRC around a TM packet's source data."""
@@ -411,6 +422,20 @@ class OnboardSoftware:
                 interval_s=state.interval_s,
                 schedule_state=state.schedule_state,
                 store_count=len(state.store),
+                adcs_mode=state.adcs_mode,
+                quaternion=readings.quaternion,
+                body_rate_deg_s=(
+                    math.degrees(readings.body_rate_rad_s[0]),
+                    math.degrees(readings.body_rate_rad_s[1]),
+                    math.degrees(readings.body_rate_rad_s[2]),
+                ),
+                wheel_speed_rpm=(
+                    readings.wheel_speed_rad_s[0] * RPM_PER_RAD_S,
+                    readings.wheel_speed_rad_s[1] * RPM_PER_RAD_S,
+                    readings.wheel_speed_rad_s[2] * RPM_PER_RAD_S,
+                ),
+                pointing_error_deg=math.degrees(pointing_error_rad(state.adcs_mode, readings)),
+                sun_angle_deg=math.degrees(sun_angle_rad(readings)),
             ),
             self.onboard_time(utc),
         )

@@ -1,5 +1,5 @@
 /** A group of Telemetry parameters, as the latest values card lists them. */
-export type ParameterGroup = "Power" | "Platform" | "Link";
+export type ParameterGroup = "Power" | "Platform" | "ADCS" | "Link";
 
 /** How to show one Telemetry parameter of BALKAN-2-SIM's Housekeeping. */
 export type ParameterInfo = {
@@ -30,6 +30,19 @@ export const PARAMETERS: readonly ParameterInfo[] = [
     decimals: 0,
   },
   { name: "STORE_COUNT", label: "Onboard store", group: "Platform", unit: "", decimals: 0 },
+  { name: "ADCS_MODE", label: "ADCS mode", group: "ADCS", unit: "", decimals: 0 },
+  { name: "POINT_ERR", label: "Pointing error", group: "ADCS", unit: "°", decimals: 2 },
+  { name: "SUN_ANGLE", label: "Sun angle", group: "ADCS", unit: "°", decimals: 2 },
+  { name: "RATE_X", label: "Body rate X", group: "ADCS", unit: "°/s", decimals: 2 },
+  { name: "RATE_Y", label: "Body rate Y", group: "ADCS", unit: "°/s", decimals: 2 },
+  { name: "RATE_Z", label: "Body rate Z", group: "ADCS", unit: "°/s", decimals: 2 },
+  { name: "RW_X", label: "Wheel X", group: "ADCS", unit: "rpm", decimals: 0 },
+  { name: "RW_Y", label: "Wheel Y", group: "ADCS", unit: "rpm", decimals: 0 },
+  { name: "RW_Z", label: "Wheel Z", group: "ADCS", unit: "rpm", decimals: 0 },
+  { name: "ATT_QW", label: "Quaternion W", group: "ADCS", unit: "", decimals: 4 },
+  { name: "ATT_QX", label: "Quaternion X", group: "ADCS", unit: "", decimals: 4 },
+  { name: "ATT_QY", label: "Quaternion Y", group: "ADCS", unit: "", decimals: 4 },
+  { name: "ATT_QZ", label: "Quaternion Z", group: "ADCS", unit: "", decimals: 4 },
   { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
   { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
   { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },

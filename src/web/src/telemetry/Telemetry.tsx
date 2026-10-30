@@ -19,6 +19,7 @@ import { rereadKey } from "./archivedSeries";
 import { readPlotParameter, savePlotParameter } from "./plotParameter";
 import { TelemetryPlot } from "./TelemetryPlot";
 import {
+  adcsModeTone,
   formatUtcTime,
   formatValue,
   storeFill,
@@ -34,7 +35,7 @@ import "./Telemetry.css";
 
 const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
-const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "Link"];
+const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "ADCS", "Link"];
 
 type TelemetryProps = {
   passes: PassesAnswer | null;
@@ -117,6 +118,8 @@ function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
                       <span className="muted">No data</span>
                     ) : parameter.name === "STORE_COUNT" && typeof value.value === "number" ? (
                       <StoreFill count={value.value} />
+                    ) : parameter.name === "ADCS_MODE" && typeof value.value === "string" ? (
+                      <span className={`chip ${adcsModeTone(value.value)}`}>{value.value}</span>
                     ) : (
                       formatValue(value, parameter.decimals, parameter.unit, parameter.name)
                     )}
