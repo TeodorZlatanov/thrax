@@ -64,6 +64,14 @@ const REPORT_POLL_MS = 2000;
 // The Command list changes only when Yamcs restarts with a new database.
 const COMMAND_LIST_POLL_MS = 30_000;
 
+/**
+ * The newest list report, wrapped so "no list has come down" (null) isn't mistaken for "Yamcs
+ * hasn't answered yet". At module level, because `usePoll` restarts on every new `parse`.
+ */
+function parseWrappedReport(body: unknown) {
+  return { latest: parseScheduleReport(body) };
+}
+
 type OnboardScheduleProps = {
   passes: PassesAnswer | null;
   stations: readonly GroundStation[];
@@ -558,10 +566,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   const history = usePoll(historyUrl(nowMs), HISTORY_POLL_MS, parseCommandHistory, {
     refreshKey: lastSent,
   });
-  // Wrapped, so "no list has come down" (null) isn't mistaken for "Yamcs hasn't answered yet".
-  const report = usePoll(SCHEDULE_REPORT_URL, REPORT_POLL_MS, (body) => ({
-    latest: parseScheduleReport(body),
-  }));
+  const report = usePoll(SCHEDULE_REPORT_URL, REPORT_POLL_MS, parseWrappedReport);
   const values = usePoll(STATE_VALUES_URL, REPORT_POLL_MS, parseBatchGet, {
     postJson: STATE_VALUES_BODY,
   });
