@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { CurrentElementSet, GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassList, PassSummary } from "../passes/passesApi";
-import { nextPassView, orbitView, overviewSubtitle } from "./overviewView";
+import type { LimitState, TelemetrySnapshot } from "../telemetry/yamcsApi";
+import {
+  batteryView,
+  nextPassView,
+  onboardView,
+  orbitView,
+  overviewSubtitle,
+  spacecraftView,
+} from "./overviewView";
 
 const NOW = Date.parse("2026-10-30T14:00:00Z");
 const ONLINE = { emulatorLost: false };
@@ -156,6 +164,80 @@ describe("the Orbit card", () => {
     expect(orbitView({ kind: "no_orbit_data", last_attempt: null, next_fetch_at: "x" })).toEqual({
       kind: "message",
       text: "No orbit data yet",
+    });
+  });
+});
+
+function value(v: number | string, limit: LimitState = "none") {
+  return { value: v, generationMs: NOW, limit, warning: null, alarm: null };
+}
+
+const SNAPSHOT: TelemetrySnapshot = {
+  OBC_MODE: value("NOMINAL"),
+  ADCS_MODE: value("SUN"),
+  BAT_SOC: value(87.4, "ok"),
+  BAT_I: value(0.512, "ok"),
+  STORE_COUNT: value(6250),
+};
+
+describe("the Spacecraft card", () => {
+  it("gives the Mode and ADCS mode with their chips' tones, and the count", () => {
+    expect(spacecraftView(SNAPSHOT, 0)).toEqual({
+      mode: "NOMINAL",
+      modeTone: "nominal",
+      adcsMode: "SUN",
+      adcsTone: "info",
+      safeModeEntries: 0,
+    });
+  });
+
+  it("is amber in safe mode and in DETUMBLE", () => {
+    const safe = { ...SNAPSHOT, OBC_MODE: value("SAFE"), ADCS_MODE: value("DETUMBLE") };
+    expect(spacecraftView(safe, 2)).toMatchObject({
+      modeTone: "warning",
+      adcsTone: "warning",
+      safeModeEntries: 2,
+    });
+  });
+
+  it("has no values before any Telemetry", () => {
+    expect(spacecraftView({}, null)).toMatchObject({ mode: null, adcsMode: null });
+  });
+});
+
+describe("the Battery card", () => {
+  it("says CHARGING while current flows in and DISCHARGING while it flows out", () => {
+    expect(batteryView(SNAPSHOT)).toEqual({ stateOfCharge: 87, flow: "CHARGING" });
+    expect(batteryView({ ...SNAPSHOT, BAT_I: value(-0.974) })).toEqual({
+      stateOfCharge: 87,
+      flow: "DISCHARGING",
+    });
+  });
+
+  it("says neither within 0.01 A of zero, as when the battery is full", () => {
+    expect(batteryView({ ...SNAPSHOT, BAT_I: value(0) }).flow).toBeNull();
+    expect(batteryView({ ...SNAPSHOT, BAT_I: value(0.01) }).flow).toBeNull();
+    expect(batteryView({ ...SNAPSHOT, BAT_I: value(-0.01) }).flow).toBeNull();
+    expect(batteryView({ ...SNAPSHOT, BAT_I: value(0.011) }).flow).toBe("CHARGING");
+  });
+
+  it("has no values before any Telemetry", () => {
+    expect(batteryView({})).toEqual({ stateOfCharge: null, flow: null });
+  });
+});
+
+describe("the Onboard card", () => {
+  it("gives the store's fill, the days it holds and the offset, as S5 shows them", () => {
+    expect(onboardView(SNAPSHOT, { offsetS: 1.34, measuredAtMs: NOW })).toEqual({
+      storeFill: 62,
+      line: "4.3 days stored · offset +1.3 s",
+    });
+  });
+
+  it("says the offset isn't measured before any packet", () => {
+    expect(onboardView({}, null)).toEqual({
+      storeFill: null,
+      line: "Onboard store · offset not measured",
     });
   });
 });

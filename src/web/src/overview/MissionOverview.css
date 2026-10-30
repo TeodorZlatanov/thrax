@@ -57,6 +57,11 @@
   outline-offset: 2px;
 }
 
+/* A chip's height, so a card without one keeps its value level with the rest of the row. */
+.card.kpi .card-head {
+  min-height: 22px;
+}
+
 .kpi-label {
   color: var(--muted);
   font-size: 12px;
@@ -87,6 +92,14 @@
 
 .card.kpi.greyed .kpi-value {
   color: var(--muted);
+}
+
+.kpi-value .mode-nominal {
+  color: var(--nominal);
+}
+
+.kpi-value .mode-warning {
+  color: var(--warning);
 }
 
 .overview-values {

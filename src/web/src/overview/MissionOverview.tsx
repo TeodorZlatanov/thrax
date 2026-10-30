@@ -1,14 +1,37 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import { type GroundStation, parseElementSet } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
-import { nextPassView, orbitView, overviewSubtitle, type OrbitView } from "./overviewView";
+import { NEWEST_HOUSEKEEPING_URL, parseOnboardOffset } from "../telemetry/onboardTime";
+import { BATCH_GET_BODY } from "../telemetry/parameters";
+import { telemetryView } from "../telemetry/telemetryView";
+import { useArchivedValues } from "../telemetry/useArchivedValues";
+import { parseBatchGet } from "../telemetry/yamcsApi";
+import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
+import {
+  batteryView,
+  nextPassView,
+  onboardView,
+  orbitView,
+  overviewSubtitle,
+  spacecraftView,
+  type OrbitView,
+} from "./overviewView";
 import "./MissionOverview.css";
 
 // The element set changes a few times a day; its age is shown in whole hours.
 const ELEMENT_SET_POLL_MS = 60_000;
+const VALUES_POLL_MS = 1000;
+const OFFSET_POLL_MS = 5000;
+// Safe mode entries are rare, and the count only needs to be right within the minute.
+const SAFE_MODE_POLL_MS = 60_000;
+
+/** Where a card leads: S3, plotting a parameter when one is named, or Commanding (S5). */
+export type OverviewTarget =
+  | { screen: "telemetry"; plot: string | null }
+  | { screen: "commanding" };
 
 const AGE_TONES: Record<"nominal" | "warning" | "alarm", string> = {
   nominal: "",
@@ -24,6 +47,7 @@ type MissionOverviewProps = {
   nowMs: number;
   /** Open Orbit Tracking on its pass card, as the pass status pill does. */
   onOpenNextPass: () => void;
+  onOpen: (target: OverviewTarget) => void;
 };
 
 type KpiCardProps = {
@@ -116,12 +140,52 @@ export function MissionOverview({
   contact,
   nowMs,
   onOpenNextPass,
+  onOpen,
 }: MissionOverviewProps) {
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const elementSet = elementSetPoll.latest;
   const nextPass = nextPassView(passes.latest, isLost(passes), nowMs, stations, {
     emulatorLost: isLost(contact),
   });
+
+  // The newest values as S3 and S7 have them: realtime in a pass, the archive's between passes.
+  const yamcs = usePoll(
+    "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
+    VALUES_POLL_MS,
+    parseBatchGet,
+    { postJson: BATCH_GET_BODY },
+  );
+  const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
+  const archived = useArchivedValues(realtimeEmpty);
+  const archivedAny = archived !== null && Object.keys(archived).length > 0;
+  const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
+  const safeModePoll = usePoll(safeSinceRangesUrl(nowMs), SAFE_MODE_POLL_MS, parseSafeModeStarts);
+  const stationNames = useMemo(
+    () => new Map(stations.map((station) => [station.id, station.name])),
+    [stations],
+  );
+  const telemetry = telemetryView({
+    snapshot: realtimeEmpty && archivedAny ? archived : yamcs.latest,
+    yamcsLost: isLost(yamcs),
+    contact: contact.latest,
+    contactLost: isLost(contact),
+    passes: passes.latest?.kind === "passes" ? passes.latest.passes : [],
+    stationNames,
+    nowMs,
+  });
+  const values = telemetry.kind === "values" ? telemetry : null;
+  const snapshot = values?.snapshot ?? {};
+  const greyed = values === null || !values.receiving || values.paused;
+  const yamcsTrouble = telemetry.kind === "unreachable" || (values?.paused ?? false);
+  const noTelemetry = telemetry.kind === "no-telemetry";
+  const spacecraft = spacecraftView(
+    snapshot,
+    safeModePoll.latest === null ? null : safeModeEntries(safeModePoll.latest, nowMs),
+  );
+  const battery = batteryView(snapshot);
+  const onboard = onboardView(snapshot, offsetPoll.latest);
+  const telemetryLine = (line: string) =>
+    noTelemetry ? "No Telemetry yet" : yamcsTrouble ? "Yamcs isn't responding. Retrying." : line;
 
   return (
     <section className="screen overview" aria-labelledby="overview-title">
@@ -132,6 +196,31 @@ export function MissionOverview({
         </div>
       </header>
       <div className="overview-kpis">
+        {telemetry.kind === "loading" ? (
+          <SkeletonKpi />
+        ) : (
+          <KpiCard
+            label="Spacecraft"
+            opens="Telemetry"
+            chip={
+              spacecraft.adcsMode && (
+                <span className={`chip ${greyed ? "" : spacecraft.adcsTone}`}>
+                  {spacecraft.adcsMode}
+                </span>
+              )
+            }
+            value={
+              <span className={greyed || !spacecraft.mode ? "" : `mode-${spacecraft.modeTone}`}>
+                {spacecraft.mode ?? "—"}
+              </span>
+            }
+            line={telemetryLine(
+              `Safe mode entries seen in 30 days: ${spacecraft.safeModeEntries ?? "—"}`,
+            )}
+            greyed={greyed}
+            onOpen={() => onOpen({ screen: "telemetry", plot: null })}
+          />
+        )}
         {passes.latest === null ? (
           <SkeletonKpi />
         ) : (
@@ -149,6 +238,57 @@ export function MissionOverview({
             line={nextPass.kind === "message" ? nextPass.text : nextPass.line}
             greyed={nextPass.kind === "message"}
             onOpen={onOpenNextPass}
+          />
+        )}
+        {telemetry.kind === "loading" ? (
+          <SkeletonKpi />
+        ) : (
+          <KpiCard
+            label="Battery"
+            opens="Telemetry"
+            chip={
+              battery.flow && (
+                <span
+                  className={`chip ${greyed ? "" : battery.flow === "CHARGING" ? "nominal" : "warning"}`}
+                >
+                  {battery.flow}
+                </span>
+              )
+            }
+            value={
+              battery.stateOfCharge === null ? (
+                "—"
+              ) : (
+                <>
+                  {battery.stateOfCharge}
+                  <small>%</small>
+                </>
+              )
+            }
+            line={telemetryLine("State of charge")}
+            greyed={greyed}
+            onOpen={() => onOpen({ screen: "telemetry", plot: "BAT_SOC" })}
+          />
+        )}
+        {telemetry.kind === "loading" ? (
+          <SkeletonKpi />
+        ) : (
+          <KpiCard
+            label="Onboard"
+            opens="Commanding"
+            value={
+              onboard.storeFill === null ? (
+                "—"
+              ) : (
+                <>
+                  {onboard.storeFill}
+                  <small>% store</small>
+                </>
+              )
+            }
+            line={telemetryLine(onboard.line)}
+            greyed={greyed}
+            onOpen={() => onOpen({ screen: "commanding" })}
           />
         )}
       </div>

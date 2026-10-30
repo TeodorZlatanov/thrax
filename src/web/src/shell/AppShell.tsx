@@ -5,6 +5,7 @@ import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
 import { MissionOverview } from "../overview/MissionOverview";
+import { savePlotParameter } from "../telemetry/plotParameter";
 import { PassNotices } from "../passes/PassNotices";
 import type { PassNotice } from "../passes/passStatus";
 import { passStatus } from "../passes/passStatus";
@@ -263,6 +264,10 @@ export function AppShell() {
               contact={contact}
               nowMs={nowMs}
               onOpenNextPass={openPassCard}
+              onOpen={(target) => {
+                if (target.screen === "telemetry" && target.plot) savePlotParameter(target.plot);
+                openScreen(target.screen);
+              }}
             />
           )}
           {screen === "orbit-tracking" && (

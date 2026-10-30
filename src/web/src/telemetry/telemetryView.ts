@@ -98,7 +98,8 @@ export function formatUptime(seconds: number): string {
 
 /** Samples the Onboard store holds when full: 7 days at one a minute. */
 export const STORE_CAPACITY = 10_080;
-const STORE_SAMPLE_S = 60;
+/** Seconds between the Onboard store's samples. */
+export const STORE_SAMPLE_S = 60;
 
 /** How full the Onboard store is, as its row says it ("62% · 4.3 days") and its bar fills (0 to 1). */
 export function storeFill(count: number): { text: string; fraction: number } {

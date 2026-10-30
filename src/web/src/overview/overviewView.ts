@@ -2,6 +2,9 @@ import type { CurrentElementSet, GroundStation, NoOrbitData } from "../orbit/fli
 import type { PassesAnswer } from "../passes/passesApi";
 import { type GreyingContext, usablePasses } from "../passes/passGreying";
 import { formatCountdown, formatPassTime, nextPass, passesInProgress } from "../passes/passTimes";
+import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
+import { adcsModeTone, STORE_SAMPLE_S, storeFill } from "../telemetry/telemetryView";
+import type { TelemetrySnapshot } from "../telemetry/yamcsApi";
 
 /** The line under the screen's title, with the orbit's figures once an element set is in use. */
 export function overviewSubtitle(elementSet: CurrentElementSet | NoOrbitData | null): string {
@@ -102,5 +105,83 @@ export function orbitView(elementSet: CurrentElementSet | NoOrbitData | null): O
       { label: "Eccentricity", value: elementSet.eccentricity.toFixed(5) },
       { label: "RAAN", value: `${elementSet.raan_deg.toFixed(2)}°` },
     ],
+  };
+}
+
+/** Below this, either way, the battery current reads as neither charging nor discharging. */
+export const IDLE_CURRENT_A = 0.01;
+
+function numberOf(snapshot: TelemetrySnapshot, name: string): number | null {
+  const value = snapshot[name]?.value;
+  return typeof value === "number" ? value : null;
+}
+
+function textOf(snapshot: TelemetrySnapshot, name: string): string | null {
+  const value = snapshot[name]?.value;
+  return value === undefined ? null : String(value);
+}
+
+/** The Spacecraft card: the Mode, the ADCS mode, and the safe mode entries seen in 30 days. */
+export type SpacecraftView = {
+  mode: string | null;
+  modeTone: "nominal" | "warning";
+  adcsMode: string | null;
+  adcsTone: "warning" | "info";
+  /** Null until the archive has answered. */
+  safeModeEntries: number | null;
+};
+
+/** The Spacecraft card from the newest values and the count of safe mode entries. */
+export function spacecraftView(
+  snapshot: TelemetrySnapshot,
+  safeModeEntries: number | null,
+): SpacecraftView {
+  const mode = textOf(snapshot, "OBC_MODE");
+  const adcsMode = textOf(snapshot, "ADCS_MODE");
+  return {
+    mode,
+    modeTone: mode === "SAFE" ? "warning" : "nominal",
+    adcsMode,
+    adcsTone: adcsModeTone(adcsMode ?? ""),
+    safeModeEntries,
+  };
+}
+
+/** The Battery card: the State of charge, and which way the current flows. */
+export type BatteryView = {
+  /** Whole percent, or null before any value. */
+  stateOfCharge: number | null;
+  flow: "CHARGING" | "DISCHARGING" | null;
+};
+
+/** The Battery card from BAT_SOC and BAT_I; positive current is charging. */
+export function batteryView(snapshot: TelemetrySnapshot): BatteryView {
+  const charge = numberOf(snapshot, "BAT_SOC");
+  const current = numberOf(snapshot, "BAT_I");
+  let flow: BatteryView["flow"] = null;
+  if (current !== null && current > IDLE_CURRENT_A) flow = "CHARGING";
+  if (current !== null && current < -IDLE_CURRENT_A) flow = "DISCHARGING";
+  return { stateOfCharge: charge === null ? null : Math.round(charge), flow };
+}
+
+/** The Onboard card: the Onboard store's fill and the onboard time offset. */
+export type OnboardView = {
+  /** Whole percent, or null before any value. */
+  storeFill: number | null;
+  line: string;
+};
+
+/** The Onboard card from STORE_COUNT and the offset measured from the newest packet. */
+export function onboardView(
+  snapshot: TelemetrySnapshot,
+  offset: OnboardOffset | null,
+): OnboardView {
+  const count = numberOf(snapshot, "STORE_COUNT");
+  const clock = offset === null ? "offset not measured" : `offset ${formatOffset(offset.offsetS)}`;
+  if (count === null) return { storeFill: null, line: `Onboard store · ${clock}` };
+  const days = (count * STORE_SAMPLE_S) / 86_400;
+  return {
+    storeFill: Math.round(storeFill(count).fraction * 100),
+    line: `${days.toFixed(1)} days stored · ${clock}`,
   };
 }
