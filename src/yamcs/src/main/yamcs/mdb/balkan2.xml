@@ -580,6 +580,14 @@
           <Enumeration value="2" label="SAFE" />
         </EnumerationList>
       </EnumeratedArgumentType>
+      <EnumeratedArgumentType name="adcs_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="DETUMBLE" />
+          <Enumeration value="2" label="SUN" />
+          <Enumeration value="3" label="NADIR" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
     </ArgumentTypeSet>
 
     <MetaCommandSet>
@@ -771,6 +779,27 @@
         </BaseMetaCommand>
         <CommandContainer name="TX_OFF">
           <EntryList />
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="ADCS_MODE" shortDescription="Set what the ADCS does: DETUMBLE a turning spacecraft, point the arrays at the SUN, or the imager at NADIR.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ADCS</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=DETUMBLE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="4" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="adcs_mode" />
+        </ArgumentList>
+        <CommandContainer name="ADCS_MODE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>
       </MetaCommand>

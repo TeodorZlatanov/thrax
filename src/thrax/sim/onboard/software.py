@@ -84,6 +84,7 @@ PERFORM_FUNCTION = 1
 SET_MODE_FUNCTION = 1
 TX_ON_FUNCTION = 2
 TX_OFF_FUNCTION = 3
+ADCS_MODE_FUNCTION = 4
 TIME_SERVICE = 9
 SET_ONBOARD_TIME = 128
 """A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
@@ -554,13 +555,14 @@ class OnboardSoftware:
             self.enter_safe_mode(SafeReason.LOW_CHARGE, utc)
 
     def enter_safe_mode(self, reason: SafeReason, utc: datetime) -> None:
-        """Enter safe mode for `reason`; already in it, nothing changes."""
+        """Enter safe mode for `reason`, with the ADCS in SUN; already in it, nothing changes."""
         state = self._state
         if state.mode is OnboardMode.SAFE:
             return
         self._state = replace(
             state,
             mode=OnboardMode.SAFE,
+            adcs_mode=AdcsMode.SUN,
             safe_reason=reason,
             safe_since=utc,
             transmitter_on=True,
@@ -713,7 +715,7 @@ class OnboardSoftware:
         if self._state.mode is OnboardMode.SAFE:
             raise CommandRefused(FailureReason.NOT_ALLOWED_IN_SAFE_MODE)
 
-    def _set(self, **changes: bool | int | ScheduleState) -> Callable[[datetime], None]:
+    def _set(self, **changes: bool | int | ScheduleState | AdcsMode) -> Callable[[datetime], None]:
         def run(_: datetime) -> None:
             self._state = replace(self._state, **changes)
 
@@ -754,7 +756,18 @@ class OnboardSoftware:
         if function == TX_OFF_FUNCTION:
             self._refuse_in_safe_mode()
             return self._set(transmitter_on=False)
+        if function == ADCS_MODE_FUNCTION:
+            return self._accept_adcs_mode(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _accept_adcs_mode(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check ADCS_MODE: NADIR waits for NOMINAL, as safe mode keeps the arrays on the Sun."""
+        if len(arguments) != 1 or arguments[0] not in iter(AdcsMode):
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        mode = AdcsMode(arguments[0])
+        if mode is AdcsMode.NADIR:
+            self._refuse_in_safe_mode()
+        return self._set(adcs_mode=mode)
 
     def take_reports(self, room: int) -> list[Report]:
         """Remove and return the oldest waiting reports that fit together in `room` octets."""

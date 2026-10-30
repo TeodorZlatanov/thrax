@@ -90,7 +90,8 @@ export type Action = "send" | "queue" | "schedule";
 
 type RiskyWords = Confirmation & { queue: string; schedule: string; effect: string };
 
-// The app flow's words for each risky Command (S5), keyed by the Command and, for SET_MODE, its Mode.
+// The app flow's words for each risky Command (S5), keyed by the Command and, for SET_MODE and
+// ADCS_MODE, the mode.
 const CONFIRMATIONS: Record<string, RiskyWords> = {
   "SET_MODE SAFE": {
     title: "Switch BALKAN-2-SIM to safe mode?",
@@ -99,6 +100,14 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     queue: "Queue SET_MODE SAFE",
     schedule: "Schedule SET_MODE SAFE",
     effect: "Safe mode: 6 W, Housekeeping every 10 s",
+  },
+  "ADCS_MODE DETUMBLE": {
+    title: "Switch the ADCS to DETUMBLE?",
+    body: "BALKAN-2-SIM stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
+    confirm: "Send ADCS_MODE DETUMBLE",
+    queue: "Queue ADCS_MODE DETUMBLE",
+    schedule: "Schedule ADCS_MODE DETUMBLE",
+    effect: "Stops pointing until it is back in SUN",
   },
   TX_OFF: {
     title: "Switch the transmitter off?",
@@ -136,7 +145,8 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
 
 /** The short line a risky Command gets in a list, as when releasing a queue. */
 export function riskyName(command: LibraryCommand, values: FormValues): string {
-  return command.name === "SET_MODE" ? `SET_MODE ${values.mode}` : command.name;
+  const byMode = command.name === "SET_MODE" || command.name === "ADCS_MODE";
+  return byMode ? `${command.name} ${values.mode}` : command.name;
 }
 
 /**

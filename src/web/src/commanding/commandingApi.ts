@@ -65,7 +65,15 @@ export function fail(what: string): never {
 }
 
 // The library's groups in the app flow's order; a group not listed goes last.
-const GROUP_ORDER = ["TEST", "MODE", "HOUSEKEEPING", "TRANSMITTER", "ONBOARD STORE", "TIME"];
+const GROUP_ORDER = [
+  "TEST",
+  "MODE",
+  "HOUSEKEEPING",
+  "TRANSMITTER",
+  "ONBOARD STORE",
+  "TIME",
+  "ADCS",
+];
 
 function groupRank(group: string): number {
   const rank = GROUP_ORDER.indexOf(group);

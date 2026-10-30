@@ -7,6 +7,7 @@ import {
   formProblems,
   isRisky,
   riskyEffect,
+  riskyName,
 } from "./commandForm";
 import type { CommandArgument, LibraryCommand } from "./commandingApi";
 
@@ -94,6 +95,32 @@ describe("risky Commands", () => {
       confirm: "Queue setting onboard time",
     });
     expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
+  });
+});
+
+describe("ADCS_MODE", () => {
+  const ADCS_MODE = command("ADCS_MODE", {
+    risky: { kind: "when", argument: "mode", value: "DETUMBLE" },
+  });
+
+  it("asks again for DETUMBLE, in the app flow's words, and not for SUN or NADIR", () => {
+    expect(confirmationFor(ADCS_MODE, { mode: "DETUMBLE" })).toEqual({
+      title: "Switch the ADCS to DETUMBLE?",
+      body: "BALKAN-2-SIM stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
+      confirm: "Send ADCS_MODE DETUMBLE",
+    });
+    expect(confirmationFor(ADCS_MODE, { mode: "SUN" })).toBeNull();
+    expect(confirmationFor(ADCS_MODE, { mode: "NADIR" })).toBeNull();
+  });
+
+  it("names the button for queueing and scheduling DETUMBLE", () => {
+    expect(confirmationFor(ADCS_MODE, { mode: "DETUMBLE" }, "queue")?.confirm).toBe(
+      "Queue ADCS_MODE DETUMBLE",
+    );
+    expect(confirmationFor(ADCS_MODE, { mode: "DETUMBLE" }, "schedule")?.confirm).toBe(
+      "Schedule ADCS_MODE DETUMBLE",
+    );
+    expect(riskyName(ADCS_MODE, { mode: "DETUMBLE" })).toBe("ADCS_MODE DETUMBLE");
   });
 });
 

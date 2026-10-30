@@ -198,6 +198,9 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("HK_INTERVAL", {"interval": 60}, 3, 31, bytes([1, 0, 60])),
         ("CLEAR_STORE", {}, 15, 11, bytes([1, 0xFF, 0xFF, 0xFF, 0xFF])),
         ("SET_ONBOARD_TIME", {}, 9, 128, b""),
+        ("ADCS_MODE", {"mode": "DETUMBLE"}, 8, 1, bytes([0, 4, 1])),
+        ("ADCS_MODE", {"mode": "SUN"}, 8, 1, bytes([0, 4, 2])),
+        ("ADCS_MODE", {"mode": "NADIR"}, 8, 1, bytes([0, 4, 3])),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(
@@ -225,6 +228,17 @@ def test_yamcs_refuses_an_interval_out_of_range(interval):
 
     assert response.status_code == 400
     assert "not in the range [1,60]" in response.json()["msg"]
+
+
+@pytest.mark.parametrize("mode", ["0", "4", "SPIN"])
+def test_yamcs_refuses_an_adcs_mode_it_doesnt_know(mode):
+    response = httpx2.post(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/ADCS_MODE",
+        json={"args": {"mode": mode}},
+        timeout=10,
+    )
+
+    assert response.status_code == 400
 
 
 def held() -> list[str]:
