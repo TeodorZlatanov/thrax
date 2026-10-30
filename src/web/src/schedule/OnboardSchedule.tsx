@@ -46,10 +46,15 @@ import {
   runTimeProblem,
   type ScheduleRow,
   scheduleNotice,
+  DEFAULT_MARGIN_MINUTES,
   DISABLE_CONFIRMATION,
+  marginProblem,
   scheduleRows,
   scheduleStateView,
   stationAt,
+  transmitWindow,
+  type WindowPass,
+  windowPasses,
 } from "./scheduleView";
 import "../commanding/Commanding.css";
 import "./OnboardSchedule.css";
@@ -270,6 +275,216 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
   );
 }
 
+type AddTransmitWindowProps = {
+  passes: readonly WindowPass[];
+  txOn: LibraryCommand | null;
+  txOff: LibraryCommand | null;
+  contact: CommandingContactView;
+  yamcsLost: boolean;
+  nowMs: number;
+  onAdded: (id: string) => void;
+  onClose: () => void;
+};
+
+function formatUtc(ms: number): string {
+  return `${new Date(ms).toISOString().slice(11, 19)} UTC`;
+}
+
+type MarginFieldProps = {
+  label: string;
+  value: string;
+  problem: string | null;
+  onChange: (value: string) => void;
+  onLeave: () => void;
+};
+
+function MarginField({ label, value, problem, onChange, onLeave }: MarginFieldProps) {
+  const id = useId();
+  return (
+    <div className="argument-field">
+      <label htmlFor={id} className="field-label">
+        {label}
+      </label>
+      <p id={`${id}-help`} className="field-help">
+        0 to 30 min
+      </p>
+      <input
+        id={id}
+        className={problem ? "field-input mono invalid" : "field-input mono"}
+        inputMode="numeric"
+        value={value}
+        aria-invalid={problem !== null}
+        aria-describedby={`${id}-help${problem ? ` ${id}-problem` : ""}`}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={onLeave}
+      />
+      {problem && (
+        <p id={`${id}-problem`} className="field-problem">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AddTransmitWindow({
+  passes,
+  txOn,
+  txOff,
+  contact,
+  yamcsLost,
+  nowMs,
+  onAdded,
+  onClose,
+}: AddTransmitWindowProps) {
+  const form = useRef<HTMLFormElement>(null);
+  const [passId, setPassId] = useState(passes[0]?.id ?? "");
+  const [before, setBefore] = useState(String(DEFAULT_MARGIN_MINUTES));
+  const [after, setAfter] = useState(String(DEFAULT_MARGIN_MINUTES));
+  const [shown, setShown] = useState<{ before: string | null; after: string | null }>({
+    before: null,
+    after: null,
+  });
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => form.current?.querySelector<HTMLElement>("button")?.focus(), []);
+  const pass = passes.find((candidate) => candidate.id === passId) ?? null;
+  const margins = marginProblem(before) === null && marginProblem(after) === null;
+  const planned =
+    pass && margins ? transmitWindow(pass, Number(before), Number(after), nowMs) : null;
+  const blocked =
+    passes.length === 0 ? "No passes in the next 24 hours" : (planned?.problem ?? null);
+
+  // TX ON goes first, so a window is never left with only its TX OFF stored.
+  const add = async (sendNow: boolean) => {
+    setShown({ before: marginProblem(before), after: marginProblem(after) });
+    if (!planned || blocked || !txOn || !txOff) return;
+    setSending(true);
+    setRefusal(null);
+    try {
+      await sendOrQueue(txOn, {}, sendNow, planned.onAtMs);
+      onAdded(await sendOrQueue(txOff, {}, sendNow, planned.offAtMs));
+      onClose();
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
+    } finally {
+      setSending(false);
+    }
+  };
+  const sendBlocked = blocked ?? contact.sendBlocked;
+  return (
+    <section className="glass card command-form schedule-form" aria-labelledby="add-window-title">
+      <div className="card-head">
+        <h3 id="add-window-title">Add transmit window</h3>
+        <button type="button" className="button small" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      <p className="command-description">
+        TX ON before the Pass and TX OFF after it, so the transmitter draws power only while a
+        station can listen.
+      </p>
+      <form
+        ref={form}
+        className="command-fields"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (sendBlocked === null) void add(true);
+        }}
+      >
+        <div className="argument-field">
+          <Select
+            label="Pass"
+            value={passId}
+            options={
+              passes.length === 0
+                ? [{ value: "", label: "No passes in the next 24 hours" }]
+                : passes.map((candidate) => ({ value: candidate.id, label: candidate.label }))
+            }
+            onChange={setPassId}
+          />
+        </div>
+        <MarginField
+          label="Switch on before AOS (min)"
+          value={before}
+          problem={shown.before}
+          onChange={setBefore}
+          onLeave={() => setShown((previous) => ({ ...previous, before: marginProblem(before) }))}
+        />
+        <MarginField
+          label="Switch off after LOS (min)"
+          value={after}
+          problem={shown.after}
+          onChange={setAfter}
+          onLeave={() => setShown((previous) => ({ ...previous, after: marginProblem(after) }))}
+        />
+        {planned && (
+          <p className="window-times mono">
+            TX ON {formatUtc(planned.onAtMs)} · TX OFF {formatUtc(planned.offAtMs)}
+          </p>
+        )}
+        <div className="form-actions">
+          <div className="form-buttons">
+            <button
+              type="submit"
+              className={sendBlocked ? "button" : "button primary"}
+              disabled={sendBlocked !== null || sending}
+              aria-describedby={sendBlocked ? "add-window-blocked" : undefined}
+            >
+              Add to schedule
+            </button>
+            <button
+              type="button"
+              className={sendBlocked && !blocked ? "button primary" : "button"}
+              disabled={yamcsLost || sending || blocked !== null}
+              onClick={() => void add(false)}
+            >
+              Queue for next pass
+            </button>
+          </div>
+          {sendBlocked && (
+            <p id="add-window-blocked" className="action-reason">
+              {sendBlocked}
+            </p>
+          )}
+        </div>
+      </form>
+      {refusal && (
+        <p className="form-error" role="alert">
+          {refusal}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// Lucide radio-tower, 14 px: a TX ON or TX OFF row, so each Transmit window reads as a pair.
+function TransmitterIcon() {
+  return (
+    <svg
+      className="transmitter-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" />
+      <path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
+      <circle cx="12" cy="9" r="2" />
+      <path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" />
+      <path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" />
+      <path d="M9.5 18h5" />
+      <path d="m8 22 4-11 4 11" />
+    </svg>
+  );
+}
+
 type EntriesProps = {
   rows: readonly ScheduleRow[] | null;
   notice: string | null;
@@ -308,6 +523,7 @@ function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
                 <tr key={row.key} className={row.unconfirmed ? "unconfirmed" : undefined}>
                   <td className="mono time">{row.runAt.replace(" UTC", "")}</td>
                   <td className="mono">
+                    {row.transmitter && <TransmitterIcon />}
                     {row.command}
                     {row.arguments && <span className="arguments"> {row.arguments}</span>}
                   </td>
@@ -351,6 +567,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   });
   const yamcsLost = isLost(history) || isLost(library) || isLost(report);
   const [adding, setAdding] = useState(false);
+  const [windowing, setWindowing] = useState(false);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const view = commandingContactView({
@@ -429,6 +646,14 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
           </button>
           <button
             type="button"
+            className="button"
+            disabled={windowing || library.latest === null}
+            onClick={() => setWindowing(true)}
+          >
+            Add transmit window
+          </button>
+          <button
+            type="button"
             className="button primary"
             disabled={adding || library.latest === null}
             onClick={() => setAdding(true)}
@@ -450,6 +675,18 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
       )}
       {state?.line && <p className="schedule-suspended">{state.line}</p>}
       <div className="schedule-cards">
+        {windowing && library.latest && (
+          <AddTransmitWindow
+            passes={windowPasses(passes, stations, nowMs)}
+            txOn={library.latest.find((command) => command.name === "TX_ON") ?? null}
+            txOff={library.latest.find((command) => command.name === "TX_OFF") ?? null}
+            contact={view}
+            yamcsLost={yamcsLost}
+            nowMs={nowMs}
+            onAdded={setLastSent}
+            onClose={() => setWindowing(false)}
+          />
+        )}
         {adding && library.latest && (
           <AddEntry
             commands={library.latest.filter(inLibrary)}

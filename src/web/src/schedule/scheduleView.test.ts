@@ -6,6 +6,7 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassList } from "../passes/passesApi";
 import type { ScheduleReport } from "./scheduleApi";
 import {
+  marginProblem,
   parseRunTime,
   reportLine,
   runTimeProblem,
@@ -13,6 +14,8 @@ import {
   scheduleRows,
   scheduleStateView,
   stationAt,
+  transmitWindow,
+  windowPasses,
 } from "./scheduleView";
 
 const NOW_MS = Date.parse("2026-10-29T14:40:00Z");
@@ -248,5 +251,82 @@ describe("the schedule's state", () => {
 
   it("shows nothing before Yamcs has a value", () => {
     expect(scheduleStateView(undefined, undefined)).toBeNull();
+  });
+});
+
+describe("a Transmit window", () => {
+  const passes = {
+    kind: "passes",
+    passes: [
+      {
+        id: "later",
+        station_id: "plana",
+        aos: "2026-10-29T18:32:00Z",
+        los: "2026-10-29T18:41:00Z",
+        maintenance: null,
+      },
+      {
+        id: "soon",
+        station_id: "plana",
+        aos: "2026-10-29T14:43:00Z",
+        los: "2026-10-29T14:52:00Z",
+        maintenance: null,
+      },
+      {
+        id: "over",
+        station_id: "plana",
+        aos: "2026-10-29T13:00:00Z",
+        los: "2026-10-29T13:09:00Z",
+        maintenance: null,
+      },
+      {
+        id: "tomorrow",
+        station_id: "plana",
+        aos: "2026-10-30T15:00:00Z",
+        los: "2026-10-30T15:08:00Z",
+        maintenance: null,
+      },
+    ],
+  } as unknown as PassList;
+
+  it("offers the next 24 hours' passes not yet over, soonest first", () => {
+    expect(windowPasses(passes, STATIONS, NOW_MS).map((pass) => pass.label)).toEqual([
+      "PLANA 14:43 to 14:52 UTC",
+      "PLANA 18:32 to 18:41 UTC",
+    ]);
+  });
+
+  it("switches on before AOS and off after LOS, by the margins", () => {
+    const [, later] = windowPasses(passes, STATIONS, NOW_MS);
+
+    expect(transmitWindow(later, 5, 5, NOW_MS)).toEqual({
+      onAtMs: Date.parse("2026-10-29T18:27:00Z"),
+      offAtMs: Date.parse("2026-10-29T18:46:00Z"),
+      problem: null,
+    });
+  });
+
+  it("refuses a Pass that starts too soon to switch on in time", () => {
+    const [soon] = windowPasses(passes, STATIONS, NOW_MS);
+
+    expect(transmitWindow(soon, 5, 5, NOW_MS).problem).toBe(
+      "This Pass starts too soon to switch on 5 min before AOS. Choose a later Pass.",
+    );
+    expect(transmitWindow(soon, 2, 5, NOW_MS).problem).toBeNull();
+  });
+
+  it("takes whole minutes from 0 to 30 as margins", () => {
+    for (const text of ["", "-1", "31", "2.5", "five"]) {
+      expect(marginProblem(text)).toBe("Enter whole minutes from 0 to 30");
+    }
+    expect(marginProblem("0")).toBeNull();
+    expect(marginProblem("30")).toBeNull();
+  });
+
+  it("marks TX ON and TX OFF rows as half of a window", () => {
+    expect(scheduleRows(REPORT, [PING, TX_OFF], NOW_MS).map((row) => row.transmitter)).toEqual([
+      false,
+      true,
+    ]);
   });
 });

@@ -5,6 +5,7 @@ import {
   historyRow,
 } from "../commanding/commandingView";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
+import { usablePasses } from "../passes/passGreying";
 import type { PassesAnswer } from "../passes/passesApi";
 import type { LastPass } from "../telemetry/contactApi";
 import type { ScheduleReport } from "./scheduleApi";
@@ -20,6 +21,8 @@ export type ScheduleRow = {
   arguments: string;
   /** Sent since the latest list report, which doesn't include it yet. */
   unconfirmed: boolean;
+  /** TX ON or TX OFF: half of a Transmit window. */
+  transmitter: boolean;
   /** The entry's Command, by APID and sequence count, as the delete Command names it. */
   apid: number;
   sequenceCount: number;
@@ -58,6 +61,10 @@ function timeTagged(history: readonly HistoryEntry[]): TimeTagged[] {
   });
 }
 
+function isTransmitterCommand(name: string | undefined): boolean {
+  return name === "TX_ON" || name === "TX_OFF";
+}
+
 function argumentsOf(entry: HistoryEntry): string {
   return entry.arguments.map((argument) => `${argument.name}=${argument.value}`).join(" ");
 }
@@ -88,6 +95,7 @@ export function scheduleRows(
       command: found?.entry.name ?? `Command ${reportedEntry.apid}/${reportedEntry.sequenceCount}`,
       arguments: found ? argumentsOf(found.entry) : "",
       unconfirmed: false,
+      transmitter: isTransmitterCommand(found?.entry.name),
       apid: reportedEntry.apid,
       sequenceCount: reportedEntry.sequenceCount,
     };
@@ -113,6 +121,7 @@ export function scheduleRows(
       command: candidate.entry.name,
       arguments: argumentsOf(candidate.entry),
       unconfirmed: true,
+      transmitter: isTransmitterCommand(candidate.entry.name),
       apid: COMMAND_APID,
       sequenceCount: candidate.sequenceCount,
     }));
@@ -261,3 +270,75 @@ export const DISABLE_CONFIRMATION = {
   body: "No entry runs until a Command enables it again.",
   confirm: "Disable Onboard Schedule",
 };
+
+/** A Transmit window's default margins: TX ON this long before AOS, TX OFF this long after LOS. */
+export const DEFAULT_MARGIN_MINUTES = 5;
+const MAX_MARGIN_MINUTES = 30;
+
+/** What is wrong with a margin, as the line under its field says it; null if nothing. */
+export function marginProblem(text: string): string | null {
+  const minutes = Number(text.trim());
+  return text.trim() !== "" &&
+    Number.isInteger(minutes) &&
+    minutes >= 0 &&
+    minutes <= MAX_MARGIN_MINUTES
+    ? null
+    : `Enter whole minutes from 0 to ${MAX_MARGIN_MINUTES}`;
+}
+
+/** A Pass the Transmit window form offers. */
+export type WindowPass = { id: string; aosMs: number; losMs: number; label: string };
+
+function clock(ms: number): string {
+  return new Date(ms).toISOString().slice(11, 16);
+}
+
+/**
+ * The passes of the next 24 hours not yet over, soonest first, at any station: a Transmit window
+ * is for the downlink, so a station that can't transmit counts too. "PLANA 14:32 to 14:41 UTC".
+ */
+export function windowPasses(
+  passes: PassesAnswer | null,
+  stations: readonly GroundStation[],
+  nowMs: number,
+): WindowPass[] {
+  const listed = passes?.kind === "passes" ? passes.passes : [];
+  const names = new Map(stations.map((station) => [station.id, station.name.toUpperCase()]));
+  return usablePasses(listed, { emulatorLost: false })
+    .map((pass) => ({
+      id: pass.id,
+      aosMs: Date.parse(pass.aos),
+      losMs: Date.parse(pass.los),
+      name: names.get(pass.station_id) ?? pass.station_id.toUpperCase(),
+    }))
+    .filter((pass) => pass.losMs > nowMs && pass.aosMs < nowMs + 24 * 60 * 60 * 1000)
+    .toSorted((first, second) => first.aosMs - second.aosMs)
+    .map(({ id, aosMs, losMs, name }) => ({
+      id,
+      aosMs,
+      losMs,
+      label: `${name} ${clock(aosMs)} to ${clock(losMs)} UTC`,
+    }));
+}
+
+/** The two entries a Transmit window stores, and why it can't be added yet, if it can't. */
+export type TransmitWindow = { onAtMs: number; offAtMs: number; problem: string | null };
+
+/** TX ON `onMinutes` before the Pass's AOS and TX OFF `offMinutes` after its LOS. */
+export function transmitWindow(
+  pass: WindowPass,
+  onMinutes: number,
+  offMinutes: number,
+  nowMs: number,
+): TransmitWindow {
+  const onAtMs = pass.aosMs - onMinutes * 60_000;
+  const offAtMs = pass.losMs + offMinutes * 60_000;
+  return {
+    onAtMs,
+    offAtMs,
+    problem:
+      onAtMs > nowMs
+        ? null
+        : `This Pass starts too soon to switch on ${onMinutes} min before AOS. Choose a later Pass.`,
+  };
+}

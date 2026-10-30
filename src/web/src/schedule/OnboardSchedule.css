@@ -37,3 +37,20 @@
   color: var(--warning);
   font-size: 13px;
 }
+
+/* The two times a Transmit window stores, under its margins. */
+.window-times {
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* TX ON and TX OFF rows: the radio tower in muted before the Command. */
+.transmitter-icon {
+  margin-right: 6px;
+  color: var(--muted);
+  vertical-align: -2px;
+}
+
+.schedule-entries .row-actions .chip {
+  margin-right: var(--space-2);
+}

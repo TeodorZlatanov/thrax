@@ -113,3 +113,32 @@ def test_readings_give_safe_modes_bus_load():
     safe = Loads(platform_safe=True, transmitter_on=True)
 
     assert readings(HALF_FULL_WH, FIGURES, sunlit=False, loads=safe).bus_load_w == 11.5
+
+
+# The orbit of docs/notes/power-budget.md: the eclipse from 23:25:33.2 UTC on 2026-10-27, then
+# the sunlight until the next entry, with a 10-minute Transmit window in the sunlight.
+ECLIPSE_S = 2123.7
+SUNLIT_S = 3559.0
+WINDOW_S = 600.0
+OFF = Loads(platform_safe=False, transmitter_on=False)
+
+
+def one_orbit(energy_wh: float, *, window: bool) -> float:
+    """Work one orbit from the eclipse entry: the transmitter always on, or only in the window."""
+    quiet = OFF if window else NOMINAL
+    energy_wh = advance(energy_wh, FIGURES, seconds=ECLIPSE_S, sunlit=False, loads=quiet)
+    energy_wh = advance(energy_wh, FIGURES, seconds=WINDOW_S, sunlit=True, loads=NOMINAL)
+    return advance(energy_wh, FIGURES, seconds=SUNLIT_S - WINDOW_S, sunlit=True, loads=quiet)
+
+
+def test_a_transmit_window_saves_the_transmitter_draw_for_the_rest_of_the_orbit():
+    start_wh = 0.5 * FIGURES.battery_capacity_wh
+
+    always_on = one_orbit(start_wh, window=False)
+    with_window = one_orbit(start_wh, window=True)
+
+    off_s = ECLIPSE_S + SUNLIT_S - WINDOW_S
+    assert with_window - always_on == pytest.approx(5.5 * off_s / 3600)
+    # The note's answers, from 50% at the entry.
+    assert 100 * always_on / 99 == pytest.approx(63.63, abs=0.005)
+    assert 100 * with_window / 99 == pytest.approx(71.48, abs=0.005)
