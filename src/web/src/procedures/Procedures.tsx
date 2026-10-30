@@ -1,7 +1,24 @@
 import { useId, useState } from "react";
 
+import {
+  COMMAND_LIST_URL,
+  historyUrl,
+  type LibraryCommand,
+  parseCommandHistory,
+  parseCommandList,
+} from "../commanding/commandingApi";
+import {
+  commandingContactView,
+  type CommandingContactView,
+  type HistoryRow,
+  historyRows,
+} from "../commanding/commandingView";
 import { NotesButton } from "../notes/NotesButton";
-import { isLost, usePoll } from "../polling/usePoll";
+import type { GroundStation } from "../orbit/flightDynamicsApi";
+import type { PassesAnswer } from "../passes/passesApi";
+import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import type { Contact } from "../telemetry/contactApi";
+import { CommandStepSend, CommandStepVerification } from "./CommandStepSend";
 import {
   abortRun,
   ACTIVE_RUN_URL,
@@ -13,12 +30,31 @@ import {
   skipStep,
   startRun,
 } from "./proceduresApi";
-import { checkView, headerLine, startProblem, type StepRow, stepRows } from "./proceduresView";
+import {
+  checkView,
+  commandStepView,
+  headerLine,
+  startProblem,
+  type StepRow,
+  stepRows,
+} from "./proceduresView";
 import "./Procedures.css";
 
 // The list only changes when ops restarts with new files; the active run changes as it is worked.
 const PROCEDURES_POLL_MS = 30_000;
 const ACTIVE_RUN_POLL_MS = 2000;
+
+// S5's polls: the library seldom changes; the history follows a sent Command through its stages.
+const COMMAND_LIST_POLL_MS = 30_000;
+const HISTORY_POLL_MS = 1000;
+
+/** Why a step's Send can't go: "Waits for AOS · PLANA in 1:23:45" outside contact, else as S5. */
+function sendBlockedText(view: CommandingContactView): string | null {
+  if (view.sendBlocked !== null && view.nextUplink !== null) {
+    return `Waits for AOS · ${view.nextUplink}`;
+  }
+  return view.sendBlocked;
+}
 
 // A null run is an answer too, so the poll keeps it apart from "no answer yet".
 const parseActive = (body: unknown) => ({ run: parseActiveRun(body) });
@@ -95,22 +131,38 @@ function ReasonForm({ label, submit, disabled, onSubmit, onCancel }: ReasonFormP
   );
 }
 
+/** What a Command step needs from S5: the library, the history, and whether Send can go now. */
+type StepCommanding = {
+  library: readonly LibraryCommand[] | null;
+  history: readonly HistoryRow[] | null;
+  sendBlocked: string | null;
+};
+
 type CurrentStepProps = {
   row: StepRow;
   run: Run;
   lost: boolean;
+  commanding: StepCommanding;
   onChanged: (run: Run) => void;
 };
 
 /** The step waiting for the Operator, in the Accent inner card, with Sign off and Skip. */
-function CurrentStep({ row, run, lost, onChanged }: CurrentStepProps) {
+function CurrentStep({ row, run, lost, commanding, onChanged }: CurrentStepProps) {
   const [skipping, setSkipping] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { step } = row;
-  const openedAt = run.step_records.at(-1)?.opened_at ?? run.started_at;
+  const record = run.step_records.at(-1);
+  const openedAt = record?.opened_at ?? run.started_at;
   const check = step.kind === "check" ? checkView(step, run.reading, openedAt) : null;
-  const canSignOff = step.kind === "instruction" || check?.kind === "fresh";
+  const sent =
+    step.kind === "command"
+      ? commandStepView(record?.command_id ?? null, commanding.history)
+      : null;
+  const canSignOff =
+    step.kind === "instruction" ||
+    check?.kind === "fresh" ||
+    (sent?.phase === "sent" && sent.ended);
   const signOff = (fail = false) => {
     setSending(true);
     setProblem(null);
@@ -140,6 +192,18 @@ function CurrentStep({ row, run, lost, onChanged }: CurrentStepProps) {
           )}
         </p>
       )}
+      {step.kind === "command" && sent?.phase === "unsent" && (
+        <CommandStepSend
+          step={step}
+          run={run}
+          index={row.index}
+          library={commanding.library}
+          sendBlocked={commanding.sendBlocked}
+          lost={lost}
+          onChanged={onChanged}
+        />
+      )}
+      {sent?.phase === "sent" && <CommandStepVerification row={sent.row} />}
       {skipping ? (
         <ReasonForm
           label="Why skip this step?"
@@ -202,10 +266,15 @@ function DoneStep({ row }: { row: StepRow }) {
   );
 }
 
-type RunCardProps = { run: Run; lost: boolean; onChanged: (run: Run) => void };
+type RunCardProps = {
+  run: Run;
+  lost: boolean;
+  commanding: StepCommanding;
+  onChanged: (run: Run) => void;
+};
 
 /** The active run: its steps in order, the current one open, and Abort in the head. */
-function RunCard({ run, lost, onChanged }: RunCardProps) {
+function RunCard({ run, lost, commanding, onChanged }: RunCardProps) {
   const [aborting, setAborting] = useState(false);
   const rows = stepRows(run);
   return (
@@ -251,7 +320,13 @@ function RunCard({ run, lost, onChanged }: RunCardProps) {
             </span>
             <span className="visually-hidden">Step {row.number}</span>
             {row.state === "current" && (
-              <CurrentStep row={row} run={run} lost={lost} onChanged={onChanged} />
+              <CurrentStep
+                row={row}
+                run={run}
+                lost={lost}
+                commanding={commanding}
+                onChanged={onChanged}
+              />
             )}
             {row.state === "done" && <DoneStep row={row} />}
             {row.state === "later" && <p className="step-text">{row.text}</p>}
@@ -262,8 +337,16 @@ function RunCard({ run, lost, onChanged }: RunCardProps) {
   );
 }
 
+type ProceduresProps = {
+  passes: PassesAnswer | null;
+  stations: readonly GroundStation[];
+  /** The Ground Station Emulator's `/contact` poll, which says whether a Command can go up. */
+  contact: Poll<Contact>;
+  nowMs: number;
+};
+
 /** S10: the Procedures, the active run worked one step at a time, and the runs before it. */
-export function Procedures() {
+export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps) {
   const procedures = usePoll(PROCEDURES_URL, PROCEDURES_POLL_MS, parseProcedures);
   const [changes, setChanges] = useState(0);
   const active = usePoll(ACTIVE_RUN_URL, ACTIVE_RUN_POLL_MS, parseActive, {
@@ -277,6 +360,32 @@ export function Procedures() {
   const lost = isLost(active) || isLost(procedures);
   const run = changed ? changed.run : (active.latest?.run ?? null);
   const activeRun = run?.outcome === "ACTIVE" ? run : null;
+  // S5's library and history are read only while the current step is a Command step.
+  const currentStep = activeRun?.steps[activeRun.step_records.at(-1)?.index ?? -1];
+  const commandStep = currentStep?.kind === "command";
+  const library = usePoll(
+    commandStep ? COMMAND_LIST_URL : null,
+    COMMAND_LIST_POLL_MS,
+    parseCommandList,
+  );
+  const history = usePoll(
+    commandStep ? historyUrl(nowMs) : null,
+    HISTORY_POLL_MS,
+    parseCommandHistory,
+  );
+  const contactView = commandingContactView({
+    contact: contact.latest,
+    contactLost: isLost(contact),
+    yamcsLost: commandStep && (isLost(library) || isLost(history)),
+    passes,
+    stations,
+    nowMs,
+  });
+  const commanding: StepCommanding = {
+    library: library.latest,
+    history: history.latest === null ? null : historyRows(history.latest, nowMs),
+    sendBlocked: sendBlockedText(contactView),
+  };
   const onChanged = (next: Run) => {
     setChanged({ run: next, before: active.latest });
     setChanges((count) => count + 1);
@@ -370,7 +479,13 @@ export function Procedures() {
             </div>
           </section>
         ) : activeRun ? (
-          <RunCard key={activeRun.id} run={activeRun} lost={lost} onChanged={onChanged} />
+          <RunCard
+            key={activeRun.id}
+            run={activeRun}
+            lost={lost}
+            commanding={commanding}
+            onChanged={onChanged}
+          />
         ) : (
           <section className="glass card run-card" aria-label="Run">
             <p className="empty-state">No run active. Start a Procedure to work it here.</p>

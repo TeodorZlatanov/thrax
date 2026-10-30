@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
-from thrax.ops.yamcs_client import ReceivedValue
+from thrax.ops.yamcs_client import CommandRecord, ReceivedValue
 
 START = datetime(2026, 10, 30, 14, 2, 11, tzinfo=UTC)
 
@@ -36,6 +36,29 @@ steps:
 """
 
 
+COMMANDS = """\
+id: commands
+title: Commands
+version: 1
+purpose: Two Commands.
+steps:
+  - command: { name: PING }
+  - command: { name: SET_MODE, args: { mode: NOMINAL } }
+"""
+
+
+def ping(command_id: str, at: datetime, outcome=None) -> CommandRecord:
+    return CommandRecord(
+        id=command_id,
+        name="PING",
+        arguments=[],
+        sent_at=at,
+        outcome=outcome,
+        message=None,
+        waiting_in_queue=False,
+    )
+
+
 class Clock:
     """A clock a test moves by hand."""
 
@@ -56,6 +79,7 @@ def procedures(tmp_path: Path) -> Path:
         CHECKLIST.replace("checklist", "other").replace("Checklist", "Other"), encoding="utf-8"
     )
     (tmp_path / "checks.yaml").write_text(CHECKS, encoding="utf-8")
+    (tmp_path / "commands.yaml").write_text(COMMANDS, encoding="utf-8")
     (tmp_path / "broken.yaml").write_text(
         CHECKLIST.replace("checklist", "broken").replace("instruction: Look at the Mode.", "x: 1"),
         encoding="utf-8",
@@ -89,6 +113,7 @@ def test_the_procedures_are_listed_with_the_broken_one_and_its_problem(database_
         ("broken", "step 2 has no kind"),
         ("checklist", None),
         ("checks", None),
+        ("commands", None),
         ("other", None),
     ]
     assert listed[1]["steps"][0] == {
@@ -336,3 +361,72 @@ def test_an_enumeration_check_passes_on_its_label(database_url, procedures):
     assert done["outcome"] == "COMPLETED"
     assert done["step_records"][1]["value"] == "NOMINAL"
     assert done["reading"] is None
+
+
+def test_a_command_step_signs_off_only_once_its_verification_has_ended(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/commands/runs").json()["id"]
+        unsent = client.post(f"/runs/{run_id}/steps/0/sign-off", json={})
+        clock.advance(5)
+        yamcs.commands = [ping("ping-1", clock.at)]
+        recorded = client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-1"})
+        pending = client.post(f"/runs/{run_id}/steps/0/sign-off", json={})
+        yamcs.commands = [ping("ping-1", clock.at, "COMPLETED")]
+        clock.advance(5)
+        signed = client.post(f"/runs/{run_id}/steps/0/sign-off", json={}).json()
+
+    assert (unsent.status_code, unsent.json()["detail"]) == (409, "Send the Command first")
+    assert recorded.json()["step_records"][0]["command_id"] == "ping-1"
+    assert (pending.status_code, pending.json()["detail"]) == (
+        409,
+        "The Command's verification hasn't ended yet",
+    )
+    record = signed["step_records"][0]
+    assert (record["outcome"], record["command_id"], record["command_outcome"]) == (
+        "SIGNED OFF",
+        "ping-1",
+        "COMPLETED",
+    )
+
+
+def test_a_command_that_times_out_signs_off_as_failed_and_the_run_carries_on(
+    database_url, procedures
+):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/commands/runs").json()["id"]
+        yamcs.commands = [ping("ping-1", clock.at, "TIMED OUT")]
+        client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-1"})
+        signed = client.post(f"/runs/{run_id}/steps/0/sign-off", json={}).json()
+
+    record = signed["step_records"][0]
+    assert (record["outcome"], record["command_outcome"]) == ("FAILED", "TIMED OUT")
+    assert (signed["outcome"], signed["step_records"][-1]["index"]) == ("ACTIVE", 1)
+
+
+def test_a_command_step_keeps_the_first_command_it_sent(database_url, procedures):
+    with ops(database_url, procedures, Clock(START)) as client:
+        run_id = client.post("/procedures/commands/runs").json()["id"]
+        client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-1"})
+        again = client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-1"})
+        other = client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-2"})
+        later = client.put(f"/runs/{run_id}/steps/1/command", json={"command_id": "mode-1"})
+
+    assert again.status_code == 200
+    assert (other.status_code, other.json()["detail"]) == (409, "Step 1 already sent ping-1")
+    assert later.status_code == 409
+
+
+def test_a_command_step_waits_while_yamcs_cant_be_read(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/commands/runs").json()["id"]
+        client.put(f"/runs/{run_id}/steps/0/command", json={"command_id": "ping-1"})
+        yamcs.commands = None
+        refused = client.post(f"/runs/{run_id}/steps/0/sign-off", json={})
+
+    assert refused.status_code == 409

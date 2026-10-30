@@ -5,7 +5,7 @@ import logging
 import os
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager, suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from xml.etree import ElementTree
@@ -27,12 +27,15 @@ from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
 from thrax.ops.runs import (
     CantBeRun,
+    CommandAlreadySent,
     NotReady,
     NotTheCurrentStep,
     Run,
     RunActive,
     RunNotFound,
     Runs,
+    StepOutcome,
+    StepRecord,
     current_step,
 )
 from thrax.ops.stations_client import StationsClient, StationsSource
@@ -44,6 +47,8 @@ COMMANDS_EVERY_S = 5.0
 MODES_EVERY_S = 60.0
 ALARMS_EVERY_S = 5.0
 ELEMENT_SET_EVERY_S = 300.0
+
+COMMAND_LOOK_BACK = timedelta(minutes=1)
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -68,6 +73,12 @@ class SignOff(BaseModel):
     """Sign off the current step; `fail` fails a Telemetry check that has no fresh value."""
 
     fail: bool = False
+
+
+class SentCommand(BaseModel):
+    """The Command a Command step sent, by the id Yamcs gave it."""
+
+    command_id: Annotated[str, StringConstraints(min_length=1)]
 
 
 class WithReason(BaseModel):
@@ -261,10 +272,40 @@ def create_app(
                     run_id, index, at, reading.outcome or "FAIL", value=reading.value
                 )
             elif step.kind == "command":
-                raise NotReady("A Command step signs off once its Command has been sent")
+                outcome, verification = command_verdict(current)
+                done = runs.finish_step(run_id, index, at, outcome, command_outcome=verification)
             else:
                 done = runs.finish_step(run_id, index, at, "SIGNED OFF")
             return with_reading(done)
+
+    def command_verdict(current: StepRecord) -> tuple[StepOutcome, str]:
+        """How a sent Command's verification ended, as Yamcs's command history says now.
+
+        Raises NotReady before the Command is sent, while it is on its way, or if Yamcs can't
+        be read.
+        """
+        if current.command_id is None:
+            raise NotReady("Send the Command first")
+        # Yamcs files a Command by when it was issued, just after the step opened.
+        records = yamcs.commands_since(current.opened_at - COMMAND_LOOK_BACK)
+        if records is None:
+            raise NotReady("Yamcs can't be read, so the Command's verification is unknown")
+        record = next((each for each in records if each.id == current.command_id), None)
+        if record is None or record.outcome is None:
+            raise NotReady("The Command's verification hasn't ended yet")
+        return ("SIGNED OFF" if record.outcome == "COMPLETED" else "FAILED"), record.outcome
+
+    @app.put(
+        "/runs/{run_id}/steps/{index}/command",
+        responses={
+            404: {"description": "No such run"},
+            409: {"description": "Not the current Command step, or it sent another Command"},
+        },
+    )
+    def record_command(run_id: int, index: int, request: SentCommand) -> Run:
+        """Record the Command the step sent, which the browser sends through Yamcs as on S5."""
+        with _refusals():
+            return runs.record_command(run_id, index, request.command_id)
 
     @app.post(
         "/runs/{run_id}/steps/{index}/skip",
@@ -296,7 +337,7 @@ def _refusals() -> Generator[None]:
         yield
     except RunNotFound as error:
         raise HTTPException(404, str(error)) from error
-    except (NotTheCurrentStep, NotReady) as error:
+    except (NotTheCurrentStep, NotReady, CommandAlreadySent) as error:
         raise HTTPException(409, str(error)) from error
 
 

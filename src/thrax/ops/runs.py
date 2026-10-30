@@ -87,6 +87,10 @@ class CantBeRun(Exception):
     """The Procedure's file has a problem."""
 
 
+class CommandAlreadySent(Exception):
+    """The Command step already sent a different Command; sending another would repeat it."""
+
+
 class NotReady(Exception):
     """The current step can't be signed off yet, such as a check with no fresh value."""
 
@@ -220,6 +224,26 @@ class Runs:
                         source_key=f"procedure-completed:{run_id}",
                     ),
                 )
+            return self._read(connection, run_id)
+
+    def record_command(self, run_id: int, index: int, command_id: str) -> Run:
+        """Record the Command the current step sent, as soon as it is sent.
+
+        Recording the same id again changes nothing; another id raises CommandAlreadySent, so a
+        second tab can't send the step's Command twice. Also raises RunNotFound and
+        NotTheCurrentStep.
+        """
+        with self._pool.connection() as connection:
+            run = self._lock_current(connection, run_id, index)
+            if run.steps[index].kind != "command":
+                raise NotTheCurrentStep(f"Step {index + 1} isn't a Command step")
+            sent = run.step_records[-1].command_id
+            if sent is not None and sent != command_id:
+                raise CommandAlreadySent(f"Step {index + 1} already sent {sent}")
+            connection.execute(
+                "UPDATE procedure_step SET command_id = %s WHERE run_id = %s AND index = %s",
+                (command_id, run_id, index),
+            )
             return self._read(connection, run_id)
 
     def abort(self, run_id: int, at: datetime, reason: str) -> Run:

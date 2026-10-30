@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { parseActiveRun, parseProcedures, parseRun, type TelemetryCheck } from "./proceduresApi";
+import type { HistoryRow } from "../commanding/commandingView";
 import {
   checkView,
+  commandStepView,
   headerLine,
   rangeText,
   startProblem,
   stepRows,
   stepText,
+  stepValues,
   valueText,
 } from "./proceduresView";
 import { RECORDED_RUNS } from "./recordedRuns";
@@ -161,5 +164,52 @@ describe("the header and Start", () => {
       "Finish or abort Dump the Onboard store first.",
     );
     expect(startProblem(procedures[1], null)).toBeNull();
+  });
+});
+
+describe("a Command step", () => {
+  const row = (stage: HistoryRow["stage"]): HistoryRow => ({
+    id: "ping-1",
+    command: "PING",
+    arguments: "",
+    values: {},
+    sentAt: "15:31:02",
+    sentMs: Date.parse("2026-10-30T15:31:02Z"),
+    stage,
+    message: "",
+    sequenceCount: 412,
+    steps: [],
+    runAtMs: null,
+    run: null,
+  });
+
+  it("is unsent until ops records its Command", () => {
+    expect(commandStepView(null, [row("COMPLETED")])).toEqual({ phase: "unsent" });
+  });
+
+  it("waits for the history to list a sent Command", () => {
+    expect(commandStepView("ping-1", [])).toEqual({ phase: "sent", row: null, ended: false });
+    expect(commandStepView("ping-1", null)).toEqual({ phase: "sent", row: null, ended: false });
+  });
+
+  it("can be signed off once its verification has ended, however it ended", () => {
+    for (const stage of ["SENT", "ACCEPTED"] as const) {
+      expect(commandStepView("ping-1", [row(stage)])).toMatchObject({ ended: false });
+    }
+    for (const stage of ["COMPLETED", "FAILED", "TIMED OUT", "REMOVED"] as const) {
+      expect(commandStepView("ping-1", [row(stage)])).toMatchObject({ ended: true });
+    }
+  });
+
+  it("starts the form with the Procedure's arguments, an open one empty", () => {
+    const dump = procedures[1].steps[2];
+    if (dump.kind !== "command") throw new Error("Step 3 is a Command");
+
+    expect(stepValues(dump)).toEqual({ from: "", to: "" });
+    expect(
+      stepValues({ kind: "command", name: "SET_MODE", args: { mode: "NOMINAL" }, note: null }),
+    ).toEqual({
+      mode: "NOMINAL",
+    });
   });
 });

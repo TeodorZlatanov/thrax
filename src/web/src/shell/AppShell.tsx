@@ -380,7 +380,14 @@ export function AppShell() {
               }}
             />
           )}
-          {screen === "procedures" && <Procedures />}
+          {screen === "procedures" && (
+            <Procedures
+              passes={passes.latest}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
+            />
+          )}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}

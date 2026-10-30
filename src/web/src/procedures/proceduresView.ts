@@ -1,6 +1,8 @@
+import type { CommandStage, HistoryRow } from "../commanding/commandingView";
 import { PARAMETERS } from "../telemetry/parameters";
 import type {
   CheckReading,
+  CommandStep,
   Procedure,
   Run,
   Step,
@@ -135,6 +137,34 @@ export function checkView(
     tone: OUTCOME_TONES[reading.outcome],
     line: reading.received_at ? `Received ${utcTime(reading.received_at)} UTC` : "",
   };
+}
+
+const ENDED_STAGES: readonly CommandStage[] = ["COMPLETED", "FAILED", "TIMED OUT", "REMOVED"];
+
+/** Where the current Command step stands: not sent, or sent with its stage in the history. */
+export type CommandStepView =
+  | { phase: "unsent" }
+  | {
+      phase: "sent";
+      /** The history row, or null until Yamcs's history lists the Command. */
+      row: HistoryRow | null;
+      /** Its verification has ended, so it can be signed off. */
+      ended: boolean;
+    };
+
+/** The Command step's state, from the Command it sent and S5's command history rows. */
+export function commandStepView(
+  commandId: string | null,
+  history: readonly HistoryRow[] | null,
+): CommandStepView {
+  if (commandId === null) return { phase: "unsent" };
+  const row = history?.find((each) => each.id === commandId) ?? null;
+  return { phase: "sent", row, ended: row !== null && ENDED_STAGES.includes(row.stage) };
+}
+
+/** The Command form's values as the step gives them; an open argument starts empty. */
+export function stepValues(step: CommandStep): Record<string, string> {
+  return Object.fromEntries(Object.entries(step.args).map(([name, value]) => [name, value ?? ""]));
 }
 
 /** S10's header line: "Running: Safe mode recovery v1 · step 3 of 7", or that none is. */

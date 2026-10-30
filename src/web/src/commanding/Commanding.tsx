@@ -335,7 +335,8 @@ function QueueCard({ rows, target, greyed, onRemove }: QueueCardProps) {
   );
 }
 
-function StageChip({ row }: { row: HistoryRow }) {
+/** A Command's stage as a chip in its colour, as the command history shows it. */
+export function StageChip({ row }: { row: HistoryRow }) {
   return <span className={`chip stage-chip ${stageTone(row.stage)}`}>{row.stage}</span>;
 }
 

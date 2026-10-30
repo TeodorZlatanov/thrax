@@ -190,11 +190,11 @@ export function parseActiveRun(body: unknown): Run | null {
   return body === null ? null : parseRun(body);
 }
 
-async function changeRun(url: string, body: object): Promise<Run> {
+async function changeRun(url: string, body: object, method = "POST"): Promise<Run> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
@@ -218,6 +218,15 @@ export function startRun(procedureId: string): Promise<Run> {
 /** Sign off the run's step `index`; `fail` fails a Telemetry check with no fresh value. */
 export function signOffStep(run: Run, index: number, fail = false): Promise<Run> {
   return changeRun(`${RUNS_URL}/${run.id}/steps/${index}/sign-off`, { fail });
+}
+
+/** Record the Command a Command step sent, by its Yamcs id, as soon as it is sent. */
+export function recordStepCommand(run: Run, index: number, commandId: string): Promise<Run> {
+  return changeRun(
+    `${RUNS_URL}/${run.id}/steps/${index}/command`,
+    { command_id: commandId },
+    "PUT",
+  );
 }
 
 /** Skip the run's step `index`, saying why. */
