@@ -71,9 +71,24 @@ def from_gps_seconds(seconds: int) -> datetime:
 
 
 def cuc_time(utc: datetime) -> bytes:
-    """Return `utc` as a 6-octet CUC time: 4 octets of GPS seconds and 2 of 1/65536 s."""
-    fraction = (utc - GPS_EPOCH).microseconds * CUC_FRACTION_STEPS // 1_000_000
-    return struct.pack(">IH", gps_seconds(utc), fraction)
+    """Return `utc` as a 6-octet CUC time: 4 octets of GPS seconds and 2 of 1/65536 s.
+
+    The fraction is rounded to the nearest step, so a time `from_cuc_time` read, which Python
+    holds to the microsecond, encodes back to the same octets.
+    """
+    seconds = gps_seconds(utc)
+    fraction = round((utc - GPS_EPOCH).microseconds * CUC_FRACTION_STEPS / 1_000_000)
+    if fraction == CUC_FRACTION_STEPS:
+        seconds, fraction = seconds + 1, 0
+    return struct.pack(">IH", seconds, fraction)
+
+
+def from_cuc_time(octets: bytes) -> datetime:
+    """Return the time a 6-octet CUC time names: `cuc_time`'s inverse, to 1/65536 s."""
+    seconds, fraction = struct.unpack(">IH", octets)
+    return GPS_EPOCH + timedelta(
+        seconds=seconds - GPS_MINUS_UTC_S, microseconds=fraction * 1_000_000 / CUC_FRACTION_STEPS
+    )
 
 
 def space_packet(

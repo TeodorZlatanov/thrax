@@ -12,10 +12,20 @@ const files = {
 };
 
 describe("the notes on Telemetry", () => {
-  it("lists the battery note, then the frame decoding note", () => {
+  it("lists the battery note, the frame decoding note, then the onboard time note", () => {
     expect(noteEntries(files, "telemetry").map((note) => note.id)).toEqual([
       "state-of-charge",
       "frame-decoding",
+      "onboard-time",
+    ]);
+  });
+});
+
+describe("the notes on the Onboard Schedule", () => {
+  it("lists the power budget note, then the onboard time note", () => {
+    expect(noteEntries(files, "onboard-schedule").map((note) => note.id)).toEqual([
+      "power-budget",
+      "onboard-time",
     ]);
   });
 });

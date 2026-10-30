@@ -20,6 +20,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   telemetry: [
     { id: "state-of-charge", plannedTitle: "State of charge" },
     { id: "frame-decoding", plannedTitle: "Decoding a Frame" },
+    { id: "onboard-time", plannedTitle: "Onboard time" },
   ],
   "ground-stations": [
     { id: "link-budget", plannedTitle: "Link budget" },
@@ -28,6 +29,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   commanding: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],
   "onboard-schedule": [
     { id: "power-budget", plannedTitle: "The power budget with a transmit schedule" },
+    { id: "onboard-time", plannedTitle: "Onboard time" },
   ],
 };
 
