@@ -27,6 +27,17 @@ class LogbookEntry(BaseModel):
     """For a correction note, the note it corrects."""
 
 
+class AutomaticEntry(BaseModel):
+    """An entry the ops service writes from what it watches; `source_key` makes it written once."""
+
+    at: datetime
+    kind: EntryKind
+    text: str
+    subject_kind: str
+    subject_id: str
+    source_key: str
+
+
 class NotANote(Exception):
     """A correction named an entry that isn't a note, or doesn't exist."""
 
@@ -59,6 +70,23 @@ class Logbook:
                 entry = cursor.fetchone()
         assert entry is not None
         return entry
+
+    def add_automatic(self, entry: AutomaticEntry) -> bool:
+        """Write `entry` unless one with its source key exists; return whether it was written."""
+        with self._pool.connection() as connection:
+            written = connection.execute(
+                "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key) "
+                "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
+                (
+                    entry.at,
+                    entry.kind,
+                    entry.text,
+                    entry.subject_kind,
+                    entry.subject_id,
+                    entry.source_key,
+                ),
+            )
+            return written.rowcount == 1
 
     def on_day(self, day: date, kinds: frozenset[str] | None = None) -> list[LogbookEntry]:
         """Return a UTC day's entries, newest first, only of `kinds` when given."""

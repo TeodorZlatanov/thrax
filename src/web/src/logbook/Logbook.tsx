@@ -8,7 +8,14 @@ import {
   logbookDayUrl,
   parseLogbook,
 } from "./logbookApi";
-import { correctionStart, emptyDayText, entryRows, KIND_FILTERS, utcDay } from "./logbookView";
+import {
+  correctionStart,
+  emptyDayText,
+  type EntryTarget,
+  entryRows,
+  KIND_FILTERS,
+  utcDay,
+} from "./logbookView";
 import "./Logbook.css";
 
 // New entries are written within seconds of what they record, so a few seconds' poll is enough.
@@ -67,13 +74,21 @@ export function KindIcon({ kind }: { kind: EntryKind }) {
   );
 }
 
-type LogbookProps = { nowMs: number };
+type LogbookProps = {
+  nowMs: number;
+  /** Open the screen an entry is about. */
+  onOpen: (target: NonNullable<EntryTarget>) => void;
+};
+
+const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
+  "ground-stations": "Open in Ground Stations",
+};
 
 /**
  * The Logbook screen (S11): the mission's record, newest first, for one UTC day. Notes are written
  * here and never changed; a mistake is put right by a correction note.
  */
-export function Logbook({ nowMs }: LogbookProps) {
+export function Logbook({ nowMs, onOpen }: LogbookProps) {
   const composerId = useId();
   const today = utcDay(nowMs);
   const [chosenDay, setChosenDay] = useState<string | null>(null);
@@ -216,6 +231,15 @@ export function Logbook({ nowMs }: LogbookProps) {
                   <time className="mono muted" dateTime={entry?.at}>
                     {row.time}
                   </time>
+                  {row.target && (
+                    <button
+                      type="button"
+                      className="text-link logbook-open"
+                      onClick={() => row.target && onOpen(row.target)}
+                    >
+                      {OPENS[row.target.screen]}
+                    </button>
+                  )}
                   {row.kind === "note" && entry && (
                     <button
                       type="button"

@@ -51,6 +51,8 @@ class StationLink:
     """A station in contact: where the spacecraft is in its sky, its links, and its Frames."""
 
     station: GroundStation
+    aos: datetime
+    """The first position of this Pass above the station's mask."""
     look_angles: LookAngles
     range_rate_km_per_s: float
     doppler_shift_hz: float
@@ -268,6 +270,7 @@ class GroundStationEmulator:
         return [
             StationLink(
                 station=seen.station,
+                aos=self._passes[seen.station.id].aos,
                 look_angles=seen.look_angles,
                 range_rate_km_per_s=seen.range_rate_km_per_s,
                 doppler_shift_hz=seen.doppler_shift_hz,

@@ -145,3 +145,13 @@
     animation: none;
   }
 }
+
+/* The link to what an entry is about, drawn as text in Accent. */
+.logbook-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}

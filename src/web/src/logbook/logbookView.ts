@@ -2,8 +2,12 @@ import type { EntryKind, LogbookEntry } from "./logbookApi";
 
 /** The kind filters S11 offers, in order, with their chip labels. */
 export const KIND_FILTERS: readonly { kind: EntryKind; label: string }[] = [
+  { kind: "pass", label: "Passes" },
   { kind: "note", label: "Notes" },
 ];
+
+/** Where an entry leads: the station's card on S4; null when it leads nowhere, as a note. */
+export type EntryTarget = { screen: "ground-stations"; stationId: string } | null;
 
 /** One row of the Logbook list. */
 export type EntryRow = {
@@ -14,7 +18,15 @@ export type EntryRow = {
   text: string;
   /** "Corrects the note of 13:58 UTC" on a correction note; null otherwise. */
   correction: string | null;
+  target: EntryTarget;
 };
+
+function targetOf(entry: LogbookEntry): EntryTarget {
+  if (entry.subject_kind === "station" && entry.subject_id !== null) {
+    return { screen: "ground-stations", stationId: entry.subject_id };
+  }
+  return null;
+}
 
 const timeOf = (utc: string) => new Date(utc).toISOString().slice(11, 19);
 
@@ -30,7 +42,14 @@ export function entryRows(entries: readonly LogbookEntry[]): EntryRow[] {
         ? `Corrects the note of ${timeOf(corrected.at).slice(0, 5)} UTC`
         : "Corrects an earlier note";
     }
-    return { id: entry.id, time: timeOf(entry.at), kind: entry.kind, text: entry.text, correction };
+    return {
+      id: entry.id,
+      time: timeOf(entry.at),
+      kind: entry.kind,
+      text: entry.text,
+      correction,
+      target: targetOf(entry),
+    };
   });
 }
 

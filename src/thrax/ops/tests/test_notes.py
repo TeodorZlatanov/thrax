@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.database import upgrade_schema
+from thrax.ops.tests.fakes import NoStations
 
 NOW = datetime(2026, 10, 30, 14, 2, 11, tzinfo=UTC)
 
@@ -23,7 +24,9 @@ class Clock:
 
 
 def ops(database_url: str, clock: Clock | None = None) -> TestClient:
-    return TestClient(create_app(database_url=database_url, now=clock or Clock(NOW)))
+    return TestClient(
+        create_app(database_url=database_url, stations=NoStations(), now=clock or Clock(NOW))
+    )
 
 
 def test_a_note_is_saved_with_its_time_and_listed_on_its_day(database_url):

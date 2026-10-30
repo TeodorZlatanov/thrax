@@ -49,13 +49,32 @@ describe("the Logbook's rows", () => {
         kind: "note",
         text: "Correction to the note of 13:58 UTC: it was TX ON",
         correction: "Corrects the note of 13:58 UTC",
+        target: null,
       },
-      { id: 7, time: "13:58:40", kind: "note", text: "Sent TX OFF", correction: null },
+      {
+        id: 7,
+        time: "13:58:40",
+        kind: "note",
+        text: "Sent TX OFF",
+        correction: null,
+        target: null,
+      },
     ]);
   });
 
   it("still mark a correction whose note is on another day", () => {
     expect(entryRows([CORRECTION])[0]?.correction).toBe("Corrects an earlier note");
+  });
+
+  it("lead a pass entry to its station's card on S4", () => {
+    const los: LogbookEntry = {
+      ...NOTE,
+      kind: "pass",
+      text: "LOS · DUBBO · 516 Frames, 3 lost, best 18.1 dB",
+      subject_kind: "station",
+      subject_id: "dubbo",
+    };
+    expect(entryRows([los])[0]?.target).toEqual({ screen: "ground-stations", stationId: "dubbo" });
   });
 
   it("start a correction with the note's time", () => {

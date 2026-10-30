@@ -331,7 +331,14 @@ export function AppShell() {
               onQueueFocused={queueFocused}
             />
           )}
-          {screen === "logbook" && <Logbook nowMs={nowMs} />}
+          {screen === "logbook" && (
+            <Logbook
+              nowMs={nowMs}
+              onOpen={(target) => {
+                if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
+              }}
+            />
+          )}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}

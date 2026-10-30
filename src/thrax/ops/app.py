@@ -1,9 +1,10 @@
 """HTTP interface of the ops service: the Logbook, kept in PostgreSQL."""
 
+import asyncio
 import logging
 import os
 from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
 from typing import Annotated
 
@@ -13,6 +14,11 @@ from pydantic import BaseModel, Field
 
 from thrax.ops.database import upgrade_schema
 from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
+from thrax.ops.pass_entries import PassWatcher
+from thrax.ops.stations_client import StationsClient, StationsSource
+
+CONTACT_EVERY_S = 5.0
+PASSES_EVERY_S = 30.0
 
 logger = logging.getLogger(__name__)
 
@@ -24,26 +30,49 @@ class NewNote(BaseModel):
     corrects: int | None = None
 
 
+async def _every(seconds: float, check: Callable[[], None]) -> None:
+    """Run `check` every `seconds`, off the event loop; a failure is logged and tried again."""
+    while True:
+        try:
+            await asyncio.to_thread(check)
+        except Exception:
+            logger.exception("A Logbook check failed; it runs again in %s s", seconds)
+        await asyncio.sleep(seconds)
+
+
 def create_app(
     *,
     database_url: str,
+    stations: StationsSource,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    contact_every_s: float = CONTACT_EVERY_S,
+    passes_every_s: float = PASSES_EVERY_S,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
-    `now` times the Operator's notes. The Live Mission's Sim Clock runs at real time, so the
-    service's own UTC clock is the Sim Clock's time.
+    While it runs, it writes the Logbook's pass entries from `stations`, every `contact_every_s`
+    for AOS and every `passes_every_s` for the pass log. `now` times the Operator's notes. The
+    Live Mission's Sim Clock runs at real time, so the service's own UTC clock is the Sim Clock's.
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
+    passes = PassWatcher(stations, logbook)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         upgrade_schema(database_url)
         pool.open(wait=True)
+        watchers = [
+            asyncio.create_task(_every(contact_every_s, passes.check_contact)),
+            asyncio.create_task(_every(passes_every_s, passes.check_passes)),
+        ]
         try:
             yield
         finally:
+            for watcher in watchers:
+                watcher.cancel()
+                with suppress(asyncio.CancelledError):
+                    await watcher
             pool.close()
 
     app = FastAPI(title="Thrax ops", lifespan=lifespan)
@@ -81,4 +110,7 @@ def create_app(
     return app
 
 
-app = create_app(database_url=os.environ.get("THRAX_DATABASE_URL", ""))
+app = create_app(
+    database_url=os.environ.get("THRAX_DATABASE_URL", ""),
+    stations=StationsClient(os.environ.get("THRAX_STATIONS_URL", "http://stations:8003")),
+)

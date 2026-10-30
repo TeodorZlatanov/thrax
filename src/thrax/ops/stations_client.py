@@ -1,0 +1,88 @@
+"""What the ops service reads from the Ground Station Emulator: contact, and the pass log."""
+
+import logging
+from datetime import datetime
+from typing import Protocol
+
+import httpx2
+from pydantic import BaseModel, ValidationError
+
+logger = logging.getLogger(__name__)
+
+PASSES_READ = 100
+"""How many of the newest logged passes each read asks for: the pass log's most."""
+
+
+class InContact(BaseModel):
+    """A station in contact now, and when its Pass began."""
+
+    station_id: str
+    station_name: str
+    aos: datetime
+
+
+class FinishedPass(BaseModel):
+    """A Pass from the pass log, with the totals its LOS entry gives."""
+
+    station_id: str
+    station_name: str
+    aos: datetime
+    los: datetime
+    frames_received: int
+    frames_lost: int
+    best_link_margin_db: float
+    cut: bool
+
+
+class StationsSource(Protocol):
+    """The Ground Station Emulator as the ops service sees it, or a fake in tests."""
+
+    def in_contact(self) -> list[InContact] | None:
+        """Return the stations in contact now, or None when the emulator can't be read."""
+        ...
+
+    def finished_passes(self) -> list[FinishedPass] | None:
+        """Return the newest logged passes, or None when the emulator can't be read."""
+        ...
+
+
+class _Contact(BaseModel):
+    links: list[InContact]
+
+
+class StationsClient:
+    """Reads the Ground Station Emulator's `/contact` and `/passes` over HTTP."""
+
+    def __init__(self, base_url: str, *, timeout_s: float = 2.0) -> None:
+        """Read the emulator at `base_url`, such as `http://stations:8003`."""
+        self._base_url = base_url.rstrip("/")
+        self._timeout_s = timeout_s
+
+    def _get(self, path: str) -> object | None:
+        try:
+            response = httpx2.get(f"{self._base_url}{path}", timeout=self._timeout_s)
+            response.raise_for_status()
+            return response.json()
+        except (httpx2.HTTPError, ValueError) as error:
+            logger.warning("The Ground Station Emulator can't be read at %s (%s)", path, error)
+            return None
+
+    def in_contact(self) -> list[InContact] | None:
+        """Return the stations in contact now, or None when the emulator can't be read."""
+        answer = self._get("/contact")
+        try:
+            return None if answer is None else _Contact.model_validate(answer).links
+        except ValidationError as error:
+            logger.warning("The emulator's /contact isn't what ops reads (%s)", error)
+            return None
+
+    def finished_passes(self) -> list[FinishedPass] | None:
+        """Return the newest logged passes, or None when the emulator can't be read."""
+        answer = self._get(f"/passes?limit={PASSES_READ}")
+        if not isinstance(answer, list):
+            return None
+        try:
+            return [FinishedPass.model_validate(entry) for entry in answer]
+        except ValidationError as error:
+            logger.warning("The emulator's /passes isn't what ops reads (%s)", error)
+            return None

@@ -375,9 +375,11 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame(tmp_path
     assert contact["prime"] == "plana"
     assert [link["station_id"] for link in contact["links"]] == ["plana", "satnogs-4111"]
     plana = contact["links"][0]
+    assert plana["aos"] == "2026-10-29T09:00:00Z"
     assert set(plana) == {
         "station_id",
         "station_name",
+        "aos",
         "elevation_deg",
         "azimuth_deg",
         "range_km",

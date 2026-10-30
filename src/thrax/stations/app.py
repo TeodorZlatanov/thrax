@@ -58,6 +58,8 @@ class Link(BaseModel):
 
     station_id: str
     station_name: str
+    aos: datetime
+    """This Pass's first position above the mask, as the pass log will record it."""
     elevation_deg: float
     azimuth_deg: float
     range_km: float
@@ -226,6 +228,7 @@ def create_app(
                 Link(
                     station_id=link.station.id,
                     station_name=link.station.name,
+                    aos=link.aos,
                     elevation_deg=link.look_angles.elevation_deg,
                     azimuth_deg=link.look_angles.azimuth_deg,
                     range_km=link.look_angles.range_km,
