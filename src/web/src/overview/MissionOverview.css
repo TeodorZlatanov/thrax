@@ -346,3 +346,46 @@
 .card.greyed .margin-bar i {
   background: var(--muted);
 }
+
+/* The event log card: the mock's list, each entry a button to the Logbook on its day. */
+.event-log {
+  list-style: none;
+}
+
+.event-log-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 11px 0;
+  border: 0;
+  border-top: 1px solid var(--divider);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event-log li:first-child .event-log-entry {
+  border-top: 0;
+}
+
+.event-log-entry:hover .event-log-text {
+  text-decoration: underline;
+}
+
+.event-log-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.event-log-entry time {
+  font-size: 12px;
+}
+
+.card.greyed .event-log-text {
+  color: var(--muted);
+}

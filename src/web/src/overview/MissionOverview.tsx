@@ -20,6 +20,7 @@ import {
   spacecraftView,
   type OrbitView,
 } from "./overviewView";
+import { EventLogCard } from "./EventLogCard";
 import { LastPassesCard } from "./LastPassesCard";
 import { PowerCard } from "./PowerCard";
 import "./MissionOverview.css";
@@ -55,6 +56,8 @@ type MissionOverviewProps = {
   onOpen: (target: OverviewTarget) => void;
   /** Open Ground Stations on a station's card. */
   onOpenStation: (stationId: string) => void;
+  /** Open the Logbook on a UTC day, or on today when null. */
+  onOpenLogbook: (day: string | null) => void;
 };
 
 type KpiCardProps = {
@@ -150,6 +153,7 @@ export function MissionOverview({
   onOpenNextPass,
   onOpen,
   onOpenStation,
+  onOpenLogbook,
 }: MissionOverviewProps) {
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const elementSet = elementSetPoll.latest;
@@ -303,6 +307,7 @@ export function MissionOverview({
       </div>
       <div className="overview-cards">
         <PowerCard pastEclipses={pastEclipses} nowMs={nowMs} />
+        <EventLogCard onOpenLogbook={onOpenLogbook} />
         <OrbitCard view={orbitView(elementSet)} stale={isLost(elementSetPoll)} />
         <LastPassesCard nextPass={nextPass} nowMs={nowMs} onOpenStation={onOpenStation} />
       </div>

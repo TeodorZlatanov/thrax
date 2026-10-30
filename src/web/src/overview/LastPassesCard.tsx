@@ -23,7 +23,7 @@ export function LastPassesCard({ nextPass, nowMs, onOpenStation }: LastPassesCar
 
   return (
     <section
-      className={`glass card overview-passes span3${stale ? " greyed" : ""}`}
+      className={`glass card overview-passes span2${stale ? " greyed" : ""}`}
       aria-labelledby="overview-passes-title"
     >
       <div className="card-head">

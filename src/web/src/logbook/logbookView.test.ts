@@ -46,6 +46,7 @@ describe("the Logbook's rows", () => {
       {
         id: 8,
         time: "14:02:11",
+        day: "2026-10-30",
         kind: "note",
         text: "Correction to the note of 13:58 UTC: it was TX ON",
         correction: "Corrects the note of 13:58 UTC",
@@ -54,6 +55,7 @@ describe("the Logbook's rows", () => {
       {
         id: 7,
         time: "13:58:40",
+        day: "2026-10-30",
         kind: "note",
         text: "Sent TX OFF",
         correction: null,

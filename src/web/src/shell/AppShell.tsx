@@ -173,6 +173,8 @@ export function AppShell() {
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
   const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
+  // The day the Logbook was asked to open on, from S8's event log; null is today.
+  const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
   const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
   const held = isLost(heldQueue) ? null : (heldQueue.latest?.length ?? null);
@@ -245,6 +247,8 @@ export function AppShell() {
                 // A new tab or window opens as the browser does it; a plain click stays here.
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
+                // The rail opens the Logbook on today, whatever day an event log entry chose.
+                if (entry.screen === "logbook") setLogbookDayWanted(null);
                 openScreen(entry.screen);
               }}
             >
@@ -272,6 +276,10 @@ export function AppShell() {
               pastEclipses={pastEclipses.latest}
               onOpenNextPass={openPassCard}
               onOpenStation={openGroundStationsCard}
+              onOpenLogbook={(day) => {
+                setLogbookDayWanted(day);
+                openScreen("logbook");
+              }}
               onOpen={(target) => {
                 if (target.screen === "telemetry" && target.plot) savePlotParameter(target.plot);
                 openScreen(target.screen);
@@ -333,7 +341,9 @@ export function AppShell() {
           )}
           {screen === "logbook" && (
             <Logbook
+              key={logbookDayWanted ?? "today"}
               nowMs={nowMs}
+              initialDay={logbookDayWanted}
               onOpen={(target) => {
                 if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
                 else {

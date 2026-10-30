@@ -23,6 +23,8 @@ export type EntryRow = {
   id: number;
   /** UTC, "14:02:11". */
   time: string;
+  /** The UTC day it is on, `YYYY-MM-DD`, for opening the Logbook there. */
+  day: string;
   kind: EntryKind;
   text: string;
   /** "Corrects the note of 13:58 UTC" on a correction note; null otherwise. */
@@ -58,6 +60,7 @@ export function entryRows(entries: readonly LogbookEntry[]): EntryRow[] {
     return {
       id: entry.id,
       time: timeOf(entry.at),
+      day: utcDay(Date.parse(entry.at)),
       kind: entry.kind,
       text: entry.text,
       correction,

@@ -76,6 +76,8 @@ export function KindIcon({ kind }: { kind: EntryKind }) {
 
 type LogbookProps = {
   nowMs: number;
+  /** The UTC day to open on, `YYYY-MM-DD`; null opens today. */
+  initialDay: string | null;
   /** Open the screen an entry is about. */
   onOpen: (target: NonNullable<EntryTarget>) => void;
 };
@@ -90,10 +92,10 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
  * The Logbook screen (S11): the mission's record, newest first, for one UTC day. Notes are written
  * here and never changed; a mistake is put right by a correction note.
  */
-export function Logbook({ nowMs, onOpen }: LogbookProps) {
+export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
   const composerId = useId();
   const today = utcDay(nowMs);
-  const [chosenDay, setChosenDay] = useState<string | null>(null);
+  const [chosenDay, setChosenDay] = useState<string | null>(initialDay);
   const day = chosenDay ?? today;
   const [kinds, setKinds] = useState<EntryKind[]>([]);
   const [saved, setSaved] = useState(0);
