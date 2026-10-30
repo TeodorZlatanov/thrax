@@ -256,7 +256,7 @@ describe("a command history row", () => {
 
     expect(historyRow(stored, null, NOW_MS)).toMatchObject({
       stage: "COMPLETED",
-      message: "Stored for 18:00:00 UTC",
+      message: "Stored for 18:00:00.0 onboard",
       runAtMs: runAt,
     });
     expect(formatRunTime(runAt + 24 * 60 * 60 * 1000, NOW_MS)).toBe("2026-10-30 18:00:00 UTC");
@@ -344,19 +344,21 @@ describe("a time-tagged Command's later run", () => {
 
   it("says when it ran and that it completed", () => {
     expect(runLine(RUN_AT, 12, [report(1, null, 3000), report(7, null, 3000)])).toBe(
-      "Ran 18:00:03 UTC · COMPLETED",
+      "Ran 18:00:03.0 onboard · COMPLETED",
     );
   });
 
   it("gives the reason a run failed", () => {
     expect(runLine(RUN_AT, 12, [report(2, 3)])).toBe(
-      "Ran 18:00:00 UTC · FAILED: not allowed in safe mode",
+      "Ran 18:00:00.0 onboard · FAILED: not allowed in safe mode",
     );
   });
 
   it("says why an entry was skipped", () => {
-    expect(runLine(RUN_AT, 12, [report(4, 4)])).toBe("Skipped 18:00:00 UTC · safe mode");
-    expect(runLine(RUN_AT, 12, [report(4, 5)])).toBe("Skipped 18:00:00 UTC · schedule disabled");
+    expect(runLine(RUN_AT, 12, [report(4, 4)])).toBe("Skipped 18:00:00.0 onboard · safe mode");
+    expect(runLine(RUN_AT, 12, [report(4, 5)])).toBe(
+      "Skipped 18:00:00.0 onboard · schedule disabled",
+    );
   });
 
   it("ignores reports about another Command or from another time", () => {
@@ -374,7 +376,7 @@ describe("a time-tagged Command's later run", () => {
     });
 
     const row = historyRow(stored, null, NOW_MS, [report(1), report(7)]);
-    expect(row).toMatchObject({ stage: "COMPLETED", run: "Ran 18:00:00 UTC · COMPLETED" });
-    expect(row.message).toBe("Ran 18:00:00 UTC · COMPLETED");
+    expect(row).toMatchObject({ stage: "COMPLETED", run: "Ran 18:00:00.0 onboard · COMPLETED" });
+    expect(row.message).toBe("Ran 18:00:00.0 onboard · COMPLETED");
   });
 });

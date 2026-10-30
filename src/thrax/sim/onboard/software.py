@@ -309,6 +309,15 @@ class OnboardSoftware:
         """
         return self._state.transmitter_on or self._last_before_off is not None
 
+    def sim_time_of(self, onboard_time: datetime) -> datetime:
+        """The Sim Clock time at which the onboard clock reads `onboard_time`.
+
+        The offset barely changes over the offset itself, so a second pass is exact to well under
+        a microsecond.
+        """
+        first = onboard_time - timedelta(seconds=self.clock_offset_s(onboard_time))
+        return onboard_time - timedelta(seconds=self.clock_offset_s(first))
+
     def onboard_time(self, utc: datetime) -> datetime:
         """The onboard clock's reading at Sim Clock `utc`: ahead by its offset at that moment."""
         return utc + timedelta(seconds=self.clock_offset_s(utc))
@@ -416,12 +425,16 @@ class OnboardSoftware:
     def run_due_entries(self, utc: datetime) -> None:
         """Run, in time order, every Onboard Schedule entry whose release time has come by `utc`.
 
-        Each runs at its own release time, through the same checks as a Command from the ground,
+        Release times are onboard times, so a clock that runs fast runs entries early by its
+        offset. Each runs when the onboard clock reads its release time, its reports timed so,
+        through the same checks as a Command from the ground,
         and its reports are held for the next ground Command. A run isn't ground contact, so the
         watchdog doesn't hear of it. While the schedule is disabled or suspended, an entry that
         falls due is skipped instead, and its skip report says why.
         """
-        while self._state.schedule and self._state.schedule[0].release_utc <= utc:
+        while (
+            self._state.schedule and self.sim_time_of(self._state.schedule[0].release_time) <= utc
+        ):
             entry, *rest = self._state.schedule
             self._state = replace(self._state, schedule=tuple(rest))
             self._holding = True
@@ -431,7 +444,7 @@ class OnboardSoftware:
                 self._holding = False
 
     def _run_entry(self, entry: ScheduleEntry) -> None:
-        at = entry.release_utc
+        at = self.sim_time_of(entry.release_time)
         command = decode_tc_packet(entry.packet)
         skipped = {
             ScheduleState.SUSPENDED: FailureReason.SKIPPED_SUSPENDED,
@@ -555,14 +568,14 @@ class OnboardSoftware:
         except CommandRefused as refusal:
             if refusal.reason is not FailureReason.NOT_ALLOWED_IN_SAFE_MODE:
                 raise
-        if entry.release_utc <= utc:
+        if entry.release_time <= self.onboard_time(utc):
             raise CommandRefused(FailureReason.RELEASE_TIME_PASSED)
         if len(self._state.schedule) >= CAPACITY:
             raise CommandRefused(FailureReason.SCHEDULE_FULL)
 
         def store(_: datetime) -> None:
             entries = (*self._state.schedule, entry)
-            schedule = tuple(sorted(entries, key=lambda stored: stored.release_utc))
+            schedule = tuple(sorted(entries, key=lambda stored: stored.release_time))
             self._state = replace(self._state, schedule=schedule)
 
         return store

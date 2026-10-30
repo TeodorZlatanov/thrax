@@ -2,6 +2,7 @@ import { parseTimeText } from "../clock/timeText";
 import type { HistoryEntry } from "../commanding/commandingApi";
 import {
   type CommandingContactView,
+  formatOnboardTime,
   formatRunTime,
   historyRow,
 } from "../commanding/commandingView";
@@ -9,14 +10,18 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { usablePasses } from "../passes/passGreying";
 import type { PassesAnswer } from "../passes/passesApi";
 import type { LastPass } from "../telemetry/contactApi";
+import { type OnboardOffset, utcFromOnboard } from "../telemetry/onboardTime";
 import type { ScheduleReport } from "./scheduleApi";
 
 /** One row of the entries table. */
 export type ScheduleRow = {
   key: string;
+  /** When it runs in UTC, from its onboard time and the offset last measured. */
   runAtMs: number;
   /** "18:00:00 UTC" today, "2026-10-30 18:00:00 UTC" on another day. */
   runAt: string;
+  /** The onboard time it is stored for, which BALKAN-2-SIM runs it by: "18:00:01.3 onboard". */
+  onboard: string;
   command: string;
   /** "mode=SAFE", or empty. */
   arguments: string;
@@ -37,6 +42,7 @@ const SAME_TIME_MS = 1;
 
 type TimeTagged = {
   entry: HistoryEntry;
+  /** The onboard time it was sent to run at. */
   runAtMs: number;
   sequenceCount: number;
   sentMs: number | null;
@@ -72,14 +78,25 @@ function argumentsOf(entry: HistoryEntry): string {
 
 /**
  * The entries table: the latest list report's entries, named from the command history, and the
- * time-tagged Commands sent since that report, marked unconfirmed. An entry whose time has passed
- * has run or been skipped onboard, so it leaves the table, as it leaves the Onboard Schedule.
+ * time-tagged Commands sent since that report, marked unconfirmed. Both carry onboard times, so
+ * they match each other as they are; each row's UTC comes from the offset last measured. An entry
+ * whose time has passed has run or been skipped onboard, so it leaves the table, as it leaves the
+ * Onboard Schedule.
  */
 export function scheduleRows(
   report: ScheduleReport | null,
   history: readonly HistoryEntry[],
   nowMs: number,
+  offset: OnboardOffset | null,
 ): ScheduleRow[] {
+  const times = (onboardMs: number) => {
+    const runAtMs = utcFromOnboard(onboardMs, offset);
+    return {
+      runAtMs,
+      runAt: formatRunTime(runAtMs, nowMs),
+      onboard: formatOnboardTime(onboardMs, nowMs),
+    };
+  };
   const tagged = timeTagged(history);
   const named = (sequenceCount: number, runAtMs: number) =>
     tagged.find(
@@ -91,8 +108,7 @@ export function scheduleRows(
     const found = named(reportedEntry.sequenceCount, reportedEntry.runAtMs);
     return {
       key: `reported-${reportedEntry.apid}-${reportedEntry.sequenceCount}-${reportedEntry.runAtMs}`,
-      runAtMs: reportedEntry.runAtMs,
-      runAt: formatRunTime(reportedEntry.runAtMs, nowMs),
+      ...times(reportedEntry.runAtMs),
       command: found?.entry.name ?? `Command ${reportedEntry.apid}/${reportedEntry.sequenceCount}`,
       arguments: found ? argumentsOf(found.entry) : "",
       unconfirmed: false,
@@ -117,8 +133,7 @@ export function scheduleRows(
     )
     .map((candidate) => ({
       key: candidate.entry.id,
-      runAtMs: candidate.runAtMs,
-      runAt: formatRunTime(candidate.runAtMs, nowMs),
+      ...times(candidate.runAtMs),
       command: candidate.entry.name,
       arguments: argumentsOf(candidate.entry),
       unconfirmed: true,

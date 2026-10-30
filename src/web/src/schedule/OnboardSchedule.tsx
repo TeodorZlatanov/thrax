@@ -27,6 +27,13 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { parseTimeText } from "../clock/timeText";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
+import {
+  NEWEST_HOUSEKEEPING_URL,
+  type OnboardOffset,
+  onboardFromUtc,
+  onboardLine,
+  parseOnboardOffset,
+} from "../telemetry/onboardTime";
 import { parseBatchGet } from "../telemetry/yamcsApi";
 import {
   deleteValues,
@@ -93,6 +100,8 @@ async function sendOrQueue(
 
 type AddEntryProps = {
   commands: readonly LibraryCommand[];
+  /** The onboard time offset last measured, which turns the UTC typed into onboard time. */
+  offset: OnboardOffset | null;
   contact: CommandingContactView;
   yamcsLost: boolean;
   nowMs: number;
@@ -100,7 +109,15 @@ type AddEntryProps = {
   onClose: () => void;
 };
 
-function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: AddEntryProps) {
+function AddEntry({
+  commands,
+  offset,
+  contact,
+  yamcsLost,
+  nowMs,
+  onAdded,
+  onClose,
+}: AddEntryProps) {
   const timeId = useId();
   const form = useRef<HTMLFormElement>(null);
   const time = useRef<HTMLInputElement>(null);
@@ -122,7 +139,7 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
     setSending(true);
     setRefusal(null);
     try {
-      onAdded(await sendOrQueue(command, values, sendNow, runAtMs));
+      onAdded(await sendOrQueue(command, values, sendNow, onboardFromUtc(runAtMs, offset)));
       onClose();
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
@@ -193,10 +210,16 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
             onChange={(event) => setRunAt(event.target.value)}
             onBlur={() => setTimeProblem(runTimeProblem(runAt, nowMs))}
           />
-          {timeProblem && (
+          {timeProblem ? (
             <p id={`${timeId}-problem`} className="field-problem">
               {timeProblem}
             </p>
+          ) : (
+            parseTimeText(runAt) !== null && (
+              <p className="field-help onboard-line">
+                {onboardLine(parseTimeText(runAt) ?? 0, offset)}
+              </p>
+            )
           )}
         </div>
         <div className="argument-field" data-command-choice>
@@ -284,6 +307,8 @@ function AddEntry({ commands, contact, yamcsLost, nowMs, onAdded, onClose }: Add
 
 type AddTransmitWindowProps = {
   passes: readonly WindowPass[];
+  /** The onboard time offset last measured, which turns the window's UTC into onboard time. */
+  offset: OnboardOffset | null;
   txOn: LibraryCommand | null;
   txOff: LibraryCommand | null;
   contact: CommandingContactView;
@@ -336,6 +361,7 @@ function MarginField({ label, value, problem, onChange, onLeave }: MarginFieldPr
 
 function AddTransmitWindow({
   passes,
+  offset,
   txOn,
   txOff,
   contact,
@@ -369,8 +395,8 @@ function AddTransmitWindow({
     setSending(true);
     setRefusal(null);
     try {
-      await sendOrQueue(txOn, {}, sendNow, planned.onAtMs);
-      onAdded(await sendOrQueue(txOff, {}, sendNow, planned.offAtMs));
+      await sendOrQueue(txOn, {}, sendNow, onboardFromUtc(planned.onAtMs, offset));
+      onAdded(await sendOrQueue(txOff, {}, sendNow, onboardFromUtc(planned.offAtMs, offset)));
       onClose();
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
@@ -528,7 +554,10 @@ function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.key} className={row.unconfirmed ? "unconfirmed" : undefined}>
-                  <td className="mono time">{row.runAt.replace(" UTC", "")}</td>
+                  <td className="mono time">
+                    {row.runAt.replace(" UTC", "")}
+                    <span className="onboard-time">{row.onboard}</span>
+                  </td>
                   <td className="mono">
                     {row.transmitter && <TransmitterIcon />}
                     {row.command}
@@ -566,6 +595,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
     refreshKey: lastSent,
   });
   const report = usePoll(SCHEDULE_REPORT_URL, REPORT_POLL_MS, parseWrappedReport);
+  const offset = usePoll(NEWEST_HOUSEKEEPING_URL, REPORT_POLL_MS, parseOnboardOffset);
   const values = usePoll(STATE_VALUES_URL, REPORT_POLL_MS, parseBatchGet, {
     postJson: STATE_VALUES_BODY,
   });
@@ -584,7 +614,9 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   });
   const loaded = history.latest !== null && report.latest !== null;
   const latestReport = report.latest?.latest ?? null;
-  const rows = loaded ? scheduleRows(latestReport, history.latest ?? [], nowMs) : null;
+  const rows = loaded
+    ? scheduleRows(latestReport, history.latest ?? [], nowMs, offset.latest)
+    : null;
   const notice = rows === null ? null : scheduleNotice(latestReport, rows, view);
   const state = scheduleStateView(
     String(values.latest?.SCHEDULE_STATE?.value ?? ""),
@@ -682,6 +714,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
         {windowing && library.latest && (
           <AddTransmitWindow
             passes={windowPasses(passes, stations, nowMs)}
+            offset={offset.latest}
             txOn={library.latest.find((command) => command.name === "TX_ON") ?? null}
             txOff={library.latest.find((command) => command.name === "TX_OFF") ?? null}
             contact={view}
@@ -694,6 +727,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
         {adding && library.latest && (
           <AddEntry
             commands={library.latest.filter(inLibrary)}
+            offset={offset.latest}
             contact={view}
             yamcsLost={yamcsLost}
             nowMs={nowMs}

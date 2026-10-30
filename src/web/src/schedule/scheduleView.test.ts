@@ -59,14 +59,14 @@ const TX_OFF = timeTagged("tx-off", "TX_OFF", 14, TX_OFF_AT, Date.parse("2026-10
 
 describe("the Onboard Schedule's entries", () => {
   it("lists the reported entries soonest first, named from the command history", () => {
-    expect(scheduleRows(REPORT, [TX_OFF, PING], NOW_MS)).toMatchObject([
+    expect(scheduleRows(REPORT, [TX_OFF, PING], NOW_MS, null)).toMatchObject([
       { command: "PING", runAt: "18:00:00 UTC", unconfirmed: false, sequenceCount: 12 },
       { command: "TX_OFF", runAt: "18:10:00 UTC", unconfirmed: false, sequenceCount: 14 },
     ]);
   });
 
   it("names an entry the history doesn't know by its APID and sequence count", () => {
-    expect(scheduleRows(REPORT, [], NOW_MS).map((row) => row.command)).toEqual([
+    expect(scheduleRows(REPORT, [], NOW_MS, null).map((row) => row.command)).toEqual([
       "Command 100/12",
       "Command 100/14",
     ]);
@@ -81,7 +81,7 @@ describe("the Onboard Schedule's entries", () => {
       Date.parse("2026-10-29T14:35:00Z"),
     );
 
-    const rows = scheduleRows(REPORT, [PING, TX_OFF, later], NOW_MS);
+    const rows = scheduleRows(REPORT, [PING, TX_OFF, later], NOW_MS, null);
     expect(rows[0]).toMatchObject({
       command: "SET_MODE",
       arguments: "mode=SAFE",
@@ -99,7 +99,7 @@ describe("the Onboard Schedule's entries", () => {
         },
       ],
     };
-    expect(scheduleRows(included, [PING, TX_OFF, later], NOW_MS)[0].unconfirmed).toBe(false);
+    expect(scheduleRows(included, [PING, TX_OFF, later], NOW_MS, null)[0].unconfirmed).toBe(false);
   });
 
   it("leaves out an insert still queued, refused or removed", () => {
@@ -116,7 +116,7 @@ describe("the Onboard Schedule's entries", () => {
       Verifier_Acceptance_Status: "NOK",
     });
 
-    expect(scheduleRows(null, [queued, refused], NOW_MS)).toEqual([]);
+    expect(scheduleRows(null, [queued, refused], NOW_MS, null)).toEqual([]);
   });
 
   it("drops an entry once its delete Command has completed", () => {
@@ -134,15 +134,33 @@ describe("the Onboard Schedule's entries", () => {
       } as Record<string, string | number>,
     };
 
-    expect(scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS)).toHaveLength(2);
+    expect(scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS, null)).toHaveLength(2);
     deleting.attributes.Verifier_Completion_Status = "OK";
     expect(
-      scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS).map((row) => row.command),
+      scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS, null).map((row) => row.command),
     ).toEqual(["TX_OFF"]);
   });
 
+  it("shows each entry's UTC from its onboard time and the offset, with the onboard time beside it", () => {
+    const offset = { offsetS: 1.3, measuredAtMs: NOW_MS };
+
+    expect(scheduleRows(REPORT, [PING, TX_OFF], NOW_MS, offset)[0]).toMatchObject({
+      command: "PING",
+      runAtMs: PING_AT - 1300,
+      runAt: "17:59:58 UTC",
+      onboard: "18:00:00.0 onboard",
+      unconfirmed: false,
+    });
+  });
+
+  it("judges whether an entry's time has passed in UTC, by the offset", () => {
+    const offset = { offsetS: 2, measuredAtMs: NOW_MS };
+
+    expect(scheduleRows(REPORT, [PING, TX_OFF], PING_AT - 1000, offset)).toHaveLength(1);
+  });
+
   it("drops entries whose time has passed: they have run or been skipped", () => {
-    expect(scheduleRows(REPORT, [PING, TX_OFF], PING_AT).map((row) => row.command)).toEqual([
+    expect(scheduleRows(REPORT, [PING, TX_OFF], PING_AT, null).map((row) => row.command)).toEqual([
       "TX_OFF",
     ]);
   });
@@ -317,9 +335,8 @@ describe("a Transmit window", () => {
   });
 
   it("marks TX ON and TX OFF rows as half of a window", () => {
-    expect(scheduleRows(REPORT, [PING, TX_OFF], NOW_MS).map((row) => row.transmitter)).toEqual([
-      false,
-      true,
-    ]);
+    expect(
+      scheduleRows(REPORT, [PING, TX_OFF], NOW_MS, null).map((row) => row.transmitter),
+    ).toEqual([false, true]);
   });
 });

@@ -55,7 +55,7 @@ def test_the_recorded_insert_carries_n_the_release_time_and_the_command():
     entry = decode_insert(command.application_data)
 
     assert (command.service, command.subtype) == (11, 4)
-    assert entry.release_utc == TIME_TAGGED_TX_OFF_AT
+    assert entry.release_time == TIME_TAGGED_TX_OFF_AT
     assert entry.packet == TIME_TAGGED_TX_OFF[INNER_START:-4]
     assert (entry.apid, entry.sequence_count) == (100, 14)
 
@@ -65,7 +65,7 @@ def test_an_insert_is_stored_and_answered_under_the_wrapper_request_id():
 
     assert sent == [(1, 1, WRAPPER_REQUEST_ID), (1, 7, WRAPPER_REQUEST_ID)]
     [entry] = software.state.schedule
-    assert entry.release_utc == TIME_TAGGED_PING_AT
+    assert entry.release_time == TIME_TAGGED_PING_AT
     assert entry.packet == TIME_TAGGED_PING[INNER_START:-4]
 
 
@@ -74,7 +74,7 @@ def test_entries_are_kept_soonest_first():
     for frame in (TIME_TAGGED_HK_INTERVAL_10_S, TIME_TAGGED_PING, TIME_TAGGED_TX_OFF):
         software.receive(frame, AT)
 
-    times = [entry.release_utc for entry in software.state.schedule]
+    times = [entry.release_time for entry in software.state.schedule]
     assert times == sorted(times)
 
 

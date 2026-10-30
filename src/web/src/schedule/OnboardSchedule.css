@@ -54,3 +54,14 @@
 .schedule-entries .row-actions .chip {
   margin-right: var(--space-2);
 }
+
+/* The onboard time an entry is stored for, beside its UTC: 12 px muted, as the brief says. */
+.onboard-time {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.onboard-line {
+  font-family: var(--font-mono);
+}

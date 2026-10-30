@@ -159,9 +159,11 @@ def test_a_battery_that_crosses_20_percent_while_thrax_is_off_enters_safe_mode_t
     assert software.safe_since.second == 0
 
 
-def entry(frame: bytes, release_utc: datetime) -> ScheduleEntry:
-    """The recorded insert's Command, stored to run at `release_utc` instead."""
-    return replace(decode_insert(decode_tc_frame(frame).application_data), release_utc=release_utc)
+def entry(frame: bytes, release_time: datetime) -> ScheduleEntry:
+    """The recorded insert's Command, stored to run at `release_time` instead."""
+    return replace(
+        decode_insert(decode_tc_frame(frame).application_data), release_time=release_time
+    )
 
 
 def saved_with(

@@ -153,7 +153,10 @@ export type HistoryRow = {
   steps: StageStep[];
   /** When a time-tagged Command runs onboard; null for one that ran when it arrived. */
   runAtMs: number | null;
-  /** What happened when it ran: "Ran 18:00:03 UTC · COMPLETED"; null until its reports are down. */
+  /**
+   * What happened when it ran, by the onboard clock its reports carry: "Ran 18:00:01.3 onboard ·
+   * COMPLETED"; null until its reports are down.
+   */
   run: string | null;
 };
 
@@ -170,7 +173,7 @@ export const FAILURE_REASONS: Record<number, string> = {
   9: "already time-tagged",
 };
 
-// How a skip report's reason reads after "Skipped 18:00:00 UTC ·".
+// How a skip report's reason reads after "Skipped 18:00:01.3 onboard ·".
 const SKIP_REASONS: Record<number, string> = { 4: "safe mode", 5: "schedule disabled" };
 
 // An entry runs at the Simulator's first tick at or after its time, a second apart at most; a
@@ -192,7 +195,7 @@ export function runLine(
     )
     .toSorted((first, second) => first.generationMs - second.generationMs);
   if (its.length === 0) return null;
-  const at = `${formatClock(its[0].generationMs)} UTC`;
+  const at = formatOnboardTime(its[0].generationMs, its[0].generationMs);
   const reason = (report: VerificationReport) =>
     FAILURE_REASONS[report.reason ?? 0] ?? "no reason given";
   const skipped = its.find((report) => report.subtype === 4);
@@ -213,6 +216,16 @@ const STEPS: { key: string; name: string }[] = [
 
 function formatClock(ms: number): string {
   return new Date(ms).toISOString().slice(11, 19);
+}
+
+/**
+ * An onboard time, as a time-tagged Command is stored and its reports carry it, to 0.1 s:
+ * "18:00:01.3 onboard" on the day of `nowMs`, "2026-10-30 18:00:01.3 onboard" on another.
+ */
+export function formatOnboardTime(ms: number, nowMs: number): string {
+  const iso = new Date(Math.round(ms / 100) * 100).toISOString();
+  const sameDay = iso.slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10);
+  return `${sameDay ? "" : `${iso.slice(0, 10)} `}${iso.slice(11, 21)} onboard`;
 }
 
 /** "18:00:00 UTC" on the day of `nowMs`, "2026-10-30 18:00:00 UTC" on another. */
@@ -277,7 +290,7 @@ function stageAndMessage(
     return {
       stage: "COMPLETED",
       message:
-        typeof runAt === "number" ? `Stored for ${formatRunTime(runAt, nowMs)}` : "Completed",
+        typeof runAt === "number" ? `Stored for ${formatOnboardTime(runAt, nowMs)}` : "Completed",
     };
   }
   if (status("Verifier_Acceptance") === "OK") return { stage: "ACCEPTED", message: "Accepted" };

@@ -271,7 +271,7 @@ def test_a_time_tagged_ping_goes_up_inside_an_insert_and_completes_once_stored(u
     attributes = history(command_id)
     assert (insert.service, insert.subtype) == (11, 4)
     assert insert.sequence_count == attributes["pus11CcsdsSeqCount"]
-    assert entry.release_utc == run_at
+    assert entry.release_time == run_at
     assert (inner.service, inner.subtype) == (17, 1)
     assert inner.sequence_count == attributes["ccsds-seqcount"]
 

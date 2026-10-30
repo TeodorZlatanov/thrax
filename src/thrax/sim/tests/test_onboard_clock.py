@@ -1,15 +1,19 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 from thrax.sim.app import create_app
+from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import HousekeepingDue, OnboardSoftware, SoftwareState
+from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
+from thrax.sim.tests.recorded_schedule import TIME_TAGGED_PING, TIME_TAGGED_PING_AT
 from thrax.sim.tests.recorded_time import SET_ONBOARD_TIME
 
 SET_AT = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
@@ -151,3 +155,71 @@ def test_set_onboard_time_with_an_argument_is_refused():
     [refusal] = software.take_reports(10_000)
     assert (refusal.subtype, refusal.source_data[-1]) == (2, 2)
     assert software.clock_offset_s(A_DAY_LATER) == pytest.approx(1.25)
+
+
+def fast_at_the_pings_release() -> SoftwareState:
+    """A clock set 0.5 s fast a day before the time-tagged PING is due, so 1.5 s fast by then.
+
+    Not a whole second, so the Sim Clock's ticks fall clear of the moment it reads the release time.
+    """
+    return SoftwareState(clock_set_at=TIME_TAGGED_PING_AT - timedelta(days=1), clock_offset_s=0.5)
+
+
+def test_an_entry_runs_early_by_the_offset_when_the_onboard_clock_reaches_its_time():
+    software = onboard_software(fast_at_the_pings_release(), clock_drift_s_per_day=1.0)
+    software.receive(TIME_TAGGED_PING, TIME_TAGGED_PING_AT - timedelta(hours=1))
+    software.take_reports(10_000)
+
+    # The onboard clock reads 17:59:59.5 at the first tick and 18:00:00.5 at the second.
+    software.tick(TIME_TAGGED_PING_AT - timedelta(seconds=2), Charged())
+    assert len(software.state.schedule) == 1
+    software.tick(TIME_TAGGED_PING_AT - timedelta(seconds=1), Charged())
+
+    assert software.state.schedule == ()
+    held = software.state.held_reports
+    assert [report.subtype for report in held] == [1, 2, 7]
+    for report in held:
+        assert report.onboard_time == pytest.approx(
+            TIME_TAGGED_PING_AT, abs=timedelta(milliseconds=1)
+        )
+
+
+def test_an_insert_is_refused_once_the_onboard_clock_has_passed_its_time():
+    software = onboard_software(fast_at_the_pings_release(), clock_drift_s_per_day=1.0)
+
+    software.receive(TIME_TAGGED_PING, TIME_TAGGED_PING_AT - timedelta(seconds=1))
+
+    acceptance = software.take_reports(10_000)[0]
+    assert (acceptance.subtype, acceptance.source_data[-1]) == (2, 7)
+
+
+def test_the_catch_up_runs_an_entry_when_the_onboard_clock_reached_its_time(tmp_path):
+    state, orbit_data = tmp_path / "state", tmp_path / "orbit-data"
+    state.mkdir()
+    orbit_data.mkdir()
+    store_recorded_element_set(orbit_data)
+    start = RECORDED_EPOCH.replace(second=0, microsecond=0) + timedelta(hours=1)
+    release = start + timedelta(minutes=30, seconds=20)
+    entry = decode_insert(decode_tc_frame(TIME_TAGGED_PING).application_data)
+    OnboardStateStore(state).save(
+        OnboardState(
+            energy_wh=90.0,
+            at=start,
+            frames_sent=0,
+            packets_sent=0,
+            software=SoftwareState(
+                last_valid_command=start,
+                clock_set_at=release - timedelta(days=2),
+                schedule=(replace(entry, release_time=release),),
+            ),
+        )
+    )
+    now = start + timedelta(hours=1)
+
+    with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
+        pass
+
+    software = OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software
+    assert software.schedule == ()
+    completion = next(report for report in software.held_reports if report.subtype == 7)
+    assert completion.onboard_time == pytest.approx(release, abs=timedelta(milliseconds=1))

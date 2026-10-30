@@ -48,3 +48,27 @@ export function formatOffset(offsetS: number): string {
   const sign = tenths < 0 ? "−" : "+";
   return `${sign}${(Math.abs(tenths) / 10).toFixed(1)} s`;
 }
+
+/** The UTC an onboard time falls at, with the offset last measured (taken as 0 when none was). */
+export function utcFromOnboard(onboardMs: number, offset: OnboardOffset | null): number {
+  return onboardMs - Math.round((offset?.offsetS ?? 0) * 1000);
+}
+
+/** The onboard time a UTC falls at, with the offset last measured (taken as 0 when none was). */
+export function onboardFromUtc(utcMs: number, offset: OnboardOffset | null): number {
+  return utcMs + Math.round((offset?.offsetS ?? 0) * 1000);
+}
+
+/**
+ * The line under a time to run: the onboard time it is stored as, and the offset that converted
+ * it, "Onboard 18:00:01.3 · offset +1.3 s"; before any Housekeeping, says the offset is a guess.
+ */
+export function onboardLine(utcMs: number, offset: OnboardOffset | null): string {
+  const onboard = new Date(Math.round(onboardFromUtc(utcMs, offset) / 100) * 100)
+    .toISOString()
+    .slice(11, 21);
+  const used = offset
+    ? `offset ${formatOffset(offset.offsetS)}`
+    : "offset not measured yet, taken as 0.0 s";
+  return `Onboard ${onboard} · ${used}`;
+}

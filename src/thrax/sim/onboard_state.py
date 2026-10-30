@@ -47,7 +47,8 @@ def _time(text: object) -> datetime | None:
 
 def _entry_from(saved: dict) -> ScheduleEntry:
     return ScheduleEntry(
-        release_utc=datetime.fromisoformat(saved["release_utc"]),
+        # A file from before onboard time named it "release_utc"; the two were the same then.
+        release_time=datetime.fromisoformat(saved.get("release_time", saved.get("release_utc"))),
         packet=bytes.fromhex(saved["packet"]),
     )
 
@@ -140,7 +141,7 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "interval_s": software.interval_s,
         "interval_before_safe_s": software.interval_before_safe_s,
         "schedule": [
-            {"release_utc": entry.release_utc.isoformat(), "packet": entry.packet.hex()}
+            {"release_time": entry.release_time.isoformat(), "packet": entry.packet.hex()}
             for entry in software.schedule
         ],
         "schedule_state": software.schedule_state.name,

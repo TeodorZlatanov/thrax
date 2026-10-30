@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { formatOffset, parseOnboardOffset } from "./onboardTime";
+import {
+  formatOffset,
+  onboardFromUtc,
+  onboardLine,
+  parseOnboardOffset,
+  utcFromOnboard,
+} from "./onboardTime";
 
 function packet(generationTime: string, receptionTime: string) {
   return { id: { name: "/BALKAN2/housekeeping" }, generationTime, receptionTime };
@@ -41,5 +47,27 @@ describe("the onboard time offset", () => {
     expect(formatOffset(0.4)).toBe("+0.4 s");
     expect(formatOffset(-0.002)).toBe("+0.0 s");
     expect(formatOffset(-1.26)).toBe("−1.3 s");
+  });
+});
+
+describe("converting between UTC and onboard time", () => {
+  const AT = Date.parse("2026-10-30T18:00:00Z");
+  const OFFSET = { offsetS: 1.3, measuredAtMs: AT };
+
+  it("adds the offset going onboard and takes it off coming back", () => {
+    expect(onboardFromUtc(AT, OFFSET)).toBe(AT + 1300);
+    expect(utcFromOnboard(AT + 1300, OFFSET)).toBe(AT);
+  });
+
+  it("takes a zero offset before one is measured", () => {
+    expect(onboardFromUtc(AT, null)).toBe(AT);
+    expect(utcFromOnboard(AT, null)).toBe(AT);
+  });
+
+  it("says what a time to run is stored as, and with which offset", () => {
+    expect(onboardLine(AT, OFFSET)).toBe("Onboard 18:00:01.3 · offset +1.3 s");
+    expect(onboardLine(AT, null)).toBe(
+      "Onboard 18:00:00.0 · offset not measured yet, taken as 0.0 s",
+    );
   });
 });
