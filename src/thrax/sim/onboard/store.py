@@ -23,8 +23,8 @@ STORE_CAPACITY = 10_080
 
 RECORD_EVERY_S = 60
 
-DUMPED_PER_SECOND = 3
-"""Dumped packets per second beside live Housekeeping: about 24 hours of recording in 8 minutes."""
+DUMPED_PER_SECOND = 2
+"""Dumped packets per second beside live Housekeeping, as many as fit a Frame: a day in 12 min."""
 
 _SPAN = struct.Struct(">BII")
 _UP_TO = struct.Struct(">BI")

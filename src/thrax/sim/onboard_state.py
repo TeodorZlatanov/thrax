@@ -10,6 +10,7 @@ from pathlib import Path
 
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.housekeeping import (
+    EARLIER_SOURCE_DATA_LENGTHS,
     SOURCE_DATA_LENGTH,
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     OnboardMode,
@@ -84,7 +85,7 @@ def _store_to(store: tuple[HousekeepingDue, ...]) -> str:
 
 def _store_from(text: str, sample_length: int) -> tuple[HousekeepingDue, ...]:
     """Read the Onboard store, its samples `sample_length` octets of source data each."""
-    if sample_length not in (SOURCE_DATA_LENGTH, SOURCE_DATA_LENGTH_BEFORE_ATTITUDE):
+    if sample_length not in (SOURCE_DATA_LENGTH, *EARLIER_SOURCE_DATA_LENGTHS):
         raise ValueError(f"no Housekeeping layout has {sample_length} octets")
     packed = base64.b64decode(text, validate=True)
     size = _RECORDED_AT.size + sample_length

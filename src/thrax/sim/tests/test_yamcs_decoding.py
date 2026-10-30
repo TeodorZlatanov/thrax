@@ -57,6 +57,10 @@ SAMPLE = Housekeeping(
     wheel_speed_rpm=(1234.0, -567.0, 3000.0),
     pointing_error_deg=0.37,
     sun_angle_deg=12.5,
+    onboard_computer_load_w=0.4,
+    adcs_load_w=1.75,
+    uhf_radio_load_w=6.7,
+    heater_load_w=1.0,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -87,6 +91,10 @@ EXPECTED = {
     "RW_Z": 3000.0,
     "POINT_ERR": 0.37,
     "SUN_ANGLE": 12.5,
+    "OBC_P": 0.4,
+    "ADCS_P": 1.75,
+    "UHF_P": 6.7,
+    "HEATER_P": 1.0,
 }
 
 
@@ -315,6 +323,18 @@ def test_the_spacecraft_database_gives_state_of_charges_alarm_ranges():
         {"level": "WARNING", "minInclusive": 40.0},
         {"level": "CRITICAL", "minInclusive": 20.0},
     ]
+
+
+@pytest.mark.parametrize("name", ["OBC_P", "ADCS_P", "UHF_P", "HEATER_P"])
+def test_the_loads_by_subsystem_are_in_watts_with_no_limits(name):
+    answer = httpx2.get(
+        f"{YAMCS_URL}/api/mdb/{YAMCS_INSTANCE}/parameters/BALKAN2/{name}", timeout=10
+    )
+
+    answer.raise_for_status()
+    parameter_type = answer.json()["type"]
+    assert [unit["unit"] for unit in parameter_type["unitSet"]] == ["W"]
+    assert "defaultAlarm" not in parameter_type
 
 
 def test_the_schedule_list_report_decodes_into_its_entries(moment):

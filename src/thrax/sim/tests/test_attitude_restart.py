@@ -12,7 +12,11 @@ import pytest
 from thrax.element_sets.store import ElementSetStore
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
-from thrax.sim.housekeeping import SOURCE_DATA_LENGTH_BEFORE_ATTITUDE, source_data
+from thrax.sim.housekeeping import (
+    SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
+    SOURCE_DATA_LENGTH_BEFORE_LOADS,
+    source_data,
+)
 from thrax.sim.onboard.adcs import AdcsMode, pointing_error_rad
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
@@ -153,6 +157,38 @@ def test_a_stage_11_onboard_store_keeps_its_samples_with_the_attitude_at_zero(tm
     assert {sample.sample.adcs_mode for sample in kept} == {None}
 
 
+def test_a_stage_12_onboard_store_keeps_its_samples_with_the_loads_at_zero(tmp_path):
+    flown, saved_to = tmp_path / "flown", tmp_path / "state"
+    flown.mkdir()
+    saved_to.mkdir()
+    _, software = caught_up(flown, TURNED, AdcsMode.SUN, hours=1)
+    recorded = software.state.store
+    store = OnboardStateStore(saved_to)
+    store.save(
+        OnboardState(
+            energy_wh=50.0, at=START, frames_sent=0, packets_sent=0, software=software.state
+        )
+    )
+    saved = json.loads((saved_to / STATE_FILE_NAME).read_text())
+    saved["software"]["store_sample_length"] = SOURCE_DATA_LENGTH_BEFORE_LOADS
+    saved["software"]["store"] = base64.b64encode(
+        b"".join(
+            struct.pack(">q", round(sample.onboard_time.timestamp() * 1_000_000))
+            + source_data(sample.sample)[:SOURCE_DATA_LENGTH_BEFORE_LOADS]
+            for sample in recorded
+        )
+    ).decode("ascii")
+    (saved_to / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+
+    kept = loaded.software.store
+    assert [sample.onboard_time for sample in kept] == [s.onboard_time for s in recorded]
+    assert {sample.sample.adcs_mode for sample in kept} == {AdcsMode.SUN}
+    assert {sample.sample.adcs_load_w for sample in kept} == {0.0}
+    assert {sample.sample.bus_load_w for sample in kept} == {s.sample.bus_load_w for s in recorded}
+
+
 def test_the_catch_up_records_the_settled_attitude(tmp_path):
     _, software = caught_up(tmp_path, TURNED, AdcsMode.SUN, hours=1)
 
@@ -161,6 +197,17 @@ def test_the_catch_up_records_the_settled_attitude(tmp_path):
     assert last.adcs_mode is AdcsMode.SUN
     assert last.pointing_error_deg < 0.01
     assert last.body_rate_deg_s == (0.0, 0.0, 0.0)
+    # The settled wheels' load, the magnetorquers off.
+    wheels_rpm = sum(abs(speed) for speed in last.wheel_speed_rpm)
+    assert last.adcs_load_w == pytest.approx(0.5 + 0.1 * wheels_rpm / 1000, abs=0.01)
+    assert last.bus_load_w == pytest.approx(
+        last.onboard_computer_load_w
+        + last.adcs_load_w
+        + last.uhf_radio_load_w
+        + last.heater_load_w
+        + 7.9,
+        abs=0.02,
+    )
 
 
 def sawtooth(share: float, seconds: float) -> float:

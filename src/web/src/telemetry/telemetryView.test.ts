@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PassSummary } from "../passes/passesApi";
 import type { Contact } from "./contactApi";
 import { parseContact } from "./contactApi";
-import { PARAMETERS } from "./parameters";
+import { BATCH_GET_BODY, PARAMETERS } from "./parameters";
 import {
   adcsModeTone,
   formatUptime,
@@ -312,6 +312,46 @@ describe("the Onboard store's fill", () => {
 
   it("is what the latest values card shows for STORE_COUNT", () => {
     expect(formatValue({ value: 6250 }, 0, "", "STORE_COUNT")).toBe("62% · 4.3 days");
+  });
+});
+
+describe("the Power group", () => {
+  it("lists the four loads by subsystem after Bus load, each in W to 2 decimals", () => {
+    const power = PARAMETERS.filter((parameter) => parameter.group === "Power");
+
+    expect(power.map((parameter) => parameter.name)).toEqual([
+      "BAT_SOC",
+      "BAT_V",
+      "BAT_I",
+      "SA_P",
+      "SA_I",
+      "BUS_P",
+      "OBC_P",
+      "ADCS_P",
+      "UHF_P",
+      "HEATER_P",
+    ]);
+    for (const load of power.slice(6)) {
+      expect(load).toMatchObject({ unit: "W", decimals: 2 });
+    }
+    const adcs = power.find((parameter) => parameter.name === "ADCS_P");
+    expect(adcs?.label).toBe("ADCS load");
+    expect(formatValue({ value: 0.689 }, 2, "W", "ADCS_P")).toBe("0.69 W");
+  });
+
+  it("asks Yamcs for the four loads", () => {
+    const asked = (JSON.parse(BATCH_GET_BODY) as { id: { name: string }[] }).id.map(
+      (id) => id.name,
+    );
+
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        "/BALKAN2/OBC_P",
+        "/BALKAN2/ADCS_P",
+        "/BALKAN2/UHF_P",
+        "/BALKAN2/HEATER_P",
+      ]),
+    );
   });
 });
 

@@ -101,7 +101,18 @@ export function subsystemCards(
     {
       id: "EPS",
       what: "Electrical Power",
-      chip: chipOf(["BAT_SOC", "BAT_V", "BAT_I", "SA_P", "SA_I", "BUS_P"]),
+      chip: chipOf([
+        "BAT_SOC",
+        "BAT_V",
+        "BAT_I",
+        "SA_P",
+        "SA_I",
+        "BUS_P",
+        "OBC_P",
+        "ADCS_P",
+        "UHF_P",
+        "HEATER_P",
+      ]),
       rows: [
         { label: "State of charge", value: fixed(charge, 1, "%") },
         { label: "Battery voltage", value: fixed(number(snapshot, "BAT_V"), 2, "V") },

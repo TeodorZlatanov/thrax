@@ -208,7 +208,7 @@ def channel_and_counts(frame: bytes) -> tuple[int, int, int]:
     return (frame[1] >> 1) & 0b111, frame[2], frame[3]
 
 
-def test_a_dump_sends_three_packets_a_second_on_its_own_channel_beside_the_live_frame(tmp_path):
+def test_a_dump_sends_two_packets_a_second_on_its_own_channel_beside_the_live_frame(tmp_path):
     software, link = recorded_from(DUMP_FROM, 6), FakeFrameLink()
     downlink = downlink_with(tmp_path, software, link)
     software.receive(DUMP, NOW)
@@ -224,8 +224,9 @@ def test_a_dump_sends_three_packets_a_second_on_its_own_channel_beside_the_live_
     ]
     live, dumped = link.frames[:2]
     assert packets_in(live) == [(42, 3, 25), (43, 1, 1), (44, 1, 7)]
-    assert packets_in(dumped) == [(45, 3, 25), (46, 3, 25), (47, 3, 25)]
-    assert packets_in(link.frames[3]) == [(49, 3, 25), (50, 3, 25), (51, 3, 25)]
+    # Three 88-octet packets would overfill a Frame's 248 octets with its idle packet.
+    assert packets_in(dumped) == [(45, 3, 25), (46, 3, 25)]
+    assert packets_in(link.frames[3]) == [(48, 3, 25), (49, 3, 25)]
 
 
 def test_a_dump_waits_while_the_transmitter_is_off_and_carries_on_at_tx_on(tmp_path):

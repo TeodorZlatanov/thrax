@@ -49,8 +49,12 @@ A_SAMPLE = Housekeeping(
     wheel_speed_rpm=(1234.0, -567.0, 4800.0),
     pointing_error_deg=0.37,
     sun_angle_deg=0.37,
+    onboard_computer_load_w=0.4,
+    adcs_load_w=1.25,
+    uhf_radio_load_w=6.7,
+    heater_load_w=0.0,
 )
-LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH"
+LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH"
 AT = datetime(2026, 10, 28, 7, 21, 6, 500_000, tzinfo=UTC)
 
 
@@ -126,7 +130,7 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
 
     values = struct.unpack(LAYOUT, packet[19:-2])
-    assert len(packet) == 80
+    assert len(packet) == 88
     assert values == (
         1,
         8725,
@@ -158,6 +162,10 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
         4800,
         37,
         37,
+        40,
+        125,
+        670,
+        0,
     )
 
 
@@ -199,3 +207,19 @@ def test_source_data_from_before_attitude_reads_with_the_attitude_at_zero():
     assert sample.adcs_mode is None
     assert sample.quaternion == (0.0, 0.0, 0.0, 0.0)
     assert sample.wheel_speed_rpm == (0.0, 0.0, 0.0)
+    assert sample.adcs_load_w == 0.0
+
+
+def test_source_data_from_before_the_loads_reads_with_the_loads_at_zero():
+    before = source_data(A_SAMPLE)[:59]
+
+    sample = from_source_data(before)
+
+    assert sample.sun_angle_deg == pytest.approx(0.37)
+    assert sample.wheel_speed_rpm == (1234.0, -567.0, 4800.0)
+    assert (
+        sample.onboard_computer_load_w,
+        sample.adcs_load_w,
+        sample.uhf_radio_load_w,
+        sample.heater_load_w,
+    ) == (0.0, 0.0, 0.0, 0.0)

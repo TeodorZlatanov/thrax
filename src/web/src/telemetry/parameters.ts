@@ -20,6 +20,10 @@ export const PARAMETERS: readonly ParameterInfo[] = [
   { name: "SA_P", label: "Solar input", group: "Power", unit: "W", decimals: 2 },
   { name: "SA_I", label: "Solar array current", group: "Power", unit: "A", decimals: 3 },
   { name: "BUS_P", label: "Bus load", group: "Power", unit: "W", decimals: 2 },
+  { name: "OBC_P", label: "Onboard computer load", group: "Power", unit: "W", decimals: 2 },
+  { name: "ADCS_P", label: "ADCS load", group: "Power", unit: "W", decimals: 2 },
+  { name: "UHF_P", label: "UHF radio load", group: "Power", unit: "W", decimals: 2 },
+  { name: "HEATER_P", label: "Heater load", group: "Power", unit: "W", decimals: 2 },
   { name: "OBC_MODE", label: "Mode", group: "Platform", unit: "", decimals: 0 },
   { name: "OBC_UPTIME", label: "Uptime", group: "Platform", unit: "", decimals: 0 },
   {

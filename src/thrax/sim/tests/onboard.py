@@ -35,7 +35,10 @@ def onboard_software(
 
 
 class AtRest:
-    """Attitude readings of a body at rest pointing +Z at the Sun, wheels still, nothing acting."""
+    """Readings of a body at rest pointing +Z at the Sun, wheels still, nothing acting.
+
+    Its loads are the subsystems' at rest, with the transmitter on.
+    """
 
     body_rate_rad_s = (0.0, 0.0, 0.0)
     magnetic_field_t = (2e-5, 0.0, 0.0)
@@ -45,6 +48,10 @@ class AtRest:
     orbit_rate_rad_s = 0.0011
     quaternion = (1.0, 0.0, 0.0, 0.0)
     wheel_speed_rad_s = (0.0, 0.0, 0.0)
+    onboard_computer_load_w = 0.4
+    adcs_load_w = 0.5
+    uhf_radio_load_w = 6.7
+    heater_load_w = 0.0
 
 
 class Charged(AtRest):

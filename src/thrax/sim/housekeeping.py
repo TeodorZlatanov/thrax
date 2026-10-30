@@ -86,14 +86,24 @@ class Housekeeping:
     pointing_error_deg: float = 0.0
     sun_angle_deg: float = 0.0
     """Between +Z, the solar arrays' normal, and the Sun."""
+    onboard_computer_load_w: float = 0.0
+    adcs_load_w: float = 0.0
+    uhf_radio_load_w: float = 0.0
+    heater_load_w: float = 0.0
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH")
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
 """The source data before attitude, up to the Onboard store's count: a 55-octet packet."""
+
+SOURCE_DATA_LENGTH_BEFORE_LOADS = 59
+"""The source data before the loads by subsystem, up to the Sun angle: an 80-octet packet."""
+
+EARLIER_SOURCE_DATA_LENGTHS = (SOURCE_DATA_LENGTH_BEFORE_ATTITUDE, SOURCE_DATA_LENGTH_BEFORE_LOADS)
+"""The layouts an Onboard store saved before the current one may still hold."""
 
 QUATERNION_RESOLUTION = 1 / 32767
 
@@ -128,16 +138,20 @@ def source_data(sample: Housekeeping) -> bytes:
         *(round(speed) for speed in sample.wheel_speed_rpm),
         _raw(sample.pointing_error_deg, 0.01),
         _raw(sample.sun_angle_deg, 0.01),
+        _raw(sample.onboard_computer_load_w, 0.01),
+        _raw(sample.adcs_load_w, 0.01),
+        _raw(sample.uhf_radio_load_w, 0.01),
+        _raw(sample.heater_load_w, 0.01),
     )
 
 
 def from_source_data(data: bytes) -> Housekeeping:
     """Return the sample `source_data` packed, to the resolution each parameter goes down at.
 
-    Source data in the layout from before attitude reads with the attitude's fields at zero.
+    Source data in an earlier layout reads with the fields it didn't have at zero.
     """
-    if len(data) == SOURCE_DATA_LENGTH_BEFORE_ATTITUDE:
-        data += bytes(SOURCE_DATA_LENGTH - SOURCE_DATA_LENGTH_BEFORE_ATTITUDE)
+    if len(data) in EARLIER_SOURCE_DATA_LENGTHS:
+        data += bytes(SOURCE_DATA_LENGTH - len(data))
     (
         _structure,
         state_of_charge,
@@ -169,6 +183,10 @@ def from_source_data(data: bytes) -> Housekeeping:
         wheel_z,
         pointing_error,
         sun_angle,
+        onboard_computer_load,
+        adcs_load,
+        uhf_radio_load,
+        heater_load,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -198,6 +216,10 @@ def from_source_data(data: bytes) -> Housekeeping:
         wheel_speed_rpm=(float(wheel_x), float(wheel_y), float(wheel_z)),
         pointing_error_deg=pointing_error * 0.01,
         sun_angle_deg=sun_angle * 0.01,
+        onboard_computer_load_w=onboard_computer_load * 0.01,
+        adcs_load_w=adcs_load * 0.01,
+        uhf_radio_load_w=uhf_radio_load * 0.01,
+        heater_load_w=heater_load * 0.01,
     )
 
 

@@ -101,6 +101,14 @@ describe("the subsystem cards", () => {
     expect(eps.chip).toBe("NOMINAL");
   });
 
+  it("give EPS the worst limit state of its values and the loads by subsystem", () => {
+    expect(card("EPS", { ...SNAPSHOT, ADCS_P: value(2.1, "warn") }).chip).toBe("WARN");
+    expect(card("EPS", { ...SNAPSHOT, UHF_P: value(6.7, "alarm") }).chip).toBe("ALARM");
+    expect(card("EPS", { ...SNAPSHOT, OBC_P: value(0.4), HEATER_P: value(0) }).chip).toBe(
+      "NOMINAL",
+    );
+  });
+
   it("give ADCS its mode, pointing error, fastest wheel and body rate", () => {
     const adcs = card("ADCS");
 

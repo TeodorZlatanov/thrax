@@ -58,6 +58,10 @@ class SensorReadings:
     solar_input_w: float
     solar_array_current_a: float
     bus_load_w: float
+    onboard_computer_load_w: float
+    adcs_load_w: float
+    uhf_radio_load_w: float
+    heater_load_w: float
     body_rate_rad_s: Vec3
     magnetic_field_t: Vec3
     sun_direction: Vec3
@@ -226,6 +230,10 @@ class Spacecraft:
             solar_input_w=power.solar_input_w,
             solar_array_current_a=power.solar_array_current_a,
             bus_load_w=power.bus_load_w,
+            onboard_computer_load_w=power.onboard_computer_load_w,
+            adcs_load_w=power.adcs_load_w,
+            uhf_radio_load_w=power.uhf_radio_load_w,
+            heater_load_w=power.heater_load_w,
             body_rate_rad_s=attitude.body_rate_rad_s,
             magnetic_field_t=field,
             sun_direction=sun,

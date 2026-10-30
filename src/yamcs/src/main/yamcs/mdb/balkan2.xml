@@ -318,6 +318,10 @@
       <Parameter name="RW_Z" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Z speed" />
       <Parameter name="POINT_ERR" parameterTypeRef="pointing_error" shortDescription="Pointing error" />
       <Parameter name="SUN_ANGLE" parameterTypeRef="angle" shortDescription="Sun angle to the solar arrays" />
+      <Parameter name="OBC_P" parameterTypeRef="power" shortDescription="Onboard computer load" />
+      <Parameter name="ADCS_P" parameterTypeRef="power" shortDescription="ADCS load" />
+      <Parameter name="UHF_P" parameterTypeRef="power" shortDescription="UHF radio load" />
+      <Parameter name="HEATER_P" parameterTypeRef="power" shortDescription="Heater load" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -409,6 +413,10 @@
           <ParameterRefEntry parameterRef="RW_Z" />
           <ParameterRefEntry parameterRef="POINT_ERR" />
           <ParameterRefEntry parameterRef="SUN_ANGLE" />
+          <ParameterRefEntry parameterRef="OBC_P" />
+          <ParameterRefEntry parameterRef="ADCS_P" />
+          <ParameterRefEntry parameterRef="UHF_P" />
+          <ParameterRefEntry parameterRef="HEATER_P" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -979,7 +987,7 @@
       </MetaCommand>
 
       <!-- TC[15,9]: by-time-range retrieval. It completes once the Dump has started; the packets
-           follow on virtual channel 1, 3 a second, for as long as the span takes. -->
+           follow on virtual channel 1, 2 a second, for as long as the span takes. -->
       <MetaCommand name="DUMP" shortDescription="Send down the Onboard store's packets recorded between two times.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">ONBOARD STORE</AncillaryData>

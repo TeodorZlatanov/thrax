@@ -126,7 +126,7 @@ class Readings(AttitudeReadings, Protocol):
 
     @property
     def solar_input_w(self) -> float:
-        """The power the panels deliver."""
+        """The power the arrays deliver."""
         ...
 
     @property
@@ -137,6 +137,26 @@ class Readings(AttitudeReadings, Protocol):
     @property
     def bus_load_w(self) -> float:
         """The whole bus load."""
+        ...
+
+    @property
+    def onboard_computer_load_w(self) -> float:
+        """The onboard computer's draw."""
+        ...
+
+    @property
+    def adcs_load_w(self) -> float:
+        """The ADCS's draw, its wheels and magnetorquers included."""
+        ...
+
+    @property
+    def uhf_radio_load_w(self) -> float:
+        """The UHF radio's draw, receiving and transmitting."""
+        ...
+
+    @property
+    def heater_load_w(self) -> float:
+        """The battery heater's draw."""
         ...
 
 
@@ -437,6 +457,10 @@ class OnboardSoftware:
                 ),
                 pointing_error_deg=math.degrees(pointing_error_rad(state.adcs_mode, readings)),
                 sun_angle_deg=math.degrees(sun_angle_rad(readings)),
+                onboard_computer_load_w=readings.onboard_computer_load_w,
+                adcs_load_w=readings.adcs_load_w,
+                uhf_radio_load_w=readings.uhf_radio_load_w,
+                heater_load_w=readings.heater_load_w,
             ),
             self.onboard_time(utc),
         )
