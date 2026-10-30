@@ -49,6 +49,15 @@ class ValueRange(BaseModel):
 
 type EventSeverity = Literal["INFO", "WARNING", "CRITICAL"]
 
+
+class ReceivedValue(BaseModel):
+    """A parameter's newest realtime value, and when Yamcs received it."""
+
+    value: float | int | str
+    """A number, or an enumeration's label."""
+    received_at: datetime
+
+
 OPS_EVENTS = "/yamcs/event/ops"
 """Where Yamcs files the alarms the ops service's events raise; each is named by its type."""
 
@@ -97,6 +106,10 @@ class YamcsSource(Protocol):
 
     def post_event(self, severity: EventSeverity, event_type: str, message: str) -> bool:
         """Post an ops event; return whether Yamcs took it."""
+        ...
+
+    def received_value(self, parameter: str) -> ReceivedValue | None:
+        """Return `parameter`'s newest realtime value; None if it has none or can't be read."""
         ...
 
 
@@ -345,6 +358,33 @@ class YamcsClient:
             logger.warning("Yamcs refused the %s event %s (%s)", severity, event_type, error)
             return False
         return True
+
+    def received_value(self, parameter: str) -> ReceivedValue | None:
+        """Return `parameter`'s newest realtime value; None if it has none or can't be read.
+
+        From the realtime processor only, so a sample a Dump brings down late never counts: it
+        goes to the `dump` processor.
+        """
+        realtime = f"{self._base_url}/api/processors/{self._instance}/realtime"
+        url = f"{realtime}/parameters/BALKAN2/{parameter}"
+        try:
+            response = httpx2.get(url, timeout=self._timeout_s)
+            response.raise_for_status()
+            entry = response.json()
+            if "engValue" not in entry:
+                return None
+            value = _value(entry["engValue"])
+            if not isinstance(value, float | int | str) or isinstance(value, bool):
+                return None
+            # Yamcs gives 64-bit integers as text, so they survive JSON; a label stays text.
+            if entry["engValue"].get("type") in ("UINT64", "SINT64"):
+                value = int(value)
+            return ReceivedValue(
+                value=value, received_at=datetime.fromisoformat(entry["acquisitionTime"])
+            )
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's value of %s can't be read (%s)", parameter, error)
+            return None
 
 
 def value_range(entry: dict) -> ValueRange:

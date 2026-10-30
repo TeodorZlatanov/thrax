@@ -11,6 +11,7 @@ from thrax.ops.yamcs_client import (
     AlarmRecord,
     CommandRecord,
     EventSeverity,
+    ReceivedValue,
     ValueRange,
 )
 
@@ -44,7 +45,7 @@ class FakeFlightDynamics:
 
 
 class FakeYamcs:
-    """A Yamcs whose command history, value ranges and alarms a test sets; None is unreachable.
+    """A Yamcs whose command history, values and alarms a test sets; None is unreachable.
 
     Posted events act as Yamcs's event alarm server does: WARNING or CRITICAL raises an alarm, or
     raises its level, and archives it; INFO puts it back to normal.
@@ -59,6 +60,7 @@ class FakeYamcs:
         self.held: set[str] | None = set()
         self.ranges: dict[str, list[ValueRange]] | None = {}
         self.alarms: list[AlarmRecord] | None = []
+        self.received: dict[str, ReceivedValue] = {}
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -77,6 +79,9 @@ class FakeYamcs:
         if self.alarms is None:
             return None
         return [alarm for alarm in self.alarms if alarm.triggered_at >= start]
+
+    def received_value(self, parameter: str) -> ReceivedValue | None:
+        return self.received.get(parameter)
 
     def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
         return None if self.raised is None else dict(self.raised)

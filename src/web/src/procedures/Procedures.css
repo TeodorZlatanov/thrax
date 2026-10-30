@@ -154,12 +154,23 @@
   margin-top: calc(-1 * var(--space-2));
 }
 
+.check-reading,
 .step-actions,
 .reason-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.check-reading {
+  margin: 0;
+}
+
+.check-reading .mono {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .run-card > .reason-form {

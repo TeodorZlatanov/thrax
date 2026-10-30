@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import { parseActiveRun, parseProcedures, parseRun, type TelemetryCheck } from "./proceduresApi";
-import { headerLine, rangeText, startProblem, stepRows, stepText } from "./proceduresView";
+import {
+  checkView,
+  headerLine,
+  rangeText,
+  startProblem,
+  stepRows,
+  stepText,
+  valueText,
+} from "./proceduresView";
 import { RECORDED_RUNS } from "./recordedRuns";
 
 const procedures = parseProcedures(RECORDED_RUNS.procedures);
 const active = parseRun(RECORDED_RUNS.activeRun);
 const aborted = parseRun(RECORDED_RUNS.abortedRun);
+const waiting = parseRun(RECORDED_RUNS.waitingRun);
 
 const check = (fields: Partial<TelemetryCheck>): TelemetryCheck => ({
   kind: "check",
@@ -54,22 +63,23 @@ describe("the run card's steps", () => {
     const rows = stepRows(active);
 
     expect(rows.map((row) => [row.number, row.state, row.outcome, row.tone, row.doneAt])).toEqual([
-      ["1", "done", "SKIPPED", "warning", "14:02:51"],
+      ["1", "done", "PASS", "nominal", "14:02:51"],
       ["2", "done", "SIGNED OFF", "nominal", "14:03:26"],
-      ["3", "current", null, null, null],
-      ["4", "later", null, null, null],
-      ["5", "later", null, null, null],
+      ["3", "done", "SKIPPED", "warning", "14:03:46"],
+      ["4", "done", "SIGNED OFF", "nominal", "14:04:01"],
+      ["5", "current", null, null, null],
       ["6", "later", null, null, null],
     ]);
-    expect(rows[0].reason).toBe("Read it on S3 instead");
+    expect(rows[0].value).toBe("214");
+    expect(rows[2].reason).toBe("No Pass long enough");
   });
 
   it("shows an aborted run with no current step", () => {
     expect(stepRows(aborted).map((row) => row.state)).toEqual([
       "done",
       "done",
-      "later",
-      "later",
+      "done",
+      "done",
       "later",
       "later",
     ]);
@@ -91,6 +101,38 @@ describe("the run card's steps", () => {
   });
 });
 
+describe("the current Telemetry check", () => {
+  it("waits past a value received before the step opened", () => {
+    const [storeCheck] = waiting.steps;
+    if (storeCheck.kind !== "check") throw new Error("Step 1 is a check");
+
+    expect(checkView(storeCheck, waiting.reading, waiting.step_records[0].opened_at)).toEqual({
+      kind: "waiting",
+      line: "Waiting for a value received after 14:02:11 UTC",
+    });
+  });
+
+  it("shows the first fresh value with its unit and PASS", () => {
+    const chargeCheck = active.steps[4];
+    if (chargeCheck.kind !== "check") throw new Error("Step 5 is a check");
+
+    expect(checkView(chargeCheck, active.reading, active.step_records[4].opened_at)).toEqual({
+      kind: "fresh",
+      value: "88.25%",
+      outcome: "PASS",
+      tone: "nominal",
+      line: "Received 14:04:06 UTC",
+    });
+  });
+
+  it("writes a recorded value with its parameter's unit", () => {
+    expect(valueText("18.2", "BAT_SOC")).toBe("18.2%");
+    expect(valueText("41.5", "BAT_T")).toBe("41.5 °C");
+    expect(valueText("NOMINAL", "OBC_MODE")).toBe("NOMINAL");
+    expect(valueText("214", "STORE_COUNT")).toBe("214");
+  });
+});
+
 describe("a Telemetry check's range in words", () => {
   it("names the bounds with the parameter's unit", () => {
     expect(rangeText(check({ min: 30 }))).toBe("at least 30%");
@@ -109,7 +151,7 @@ describe("a Telemetry check's range in words", () => {
 
 describe("the header and Start", () => {
   it("names the active run and its step", () => {
-    expect(headerLine(active)).toBe("Running: Dump the Onboard store v1 · step 3 of 6");
+    expect(headerLine(active)).toBe("Running: Dump the Onboard store v1 · step 5 of 6");
     expect(headerLine(null)).toBe("No run active");
   });
 

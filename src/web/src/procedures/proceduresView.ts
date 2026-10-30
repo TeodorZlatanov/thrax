@@ -1,5 +1,12 @@
 import { PARAMETERS } from "../telemetry/parameters";
-import type { Procedure, Run, Step, StepOutcome, TelemetryCheck } from "./proceduresApi";
+import type {
+  CheckReading,
+  Procedure,
+  Run,
+  Step,
+  StepOutcome,
+  TelemetryCheck,
+} from "./proceduresApi";
 
 /** Where a step stands in its run. */
 export type StepState = "done" | "current" | "later";
@@ -39,6 +46,12 @@ function withUnit(number: number, parameter: string): string {
   const unit = PARAMETERS.find((each) => each.name === parameter)?.unit ?? "";
   if (unit === "%" || unit === "°") return `${number}${unit}`;
   return unit ? `${number} ${unit}` : String(number);
+}
+
+/** A recorded value with its parameter's unit: "88.25%", "NOMINAL". */
+export function valueText(value: string, parameter: string): string {
+  const number = Number(value);
+  return value.trim() !== "" && Number.isFinite(number) ? withUnit(number, parameter) : value;
 }
 
 /** What a Telemetry check expects, in words: "at least 30%", "between 0 and 45 °C", "NOMINAL". */
@@ -89,7 +102,9 @@ export function stepRows(run: Run): StepRow[] {
       tone: outcome && OUTCOME_TONES[outcome],
       doneAt: record?.done_at ? utcTime(record.done_at) : null,
       reason: record?.reason ?? null,
-      value: record?.value ?? null,
+      value: record?.value
+        ? valueText(record.value, step.kind === "check" ? step.parameter : "")
+        : null,
     };
   });
 }
@@ -97,6 +112,29 @@ export function stepRows(run: Run): StepRow[] {
 /** The current step of an active run, or null once it has ended. */
 export function currentIndex(run: Run): number | null {
   return run.outcome === "ACTIVE" ? (run.step_records.at(-1)?.index ?? null) : null;
+}
+
+/** What the current Telemetry check shows, and what Sign off records. */
+export type CheckView =
+  | { kind: "waiting"; line: string }
+  | { kind: "fresh"; value: string; outcome: "PASS" | "FAIL"; tone: OutcomeTone; line: string };
+
+/** A check waiting for its first fresh value, or that value with PASS or FAIL. */
+export function checkView(
+  check: TelemetryCheck,
+  reading: CheckReading | null,
+  openedAt: string,
+): CheckView {
+  if (!reading || reading.value === null || reading.outcome === null) {
+    return { kind: "waiting", line: `Waiting for a value received after ${utcTime(openedAt)} UTC` };
+  }
+  return {
+    kind: "fresh",
+    value: valueText(reading.value, check.parameter),
+    outcome: reading.outcome,
+    tone: OUTCOME_TONES[reading.outcome],
+    line: reading.received_at ? `Received ${utcTime(reading.received_at)} UTC` : "",
+  };
 }
 
 /** S10's header line: "Running: Safe mode recovery v1 · step 3 of 7", or that none is. */

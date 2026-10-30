@@ -52,6 +52,13 @@ export type StepRecord = {
   command_outcome: string | null;
 };
 
+/** What the current Telemetry check sees now: a fresh value and its verdict, or nothing yet. */
+export type CheckReading = {
+  value: string | null;
+  received_at: string | null;
+  outcome: "PASS" | "FAIL" | null;
+};
+
 /** How a run stands. */
 export type RunOutcome = "ACTIVE" | "COMPLETED" | "ABORTED";
 
@@ -68,6 +75,8 @@ export type Run = {
   reason: string | null;
   /** The steps opened so far, in order; while ACTIVE, the last is the current one. */
   step_records: StepRecord[];
+  /** While the current step is a Telemetry check, what it sees now. */
+  reading: CheckReading | null;
 };
 
 const STEP_OUTCOMES: readonly string[] = ["SIGNED OFF", "SKIPPED", "PASS", "FAIL", "FAILED"];
@@ -133,6 +142,16 @@ function isStepRecord(value: unknown): value is StepRecord {
   );
 }
 
+function isReading(value: unknown): value is CheckReading {
+  const reading = value as Record<string, unknown> | null;
+  return (
+    !!reading &&
+    isTextOrNull(reading.value) &&
+    isTimeOrNull(reading.received_at) &&
+    (reading.outcome === null || reading.outcome === "PASS" || reading.outcome === "FAIL")
+  );
+}
+
 function isRun(value: unknown): value is Run {
   const run = value as Record<string, unknown> | null;
   return (
@@ -149,7 +168,8 @@ function isRun(value: unknown): value is Run {
     isTextOrNull(run.reason) &&
     Array.isArray(run.step_records) &&
     run.step_records.length > 0 &&
-    run.step_records.every(isStepRecord)
+    run.step_records.every(isStepRecord) &&
+    (run.reading === null || isReading(run.reading))
   );
 }
 

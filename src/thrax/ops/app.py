@@ -15,6 +15,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
 from thrax.ops.alarm_entries import AlarmWatcher
+from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
 from thrax.ops.event_alarms import EventWatcher
@@ -24,7 +25,16 @@ from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
-from thrax.ops.runs import CantBeRun, NotTheCurrentStep, Run, RunActive, RunNotFound, Runs
+from thrax.ops.runs import (
+    CantBeRun,
+    NotReady,
+    NotTheCurrentStep,
+    Run,
+    RunActive,
+    RunNotFound,
+    Runs,
+    current_step,
+)
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 
@@ -175,6 +185,15 @@ def create_app(
         except NotANote as error:
             raise HTTPException(422, str(error)) from error
 
+    def with_reading(run: Run) -> Run:
+        """Add what the current Telemetry check sees now, read from Yamcs for this answer."""
+        current = run.current
+        step = run.steps[current.index] if current is not None else None
+        if current is None or step is None or step.kind != "check":
+            return run
+        newest = yamcs.received_value(step.parameter)
+        return run.model_copy(update={"reading": read_check(step, newest, current.opened_at)})
+
     @app.get("/procedures")
     def list_procedures() -> list[Procedure]:
         """Return every Procedure file by title, each one that can't be run with its problem."""
@@ -195,7 +214,7 @@ def create_app(
         if procedure is None:
             raise HTTPException(404, f"There is no Procedure {procedure_id}")
         try:
-            return runs.start(procedure, now())
+            return with_reading(runs.start(procedure, now()))
         except RunActive as error:
             raise HTTPException(409, str(error)) from error
         except CantBeRun as error:
@@ -204,13 +223,14 @@ def create_app(
     @app.get("/runs/active")
     def active_run() -> Run | None:
         """Return the active run on its current step, or null."""
-        return runs.active()
+        run = runs.active()
+        return None if run is None else with_reading(run)
 
     @app.get("/runs/{run_id}", responses={404: {"description": "No such run"}})
     def read_run(run_id: int) -> Run:
         """Return one run's record."""
         try:
-            return runs.get(run_id)
+            return with_reading(runs.get(run_id))
         except RunNotFound as error:
             raise HTTPException(404, str(error)) from error
 
@@ -222,13 +242,29 @@ def create_app(
         },
     )
     def sign_off(run_id: int, index: int, request: SignOff) -> Run:
-        """Sign off the current step and open the next; the last one completes the run."""
+        """Sign off the current step and open the next; the last one completes the run.
+
+        A Telemetry check records PASS or FAIL with the value read now. With no value received
+        since it opened, it is refused unless `fail` says to record FAIL.
+        """
         with _refusals():
             run = runs.get(run_id)
-            step = run.steps[index] if 0 <= index < len(run.steps) else None
-            if step is None or step.kind != "instruction":
-                raise NotTheCurrentStep("This step can't be signed off from here")
-            return runs.finish_step(run_id, index, now(), "SIGNED OFF")
+            current = current_step(run, index)
+            step = run.steps[index]
+            at = now()
+            if step.kind == "check":
+                reading = read_check(step, yamcs.received_value(step.parameter), current.opened_at)
+                if reading.outcome is None and not request.fail:
+                    opened = current.opened_at.strftime("%H:%M:%S")
+                    raise NotReady(f"No value received after {opened} UTC yet")
+                done = runs.finish_step(
+                    run_id, index, at, reading.outcome or "FAIL", value=reading.value
+                )
+            elif step.kind == "command":
+                raise NotReady("A Command step signs off once its Command has been sent")
+            else:
+                done = runs.finish_step(run_id, index, at, "SIGNED OFF")
+            return with_reading(done)
 
     @app.post(
         "/runs/{run_id}/steps/{index}/skip",
@@ -237,7 +273,9 @@ def create_app(
     def skip(run_id: int, index: int, request: WithReason) -> Run:
         """Skip the current step with a reason and open the next."""
         with _refusals():
-            return runs.finish_step(run_id, index, now(), "SKIPPED", reason=request.reason)
+            return with_reading(
+                runs.finish_step(run_id, index, now(), "SKIPPED", reason=request.reason)
+            )
 
     @app.post(
         "/runs/{run_id}/abort",
@@ -258,7 +296,7 @@ def _refusals() -> Generator[None]:
         yield
     except RunNotFound as error:
         raise HTTPException(404, str(error)) from error
-    except NotTheCurrentStep as error:
+    except (NotTheCurrentStep, NotReady) as error:
         raise HTTPException(409, str(error)) from error
 
 

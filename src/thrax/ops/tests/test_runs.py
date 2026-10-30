@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
+from thrax.ops.yamcs_client import ReceivedValue
 
 START = datetime(2026, 10, 30, 14, 2, 11, tzinfo=UTC)
 
@@ -21,6 +22,17 @@ steps:
   - instruction: Look at the battery.
   - instruction: Look at the Mode.
   - instruction: Write a note.
+"""
+
+
+CHECKS = """\
+id: checks
+title: Checks
+version: 1
+purpose: Two Telemetry checks.
+steps:
+  - check: { parameter: BAT_SOC, min: 30 }
+  - check: { parameter: OBC_MODE, labels: [NOMINAL] }
 """
 
 
@@ -43,6 +55,7 @@ def procedures(tmp_path: Path) -> Path:
     (tmp_path / "other.yaml").write_text(
         CHECKLIST.replace("checklist", "other").replace("Checklist", "Other"), encoding="utf-8"
     )
+    (tmp_path / "checks.yaml").write_text(CHECKS, encoding="utf-8")
     (tmp_path / "broken.yaml").write_text(
         CHECKLIST.replace("checklist", "broken").replace("instruction: Look at the Mode.", "x: 1"),
         encoding="utf-8",
@@ -75,6 +88,7 @@ def test_the_procedures_are_listed_with_the_broken_one_and_its_problem(database_
     assert [(each["id"], each["problem"]) for each in listed] == [
         ("broken", "step 2 has no kind"),
         ("checklist", None),
+        ("checks", None),
         ("other", None),
     ]
     assert listed[1]["steps"][0] == {
@@ -236,3 +250,89 @@ def test_the_database_refuses_to_change_a_finished_run(database_url, procedures)
         pytest.raises(psycopg.errors.RaiseException, match="never changed"),
     ):
         connection.execute("UPDATE procedure_run SET reason = 'Rewritten' WHERE id = %s", (run_id,))
+
+
+def test_a_check_waits_past_a_value_received_before_it_opened(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    yamcs.received["BAT_SOC"] = ReceivedValue(value=96.5, received_at=START - timedelta(hours=2))
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run = client.post("/procedures/checks/runs").json()
+        refused = client.post(f"/runs/{run['id']}/steps/0/sign-off", json={})
+        active = client.get("/runs/active").json()
+
+    assert run["reading"] == {"value": None, "received_at": None, "outcome": None}
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "No value received after 14:02:11 UTC yet",
+    )
+    assert active["step_records"][0]["outcome"] is None
+
+
+def test_a_check_passes_on_the_first_fresh_value_and_records_it(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/checks/runs").json()["id"]
+        clock.advance(20)
+        yamcs.received["BAT_SOC"] = ReceivedValue(value=88.25, received_at=clock.at)
+        active = client.get("/runs/active").json()
+        signed = client.post(f"/runs/{run_id}/steps/0/sign-off", json={}).json()
+
+    assert active["reading"] == {
+        "value": "88.25",
+        "received_at": "2026-10-30T14:02:31Z",
+        "outcome": "PASS",
+    }
+    assert (signed["step_records"][0]["outcome"], signed["step_records"][0]["value"]) == (
+        "PASS",
+        "88.25",
+    )
+    # The next check opened when this one was signed off, so the same value can't pass it.
+    assert signed["reading"]["outcome"] is None
+
+
+def test_a_check_fails_on_a_value_out_of_range(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/checks/runs").json()["id"]
+        clock.advance(20)
+        yamcs.received["BAT_SOC"] = ReceivedValue(value=18.2, received_at=clock.at)
+        signed = client.post(f"/runs/{run_id}/steps/0/sign-off", json={}).json()
+
+    assert (signed["step_records"][0]["outcome"], signed["step_records"][0]["value"]) == (
+        "FAIL",
+        "18.2",
+    )
+    assert signed["outcome"] == "ACTIVE"
+
+
+def test_a_check_with_no_fresh_value_fails_only_when_asked(database_url, procedures):
+    clock = Clock(START)
+    with ops(database_url, procedures, clock) as client:
+        run_id = client.post("/procedures/checks/runs").json()["id"]
+        clock.advance(20)
+        failed = client.post(f"/runs/{run_id}/steps/0/sign-off", json={"fail": True}).json()
+
+    record = failed["step_records"][0]
+    assert (record["outcome"], record["value"], record["done_at"]) == (
+        "FAIL",
+        None,
+        "2026-10-30T14:02:31Z",
+    )
+
+
+def test_an_enumeration_check_passes_on_its_label(database_url, procedures):
+    clock = Clock(START)
+    yamcs = FakeYamcs(clock)
+    with ops(database_url, procedures, clock, yamcs) as client:
+        run_id = client.post("/procedures/checks/runs").json()["id"]
+        client.post(f"/runs/{run_id}/steps/0/skip", json={"reason": "Battery read on S8"})
+        clock.advance(10)
+        yamcs.received["OBC_MODE"] = ReceivedValue(value="NOMINAL", received_at=clock.at)
+        done = client.post(f"/runs/{run_id}/steps/1/sign-off", json={}).json()
+
+    assert done["outcome"] == "COMPLETED"
+    assert done["step_records"][1]["value"] == "NOMINAL"
+    assert done["reading"] is None

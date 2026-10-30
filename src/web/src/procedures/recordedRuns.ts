@@ -1,5 +1,6 @@
-// Answers recorded from the ops service on 2026-10-30, driving the real app on the test database:
-// a Dump the Onboard store run with step 1 skipped and step 2 signed off, then aborted at step 3.
+// Answers recorded from the ops service on 2026-10-30, driving the real app on the test database
+// with a stand-in Yamcs: a Dump the Onboard store run as it starts, its step-1 check waiting past
+// a 3-hour-old value; the run at step 5, with a fresh value for its check; then aborted there.
 // The broken file has a step with no kind.
 export const RECORDED_RUNS = {
   procedures: [
@@ -65,6 +66,78 @@ export const RECORDED_RUNS = {
     },
   ],
   noRun: null,
+  waitingRun: {
+    id: 1,
+    procedure_id: "dump-the-onboard-store",
+    version: 1,
+    title: "Dump the Onboard store",
+    steps: [
+      {
+        kind: "check",
+        parameter: "STORE_COUNT",
+        min: 1.0,
+        max: null,
+        labels: null,
+        note: null,
+      },
+      {
+        kind: "instruction",
+        text: "Find the LOS of the last Pass on Ground Stations.",
+        note: "The dump starts there.",
+      },
+      {
+        kind: "command",
+        name: "DUMP",
+        args: {
+          from: null,
+          to: null,
+        },
+        note: null,
+      },
+      {
+        kind: "instruction",
+        text: "Confirm the dumped samples on Telemetry.",
+        note: null,
+      },
+      {
+        kind: "check",
+        parameter: "BAT_SOC",
+        min: 30.0,
+        max: 100.0,
+        labels: null,
+        note: null,
+      },
+      {
+        kind: "check",
+        parameter: "OBC_MODE",
+        min: null,
+        max: null,
+        labels: ["NOMINAL"],
+        note: null,
+      },
+    ],
+    started_at: "2026-10-30T14:02:11Z",
+    ended_at: null,
+    outcome: "ACTIVE",
+    reason: null,
+    step_records: [
+      {
+        index: 0,
+        opened_at: "2026-10-30T14:02:11Z",
+        done_at: null,
+        outcome: null,
+        reason: null,
+        value: null,
+        command_id: null,
+        command_outcome: null,
+      },
+    ],
+    reading: {
+      value: null,
+      received_at: null,
+      outcome: null,
+    },
+  },
   activeRun: {
     id: 1,
     procedure_id: "dump-the-onboard-store",
@@ -124,9 +197,9 @@ export const RECORDED_RUNS = {
         index: 0,
         opened_at: "2026-10-30T14:02:11Z",
         done_at: "2026-10-30T14:02:51Z",
-        outcome: "SKIPPED",
-        reason: "Read it on S3 instead",
-        value: null,
+        outcome: "PASS",
+        reason: null,
+        value: "214",
         command_id: null,
         command_outcome: null,
       },
@@ -143,6 +216,26 @@ export const RECORDED_RUNS = {
       {
         index: 2,
         opened_at: "2026-10-30T14:03:26Z",
+        done_at: "2026-10-30T14:03:46Z",
+        outcome: "SKIPPED",
+        reason: "No Pass long enough",
+        value: null,
+        command_id: null,
+        command_outcome: null,
+      },
+      {
+        index: 3,
+        opened_at: "2026-10-30T14:03:46Z",
+        done_at: "2026-10-30T14:04:01Z",
+        outcome: "SIGNED OFF",
+        reason: null,
+        value: null,
+        command_id: null,
+        command_outcome: null,
+      },
+      {
+        index: 4,
+        opened_at: "2026-10-30T14:04:01Z",
         done_at: null,
         outcome: null,
         reason: null,
@@ -151,6 +244,11 @@ export const RECORDED_RUNS = {
         command_outcome: null,
       },
     ],
+    reading: {
+      value: "88.25",
+      received_at: "2026-10-30T14:04:06Z",
+      outcome: "PASS",
+    },
   },
   abortedRun: {
     id: 1,
@@ -203,17 +301,17 @@ export const RECORDED_RUNS = {
       },
     ],
     started_at: "2026-10-30T14:02:11Z",
-    ended_at: "2026-10-30T14:04:16Z",
+    ended_at: "2026-10-30T14:04:56Z",
     outcome: "ABORTED",
-    reason: "No Pass long enough",
+    reason: "Pass ended",
     step_records: [
       {
         index: 0,
         opened_at: "2026-10-30T14:02:11Z",
         done_at: "2026-10-30T14:02:51Z",
-        outcome: "SKIPPED",
-        reason: "Read it on S3 instead",
-        value: null,
+        outcome: "PASS",
+        reason: null,
+        value: "214",
         command_id: null,
         command_outcome: null,
       },
@@ -230,6 +328,26 @@ export const RECORDED_RUNS = {
       {
         index: 2,
         opened_at: "2026-10-30T14:03:26Z",
+        done_at: "2026-10-30T14:03:46Z",
+        outcome: "SKIPPED",
+        reason: "No Pass long enough",
+        value: null,
+        command_id: null,
+        command_outcome: null,
+      },
+      {
+        index: 3,
+        opened_at: "2026-10-30T14:03:46Z",
+        done_at: "2026-10-30T14:04:01Z",
+        outcome: "SIGNED OFF",
+        reason: null,
+        value: null,
+        command_id: null,
+        command_outcome: null,
+      },
+      {
+        index: 4,
+        opened_at: "2026-10-30T14:04:01Z",
         done_at: null,
         outcome: null,
         reason: null,
@@ -238,5 +356,6 @@ export const RECORDED_RUNS = {
         command_outcome: null,
       },
     ],
+    reading: null,
   },
 };

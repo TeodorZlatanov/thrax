@@ -15,6 +15,7 @@ from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, TypeAdapter
 
+from thrax.ops.checks import CheckReading
 from thrax.ops.logbook import AutomaticEntry, write_automatic
 from thrax.ops.procedures import Procedure, Step
 
@@ -57,6 +58,8 @@ class Run(BaseModel):
     """Why it was aborted."""
     step_records: list[StepRecord]
     """The steps opened so far, in order; while ACTIVE, the last is the current one."""
+    reading: CheckReading | None = None
+    """While the current step is a Telemetry check, what it sees now; read on each answer."""
 
     @property
     def current(self) -> StepRecord | None:
@@ -82,6 +85,10 @@ class NotTheCurrentStep(Exception):
 
 class CantBeRun(Exception):
     """The Procedure's file has a problem."""
+
+
+class NotReady(Exception):
+    """The current step can't be signed off yet, such as a check with no fresh value."""
 
 
 class _RunRow(BaseModel):
@@ -253,13 +260,7 @@ class Runs:
         if locked is None:
             raise RunNotFound(f"There is no run {run_id}")
         run = self._read(connection, run_id)
-        current = run.current
-        if current is None:
-            raise NotTheCurrentStep(f"The run has ended {run.outcome}")
-        if index is not None and current.index != index:
-            raise NotTheCurrentStep(
-                f"Step {index + 1} isn't the current step; step {current.index + 1} is"
-            )
+        current_step(run, index)
         return run
 
     def _read(self, connection: Connection, run_id: int) -> Run:
@@ -279,6 +280,21 @@ class Runs:
             steps=_STEPS.validate_python(row.steps),
             step_records=records,
         )
+
+
+def current_step(run: Run, index: int | None) -> StepRecord:
+    """Return the run's current step, if it is step `index`; None takes whichever is current.
+
+    Raises NotTheCurrentStep when the run has ended or another step is current.
+    """
+    current = run.current
+    if current is None:
+        raise NotTheCurrentStep(f"The run has ended {run.outcome}")
+    if index is not None and current.index != index:
+        raise NotTheCurrentStep(
+            f"Step {index + 1} isn't the current step; step {current.index + 1} is"
+        )
+    return current
 
 
 def _tally(run: Run) -> str:

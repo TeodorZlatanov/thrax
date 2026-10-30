@@ -13,7 +13,7 @@ import {
   skipStep,
   startRun,
 } from "./proceduresApi";
-import { headerLine, startProblem, type StepRow, stepRows } from "./proceduresView";
+import { checkView, headerLine, startProblem, type StepRow, stepRows } from "./proceduresView";
 import "./Procedures.css";
 
 // The list only changes when ops restarts with new files; the active run changes as it is worked.
@@ -108,11 +108,13 @@ function CurrentStep({ row, run, lost, onChanged }: CurrentStepProps) {
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { step } = row;
-  const canSignOff = step.kind === "instruction";
-  const signOff = () => {
+  const openedAt = run.step_records.at(-1)?.opened_at ?? run.started_at;
+  const check = step.kind === "check" ? checkView(step, run.reading, openedAt) : null;
+  const canSignOff = step.kind === "instruction" || check?.kind === "fresh";
+  const signOff = (fail = false) => {
     setSending(true);
     setProblem(null);
-    signOffStep(run, row.index)
+    signOffStep(run, row.index, fail)
       .then(onChanged)
       .catch((error: unknown) => setProblem((error as Error).message))
       .finally(() => setSending(false));
@@ -125,6 +127,19 @@ function CurrentStep({ row, run, lost, onChanged }: CurrentStepProps) {
         <p className="step-text mono">{row.text}</p>
       )}
       {step.note && <p className="step-note muted">{step.note}</p>}
+      {check && (
+        <p className="check-reading" role="status">
+          {check.kind === "waiting" ? (
+            <span className="muted">{check.line}</span>
+          ) : (
+            <>
+              <span className="mono">{check.value}</span>
+              <span className={`chip ${check.tone}`}>{check.outcome}</span>
+              <span className="muted">{check.line}</span>
+            </>
+          )}
+        </p>
+      )}
       {skipping ? (
         <ReasonForm
           label="Why skip this step?"
@@ -139,10 +154,20 @@ function CurrentStep({ row, run, lost, onChanged }: CurrentStepProps) {
             type="button"
             className="button primary small"
             disabled={lost || sending || !canSignOff}
-            onClick={signOff}
+            onClick={() => signOff()}
           >
             Sign off
           </button>
+          {check?.kind === "waiting" && (
+            <button
+              type="button"
+              className="button small"
+              disabled={lost || sending}
+              onClick={() => signOff(true)}
+            >
+              Sign off as FAIL
+            </button>
+          )}
           <button
             type="button"
             className="button small"
