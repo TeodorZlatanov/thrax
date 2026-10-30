@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 from thrax.ops.alarm_entries import AlarmWatcher
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
+from thrax.ops.event_alarms import EventWatcher
+from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.pass_entries import PassWatcher
@@ -26,6 +28,7 @@ PASSES_EVERY_S = 30.0
 COMMANDS_EVERY_S = 5.0
 MODES_EVERY_S = 60.0
 ALARMS_EVERY_S = 5.0
+ELEMENT_SET_EVERY_S = 300.0
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,7 @@ def create_app(
     *,
     database_url: str,
     stations: StationsSource,
+    flight_dynamics: FlightDynamicsSource,
     yamcs: YamcsSource,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     contact_every_s: float = CONTACT_EVERY_S,
@@ -58,6 +62,7 @@ def create_app(
     commands_every_s: float = COMMANDS_EVERY_S,
     modes_every_s: float = MODES_EVERY_S,
     alarms_every_s: float = ALARMS_EVERY_S,
+    element_set_every_s: float = ELEMENT_SET_EVERY_S,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
@@ -65,8 +70,11 @@ def create_app(
     for AOS and every `passes_every_s` for the pass log, and its Command entries from `yamcs`'s
     command history every `commands_every_s`, and its mode entries from the Mode's and the ADCS
     mode's value ranges every `modes_every_s`, and its alarm entries from Yamcs's alarm archive
-    every `alarms_every_s`. `now` times the Operator's notes. The Live Mission's
-    Sim Clock runs at real time, so the service's own UTC clock is the Sim Clock's.
+    every `alarms_every_s`. It posts the events that raise alarms Yamcs can't raise itself: the
+    stations Offline and each failed Command, checked with contact and the command history, and
+    the element set stale from `flight_dynamics`, every `element_set_every_s`. `now` times the
+    Operator's notes. The Live Mission's Sim Clock runs at real time, so the service's own UTC
+    clock is the Sim Clock's.
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
@@ -74,6 +82,7 @@ def create_app(
     commands = CommandWatcher(yamcs, logbook, now)
     modes = ModeWatcher(yamcs, logbook, now)
     alarms = AlarmWatcher(yamcs, logbook, now)
+    events = EventWatcher(stations, flight_dynamics, yamcs, now)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -85,6 +94,9 @@ def create_app(
             asyncio.create_task(_every(commands_every_s, commands.check)),
             asyncio.create_task(_every(modes_every_s, modes.check)),
             asyncio.create_task(_every(alarms_every_s, alarms.check)),
+            asyncio.create_task(_every(contact_every_s, events.check_stations)),
+            asyncio.create_task(_every(commands_every_s, events.check_commands)),
+            asyncio.create_task(_every(element_set_every_s, events.check_element_set)),
         ]
         try:
             yield
@@ -133,5 +145,8 @@ def create_app(
 app = create_app(
     database_url=os.environ.get("THRAX_DATABASE_URL", ""),
     stations=StationsClient(os.environ.get("THRAX_STATIONS_URL", "http://stations:8003")),
+    flight_dynamics=FlightDynamicsClient(
+        os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
+    ),
     yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
 )

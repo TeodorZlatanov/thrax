@@ -86,14 +86,18 @@ function OpenAlarm({
           <span className={`chip ${tone}`}>{row.level}</span>
         </td>
         <td className="alarm-parameter">
-          <button
-            type="button"
-            className="text-link"
-            title={`Plot ${row.parameter} in Telemetry`}
-            onClick={() => onOpenParameter(row.parameter)}
-          >
-            {row.parameter}
-          </button>
+          {row.plot ? (
+            <button
+              type="button"
+              className="text-link"
+              title={`Plot ${row.plot} in Telemetry`}
+              onClick={() => row.plot && onOpenParameter(row.plot)}
+            >
+              {row.subject}
+            </button>
+          ) : (
+            row.subject
+          )}
         </td>
         <td className="mono">
           {row.value}
@@ -103,9 +107,7 @@ function OpenAlarm({
           {row.raised}
           {row.dumped && <span className="dumped"> · in a Dump</span>}
         </td>
-        <td className={row.outOfLimits ? "" : "muted"}>
-          {row.outOfLimits ? "Out of limits" : "Back in limits"}
-        </td>
+        <td className={row.outOfLimits ? "" : "muted"}>{row.now}</td>
         <td>
           <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
             {row.state}
@@ -118,7 +120,7 @@ function OpenAlarm({
               type="button"
               className="button small"
               disabled={active.lost}
-              aria-label={`Acknowledge ${row.parameter}`}
+              aria-label={`Acknowledge ${row.subject}`}
               onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
             >
               Acknowledge
@@ -129,7 +131,7 @@ function OpenAlarm({
               type="button"
               className="button small"
               disabled={active.lost}
-              aria-label={`Unshelve ${row.parameter}`}
+              aria-label={`Unshelve ${row.subject}`}
               onClick={() => change(unshelveAlarm(alarm))}
             >
               Unshelve
@@ -140,7 +142,7 @@ function OpenAlarm({
               className="button small"
               disabled={active.lost}
               aria-expanded={opened === "shelve"}
-              aria-label={`Shelve ${row.parameter}`}
+              aria-label={`Shelve ${row.subject}`}
               onClick={() => onPanel(opened === "shelve" ? null : { key: row.key, kind: "shelve" })}
             >
               Shelve
@@ -166,7 +168,7 @@ function OpenAlarm({
       {opened === "shelve" && (
         <tr className="acknowledge-row">
           <td colSpan={7}>
-            <div className="shelve-choices" role="group" aria-label={`Shelve ${row.parameter}`}>
+            <div className="shelve-choices" role="group" aria-label={`Shelve ${row.subject}`}>
               <span className="muted">Shelve for</span>
               {choices.map((choice) => (
                 <button
@@ -224,7 +226,7 @@ function History({ nowMs }: { nowMs: number }) {
           <thead>
             <tr>
               <th scope="col">Level</th>
-              <th scope="col">Parameter</th>
+              <th scope="col">Parameter or event</th>
               <th scope="col">Value</th>
               <th scope="col">Raised (UTC)</th>
               <th scope="col">Acknowledged</th>
@@ -238,7 +240,7 @@ function History({ nowMs }: { nowMs: number }) {
                 <td>
                   <span className={`chip ${LEVEL_TONE[row.level]}`}>{row.level}</span>
                 </td>
-                <td className="alarm-parameter">{row.parameter}</td>
+                <td className="alarm-parameter">{row.subject}</td>
                 <td className="mono">{row.value}</td>
                 <td className="mono time">
                   {row.raised}
@@ -304,7 +306,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter }: AlarmsProps) 
             <thead>
               <tr>
                 <th scope="col">Level</th>
-                <th scope="col">Parameter</th>
+                <th scope="col">Parameter or event</th>
                 <th scope="col">Value and limit</th>
                 <th scope="col">Raised (UTC)</th>
                 <th scope="col">Now</th>

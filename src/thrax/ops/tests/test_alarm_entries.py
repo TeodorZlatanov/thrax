@@ -7,11 +7,12 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
-from thrax.ops.tests.fakes import FakeYamcs, NoStations
+from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 from thrax.ops.tests.recorded_alarms import (
     DUMPED_LOW_CHARGE_ACKNOWLEDGED,
     LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT,
     SAFE_MODE_WAITING,
+    STATIONS_OFFLINE_ACKNOWLEDGED,
 )
 from thrax.ops.yamcs_client import alarm_record
 
@@ -38,6 +39,7 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
         create_app(
             database_url=database_url,
             stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
             yamcs=yamcs,
             now=lambda: NOW,
             alarms_every_s=0.01,
@@ -129,3 +131,22 @@ def test_an_alarm_entry_names_its_alarm(database_url):
     assert entry["kind"] == "alarm"
     assert entry["subject_kind"] == "alarm"
     assert entry["subject_id"] == "/BALKAN2/OBC_MODE:2021-11-02T04:34:43.001000+00:00:8"
+
+
+def test_an_ops_event_alarm_is_logged_by_its_message(database_url):
+    yamcs = FakeYamcs()
+    yamcs.alarms = [alarm_record(STATIONS_OFFLINE_ACKNOWLEDGED)]
+
+    with ops(database_url, yamcs) as client:
+        assert logged(client, ACKNOWLEDGED_DAY) == [
+            (
+                "2026-10-30T14:17:49.623000Z",
+                "ALARM acknowledged · Ground stations Offline: the Ground Station Emulator "
+                "isn't responding · Stations restarted by hand",
+            ),
+            (
+                "2026-10-30T14:17:47.580000Z",
+                "ALARM raised · Ground stations Offline: the Ground Station Emulator "
+                "isn't responding",
+            ),
+        ]

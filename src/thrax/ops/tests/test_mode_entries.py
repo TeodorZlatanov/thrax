@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
-from thrax.ops.tests.fakes import FakeYamcs, NoStations
+from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 from thrax.ops.tests.recorded_ranges import ADCS_MODE_RANGES
 from thrax.ops.yamcs_client import ValueRange, value_range
 
@@ -18,6 +18,7 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
         create_app(
             database_url=database_url,
             stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
             yamcs=yamcs,
             now=lambda: NOW,
             modes_every_s=0.01,

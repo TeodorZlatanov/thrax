@@ -122,4 +122,5 @@ streamConfig:
   event: [events_realtime, events_dump]
   param: [pp_realtime, sys_param, proc_param]
   parameterAlarm: [alarms_realtime]
+  eventAlarm: [event_alarms_realtime]
   sqlFile: etc/extra_streams.sql

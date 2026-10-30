@@ -1,9 +1,18 @@
 """Stand-ins for what the ops service watches, set up by each test."""
 
-from datetime import datetime
+from collections.abc import Callable
+from datetime import UTC, datetime
 
+from thrax.ops.flight_dynamics_client import ElementSetAge
 from thrax.ops.stations_client import FinishedPass, InContact
-from thrax.ops.yamcs_client import AlarmRecord, CommandRecord, ValueRange
+from thrax.ops.yamcs_client import (
+    OPS_EVENTS,
+    AlarmLevel,
+    AlarmRecord,
+    CommandRecord,
+    EventSeverity,
+    ValueRange,
+)
 
 
 class FakeStations:
@@ -24,10 +33,28 @@ class NoStations(FakeStations):
     """An emulator with nobody in contact and nothing logged."""
 
 
-class FakeYamcs:
-    """A Yamcs whose command history, value ranges and alarms a test sets; None is unreachable."""
+class FakeFlightDynamics:
+    """Flight Dynamics with the element set age a test sets; None is no element set."""
 
     def __init__(self) -> None:
+        self.age: ElementSetAge | None = ElementSetAge(age_hours=20.0, staleness="nominal")
+
+    def element_set_age(self) -> ElementSetAge | None:
+        return self.age
+
+
+class FakeYamcs:
+    """A Yamcs whose command history, value ranges and alarms a test sets; None is unreachable.
+
+    Posted events act as Yamcs's event alarm server does: WARNING or CRITICAL raises an alarm, or
+    raises its level, and archives it; INFO puts it back to normal.
+    """
+
+    def __init__(self, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.now = now
+        self.events: list[tuple[EventSeverity, str, str]] = []
+        self.raised: dict[str, AlarmLevel] | None = {}
+        self.accepts_events = True
         self.commands: list[CommandRecord] | None = []
         self.held: set[str] | None = set()
         self.ranges: dict[str, list[ValueRange]] | None = {}
@@ -50,3 +77,31 @@ class FakeYamcs:
         if self.alarms is None:
             return None
         return [alarm for alarm in self.alarms if alarm.triggered_at >= start]
+
+    def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
+        return None if self.raised is None else dict(self.raised)
+
+    def post_event(self, severity: EventSeverity, event_type: str, message: str) -> bool:
+        if not self.accepts_events or self.raised is None:
+            return False
+        self.events.append((severity, event_type, message))
+        if severity == "INFO":
+            self.raised.pop(event_type, None)
+            return True
+        level: AlarmLevel = "WARN" if severity == "WARNING" else "ALARM"
+        if event_type not in self.raised and self.alarms is not None:
+            self.alarms.append(
+                AlarmRecord(
+                    name=f"{OPS_EVENTS}/{event_type}",
+                    seq_num=len(self.events),
+                    level=level,
+                    triggered_at=self.now(),
+                    label=message,
+                    value=None,
+                    dumped=False,
+                    acknowledged_at=None,
+                    comment=None,
+                )
+            )
+        self.raised[event_type] = level
+        return True

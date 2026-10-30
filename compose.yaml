@@ -129,6 +129,7 @@ services:
       THRAX_RELOAD: "1"
       THRAX_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax
       THRAX_STATIONS_URL: http://stations:8003
+      THRAX_FLIGHT_DYNAMICS_URL: http://flight_dynamics:8002
       THRAX_YAMCS_URL: http://yamcs:8090/yamcs
     depends_on:
       deps: { condition: service_completed_successfully }

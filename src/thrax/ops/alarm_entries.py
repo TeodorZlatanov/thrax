@@ -11,10 +11,6 @@ LOOK_BACK = timedelta(days=7)
 days old, and S9's history covers the same 7 days."""
 
 
-def _parameter(record: AlarmRecord) -> str:
-    return record.name.rsplit("/", 1)[-1]
-
-
 def _identity(record: AlarmRecord) -> str:
     """Yamcs's identity for one alarm: its parameter, when it was raised, and its number."""
     return f"{record.name}:{record.triggered_at.isoformat()}:{record.seq_num}"
@@ -22,7 +18,8 @@ def _identity(record: AlarmRecord) -> str:
 
 def raised_entry(record: AlarmRecord) -> AutomaticEntry:
     """The entry for an alarm raised: "ALARM raised · BAT_SOC 18.2", at the sample's time."""
-    text = f"{record.level} raised · {_parameter(record)} {record.value}"
+    raised = f"{record.label} {record.value}" if record.value is not None else record.label
+    text = f"{record.level} raised · {raised}"
     return AutomaticEntry(
         at=record.triggered_at,
         kind="alarm",
@@ -35,7 +32,7 @@ def raised_entry(record: AlarmRecord) -> AutomaticEntry:
 
 def acknowledged_entry(record: AlarmRecord, acknowledged_at: datetime) -> AutomaticEntry:
     """The entry for an acknowledgement, with its comment: "ALARM acknowledged · BAT_SOC · …"."""
-    text = f"{record.level} acknowledged · {_parameter(record)}"
+    text = f"{record.level} acknowledged · {record.label}"
     return AutomaticEntry(
         at=acknowledged_at,
         kind="alarm",
@@ -49,8 +46,8 @@ def acknowledged_entry(record: AlarmRecord, acknowledged_at: datetime) -> Automa
 class AlarmWatcher:
     """Writes each alarm raised and each acknowledgement, whichever screen acknowledged it.
 
-    Yamcs's archive records alarms from live and dumped Telemetry alike, and acknowledgements
-    made in Thrax or in Yamcs's own web interface.
+    Yamcs's archive records alarms from live and dumped Telemetry and from the ops events alike,
+    and acknowledgements made in Thrax or in Yamcs's own web interface.
     """
 
     def __init__(self, yamcs: YamcsSource, logbook: Logbook, now: Callable[[], datetime]) -> None:

@@ -19,8 +19,8 @@ export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: 
     <div className={`alarm-notice ${tone}${active.lost ? " greyed" : ""}`}>
       <div className="alarm-notice-head">
         <span className={`chip ${tone}`}>{notice.alarm.level}</span>
-        <span className="alarm-notice-parameter">{notice.parameter}</span>
-        <span className="alarm-notice-reading">{notice.reading}</span>
+        <span className="alarm-notice-parameter">{notice.subject}</span>
+        {notice.reading && <span className="alarm-notice-reading">{notice.reading}</span>}
       </div>
       {notice.dumped && <p className="alarm-notice-line">{notice.dumped}</p>}
       {notice.more > 0 && <p className="alarm-notice-line">+{notice.more} more</p>}

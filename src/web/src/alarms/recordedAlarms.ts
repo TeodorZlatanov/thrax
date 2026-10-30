@@ -492,3 +492,56 @@ export const RECORDED_PAST_ALARMS = {
     },
   ],
 } as const;
+
+// The realtime answer with the ops service's element set stale event alarm, posted to thrax-test.
+export const RECORDED_EVENT_ALARMS = {
+  alarms: [
+    {
+      type: "EVENT",
+      triggerTime: "2026-10-30T14:18:32.323Z",
+      id: { name: "element-set-stale", namespace: "/yamcs/event/ops" },
+      seqNum: 11,
+      severity: "WARNING",
+      violations: 1,
+      count: 1,
+      notificationType: "ACTIVE",
+      eventDetail: {
+        triggerEvent: {
+          source: "ops",
+          generationTime: "2026-10-30T14:18:32.323Z",
+          receptionTime: "2026-10-30T14:18:32.323Z",
+          seqNumber: 23,
+          type: "element-set-stale",
+          message: "Element set stale: 3.4 days old",
+          severity: "WARNING",
+          createdBy: "guest",
+        },
+        mostSevereEvent: {
+          source: "ops",
+          generationTime: "2026-10-30T14:18:32.323Z",
+          receptionTime: "2026-10-30T14:18:32.323Z",
+          seqNumber: 23,
+          type: "element-set-stale",
+          message: "Element set stale: 3.4 days old",
+          severity: "WARNING",
+          createdBy: "guest",
+        },
+        currentEvent: {
+          source: "ops",
+          generationTime: "2026-10-30T14:18:32.323Z",
+          receptionTime: "2026-10-30T14:18:32.323Z",
+          seqNumber: 23,
+          type: "element-set-stale",
+          message: "Element set stale: 3.4 days old",
+          severity: "WARNING",
+          createdBy: "guest",
+        },
+      },
+      processOK: false,
+      triggered: true,
+      acknowledged: false,
+      readonly: false,
+      pending: false,
+    },
+  ],
+} as const;

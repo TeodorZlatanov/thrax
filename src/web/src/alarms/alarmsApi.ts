@@ -10,7 +10,9 @@ export type CrossedLimit = { side: "below" | "above"; bound: number };
 /** One active alarm, as Yamcs's alarm server holds it. */
 export type Alarm = {
   processor: AlarmProcessor;
-  /** "/BALKAN2/BAT_SOC" for a parameter. */
+  /** A Telemetry parameter out of limits, or an event the ops service posted. */
+  kind: "parameter" | "event";
+  /** "/BALKAN2/BAT_SOC" for a parameter, "/yamcs/event/ops/stations-offline" for an event. */
   name: string;
   /** Yamcs's number for this alarm on its parameter; with the name, it says which alarm. */
   seqNum: number;
@@ -19,9 +21,9 @@ export type Alarm = {
   triggeredAt: string;
   /** When the sample that raised it reached Yamcs. */
   receivedAt: string;
-  /** The value that raised it, as a number or an enumeration's label. */
+  /** The value that raised it, as a number or an enumeration's label; an event's message. */
   value: number | string;
-  /** Null for an enumeration alarm, which crosses no bound. */
+  /** Null for an enumeration alarm or an event, which cross no bound. */
   limit: CrossedLimit | null;
   /** Whether the newest value is still outside its limits. */
   outOfLimits: boolean;
@@ -32,6 +34,7 @@ export type Alarm = {
 
 /** An alarm that is over, as Yamcs's archive keeps it: acknowledged and back in limits. */
 export type PastAlarm = {
+  kind: Alarm["kind"];
   name: string;
   level: AlarmLevel;
   triggeredAt: string;
@@ -76,6 +79,7 @@ type YamcsAlarm = {
   acknowledgeInfo?: { acknowledgeTime?: unknown; acknowledgeMessage?: unknown };
   clearInfo?: { clearTime?: unknown };
   parameterDetail?: { triggerValue?: YamcsParameterValue };
+  eventDetail?: { triggerEvent?: { message?: unknown; receptionTime?: unknown } };
 };
 
 function isTime(value: unknown): value is string {
@@ -116,7 +120,37 @@ function limitOf(trigger: YamcsParameterValue, severity: unknown): CrossedLimit 
   return null;
 }
 
+function eventAlarmOf(raw: YamcsAlarm, processor: AlarmProcessor): Alarm {
+  const trigger = raw.eventDetail?.triggerEvent;
+  const { name, namespace } = raw.id ?? {};
+  if (
+    typeof name !== "string" ||
+    typeof namespace !== "string" ||
+    typeof raw.seqNum !== "number" ||
+    !isTime(raw.triggerTime) ||
+    typeof trigger?.message !== "string" ||
+    !isTime(trigger.receptionTime)
+  ) {
+    throw new Error("Not a Yamcs event alarm");
+  }
+  return {
+    processor,
+    kind: "event",
+    name: `${namespace}/${name}`,
+    seqNum: raw.seqNum,
+    level: levelOf(raw.severity),
+    triggeredAt: raw.triggerTime,
+    receivedAt: trigger.receptionTime,
+    value: trigger.message,
+    limit: null,
+    outOfLimits: raw.processOK !== true,
+    acknowledged: raw.acknowledged === true,
+    shelvedUntil: isTime(raw.shelveInfo?.shelveExpiration) ? raw.shelveInfo.shelveExpiration : null,
+  };
+}
+
 function alarmOf(raw: YamcsAlarm, processor: AlarmProcessor): Alarm {
+  if (raw.type === "EVENT") return eventAlarmOf(raw, processor);
   const trigger = raw.parameterDetail?.triggerValue;
   const { name, namespace } = raw.id ?? {};
   if (
@@ -131,6 +165,7 @@ function alarmOf(raw: YamcsAlarm, processor: AlarmProcessor): Alarm {
   }
   return {
     processor,
+    kind: "parameter",
     // The active list splits the namespace off; the archive gives the name whole.
     name: typeof namespace === "string" ? `${namespace}/${name}` : name,
     seqNum: raw.seqNum,
@@ -185,13 +220,14 @@ export function parsePastAlarms(body: unknown): PastAlarm[] {
   return alarms.flatMap((raw: YamcsAlarm) => {
     const clearedAt = raw.clearInfo?.clearTime;
     // Yamcs writes year 1 as the clear time of an acknowledged alarm still out of limits.
-    if (raw.type !== "PARAMETER" || !isTime(clearedAt) || Date.parse(clearedAt) < 0) return [];
+    if (!isTime(clearedAt) || Date.parse(clearedAt) < 0) return [];
     // The archive has no processor; parsing it as live still checks every field.
     const alarm = alarmOf(raw, "realtime");
     const acknowledgedAt = raw.acknowledgeInfo?.acknowledgeTime;
     const comment = raw.acknowledgeInfo?.acknowledgeMessage;
     return [
       {
+        kind: alarm.kind,
         name: alarm.name,
         level: alarm.level,
         triggeredAt: alarm.triggeredAt,

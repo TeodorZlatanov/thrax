@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.database import upgrade_schema
-from thrax.ops.tests.fakes import FakeYamcs, NoStations
+from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 
 NOW = datetime(2026, 10, 30, 14, 2, 11, tzinfo=UTC)
 
@@ -28,6 +28,7 @@ def ops(database_url: str, clock: Clock | None = None) -> TestClient:
         create_app(
             database_url=database_url,
             stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
             yamcs=FakeYamcs(),
             now=clock or Clock(NOW),
         )

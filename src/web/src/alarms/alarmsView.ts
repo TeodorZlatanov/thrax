@@ -15,9 +15,11 @@ const HOUR_MS = 3_600_000;
 export type AlarmRow = {
   key: string;
   level: AlarmLevel;
-  /** The parameter's name in the XTCE, "BAT_SOC". */
-  parameter: string;
-  /** "10.0 %", or an enumeration's label. */
+  /** The parameter's name in the XTCE, "BAT_SOC", or the event's message. */
+  subject: string;
+  /** The parameter S3 plots from this row; null for an event. */
+  plot: string | null;
+  /** "10.0 %", or an enumeration's label; empty for an event, whose message says it all. */
   value: string;
   /** "below 20 %"; null for an enumeration alarm. */
   limit: string | null;
@@ -29,13 +31,15 @@ export type AlarmRow = {
   /** "until 15:04 UTC" on a shelved alarm; null otherwise. */
   shelvedUntil: string | null;
   outOfLimits: boolean;
+  /** "Out of limits" or "Back in limits"; an event is "Still raised" or "Back to normal". */
+  now: string;
 };
 
 /** One row of S9's history card: an alarm that is over. */
 export type PastAlarmRow = {
   key: string;
   level: AlarmLevel;
-  parameter: string;
+  subject: string;
   value: string;
   raised: string;
   dumped: boolean;
@@ -51,8 +55,8 @@ export type ShelveChoice = { label: string; durationMs: number | null };
 /** What the alarm notice shows: the newest alarm waiting, and how many others wait. */
 export type AlarmNoticeView = {
   alarm: Alarm;
-  parameter: string;
-  /** "18.2 % · below 20 %": the value and the limit it crossed. */
+  subject: string;
+  /** "18.2 % · below 20 %": the value and the limit it crossed; empty for an event. */
   reading: string;
   /** "Seen in a Dump, at 03:12 UTC" for a dumped sample; null for a live one. */
   dumped: string | null;
@@ -66,6 +70,20 @@ const LEVEL_ORDER: Record<AlarmLevel, number> = { ALARM: 0, WARN: 1 };
 
 function parameterOf(name: string): string {
   return name.split("/").at(-1) ?? name;
+}
+
+/** What a row or the notice calls an alarm, and the value it shows beside that. */
+function describe(alarm: Pick<Alarm, "kind" | "name" | "value">): {
+  subject: string;
+  value: string;
+} {
+  if (alarm.kind === "event") return { subject: String(alarm.value), value: "" };
+  const parameter = parameterOf(alarm.name);
+  const { unit, decimals } = unitOf(parameter);
+  return {
+    subject: parameter,
+    value: formatValue({ value: alarm.value }, decimals, unit, parameter),
+  };
 }
 
 function unitOf(parameter: string): { unit: string; decimals: number } {
@@ -117,21 +135,27 @@ export function alarmKey(alarm: Alarm): string {
 /** The open card's rows. Yamcs's active list is exactly what the card holds. */
 export function alarmRows(alarms: readonly Alarm[], nowMs: number): AlarmRow[] {
   return byUrgency(alarms).map((alarm) => {
-    const parameter = parameterOf(alarm.name);
-    const { unit, decimals } = unitOf(parameter);
+    const { subject, value } = describe(alarm);
     return {
       key: alarmKey(alarm),
       level: alarm.level,
-      parameter,
-      value: formatValue({ value: alarm.value }, decimals, unit, parameter),
-      limit: alarm.limit && limitText(alarm.limit, parameter),
+      subject,
+      plot: alarm.kind === "parameter" ? subject : null,
+      value,
+      limit: alarm.limit && limitText(alarm.limit, subject),
       raised: raisedText(alarm.triggeredAt, nowMs),
       dumped: alarm.processor === "dump",
       state: stateOf(alarm),
       shelvedUntil: alarm.shelvedUntil && `until ${formatUntil(alarm.shelvedUntil, nowMs)}`,
       outOfLimits: alarm.outOfLimits,
+      now: nowText(alarm),
     };
   });
+}
+
+function nowText(alarm: Alarm): string {
+  if (alarm.kind === "event") return alarm.outOfLimits ? "Still raised" : "Back to normal";
+  return alarm.outOfLimits ? "Out of limits" : "Back in limits";
 }
 
 /** The top bar's count of unacknowledged alarms and its colour. */
@@ -165,13 +189,11 @@ export function alarmNotice(alarms: readonly Alarm[]): AlarmNoticeView | null {
   );
   const [alarm] = waiting;
   if (alarm === undefined) return null;
-  const parameter = parameterOf(alarm.name);
-  const { unit, decimals } = unitOf(parameter);
-  const value = formatValue({ value: alarm.value }, decimals, unit, parameter);
-  const limit = alarm.limit ? ` · ${limitText(alarm.limit, parameter)}` : "";
+  const { subject, value } = describe(alarm);
+  const limit = alarm.limit ? ` · ${limitText(alarm.limit, subject)}` : "";
   return {
     alarm,
-    parameter,
+    subject,
     reading: `${value}${limit}`,
     dumped:
       alarm.processor === "dump"
@@ -200,13 +222,12 @@ export function shelveChoices(answer: PassesAnswer | null, nowMs: number): Shelv
 /** The history card's rows, newest first as the archive gives them. */
 export function pastAlarmRows(past: readonly PastAlarm[], nowMs: number): PastAlarmRow[] {
   return past.map((alarm) => {
-    const parameter = parameterOf(alarm.name);
-    const { unit, decimals } = unitOf(parameter);
+    const { subject, value } = describe(alarm);
     return {
       key: `${alarm.name}:${alarm.triggeredAt}`,
       level: alarm.level,
-      parameter,
-      value: formatValue({ value: alarm.value }, decimals, unit, parameter),
+      subject,
+      value,
       raised: raisedText(alarm.triggeredAt, nowMs),
       dumped: Date.parse(alarm.receivedAt) - Date.parse(alarm.triggeredAt) > DUMPED_AFTER_MS,
       acknowledged: alarm.acknowledgedAt && raisedText(alarm.acknowledgedAt, nowMs),

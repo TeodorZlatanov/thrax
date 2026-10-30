@@ -47,17 +47,25 @@ class ValueRange(BaseModel):
     samples: int
 
 
+type EventSeverity = Literal["INFO", "WARNING", "CRITICAL"]
+
+OPS_EVENTS = "/yamcs/event/ops"
+"""Where Yamcs files the alarms the ops service's events raise; each is named by its type."""
+
+
 class AlarmRecord(BaseModel):
     """An alarm from Yamcs's alarm archive, and its acknowledgement once it has had one."""
 
     name: str
-    """The parameter, "/BALKAN2/BAT_SOC"."""
+    """The parameter, "/BALKAN2/BAT_SOC", or the event, "/yamcs/event/ops/stations-offline"."""
     seq_num: int
     level: AlarmLevel
     triggered_at: datetime
-    """The generation time of the sample that raised it."""
-    value: str
-    """The value that raised it: "10", "47.25", "SAFE"."""
+    """The generation time of the sample or event that raised it."""
+    label: str
+    """What an entry calls it: the parameter, "BAT_SOC", or the event's message."""
+    value: str | None
+    """The value that raised a parameter alarm: "10", "47.25", "SAFE"; None for an event."""
     dumped: bool
     acknowledged_at: datetime | None
     comment: str | None
@@ -81,6 +89,14 @@ class YamcsSource(Protocol):
 
     def alarms_since(self, start: datetime) -> list[AlarmRecord] | None:
         """Return the alarms raised since `start`, oldest first; None if unreadable."""
+        ...
+
+    def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
+        """Return the ops events' alarms not yet back to normal, by type; None if unreadable."""
+        ...
+
+    def post_event(self, severity: EventSeverity, event_type: str, message: str) -> bool:
+        """Post an ops event; return whether Yamcs took it."""
         ...
 
 
@@ -165,19 +181,35 @@ def _number_text(value: object) -> str:
     return str(value)
 
 
+def _qualified(identity: dict) -> str:
+    """An alarm's name whole: the active list, and the archive for events, split the namespace."""
+    namespace = identity.get("namespace")
+    return f"{namespace}/{identity['name']}" if namespace else identity["name"]
+
+
 def alarm_record(entry: dict) -> AlarmRecord:
-    """One alarm of Yamcs's alarm archive as the ops service reads it."""
-    trigger = entry["parameterDetail"]["triggerValue"]
-    generated = datetime.fromisoformat(trigger["generationTime"])
-    received = datetime.fromisoformat(trigger["acquisitionTime"])
+    """One alarm of Yamcs's alarm archive, from a parameter or an event, as ops reads it."""
+    name = _qualified(entry["id"])
+    if entry["type"] == "EVENT":
+        label: str = entry["eventDetail"]["triggerEvent"]["message"]
+        value = None
+        dumped = False
+    else:
+        trigger = entry["parameterDetail"]["triggerValue"]
+        generated = datetime.fromisoformat(trigger["generationTime"])
+        received = datetime.fromisoformat(trigger["acquisitionTime"])
+        label = name.rsplit("/", 1)[-1]
+        value = _number_text(_value(trigger["engValue"]))
+        dumped = received - generated > DUMPED_AFTER
     acknowledgement = entry.get("acknowledgeInfo")
     return AlarmRecord(
-        name=entry["id"]["name"],
+        name=name,
         seq_num=entry["seqNum"],
         level=_LEVELS[entry["severity"]],
         triggered_at=datetime.fromisoformat(entry["triggerTime"]),
-        value=_number_text(_value(trigger["engValue"])),
-        dumped=received - generated > DUMPED_AFTER,
+        label=label,
+        value=value,
+        dumped=dumped,
         acknowledged_at=(
             datetime.fromisoformat(acknowledgement["acknowledgeTime"]) if acknowledgement else None
         ),
@@ -186,7 +218,7 @@ def alarm_record(entry: dict) -> AlarmRecord:
 
 
 class YamcsClient:
-    """Reads Yamcs's command history over its HTTP API."""
+    """Reads Yamcs's command history, values and alarms over its HTTP API, and posts events."""
 
     def __init__(self, base_url: str, *, instance: str = "thrax", timeout_s: float = 5.0) -> None:
         """Read the Yamcs at `base_url`, such as `http://yamcs:8090/yamcs`, for `instance`."""
@@ -268,7 +300,7 @@ class YamcsClient:
                 records.extend(
                     alarm_record(entry)
                     for entry in page.get("alarms", [])
-                    if entry.get("type") == "PARAMETER"
+                    if entry.get("type") in ("PARAMETER", "EVENT")
                 )
                 token = page.get("continuationToken")
                 if not token:
@@ -278,6 +310,41 @@ class YamcsClient:
             logger.warning("Yamcs's alarm archive can't be read (%s)", error)
             return None
         return records
+
+    def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
+        """Return the ops events' alarms not yet back to normal, by type; None if unreadable.
+
+        Read from Yamcs each time rather than remembered, so a restart of either service neither
+        raises an alarm twice nor misses putting one back to normal.
+        """
+        url = f"{self._base_url}/api/processors/{self._instance}/realtime/alarms"
+        try:
+            response = httpx2.get(url, timeout=self._timeout_s)
+            response.raise_for_status()
+            return {
+                alarm["id"]["name"]: _LEVELS[alarm["severity"]]
+                for alarm in response.json().get("alarms", [])
+                if alarm.get("type") == "EVENT"
+                and _qualified(alarm["id"]).startswith(f"{OPS_EVENTS}/")
+                and not alarm.get("processOK", False)
+            }
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's active alarms can't be read (%s)", error)
+            return None
+
+    def post_event(self, severity: EventSeverity, event_type: str, message: str) -> bool:
+        """Post an ops event; return whether Yamcs took it.
+
+        WARNING and CRITICAL raise an alarm named by `event_type`; INFO puts it back to normal.
+        """
+        url = f"{self._base_url}/api/archive/{self._instance}/events"
+        body = {"source": "ops", "type": event_type, "severity": severity, "message": message}
+        try:
+            httpx2.post(url, json=body, timeout=self._timeout_s).raise_for_status()
+        except httpx2.HTTPError as error:
+            logger.warning("Yamcs refused the %s event %s (%s)", severity, event_type, error)
+            return False
+        return True
 
 
 def value_range(entry: dict) -> ValueRange:

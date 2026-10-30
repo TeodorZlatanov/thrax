@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
-from thrax.ops.tests.fakes import FakeYamcs, NoStations
+from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 from thrax.ops.tests.recorded_commands import (
     DUMP_COMPLETED,
     DUMP_LOST_TO_A_RESTART,
@@ -24,6 +24,7 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
         create_app(
             database_url=database_url,
             stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
             yamcs=yamcs,
             now=lambda: NOW,
             commands_every_s=0.01,

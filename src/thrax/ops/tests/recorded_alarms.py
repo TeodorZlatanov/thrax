@@ -2,6 +2,7 @@
 
 Taken from `GET /yamcs/api/archive/thrax-test/alarms`: a dumped State of charge acknowledged
 without a comment, safe mode still waiting, and a State of charge acknowledged with a comment.
+Then the ops service's stations Offline event alarm, back to normal and acknowledged.
 """
 
 DUMPED_LOW_CHARGE_ACKNOWLEDGED = {
@@ -81,4 +82,37 @@ LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT = {
         }
     },
     "updateTime": "2021-11-02T04:34:55.001Z",
+}
+
+STATIONS_OFFLINE_ACKNOWLEDGED = {
+    "type": "EVENT",
+    "triggerTime": "2026-10-30T14:17:47.580Z",
+    "id": {"name": "stations-offline", "namespace": "/yamcs/event/ops"},
+    "seqNum": 10,
+    "severity": "CRITICAL",
+    "violations": 1,
+    "count": 2,
+    "acknowledgeInfo": {
+        "acknowledgedBy": "guest",
+        "acknowledgeMessage": "Stations restarted by hand",
+        "acknowledgeTime": "2026-10-30T14:17:49.623Z",
+    },
+    "eventDetail": {
+        "triggerEvent": {
+            "source": "ops",
+            "generationTime": "2026-10-30T14:17:47.580Z",
+            "receptionTime": "2026-10-30T14:17:47.580Z",
+            "seqNumber": 21,
+            "type": "stations-offline",
+            "message": "Ground stations Offline: the Ground Station Emulator isn't responding",
+            "severity": "CRITICAL",
+            "createdBy": "guest",
+        }
+    },
+    "clearInfo": {
+        "clearedBy": "yamcs",
+        "clearTime": "2026-10-30T14:17:49.623Z",
+        "clearMessage": "cleared due to ack",
+    },
+    "updateTime": "2026-10-30T14:17:48.590Z",
 }

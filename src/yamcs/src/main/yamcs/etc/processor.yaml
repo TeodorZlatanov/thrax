@@ -11,10 +11,12 @@ realtime:
   config:
     subscribeAll: true
     persistParameters: true
-    # Check limits, and keep the alarm server that tracks unacknowledged alarms.
+    # Check limits, and keep the alarm server that tracks unacknowledged alarms. The event alarm
+    # server raises one for each event of WARNING or worse, such as those the ops service posts.
     alarm:
       parameterCheck: true
       parameterServer: enabled
+      eventServer: enabled
     tmProcessor:
       ignoreOutOfContainerEntries: false
     recordInitialValues: true

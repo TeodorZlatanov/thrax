@@ -15,6 +15,7 @@ import {
 import {
   RECORDED_ALARMS,
   RECORDED_DUMP_ALARMS,
+  RECORDED_EVENT_ALARMS,
   RECORDED_PAST_ALARMS,
   RECORDED_SHELVED_ALARMS,
 } from "./recordedAlarms";
@@ -23,6 +24,7 @@ const NOW = Date.parse("2021-11-02T09:00:00Z");
 
 const SAFE: Alarm = {
   processor: "realtime",
+  kind: "parameter",
   name: "/BALKAN2/OBC_MODE",
   seqNum: 10,
   level: "ALARM",
@@ -37,6 +39,7 @@ const SAFE: Alarm = {
 
 const LOW_CHARGE: Alarm = {
   processor: "realtime",
+  kind: "parameter",
   name: "/BALKAN2/BAT_SOC",
   seqNum: 9,
   level: "ALARM",
@@ -100,7 +103,7 @@ describe("Yamcs's active alarms", () => {
 describe("the open alarms card", () => {
   it("lists the worst first, then the newest", () => {
     const rows = alarmRows([WARM_BATTERY, LOW_CHARGE, SAFE], NOW);
-    expect(rows.map((row) => row.parameter)).toEqual(["OBC_MODE", "BAT_SOC", "BAT_T"]);
+    expect(rows.map((row) => row.subject)).toEqual(["OBC_MODE", "BAT_SOC", "BAT_T"]);
   });
 
   it("gives each row its value, limit, time and state", () => {
@@ -108,7 +111,8 @@ describe("the open alarms card", () => {
       {
         key: "realtime:/BALKAN2/OBC_MODE:10",
         level: "ALARM",
-        parameter: "OBC_MODE",
+        subject: "OBC_MODE",
+        plot: "OBC_MODE",
         value: "SAFE",
         limit: null,
         raised: "04:17:37",
@@ -116,11 +120,13 @@ describe("the open alarms card", () => {
         state: "UNACKNOWLEDGED",
         shelvedUntil: null,
         outOfLimits: true,
+        now: "Out of limits",
       },
       {
         key: "realtime:/BALKAN2/BAT_SOC:9",
         level: "ALARM",
-        parameter: "BAT_SOC",
+        subject: "BAT_SOC",
+        plot: "BAT_SOC",
         value: "10.0 %",
         limit: "below 20 %",
         raised: "04:17:27",
@@ -128,6 +134,7 @@ describe("the open alarms card", () => {
         state: "UNACKNOWLEDGED",
         shelvedUntil: null,
         outOfLimits: false,
+        now: "Back in limits",
       },
     ]);
     expect(alarmRows([{ ...LOW_CHARGE, acknowledged: true }], NOW)[0]?.state).toBe("ACKNOWLEDGED");
@@ -175,7 +182,7 @@ describe("the alarm notice", () => {
     const later = { ...WARM_BATTERY, receivedAt: "2026-10-30T13:40:00Z" };
     expect(alarmNotice([SAFE, later, LOW_CHARGE])).toEqual({
       alarm: later,
-      parameter: "BAT_T",
+      subject: "BAT_T",
       reading: "47.3 °C · above 45 °C",
       dumped: null,
       more: 2,
@@ -238,7 +245,7 @@ describe("the history card", () => {
       {
         key: "/BALKAN2/BAT_SOC:2021-11-02T04:29:27.001Z",
         level: "WARN",
-        parameter: "BAT_SOC",
+        subject: "BAT_SOC",
         value: "30.0 %",
         raised: "2021-11-02 04:29:27",
         dumped: true,
@@ -249,7 +256,7 @@ describe("the history card", () => {
       {
         key: "/BALKAN2/BAT_SOC:2021-11-02T01:30:27.001Z",
         level: "WARN",
-        parameter: "BAT_SOC",
+        subject: "BAT_SOC",
         value: "30.0 %",
         raised: "2021-11-02 01:30:27",
         dumped: true,
@@ -273,5 +280,36 @@ describe("the history card", () => {
     expect(pastAlarmsUrl(Date.parse("2026-10-30T14:00:42Z"))).toBe(
       "/yamcs/api/archive/thrax/alarms?start=2026-10-23T14%3A00%3A00.000Z&order=desc&limit=200",
     );
+  });
+});
+
+describe("an alarm from an ops event", () => {
+  const [stale] = parseAlarms(RECORDED_EVENT_ALARMS, "realtime");
+
+  it("is read with its message", () => {
+    expect(stale).toMatchObject({
+      kind: "event",
+      name: "/yamcs/event/ops/element-set-stale",
+      level: "WARN",
+      value: "Element set stale: 3.4 days old",
+      limit: null,
+      outOfLimits: true,
+    });
+  });
+
+  it("is listed by its message, with nothing to plot", () => {
+    const [row] = alarmRows(stale ? [stale] : [], NOW);
+    expect(row).toMatchObject({
+      subject: "Element set stale: 3.4 days old",
+      plot: null,
+      value: "",
+    });
+  });
+
+  it("is noticed by its message alone", () => {
+    expect(alarmNotice(stale ? [stale] : [])).toMatchObject({
+      subject: "Element set stale: 3.4 days old",
+      reading: "",
+    });
   });
 });
