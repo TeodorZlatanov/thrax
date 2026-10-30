@@ -4,7 +4,7 @@ power:
   solar_generation:
     watts: 38.4
     source:
-      name: "EnduroSat 6U deployable solar array: up to 38.4 W, taken as facing the Sun (no attitude yet)"
+      name: "EnduroSat 6U deployable solar array: up to 38.4 W with the Sun along +Z, the way its cells face"
       url: https://www.endurosat.com/products/6u-deployable-solar-array/
   platform_draw:
     watts: 10.0

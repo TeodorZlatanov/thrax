@@ -26,10 +26,21 @@ from thrax.sim.power import (
     advance_through,
     readings,
 )
-from thrax.sim.rotation import ZERO, Quaternion, Vec3, cross, norm, scale, to_body, unit
+from thrax.sim.rotation import (
+    ZERO,
+    Quaternion,
+    Vec3,
+    angle_between,
+    cross,
+    norm,
+    scale,
+    to_body,
+    unit,
+)
 from thrax.sim.true_position import TruePosition
 
 NANOTESLA = 1e-9
+Z_AXIS: Vec3 = (0.0, 0.0, 1.0)
 
 logger = logging.getLogger(__name__)
 
@@ -134,10 +145,14 @@ class Spacecraft:
         `eclipses`, when given, are ones found already over a span that covers this one, so a
         catch-up through hours of steps searches for them only once. `settled`, when given, is the
         attitude at `now`, set instead of propagated, as the catch-up does.
+
+        The array keeps one angle to the Sun over the advance: the attitude's at `start`, or the
+        settled one's. That is a second live, and a minute of the catch-up.
         """
         start = self._state.at
         if now <= start:
             return
+        sun_angle = _sun_angle_rad(settled or self._state.attitude, start)
         attitude = settled or self._propagated(start, now)
         orbit = self._true_position.orbit(now)
         energy_wh = self._state.energy_wh
@@ -153,6 +168,7 @@ class Spacecraft:
                     end=now,
                     eclipses=eclipses,
                     loads=self._loads,
+                    sun_angle_rad=sun_angle,
                 )
             except PropagationError:
                 logger.exception("Can't propagate between %s and %s", start, now)
@@ -220,7 +236,13 @@ class Spacecraft:
         sunlit = (
             true_state is None or not shadow(true_state.position_km, sun_position(utc)).in_eclipse
         )
-        return readings(self._state.energy_wh, self._figures, sunlit=sunlit, loads=self._loads)
+        return readings(
+            self._state.energy_wh,
+            self._figures,
+            sunlit=sunlit,
+            loads=self._loads,
+            sun_angle_rad=_sun_angle_rad(self._state.attitude, utc),
+        )
 
     def count_downlink(self, packets: int, *, dumped: bool = False) -> None:
         """Count one Frame sent, carrying `packets` packets; `dumped` for the dump channel's."""
@@ -230,6 +252,11 @@ class Spacecraft:
             dump_frames_sent=self._state.dump_frames_sent + int(dumped),
             packets_sent=self._state.packets_sent + packets,
         )
+
+
+def _sun_angle_rad(attitude: AttitudeState, utc: datetime) -> float:
+    """Return the Sun's angle to +Z, the way the array's cells face."""
+    return angle_between(Z_AXIS, to_body(attitude.quaternion, unit(_tuple(sun_position(utc)))))
 
 
 def _tuple(vector: Vector) -> Vec3:

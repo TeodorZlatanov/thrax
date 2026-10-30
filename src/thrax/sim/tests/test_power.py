@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 
 import pytest
@@ -26,6 +27,50 @@ def test_the_figures_are_the_agreed_ones():
     assert FIGURES.solar_generation_w == 38.4
     assert FIGURES.load_w(NOMINAL) == 15.5
     assert FIGURES.battery_capacity_wh == 99
+
+
+@pytest.mark.parametrize(
+    ("sun_angle_deg", "generation_w"), [(0, 38.4), (60, 19.2), (90, 0.0), (120, 0.0), (180, 0.0)]
+)
+def test_the_array_gives_the_cosine_of_the_suns_angle_to_plus_z(sun_angle_deg, generation_w):
+    angle = math.radians(sun_angle_deg)
+
+    assert FIGURES.generation_w(angle) == pytest.approx(generation_w, abs=1e-12)
+    sunlit = readings(HALF_FULL_WH, FIGURES, sunlit=True, sun_angle_rad=angle)
+    assert sunlit.solar_input_w == pytest.approx(generation_w, abs=1e-12)
+    assert sunlit.solar_array_current_a == pytest.approx(generation_w / sunlit.battery_voltage_v)
+
+
+def test_in_eclipse_the_array_gives_nothing_whatever_the_angle():
+    for degrees in (0, 30, 60):
+        reading = readings(HALF_FULL_WH, FIGURES, sunlit=False, sun_angle_rad=math.radians(degrees))
+        assert reading.solar_input_w == 0
+
+
+def test_an_hour_at_60_degrees_charges_by_half_the_array_less_the_load():
+    after = advance(HALF_FULL_WH, FIGURES, seconds=3600, sunlit=True, sun_angle_rad=math.pi / 3)
+
+    assert after - HALF_FULL_WH == pytest.approx(19.2 - 15.5)
+
+
+def test_an_orbit_by_stretches_at_one_angle_lights_only_the_sunlit_stretch():
+    start = RECORDED_EPOCH
+    end = start + timedelta(minutes=95)
+    eclipses = find_eclipses(ORBIT, start=start, end=end)
+    sunlit_s = (end - start).total_seconds() - sum(
+        (min(e.exit, end) - max(e.entry, start)).total_seconds() for e in eclipses
+    )
+
+    after = advance_through(
+        HALF_FULL_WH,
+        FIGURES,
+        start=start,
+        end=end,
+        eclipses=eclipses,
+        sun_angle_rad=math.pi / 3,
+    )
+
+    assert after - HALF_FULL_WH == pytest.approx((19.2 * sunlit_s - 15.5 * 95 * 60) / 3600)
 
 
 def test_a_second_in_sunlight_charges_by_the_surplus():

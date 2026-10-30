@@ -1,8 +1,10 @@
-"""BALKAN-2-SIM's power subsystem: Sun-facing panels, a switched load, and one battery.
+"""BALKAN-2-SIM's power subsystem: an array facing +Z, a switched load, and one battery.
 
-The model and what it leaves out are derived in `docs/notes/state-of-charge.md`.
+The model and what it leaves out are derived in `docs/notes/state-of-charge.md`, and the array's
+angle to the Sun in `docs/notes/solar-input.md`.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,7 +31,7 @@ class PowerFigures:
     """The published (or assumed) figures the model runs on, from the spacecraft model file."""
 
     solar_generation_w: float
-    """With the panels facing the Sun; attitude isn't simulated yet."""
+    """With the Sun along +Z, the way the array's cells face."""
     platform_draw_w: float
     platform_draw_safe_mode_w: float
     transmitter_draw_w: float
@@ -37,6 +39,13 @@ class PowerFigures:
     cell_voltage_by_state_of_charge: tuple[float, ...]
     """Rested cell voltage at 0%, 10%, ... 100% State of charge."""
     cells_in_series: int
+
+    def generation_w(self, sun_angle_rad: float) -> float:
+        """Return the array's output in sunlight with the Sun at `sun_angle_rad` from +Z.
+
+        It falls with the cosine of the angle, and is zero beyond 90°, where the cells face away.
+        """
+        return self.solar_generation_w * max(0.0, math.cos(sun_angle_rad))
 
     def load_w(self, loads: Loads) -> float:
         """Return the whole bus load: the platform's draw, and the transmitter's while it is on."""
@@ -77,9 +86,13 @@ def advance(
     seconds: float,
     sunlit: bool,
     loads: Loads = NOMINAL,
+    sun_angle_rad: float = 0.0,
 ) -> float:
-    """Return the battery's energy after `seconds` sunlit or in eclipse, kept within 0 and full."""
-    generation_w = figures.solar_generation_w if sunlit else 0.0
+    """Return the battery's energy after `seconds` sunlit or in eclipse, kept within 0 and full.
+
+    The Sun stays at `sun_angle_rad` from +Z throughout.
+    """
+    generation_w = figures.generation_w(sun_angle_rad) if sunlit else 0.0
     change_wh = (generation_w - figures.load_w(loads)) * seconds / SECONDS_PER_HOUR
     return min(max(energy_wh + change_wh, 0.0), figures.battery_capacity_wh)
 
@@ -92,10 +105,12 @@ def advance_through(
     end: datetime,
     eclipses: Sequence[Eclipse],
     loads: Loads = NOMINAL,
+    sun_angle_rad: float = 0.0,
 ) -> float:
     """Return the energy at `end`, applying the model across each sunlit and eclipse stretch.
 
     `eclipses` are those between `start` and `end`, in time order, as `find_eclipses` gives them.
+    The Sun stays at `sun_angle_rad` from +Z throughout.
     """
     cursor = start
     for eclipse in eclipses:
@@ -106,6 +121,7 @@ def advance_through(
             seconds=(entry - cursor).total_seconds(),
             sunlit=True,
             loads=loads,
+            sun_angle_rad=sun_angle_rad,
         )
         energy_wh = advance(
             energy_wh,
@@ -116,7 +132,12 @@ def advance_through(
         )
         cursor = exit_
     return advance(
-        energy_wh, figures, seconds=(end - cursor).total_seconds(), sunlit=True, loads=loads
+        energy_wh,
+        figures,
+        seconds=(end - cursor).total_seconds(),
+        sunlit=True,
+        loads=loads,
+        sun_angle_rad=sun_angle_rad,
     )
 
 
@@ -130,12 +151,17 @@ def battery_voltage(state_of_charge_pct: float, figures: PowerFigures) -> float:
 
 
 def readings(
-    energy_wh: float, figures: PowerFigures, *, sunlit: bool, loads: Loads = NOMINAL
+    energy_wh: float,
+    figures: PowerFigures,
+    *,
+    sunlit: bool,
+    loads: Loads = NOMINAL,
+    sun_angle_rad: float = 0.0,
 ) -> PowerReadings:
     """Return the sensor readings for a battery holding `energy_wh`, sunlit or in eclipse."""
     state_of_charge = 100 * energy_wh / figures.battery_capacity_wh
     voltage = battery_voltage(state_of_charge, figures)
-    generation_w = figures.solar_generation_w if sunlit else 0.0
+    generation_w = figures.generation_w(sun_angle_rad) if sunlit else 0.0
     load_w = figures.load_w(loads)
     surplus_w = generation_w - load_w
     full = energy_wh >= figures.battery_capacity_wh
