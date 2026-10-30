@@ -18,6 +18,14 @@ export type CurrentElementSet = {
   staleness: "nominal" | "warning" | "alarm";
   last_attempt: FetchAttempt | null;
   next_fetch_at: string;
+  /** The semi-major axis from the mean motion, less the Earth's equatorial radius. */
+  mean_altitude_km: number;
+  inclination_deg: number;
+  eccentricity: number;
+  /** The right ascension of the ascending node. */
+  raan_deg: number;
+  /** One revolution at the element set's mean motion. */
+  period_min: number;
 };
 
 /** Either Flight Dynamics endpoint before any element set has arrived. */
@@ -115,7 +123,10 @@ export function parseElementSet(body: unknown): CurrentElementSet | NoOrbitData 
     body.kind !== "element_set" ||
     typeof body.epoch !== "string" ||
     typeof body.age_hours !== "number" ||
-    !["nominal", "warning", "alarm"].includes(body.staleness as string)
+    !["nominal", "warning", "alarm"].includes(body.staleness as string) ||
+    !["mean_altitude_km", "inclination_deg", "eccentricity", "raan_deg", "period_min"].every(
+      (name) => Number.isFinite(body[name]),
+    )
   ) {
     fail("element-set response");
   }

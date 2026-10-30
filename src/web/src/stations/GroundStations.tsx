@@ -5,6 +5,7 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import type { StationsLoad } from "../orbit/useStations";
+import { SCREEN_PATHS } from "../shell/screens";
 import {
   type CardLinkView,
   groundStationsView,
@@ -201,7 +202,7 @@ function GroundStationCard({
       <MaintenanceLine line={card.maintenance} />
       <a
         className="show-on-globe"
-        href="/"
+        href={SCREEN_PATHS["orbit-tracking"]}
         onClick={(event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
           event.preventDefault();

@@ -15,9 +15,15 @@ from pydantic import BaseModel
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.footprint import footprint_radius_deg
-from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
+from thrax.astro.frames import (
+    WGS84_EQUATORIAL_RADIUS_KM,
+    geodetic_position,
+    spherical_position,
+    teme_to_earth_fixed,
+)
 from thrax.astro.ground_track import ground_track, orbit_path
 from thrax.astro.look_angles import compass_point, look_angles
+from thrax.astro.orbital_period import semi_major_axis_from_mean_motion
 from thrax.astro.passes import find_passes
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point, sun_position
@@ -51,6 +57,8 @@ LookAhead = Annotated[
     Query(ge=0, le=86_400, description="Seconds past the Sim Clock time to answer for, up to 24 h"),
 ]
 
+MINUTES_PER_DAY = 1440
+
 logger = logging.getLogger(__name__)
 
 
@@ -74,6 +82,14 @@ class CurrentElementSet(BaseModel):
     staleness: Staleness
     last_attempt: LastAttempt | None
     next_fetch_at: datetime
+    mean_altitude_km: float
+    """The semi-major axis from the mean motion, less the Earth's equatorial radius."""
+    inclination_deg: float
+    eccentricity: float
+    raan_deg: float
+    """The right ascension of the ascending node."""
+    period_min: float
+    """One revolution at the element set's mean motion."""
 
 
 class NoOrbitData(BaseModel):
@@ -381,6 +397,7 @@ def create_app(
             )
         newest = current.element_set
         age = now - newest.epoch
+        mean_motion = float(newest.element_set["MEAN_MOTION"])
         return CurrentElementSet(
             catalogue_number=BALKAN_2_CATALOGUE_NUMBER,
             epoch=newest.epoch,
@@ -389,6 +406,12 @@ def create_app(
             staleness=staleness(age),
             last_attempt=_last_attempt_model(attempt),
             next_fetch_at=next_fetch_at(attempt, now),
+            mean_altitude_km=semi_major_axis_from_mean_motion(mean_motion_rev_per_day=mean_motion)
+            - WGS84_EQUATORIAL_RADIUS_KM,
+            inclination_deg=float(newest.element_set["INCLINATION"]),
+            eccentricity=float(newest.element_set["ECCENTRICITY"]),
+            raan_deg=float(newest.element_set["RA_OF_ASC_NODE"]),
+            period_min=MINUTES_PER_DAY / mean_motion,
         )
 
     @app.get("/spacecraft-state")

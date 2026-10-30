@@ -10,6 +10,8 @@ export const MISSING_NOTE =
 // The notes behind each screen, in the order they were built. The title here is used only
 // while a note's file is missing; otherwise its own first heading is.
 const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
+  // Mission Overview only sums up, so it has no "?" and no notes.
+  "mission-overview": [],
   "orbit-tracking": [
     { id: "orbital-period", plannedTitle: "Orbital period" },
     { id: "inertial-to-geodetic", plannedTitle: "Inertial frame to latitude and longitude" },

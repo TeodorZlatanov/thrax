@@ -1,6 +1,7 @@
 import time
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from thrax.flight_dynamics.app import create_app
@@ -200,3 +201,18 @@ def test_when_the_store_cant_be_written_it_still_tries_only_once_per_window(tmp_
     assert current["kind"] == "no_orbit_data"
     assert current["last_attempt"]["outcome"] == "failure"
     assert current["next_fetch_at"] == "2026-10-28T02:00:01.327680Z"
+
+
+def test_the_element_set_gives_its_mean_orbit_for_the_orbit_card(tmp_path):
+    celestrak = FakeCelesTrak(RECORDED_ELEMENT_SET)
+
+    with flight_dynamics(tmp_path, celestrak, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        current = client.get("/element-set").json()
+
+    # The recorded element set's mean motion is 15.21270222 rev/day: 1440 / 15.2127 min a turn,
+    # and Kepler's third law gives a = 6,880.1 km, 502.0 km above the equator.
+    assert current["period_min"] == pytest.approx(94.658, abs=0.001)
+    assert current["mean_altitude_km"] == pytest.approx(502.0, abs=0.1)
+    assert current["inclination_deg"] == 97.3903
+    assert current["eccentricity"] == 0.00013417
+    assert current["raan_deg"] == 196.339

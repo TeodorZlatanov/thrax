@@ -1,0 +1,162 @@
+/* The Mission Overview screen (S8): the mock's four KPI cards, then its cards below. */
+.overview-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.overview-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (max-width: 1200px) {
+  .overview-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overview .span2 {
+  grid-column: span 2;
+}
+
+.overview .span3 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1200px) {
+  .overview .span2 {
+    grid-column: auto;
+  }
+}
+
+/* The whole card is the button; it keeps the glass card's look, as on S7. */
+.card.kpi {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 132px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-hover) ease;
+}
+
+.card.kpi:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.card.kpi:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.kpi-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.kpi-value {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.kpi-value small {
+  margin-left: var(--space-1);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.kpi-line {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card.kpi.greyed .kpi-value {
+  color: var(--muted);
+}
+
+.overview-values {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.overview-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13px;
+}
+
+.overview-row dt {
+  color: var(--muted);
+}
+
+.overview-row dd {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.card.greyed .overview-row dd {
+  color: var(--muted);
+}
+
+.overview-retrying {
+  margin-top: var(--space-3);
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.overview .skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  cursor: default;
+}
+
+.overview .skeleton-card .skeleton {
+  display: block;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.overview .skeleton-card .skeleton.short {
+  width: 40%;
+  height: 12px;
+}
+
+.overview .skeleton-card .skeleton.value {
+  width: 60%;
+  height: 28px;
+}
+
+.overview .skeleton-card .skeleton.line {
+  width: 100%;
+  height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview .skeleton-card .skeleton {
+    animation: none;
+  }
+}

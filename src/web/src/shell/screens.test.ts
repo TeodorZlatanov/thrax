@@ -4,6 +4,7 @@ import { SCREEN_PATHS, screenForPath } from "./screens";
 
 describe("screen addresses", () => {
   it("maps each screen's path back to it", () => {
+    expect(screenForPath(SCREEN_PATHS["mission-overview"])).toBe("mission-overview");
     expect(screenForPath(SCREEN_PATHS["orbit-tracking"])).toBe("orbit-tracking");
     expect(screenForPath(SCREEN_PATHS.telemetry)).toBe("telemetry");
     expect(screenForPath(SCREEN_PATHS.subsystems)).toBe("subsystems");
@@ -16,7 +17,9 @@ describe("screen addresses", () => {
     expect(screenForPath("/telemetry/")).toBe("telemetry");
   });
 
-  it("opens Orbit Tracking for an unknown path", () => {
-    expect(screenForPath("/nowhere")).toBe("orbit-tracking");
+  it("opens Mission Overview at the root and for an unknown path", () => {
+    expect(screenForPath("/")).toBe("mission-overview");
+    expect(screenForPath("/nowhere")).toBe("mission-overview");
+    expect(screenForPath("/orbit-tracking")).toBe("orbit-tracking");
   });
 });

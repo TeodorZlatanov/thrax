@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 /** The screens the rail leads to, in rail order. */
 export type Screen =
+  | "mission-overview"
   | "orbit-tracking"
   | "telemetry"
   | "subsystems"
@@ -11,7 +12,8 @@ export type Screen =
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
 export const SCREEN_PATHS: Record<Screen, string> = {
-  "orbit-tracking": "/",
+  "mission-overview": "/",
+  "orbit-tracking": "/orbit-tracking",
   telemetry: "/telemetry",
   subsystems: "/subsystems",
   "ground-stations": "/ground-stations",
@@ -19,11 +21,11 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   "onboard-schedule": "/onboard-schedule",
 };
 
-/** The screen for an address; anything unknown opens Orbit Tracking. */
+/** The screen for an address; anything unknown opens Mission Overview, where a shift starts. */
 export function screenForPath(path: string): Screen {
   const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
   const found = Object.entries(SCREEN_PATHS).find(([, screenPath]) => screenPath === trimmed);
-  return (found?.[0] as Screen | undefined) ?? "orbit-tracking";
+  return (found?.[0] as Screen | undefined) ?? "mission-overview";
 }
 
 /** The screen shown now, and a way to open another one that Back and Forward understand. */

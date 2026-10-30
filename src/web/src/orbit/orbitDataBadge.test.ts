@@ -19,6 +19,11 @@ const fresh: CurrentElementSet = {
     message: "New element set stored",
   },
   next_fetch_at: "2026-10-28T10:00:00Z",
+  mean_altitude_km: 502.0,
+  inclination_deg: 97.3903,
+  eccentricity: 0.00013417,
+  raan_deg: 196.339,
+  period_min: 94.658,
 };
 
 describe("orbitDataBadge", () => {

@@ -4,6 +4,7 @@ import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
+import { MissionOverview } from "../overview/MissionOverview";
 import { PassNotices } from "../passes/PassNotices";
 import type { PassNotice } from "../passes/passStatus";
 import { passStatus } from "../passes/passStatus";
@@ -58,6 +59,19 @@ function ServicesDownNotice() {
 }
 
 const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
+  {
+    screen: "mission-overview",
+    name: "Mission Overview",
+    // Lucide layout-grid, as the design brief gives it.
+    icon: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+      </>
+    ),
+  },
   {
     screen: "orbit-tracking",
     name: "Orbit Tracking",
@@ -183,6 +197,13 @@ export function AppShell() {
   );
   const groundStationsCardShown = useCallback(() => setGroundStationsCardWanted(null), []);
   const globeStationShown = useCallback(() => setGlobeStationWanted(null), []);
+  const openPassCard = useCallback(() => {
+    if (screen === "orbit-tracking") showPassCard();
+    else {
+      passCardWanted.current = true;
+      openScreen("orbit-tracking");
+    }
+  }, [screen, openScreen]);
   const announcePrimeChange = useCallback(
     (text: string) => setPrimeNotice({ id: `prime-${Date.now()}`, kind: "prime", text }),
     [],
@@ -235,6 +256,15 @@ export function AppShell() {
         </nav>
 
         <main className={screen === "orbit-tracking" ? "main" : "main dim"}>
+          {screen === "mission-overview" && (
+            <MissionOverview
+              passes={passes}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
+              onOpenNextPass={openPassCard}
+            />
+          )}
           {screen === "orbit-tracking" && (
             <OrbitTracking
               passes={passes}
@@ -341,16 +371,7 @@ export function AppShell() {
               <b>BALKAN-2-SIM</b>
               <small>6U · NORAD 69024 (shadowed)</small>
             </div>
-            <PassStatusPill
-              status={status}
-              onShow={() => {
-                if (screen === "orbit-tracking") showPassCard();
-                else {
-                  passCardWanted.current = true;
-                  openScreen("orbit-tracking");
-                }
-              }}
-            />
+            <PassStatusPill status={status} onShow={openPassCard} />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">
               <svg
                 viewBox="0 0 24 24"
