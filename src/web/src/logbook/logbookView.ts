@@ -1,0 +1,52 @@
+import type { EntryKind, LogbookEntry } from "./logbookApi";
+
+/** The kind filters S11 offers, in order, with their chip labels. */
+export const KIND_FILTERS: readonly { kind: EntryKind; label: string }[] = [
+  { kind: "note", label: "Notes" },
+];
+
+/** One row of the Logbook list. */
+export type EntryRow = {
+  id: number;
+  /** UTC, "14:02:11". */
+  time: string;
+  kind: EntryKind;
+  text: string;
+  /** "Corrects the note of 13:58 UTC" on a correction note; null otherwise. */
+  correction: string | null;
+};
+
+const timeOf = (utc: string) => new Date(utc).toISOString().slice(11, 19);
+
+/** The rows for S11's list, in the order given (newest first). */
+export function entryRows(entries: readonly LogbookEntry[]): EntryRow[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  return entries.map((entry) => {
+    const corrected =
+      entry.corrects_entry_id === null ? undefined : byId.get(entry.corrects_entry_id);
+    let correction: string | null = null;
+    if (entry.corrects_entry_id !== null) {
+      correction = corrected
+        ? `Corrects the note of ${timeOf(corrected.at).slice(0, 5)} UTC`
+        : "Corrects an earlier note";
+    }
+    return { id: entry.id, time: timeOf(entry.at), kind: entry.kind, text: entry.text, correction };
+  });
+}
+
+/** What Correct puts in the composer: the corrected note's time, to start the correction. */
+export function correctionStart(entry: Pick<LogbookEntry, "at">): string {
+  return `Correction to the note of ${timeOf(entry.at).slice(0, 5)} UTC: `;
+}
+
+/** The UTC day of a time, `YYYY-MM-DD`, as the day picker and the ops service read it. */
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** What S11 says for a day with nothing logged: "Nothing logged on 30 Oct." */
+export function emptyDayText(day: string): string {
+  const when = new Date(`${day}T00:00:00Z`);
+  const month = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  return `Nothing logged on ${when.getUTCDate()} ${month}.`;
+}

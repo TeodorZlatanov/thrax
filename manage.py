@@ -52,8 +52,9 @@ def compose(*args: str) -> int:
 
 
 def in_toolbox(*command: str) -> int:
-    """Run one command in a fresh toolbox container."""
-    return compose("run", "--rm", "--no-deps", "toolbox", *command)
+    """Run one command in a fresh toolbox container, with PostgreSQL up for the ops tests."""
+    status = compose("up", "--detach", "--wait", "--no-recreate", "postgres")
+    return status or compose("run", "--rm", "--no-deps", "toolbox", *command)
 
 
 def run_steps(steps: list[list[str]]) -> int:

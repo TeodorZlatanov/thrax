@@ -17,7 +17,7 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
   - `flight_dynamics`: pass and eclipse prediction
   - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs
   - `links`: shared, the UDP link Frames travel on
-  - `ops`, in a later milestone
+  - `ops`: the Logbook (from milestone 5), in PostgreSQL, its schema migrated by Alembic
 - Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
 - `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
 - `operations/`: flight Procedures and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.

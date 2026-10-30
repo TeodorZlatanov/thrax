@@ -1,0 +1,147 @@
+/* The Logbook screen (S11): the composer, the filters, then the entries as the mock's event log. */
+.logbook .note-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.logbook .note-text {
+  min-height: 72px;
+  max-height: 200px;
+  padding: 8px 10px;
+  resize: vertical;
+  font-family: var(--font-sans);
+  line-height: 1.4;
+}
+
+.logbook-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.kind-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A kind filter is a chip that toggles: grey when off, blue when on. */
+.chip.toggle {
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chip.toggle.info {
+  border-color: rgba(108, 196, 255, 0.35);
+  background: rgba(108, 196, 255, 0.14);
+  color: var(--accent);
+}
+
+.logbook-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.logbook-day input {
+  color-scheme: dark;
+}
+
+.logbook-list {
+  list-style: none;
+}
+
+.logbook-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 11px 0;
+  border-top: 1px solid var(--divider);
+}
+
+.logbook-entry:first-child {
+  border-top: 0;
+}
+
+.logbook-icon {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgba(108, 196, 255, 0.25);
+  border-radius: var(--radius-button);
+  background: rgba(108, 196, 255, 0.12);
+  color: var(--accent);
+}
+
+.logbook-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.logbook-line {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.logbook-entry.note .logbook-line p {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.logbook-entry time {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.logbook-empty {
+  padding: var(--space-6) 0;
+  text-align: center;
+  font-size: 13px;
+}
+
+.logbook-retrying {
+  margin-top: var(--space-3);
+  color: var(--warning);
+  font-size: 13px;
+}
+
+.card.greyed .logbook-line {
+  color: var(--muted);
+}
+
+.logbook .skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.logbook .skeleton-card .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logbook .skeleton-card .skeleton {
+    animation: none;
+  }
+}

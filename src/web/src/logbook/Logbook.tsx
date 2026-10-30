@@ -1,0 +1,244 @@
+import { useId, useState } from "react";
+
+import { isLost, usePoll } from "../polling/usePoll";
+import {
+  addNote,
+  type EntryKind,
+  type LogbookEntry,
+  logbookDayUrl,
+  parseLogbook,
+} from "./logbookApi";
+import { correctionStart, emptyDayText, entryRows, KIND_FILTERS, utcDay } from "./logbookView";
+import "./Logbook.css";
+
+// New entries are written within seconds of what they record, so a few seconds' poll is enough.
+const LOGBOOK_POLL_MS = 5000;
+
+/** Lucide notebook-pen: the rail's icon for this screen. */
+export function NotebookPenIcon() {
+  return (
+    <>
+      <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
+      <path d="M2 6h4M2 10h4M2 14h4M2 18h4" />
+      <path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+    </>
+  );
+}
+
+// The design brief's kind icons, from Lucide.
+const KIND_ICONS: Record<EntryKind, React.ReactNode> = {
+  pass: (
+    <>
+      <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
+      <circle cx="12" cy="9" r="2" />
+      <path d="M16.2 4.8c2 2 2.26 5.11.8 7.47M19.1 1.9a9.96 9.96 0 0 1 0 14.1M9.5 18h5M8 22l4-11 4 11" />
+    </>
+  ),
+  command: <path d="m4 17 6-6-6-6M12 19h8" />,
+  mode: (
+    <>
+      <circle cx="15" cy="12" r="3" />
+      <rect width="20" height="14" x="2" y="5" rx="7" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+      <path d="m15 5 4 4" />
+    </>
+  ),
+};
+
+/** A kind's icon tile, as the event log draws it. */
+export function KindIcon({ kind }: { kind: EntryKind }) {
+  return (
+    <span className="icon-tile logbook-icon" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {KIND_ICONS[kind]}
+      </svg>
+    </span>
+  );
+}
+
+type LogbookProps = { nowMs: number };
+
+/**
+ * The Logbook screen (S11): the mission's record, newest first, for one UTC day. Notes are written
+ * here and never changed; a mistake is put right by a correction note.
+ */
+export function Logbook({ nowMs }: LogbookProps) {
+  const composerId = useId();
+  const today = utcDay(nowMs);
+  const [chosenDay, setChosenDay] = useState<string | null>(null);
+  const day = chosenDay ?? today;
+  const [kinds, setKinds] = useState<EntryKind[]>([]);
+  const [saved, setSaved] = useState(0);
+  const poll = usePoll(logbookDayUrl(day, kinds), LOGBOOK_POLL_MS, parseLogbook, {
+    refreshKey: String(saved),
+  });
+  const lost = isLost(poll);
+  const [text, setText] = useState("");
+  const [corrects, setCorrects] = useState<LogbookEntry | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const entries = poll.latest ?? [];
+  const rows = entryRows(entries);
+
+  const save = async () => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      await addNote(text.trim(), corrects?.id ?? null);
+      setText("");
+      setCorrects(null);
+      setChosenDay(null);
+      setSaved((count) => count + 1);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn't save the note. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = (kind: EntryKind) =>
+    setKinds((current) =>
+      current.includes(kind) ? current.filter((each) => each !== kind) : [...current, kind],
+    );
+
+  return (
+    <section className="screen logbook" aria-labelledby="logbook-title">
+      <header className="screen-head">
+        <div>
+          <h1 id="logbook-title">Logbook</h1>
+          <p className="screen-line">Every Pass, Command and mode change, and your notes</p>
+        </div>
+      </header>
+
+      <form
+        className="glass card note-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (text.trim() !== "" && !saving && !lost) void save();
+        }}
+      >
+        <label htmlFor={composerId} className="field-label">
+          {corrects ? correctionStart(corrects).replace(/: $/, "") : "Note"}
+        </label>
+        <textarea
+          id={composerId}
+          className="field-input note-text"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="What did you see, and what did you do about it?"
+        />
+        {problem && <p className="field-problem">{problem}</p>}
+        <div className="form-buttons">
+          <button
+            type="submit"
+            className="button primary"
+            disabled={text.trim() === "" || saving || lost}
+          >
+            {corrects ? "Add correction" : "Add note"}
+          </button>
+          {corrects && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setCorrects(null);
+                setText("");
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+
+      <div className="logbook-filters">
+        <div className="kind-filters" role="group" aria-label="Kinds">
+          {KIND_FILTERS.map((filter) => (
+            <button
+              key={filter.kind}
+              type="button"
+              className={`chip toggle${kinds.includes(filter.kind) ? " info" : ""}`}
+              aria-pressed={kinds.includes(filter.kind)}
+              onClick={() => toggle(filter.kind)}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+        <label className="logbook-day">
+          <span className="field-label">Day (UTC)</span>
+          <input
+            type="date"
+            className="field-input"
+            value={day}
+            max={today}
+            onChange={(event) => setChosenDay(event.target.value || null)}
+          />
+        </label>
+      </div>
+
+      <section
+        className={`glass card logbook-entries${lost ? " greyed" : ""}`}
+        aria-label="Entries"
+      >
+        {poll.latest === null && !lost && (
+          <div className="skeleton-card" aria-hidden="true">
+            {[0, 1, 2, 3].map((row) => (
+              <span key={row} className="skeleton line" />
+            ))}
+          </div>
+        )}
+        {poll.latest !== null && rows.length === 0 && (
+          <p className="muted logbook-empty">{emptyDayText(day)}</p>
+        )}
+        {rows.length > 0 && (
+          <ol className="logbook-list">
+            {rows.map((row) => {
+              const entry = entries.find((each) => each.id === row.id);
+              return (
+                <li key={row.id} className={`logbook-entry ${row.kind}`}>
+                  <KindIcon kind={row.kind} />
+                  <div className="logbook-line">
+                    <p>{row.text}</p>
+                    {row.correction && <small className="muted">{row.correction}</small>}
+                  </div>
+                  <time className="mono muted" dateTime={entry?.at}>
+                    {row.time}
+                  </time>
+                  {row.kind === "note" && entry && (
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={lost}
+                      onClick={() => {
+                        setCorrects(entry);
+                        setText(correctionStart(entry));
+                        document.getElementById(composerId)?.focus();
+                      }}
+                    >
+                      Correct
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {lost && (
+          <p className="logbook-retrying">The ops service isn&apos;t responding. Retrying.</p>
+        )}
+      </section>
+    </section>
+  );
+}

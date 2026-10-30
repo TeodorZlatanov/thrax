@@ -13,6 +13,9 @@
 	handle_path /api/stations/* {
 		reverse_proxy stations:8003
 	}
+	handle_path /api/ops/* {
+		reverse_proxy ops:8004
+	}
 	# Yamcs's web interface and API. Its own context path is /yamcs, so the path is passed on as is.
 	handle /yamcs/* {
 		reverse_proxy yamcs:8090

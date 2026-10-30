@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import { type LogbookEntry, logbookDayUrl, parseLogbook } from "./logbookApi";
+import { correctionStart, emptyDayText, entryRows, utcDay } from "./logbookView";
+
+const NOTE: LogbookEntry = {
+  id: 7,
+  at: "2026-10-30T13:58:40Z",
+  kind: "note",
+  text: "Sent TX OFF",
+  subject_kind: null,
+  subject_id: null,
+  corrects_entry_id: null,
+};
+const CORRECTION: LogbookEntry = {
+  ...NOTE,
+  id: 8,
+  at: "2026-10-30T14:02:11Z",
+  text: "Correction to the note of 13:58 UTC: it was TX ON",
+  corrects_entry_id: 7,
+};
+
+describe("the Logbook answer", () => {
+  it("is taken as it comes", () => {
+    expect(parseLogbook([CORRECTION, NOTE])).toEqual([CORRECTION, NOTE]);
+    expect(parseLogbook([])).toEqual([]);
+  });
+
+  it("is refused when an entry isn't one", () => {
+    expect(() => parseLogbook({ entries: [] })).toThrow("Not a Logbook answer");
+    expect(() => parseLogbook([{ ...NOTE, kind: "gossip" }])).toThrow();
+    expect(() => parseLogbook([{ ...NOTE, at: "soon" }])).toThrow();
+  });
+
+  it("asks for a day and its kinds", () => {
+    expect(logbookDayUrl("2026-10-30", [])).toBe("/api/ops/logbook?day=2026-10-30");
+    expect(logbookDayUrl("2026-10-30", ["note", "pass"])).toBe(
+      "/api/ops/logbook?day=2026-10-30&kind=note&kind=pass",
+    );
+  });
+});
+
+describe("the Logbook's rows", () => {
+  it("give each entry's UTC time and text, and say which note a correction corrects", () => {
+    expect(entryRows([CORRECTION, NOTE])).toEqual([
+      {
+        id: 8,
+        time: "14:02:11",
+        kind: "note",
+        text: "Correction to the note of 13:58 UTC: it was TX ON",
+        correction: "Corrects the note of 13:58 UTC",
+      },
+      { id: 7, time: "13:58:40", kind: "note", text: "Sent TX OFF", correction: null },
+    ]);
+  });
+
+  it("still mark a correction whose note is on another day", () => {
+    expect(entryRows([CORRECTION])[0]?.correction).toBe("Corrects an earlier note");
+  });
+
+  it("start a correction with the note's time", () => {
+    expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
+  });
+
+  it("name an empty day, and take the day in UTC", () => {
+    expect(emptyDayText("2026-10-30")).toBe("Nothing logged on 30 Oct.");
+    expect(utcDay(Date.parse("2026-10-30T23:59:59Z"))).toBe("2026-10-30");
+    expect(utcDay(Date.parse("2026-10-31T00:00:00Z"))).toBe("2026-10-31");
+  });
+});

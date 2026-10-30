@@ -50,6 +50,8 @@ services:
     <<: *dev
     environment:
       HOME: /home/dev
+      THRAX_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax
+      THRAX_TEST_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax_test
     volumes:
       - .:/workspace
       - toolbox-home:/home/dev
@@ -118,6 +120,45 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # The ops service: writes the Logbook from Yamcs, the Ground Station Emulator and Flight
+  # Dynamics, whether or not a browser is open, and keeps it in PostgreSQL.
+  ops:
+    <<: *app
+    command: ["python", "-m", "thrax.ops"]
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax
+      THRAX_STATIONS_URL: http://stations:8003
+      THRAX_YAMCS_URL: http://yamcs:8090/yamcs
+    depends_on:
+      deps: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+
+  # The operations database, which only the ops service uses. Its password is a local development
+  # value: the database is reachable only inside the Docker network.
+  postgres:
+    image: postgres:18.6-alpine
+    profiles: [dev]
+    environment:
+      POSTGRES_USER: thrax
+      POSTGRES_PASSWORD: thrax
+      POSTGRES_DB: thrax
+    volumes:
+      - ops-data:/var/lib/postgresql
+      - ./tools/postgres/init-test-database.sql:/docker-entrypoint-initdb.d/init-test-database.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "thrax", "-d", "thrax"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    cap_drop: [ALL]
+    # The entrypoint drops from root to the postgres user and owns the data folder.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, /var/run/postgresql]
+    init: true
+    restart: unless-stopped
+
   web:
     <<: *app
     command: ["pnpm", "--filter", "thrax-web", "dev", "--host", "0.0.0.0", "--port", "5173"]
@@ -183,7 +224,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: [/data, /config]
-    depends_on: [sim, flight_dynamics, stations, web, yamcs]
+    depends_on: [sim, flight_dynamics, stations, ops, web, yamcs]
     restart: unless-stopped
 
 volumes:
@@ -194,6 +235,7 @@ volumes:
   toolbox-home:
   sim-state:
   stations-state:
+  ops-data:
   orbit-data:
   yamcs-data:
   maven-cache:

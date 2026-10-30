@@ -4,6 +4,7 @@ import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
+import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { MissionOverview } from "../overview/MissionOverview";
 import { savePlotParameter } from "../telemetry/plotParameter";
 import { PassNotices } from "../passes/PassNotices";
@@ -134,6 +135,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <circle cx="16" cy="16" r="6" />
       </>
     ),
+  },
+  {
+    screen: "logbook",
+    name: "Logbook",
+    icon: <NotebookPenIcon />,
   },
 ];
 
@@ -325,6 +331,7 @@ export function AppShell() {
               onQueueFocused={queueFocused}
             />
           )}
+          {screen === "logbook" && <Logbook nowMs={nowMs} />}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}

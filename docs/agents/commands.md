@@ -10,15 +10,16 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 |---|---|---|
 | Install dependencies | `./manage.py uv sync` and `./manage.py pnpm install` | `./manage.py up` also installs from the lockfiles first |
 | Add a package | `./manage.py uv add <name>`, `./manage.py run sh -c 'cd src/web && pnpm add <name>'` | Five-day minimum enforced by `pyproject.toml` and `pnpm-workspace.yaml` |
-| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, `/api/stations/*`, `/yamcs/*` for Yamcs's web interface and API, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
+| Run the app locally | `./manage.py up` | Serves `http://localhost:8080` (Caddy: `/api/sim/*`, `/api/fd/*`, `/api/stations/*`, `/api/ops/*`, `/yamcs/*` for Yamcs's web interface and API, the rest to Vite). Logs: `./manage.py logs [service]`. Stop: `./manage.py down` |
 | Lint | `./manage.py run ruff check` and `./manage.py pnpm --filter thrax-web lint` | |
 | Format | `./manage.py format` | ruff for Python, oxfmt for the web app |
 | Typecheck | `./manage.py run ty check` and `./manage.py pnpm --filter thrax-web typecheck` | |
 | Import contracts | `./manage.py run lint-imports` | The service boundaries from `pyproject.toml` |
-| Test, everything | `./manage.py run pytest -q` and `./manage.py pnpm --filter thrax-web test` | A few seconds each |
+| Test, everything | `./manage.py run pytest -q` and `./manage.py pnpm --filter thrax-web test` | A few seconds each. Every toolbox command starts PostgreSQL first: the `ops` tests use its `thrax_test` database, emptied before each test |
 | Test against the real Yamcs | `./manage.py test-yamcs` | Needs the stack up. Runs in Yamcs's own network namespace (the `yamcs-tests` service). Sends encoded Frames to Yamcs's `thrax-test` instance and reads them back from it, and sends Commands through it and catches their TC Frames on `localhost:10019`, so the app's `thrax` instance never sees either. `./manage.py check` leaves these out |
 | Test, one file | `./manage.py run pytest src/thrax/sim/tests/test_clock.py` or `./manage.py run sh -c 'cd src/web && pnpm exec vitest run src/clock/formatSimClock.test.ts'` | |
 | Build | `./manage.py pnpm --filter thrax-web build` | The Python services run from source |
+| Database schema (the ops service) | `./manage.py run alembic upgrade head`, `./manage.py run alembic revision -m "…"` | Alembic migrations in `src/thrax/ops/migrations/versions/`. The `ops` service upgrades to head itself at start. Alembic reads the database from `THRAX_DATABASE_URL` |
 | Full check (what CI and the pre-commit hook run) | `./manage.py check` | Format check, lint, typecheck, import contracts and tests for Python and web, in one container |
 | Check the CI workflows (actionlint, zizmor) | `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 && docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9 --offline .github` | Before pushing a change to `.github/` |
 | Production images: build, then lint, test, scan | none | Thrax runs only locally |
@@ -41,7 +42,7 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 
 - Run `./manage.py hooks` once per clone, so git uses the hooks in `.githooks/`.
 - The editor's dev container is the `toolbox` service (`.devcontainer.json`). `./manage.py` commands work the same from the host or inside it.
-- `.venv`, `node_modules` and `.cache` are Docker volumes, so they look empty on the host. An editor outside the dev container can't see the installed packages. `docker compose --profile dev down -v` deletes them (and the clock, the pass log and the orbit data); `./manage.py up` reinstalls.
+- `.venv`, `node_modules` and `.cache` are Docker volumes, so they look empty on the host. An editor outside the dev container can't see the installed packages. `docker compose --profile dev down -v` deletes them (and the clock, the pass log, the Logbook's database and the orbit data); `./manage.py up` reinstalls.
 - Yamcs's first start downloads it from Maven Central and takes a few minutes; `docker compose logs -f yamcs` shows the progress. Later starts take seconds, from the `maven-cache` volume. Its archive is the `yamcs-data` volume, one store per instance: `thrax` for the app, `thrax-test` for `./manage.py test-yamcs`. Yamcs reads its config only at start, so run `docker compose restart yamcs` after changing `src/yamcs`. It also looks up the Ground Station Emulator's address only at start, to send it Commands, so it starts after `stations` and compose restarts it whenever it restarts `stations`.
 - Yamcs's versions (in `src/yamcs/pom.xml` and `yamcs.Dockerfile`) aren't covered by the package managers' five-day rule. Check a release's date by hand before bumping one.
 - A new note in `docs/notes/` shows in the notes drawer only after `docker compose restart web`: the folder is outside the web app, so Vite doesn't watch it for new files. Edits to an existing note do reload.
