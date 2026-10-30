@@ -154,6 +154,26 @@ _Avoid_: ack (alone), confirmation, receipt
 The list of time-tagged Commands stored onboard and run by the Onboard Software at their onboard time, even when no station is in contact.
 _Avoid_: timeline, mission timeline, time-tagged queue, MTL (in prose)
 
+**Entry**:
+One time-tagged Command in the Onboard Schedule, named by the APID and sequence count of the Command it holds. It is gone once it has run, been skipped, or been deleted.
+_Avoid_: activity (PUS's word, in prose), job, task, slot
+
+**Run report**:
+The reports an entry's Command sends when it runs onboard: its acceptance and completion, or the failure that stopped it, timed when it ran.
+_Avoid_: execution report, result
+
+**Skip report**:
+The report an entry sends instead of running, because it fell due while the Onboard Schedule was suspended or disabled. It says which.
+_Avoid_: missed report, cancellation
+
+**List report**:
+The Onboard Schedule's entries as BALKAN-2-SIM reports them when asked: each entry's release time and the Command it holds.
+_Avoid_: dump (which means the Onboard store), schedule dump, summary (alone)
+
+**Held reports**:
+Run and skip reports kept onboard because no station was listening when they were made. They go down after the next Command BALKAN-2-SIM accepts.
+_Avoid_: queued reports, buffered reports, backlog
+
 **Transmit window**:
 A stretch of time during which the spacecraft's transmitter is switched on by the Onboard Schedule, normally around a Pass.
 _Avoid_: TX slot, downlink window
