@@ -4,6 +4,7 @@ import base64
 import json
 import math
 import struct
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -160,3 +161,23 @@ def test_the_catch_up_records_the_settled_attitude(tmp_path):
     assert last.adcs_mode is AdcsMode.SUN
     assert last.pointing_error_deg < 0.01
     assert last.body_rate_deg_s == (0.0, 0.0, 0.0)
+
+
+def sawtooth(share: float, seconds: float) -> float:
+    """A wheel's share of its momentum after `seconds` of 2e-7 N·m, falling to 20% past 80%."""
+    share += 2e-7 * seconds / 0.0162
+    while share > 0.8:
+        share -= 0.6
+    return share
+
+
+def test_the_wheels_follow_the_closed_form_sawtooth_through_days_off(tmp_path):
+    top = ATTITUDE.wheel_top_speed_rad_s
+    shares = (0.1, 0.5, 0.75)
+    start = replace(TURNED, wheel_speed_rad_s=tuple(share * top for share in shares))
+
+    spacecraft, _ = caught_up(tmp_path, start, AdcsMode.SUN, hours=3 * 24)
+
+    wheels = spacecraft.state.attitude.wheel_speed_rad_s
+    expected = [sawtooth(share, 3 * 86_400) for share in shares]
+    assert [speed / top for speed in wheels] == pytest.approx(expected, abs=1e-9)

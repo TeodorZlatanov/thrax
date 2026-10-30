@@ -142,3 +142,46 @@ def test_the_pointing_holds_through_an_orbit_and_its_eclipse(tmp_path, mode):
 
     assert eclipsed
     assert worst < 0.5 * DEGREE
+
+
+@pytest.mark.parametrize("mode", [AdcsMode.SUN, AdcsMode.NADIR])
+def test_wheels_past_80_percent_are_dumped_below_20_while_the_pointing_holds(tmp_path, mode):
+    top = ATTITUDE.wheel_top_speed_rad_s
+    full = replace(pointed(mode), wheel_speed_rad_s=(0.85 * top, -0.5 * top, 0.3 * top))
+    flight = Flight(tmp_path, full, SoftwareState(adcs_mode=mode))
+
+    flight.fly(1)
+    assert flight.software.state.momentum_dumping
+    worst = 0.0
+    while flight.software.state.momentum_dumping:
+        assert flight.seconds < ORBIT_S, "the dump took more than an orbit"
+        flight.fly(10)
+        worst = max(worst, flight.pointing_error())
+
+    wheels = flight.spacecraft.readings().wheel_speed_rad_s
+    assert max(abs(speed) for speed in wheels) < 0.2 * top
+    # Measured: 0.05° in SUN and 0.52° in NADIR, well inside the 5° WARN.
+    assert worst < DEGREE
+
+
+def test_the_disturbance_fills_the_wheels_while_pointing(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState())
+
+    flight.fly(3600)
+
+    wheels = flight.spacecraft.readings().wheel_speed_rad_s
+    momentum = [speed * ATTITUDE.wheel_inertia_kg_m2 for speed in wheels]
+    # The wheels take up the body-fixed disturbance: 2e-7 N·m for an hour on each axis.
+    assert momentum == pytest.approx([7.2e-4] * 3, rel=0.05)
+    assert not flight.software.state.momentum_dumping
+
+
+def test_detumble_never_dumps(tmp_path):
+    top = ATTITUDE.wheel_top_speed_rad_s
+    full = replace(TUMBLING, wheel_speed_rad_s=(0.9 * top, 0.0, 0.0))
+    flight = Flight(tmp_path, full, SoftwareState(adcs_mode=AdcsMode.DETUMBLE))
+
+    flight.fly(60)
+
+    assert flight.mode is AdcsMode.DETUMBLE
+    assert not flight.software.state.momentum_dumping
