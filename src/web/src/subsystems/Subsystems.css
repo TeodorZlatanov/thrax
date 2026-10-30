@@ -1,0 +1,133 @@
+/* The Subsystems screen (S7): the brief's subsystem cards, three to a row, or two when narrow. */
+.subsystems-paused {
+  margin-bottom: var(--space-4);
+  color: var(--warning);
+}
+
+.subsystem-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (max-width: 1200px) {
+  .subsystem-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The whole card is the button; it keeps the glass card's look. */
+.card.subsystem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-hover) ease;
+}
+
+.card.subsystem:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.subsystem-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.subsystem-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.subsystem-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.subsystem-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.subsystem-head .chip {
+  margin-left: auto;
+}
+
+.subsystem-values {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.subsystem-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13px;
+}
+
+.subsystem-row dt {
+  color: var(--muted);
+}
+
+.subsystem-row dd {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.card.subsystem.greyed .subsystem-row dd {
+  color: var(--muted);
+}
+
+/* 46 px without axes, in the chip's colour with a 20% area fill. */
+.sparkline {
+  display: block;
+  width: 100%;
+  height: 46px;
+}
+
+.sparkline .line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.sparkline .area {
+  fill: currentColor;
+  opacity: 0.2;
+}
+
+.sparkline.nominal {
+  color: var(--nominal);
+}
+
+.sparkline.warning {
+  color: var(--warning);
+}
+
+.sparkline.alarm {
+  color: var(--alarm);
+}
+
+.sparkline.inactive {
+  color: var(--inactive);
+}
+
+.card.subsystem.greyed .progress-bar i {
+  background: var(--muted);
+}
+
+.skeleton-card.subsystem {
+  cursor: default;
+}
+
+.skeleton-card .skeleton.spark {
+  width: 100%;
+  height: 46px;
+}

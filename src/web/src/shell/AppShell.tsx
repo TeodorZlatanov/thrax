@@ -19,6 +19,7 @@ import { Commanding } from "../commanding/Commanding";
 import { OnboardSchedule } from "../schedule/OnboardSchedule";
 import { parseQueue, QUEUE_URL } from "../commanding/commandingApi";
 import { GroundStations } from "../stations/GroundStations";
+import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
@@ -79,6 +80,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <circle cx="12" cy="13" r="1.2" />
       </>
     ),
+  },
+  {
+    screen: "subsystems",
+    name: "Subsystems",
+    icon: <CpuIcon />,
   },
   {
     screen: "ground-stations",
@@ -249,6 +255,15 @@ export function AppShell() {
               contact={contact}
               nowMs={nowMs}
               onOpenCommanding={() => openScreen("commanding")}
+            />
+          )}
+          {screen === "subsystems" && (
+            <Subsystems
+              passes={passes.latest}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
+              onOpen={(target) => openScreen(target.screen)}
             />
           )}
           {screen === "ground-stations" && (

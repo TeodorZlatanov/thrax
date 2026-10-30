@@ -6,6 +6,7 @@ describe("screen addresses", () => {
   it("maps each screen's path back to it", () => {
     expect(screenForPath(SCREEN_PATHS["orbit-tracking"])).toBe("orbit-tracking");
     expect(screenForPath(SCREEN_PATHS.telemetry)).toBe("telemetry");
+    expect(screenForPath(SCREEN_PATHS.subsystems)).toBe("subsystems");
     expect(screenForPath(SCREEN_PATHS["ground-stations"])).toBe("ground-stations");
     expect(screenForPath(SCREEN_PATHS.commanding)).toBe("commanding");
     expect(screenForPath(SCREEN_PATHS["onboard-schedule"])).toBe("onboard-schedule");

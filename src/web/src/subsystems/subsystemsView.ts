@@ -1,0 +1,247 @@
+import { type Contact, primeStationName } from "../telemetry/contactApi";
+import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
+import { formatUptime, storeFill } from "../telemetry/telemetryView";
+import type { LimitState, TelemetrySnapshot, TelemetryValue } from "../telemetry/yamcsApi";
+
+/** The subsystems S7 has cards for, in the grid's order. */
+export type SubsystemId = "EPS" | "ADCS" | "OBC" | "COMMS";
+
+/** A card's status chip: the worst limit state among its values; null before any value. */
+export type SubsystemChip = "NOMINAL" | "WARN" | "ALARM";
+
+/** Where clicking a card leads: S3 plotting a parameter, or S4 for the radio. */
+export type CardTarget = { screen: "telemetry"; plot: string } | { screen: "ground-stations" };
+
+/** One row of a card's key-value list; `value` is null for "No data". */
+export type CardRow = { label: string; value: string | null };
+
+/** One subsystem card, decided from the newest Housekeeping. */
+export type SubsystemCard = {
+  id: SubsystemId;
+  /** What it is, under its name: "Attitude Control". */
+  what: string;
+  chip: SubsystemChip | null;
+  rows: CardRow[];
+  /** The Progress bar's fill from 0 to 1; null leaves it empty. */
+  progress: number | null;
+  /** The parameter its sparkline draws over the last 2 hours. */
+  sparkline: string;
+  target: CardTarget;
+};
+
+/** A wheel's top speed: its momentum is in proportion to its speed, so this is 100%. */
+export const WHEEL_TOP_RPM = 6000;
+/** The Link margin that fills COMMS's Progress bar: a strong pass, as S4 draws its bars. */
+export const FULL_LINK_MARGIN_DB = 20;
+
+const RANK: Record<LimitState, number> = { none: 0, ok: 0, warn: 1, alarm: 2 };
+
+/** The worst limit state among `values`, as a card's chip; null when none has arrived. */
+export function worstLimit(values: readonly (TelemetryValue | undefined)[]): SubsystemChip | null {
+  const present = values.filter((value) => value !== undefined);
+  if (present.length === 0) return null;
+  const worst = Math.max(...present.map((value) => RANK[value.limit]));
+  return (["NOMINAL", "WARN", "ALARM"] as const)[worst];
+}
+
+function number(snapshot: TelemetrySnapshot, name: string): number | null {
+  const value = snapshot[name]?.value;
+  return typeof value === "number" ? value : null;
+}
+
+function text(snapshot: TelemetrySnapshot, name: string): string | null {
+  const value = snapshot[name]?.value;
+  return value === undefined ? null : String(value);
+}
+
+function fixed(value: number | null, decimals: number, unit: string): string | null {
+  if (value === null) return null;
+  const shown = value.toFixed(decimals);
+  return unit === "°" ? `${shown}°` : `${shown} ${unit}`;
+}
+
+/** The fastest wheel's speed in rpm, whichever way it turns; null before the attitude arrives. */
+export function fastestWheelRpm(snapshot: TelemetrySnapshot): number | null {
+  const speeds = ["RW_X", "RW_Y", "RW_Z"].map((name) => number(snapshot, name));
+  if (speeds.some((speed) => speed === null)) return null;
+  return Math.max(...speeds.map((speed) => Math.abs(speed ?? 0)));
+}
+
+/** How fast the body turns about any axis, in °/s: the length of the three body rates. */
+export function bodyRate(snapshot: TelemetrySnapshot): number | null {
+  const rates = ["RATE_X", "RATE_Y", "RATE_Z"].map((name) => number(snapshot, name));
+  if (rates.some((rate) => rate === null)) return null;
+  return Math.hypot(...rates.map((rate) => rate ?? 0));
+}
+
+/** The Prime station's live downlink Link margin in dB; null between passes. */
+export function passLinkMargin(contact: Contact | null): number | null {
+  if (contact === null || primeStationName(contact) === null) return null;
+  return contact.links.find((link) => link.station_id === contact.prime)?.link_margin_db ?? null;
+}
+
+const clamp = (fraction: number) => Math.min(Math.max(fraction, 0), 1);
+
+/** The four cards from the newest values, the onboard time offset and the stations' contact. */
+export function subsystemCards(
+  snapshot: TelemetrySnapshot,
+  offset: OnboardOffset | null,
+  contact: Contact | null,
+): SubsystemCard[] {
+  const charge = number(snapshot, "BAT_SOC");
+  const wheel = fastestWheelRpm(snapshot);
+  const rate = bodyRate(snapshot);
+  const uptime = number(snapshot, "OBC_UPTIME");
+  const store = number(snapshot, "STORE_COUNT");
+  const power = number(snapshot, "TX_POWER");
+  const packets = number(snapshot, "HK_COUNT");
+  const margin = passLinkMargin(contact);
+  const chipOf = (names: string[]) => worstLimit(names.map((name) => snapshot[name]));
+  return [
+    {
+      id: "EPS",
+      what: "Electrical Power",
+      chip: chipOf(["BAT_SOC", "BAT_V", "BAT_I", "SA_P", "SA_I", "BUS_P"]),
+      rows: [
+        { label: "State of charge", value: fixed(charge, 1, "%") },
+        { label: "Battery voltage", value: fixed(number(snapshot, "BAT_V"), 2, "V") },
+        { label: "Solar input", value: fixed(number(snapshot, "SA_P"), 1, "W") },
+        { label: "Bus load", value: fixed(number(snapshot, "BUS_P"), 1, "W") },
+      ],
+      progress: charge === null ? null : clamp(charge / 100),
+      sparkline: "BAT_SOC",
+      target: { screen: "telemetry", plot: "BAT_SOC" },
+    },
+    {
+      id: "ADCS",
+      what: "Attitude Control",
+      chip: chipOf([
+        "ADCS_MODE",
+        "POINT_ERR",
+        "SUN_ANGLE",
+        "RATE_X",
+        "RATE_Y",
+        "RATE_Z",
+        "RW_X",
+        "RW_Y",
+        "RW_Z",
+      ]),
+      rows: [
+        { label: "Mode", value: text(snapshot, "ADCS_MODE") },
+        { label: "Pointing error", value: fixed(number(snapshot, "POINT_ERR"), 2, "°") },
+        { label: "Fastest wheel", value: fixed(wheel, 0, "rpm") },
+        { label: "Body rate", value: fixed(rate, 2, "°/s") },
+      ],
+      progress: wheel === null ? null : clamp(wheel / WHEEL_TOP_RPM),
+      sparkline: "POINT_ERR",
+      target: { screen: "telemetry", plot: "POINT_ERR" },
+    },
+    {
+      id: "OBC",
+      what: "Onboard Computer",
+      chip: chipOf(["OBC_MODE", "OBC_UPTIME", "HK_INTERVAL", "SCHEDULE_STATE", "STORE_COUNT"]),
+      rows: [
+        { label: "Mode", value: text(snapshot, "OBC_MODE") },
+        { label: "Uptime", value: uptime === null ? null : formatUptime(uptime) },
+        {
+          label: "Onboard time offset",
+          value: offset === null ? null : formatOffset(offset.offsetS),
+        },
+        { label: "Onboard store", value: store === null ? null : storeFill(store).text },
+      ],
+      progress: store === null ? null : storeFill(store).fraction,
+      sparkline: "STORE_COUNT",
+      target: { screen: "telemetry", plot: "STORE_COUNT" },
+    },
+    {
+      id: "COMMS",
+      what: "UHF Radio",
+      chip: chipOf(["TX_STATE", "TX_POWER", "HK_COUNT"]),
+      rows: [
+        { label: "Transmitter", value: text(snapshot, "TX_STATE") },
+        { label: "Transmit power", value: fixed(power, 1, "dBm") },
+        { label: "Packets sent", value: packets === null ? null : packets.toLocaleString("en") },
+        {
+          label: "Link margin",
+          value: margin === null ? "Between passes" : fixed(margin, 1, "dB"),
+        },
+      ],
+      progress: margin === null ? null : clamp(margin / FULL_LINK_MARGIN_DB),
+      sparkline: "TX_POWER",
+      target: { screen: "ground-stations" },
+    },
+  ];
+}
+
+/** One bucket of Yamcs's downsampled archive: its start and its mean. */
+export type SparkSample = { timeMs: number; value: number };
+
+/** The sparkline's line and area paths over `[startMs, endMs]`, in a `width` by `height` box. */
+export type SparklinePaths = { line: string; area: string };
+
+/**
+ * Draw `samples` (oldest first) across the window, fitted to their own range. A gap of more than
+ * two buckets breaks the line, so time between passes stays empty.
+ */
+export function sparklinePaths(
+  samples: readonly SparkSample[],
+  {
+    startMs,
+    endMs,
+    bucketMs,
+    width,
+    height,
+  }: {
+    startMs: number;
+    endMs: number;
+    bucketMs: number;
+    width: number;
+    height: number;
+  },
+): SparklinePaths {
+  if (samples.length === 0) return { line: "", area: "" };
+  const values = samples.map((sample) => sample.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  // A flat series sits in the middle; 2 units of room keep the stroke inside the box.
+  const span = high - low;
+  const x = (timeMs: number) => ((timeMs - startMs) / (endMs - startMs)) * width;
+  const y = (value: number) =>
+    span === 0 ? height / 2 : 2 + (1 - (value - low) / span) * (height - 4);
+  const runs: SparkSample[][] = [];
+  for (const sample of samples) {
+    const run = runs.at(-1);
+    const previous = run?.at(-1);
+    if (run && previous && sample.timeMs - previous.timeMs <= 2 * bucketMs) run.push(sample);
+    else runs.push([sample]);
+  }
+  const point = (sample: SparkSample) =>
+    `${x(sample.timeMs).toFixed(1)},${y(sample.value).toFixed(1)}`;
+  const line = runs.map((run) => `M${run.map(point).join("L")}`).join("");
+  const area = runs
+    .map((run) => {
+      const first = x(run[0].timeMs).toFixed(1);
+      const last = x(run[run.length - 1].timeMs).toFixed(1);
+      return `M${first},${height}L${run.map(point).join("L")}L${last},${height}Z`;
+    })
+    .join("");
+  return { line, area };
+}
+
+/**
+ * Check Yamcs's `/samples` answer: the downsampled buckets, oldest first. A bucket with no samples
+ * (`n` 0) has no mean and is left out, so the line breaks there.
+ */
+export function parseSparkSamples(body: unknown): SparkSample[] {
+  const entries = (body as { sample?: unknown } | null)?.sample ?? [];
+  if (!Array.isArray(entries)) throw new Error("Not a samples answer");
+  return entries.flatMap((entry: unknown) => {
+    const bucket = entry as { time?: unknown; avg?: unknown; n?: unknown } | null;
+    if (bucket?.n === 0) return [];
+    const timeMs = Date.parse(String(bucket?.time));
+    if (Number.isNaN(timeMs) || typeof bucket?.avg !== "number") {
+      throw new Error("A sample bucket has no time or mean");
+    }
+    return [{ timeMs, value: bucket.avg }];
+  });
+}
