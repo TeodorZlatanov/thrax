@@ -52,6 +52,13 @@ class HeaterMode(IntEnum):
     OFF = 2
 
 
+class HeaterState(IntEnum):
+    """Whether the battery heater is on."""
+
+    OFF = 0
+    ON = 1
+
+
 class TransmitterState(IntEnum):
     """Whether the UHF transmitter is on."""
 
@@ -97,10 +104,17 @@ class Housekeeping:
     adcs_load_w: float = 0.0
     uhf_radio_load_w: float = 0.0
     heater_load_w: float = 0.0
+    battery_temperature_c: float = 0.0
+    onboard_computer_temperature_c: float = 0.0
+    solar_array_temperature_c: float = 0.0
+    structure_temperature_c: float = 0.0
+    heater_mode: HeaterMode | None = None
+    """None only in a sample recorded before thermal, whose raw value is 0."""
+    heater: HeaterState = HeaterState.OFF
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB")
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
@@ -109,7 +123,14 @@ SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
 SOURCE_DATA_LENGTH_BEFORE_LOADS = 59
 """The source data before the loads by subsystem, up to the Sun angle: an 80-octet packet."""
 
-EARLIER_SOURCE_DATA_LENGTHS = (SOURCE_DATA_LENGTH_BEFORE_ATTITUDE, SOURCE_DATA_LENGTH_BEFORE_LOADS)
+SOURCE_DATA_LENGTH_BEFORE_THERMAL = 67
+"""The source data before thermal, up to the heater's load: an 88-octet packet."""
+
+EARLIER_SOURCE_DATA_LENGTHS = (
+    SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
+    SOURCE_DATA_LENGTH_BEFORE_LOADS,
+    SOURCE_DATA_LENGTH_BEFORE_THERMAL,
+)
 """The layouts an Onboard store saved before the current one may still hold."""
 
 QUATERNION_RESOLUTION = 1 / 32767
@@ -149,6 +170,12 @@ def source_data(sample: Housekeeping) -> bytes:
         _raw(sample.adcs_load_w, 0.01),
         _raw(sample.uhf_radio_load_w, 0.01),
         _raw(sample.heater_load_w, 0.01),
+        _raw(sample.battery_temperature_c, 0.01),
+        _raw(sample.onboard_computer_temperature_c, 0.01),
+        _raw(sample.solar_array_temperature_c, 0.01),
+        _raw(sample.structure_temperature_c, 0.01),
+        sample.heater_mode or 0,
+        sample.heater,
     )
 
 
@@ -194,6 +221,12 @@ def from_source_data(data: bytes) -> Housekeeping:
         adcs_load,
         uhf_radio_load,
         heater_load,
+        battery_temperature,
+        onboard_computer_temperature,
+        solar_array_temperature,
+        structure_temperature,
+        heater_mode,
+        heater,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -227,6 +260,12 @@ def from_source_data(data: bytes) -> Housekeeping:
         adcs_load_w=adcs_load * 0.01,
         uhf_radio_load_w=uhf_radio_load * 0.01,
         heater_load_w=heater_load * 0.01,
+        battery_temperature_c=battery_temperature * 0.01,
+        onboard_computer_temperature_c=onboard_computer_temperature * 0.01,
+        solar_array_temperature_c=solar_array_temperature * 0.01,
+        structure_temperature_c=structure_temperature * 0.01,
+        heater_mode=HeaterMode(heater_mode) if heater_mode else None,
+        heater=HeaterState(heater),
     )
 
 

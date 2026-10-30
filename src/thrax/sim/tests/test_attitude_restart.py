@@ -15,6 +15,7 @@ from thrax.sim.catch_up import catch_up
 from thrax.sim.housekeeping import (
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     SOURCE_DATA_LENGTH_BEFORE_LOADS,
+    SOURCE_DATA_LENGTH_BEFORE_THERMAL,
     source_data,
 )
 from thrax.sim.onboard.adcs import AdcsMode, pointing_error_rad
@@ -206,6 +207,43 @@ def test_a_stage_12_onboard_store_keeps_its_samples_with_the_loads_at_zero(tmp_p
     assert {sample.sample.adcs_mode for sample in kept} == {AdcsMode.SUN}
     assert {sample.sample.adcs_load_w for sample in kept} == {0.0}
     assert {sample.sample.bus_load_w for sample in kept} == {s.sample.bus_load_w for s in recorded}
+
+
+def test_a_stage_13_onboard_store_keeps_its_samples_with_the_temperatures_at_zero(tmp_path):
+    flown, saved_to = tmp_path / "flown", tmp_path / "state"
+    flown.mkdir()
+    saved_to.mkdir()
+    _, software = caught_up(flown, TURNED, AdcsMode.SUN, hours=1)
+    recorded = software.state.store
+    store = OnboardStateStore(saved_to)
+    store.save(
+        OnboardState(
+            energy_wh=50.0, at=START, frames_sent=0, packets_sent=0, software=software.state
+        )
+    )
+    saved = json.loads((saved_to / STATE_FILE_NAME).read_text())
+    saved["software"]["store_sample_length"] = SOURCE_DATA_LENGTH_BEFORE_THERMAL
+    saved["software"]["store"] = base64.b64encode(
+        b"".join(
+            struct.pack(">q", round(sample.onboard_time.timestamp() * 1_000_000))
+            + source_data(sample.sample)[:SOURCE_DATA_LENGTH_BEFORE_THERMAL]
+            for sample in recorded
+        )
+    ).decode("ascii")
+    (saved_to / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    )
+
+    kept = loaded.software.store
+    assert [sample.onboard_time for sample in kept] == [s.onboard_time for s in recorded]
+    assert {sample.sample.adcs_mode for sample in kept} == {AdcsMode.SUN}
+    assert {sample.sample.battery_temperature_c for sample in kept} == {0.0}
+    assert {sample.sample.heater_mode for sample in kept} == {None}
+    assert [sample.sample.adcs_load_w for sample in kept] == [
+        s.sample.adcs_load_w for s in recorded
+    ]
 
 
 def test_the_catch_up_records_the_settled_attitude(tmp_path):

@@ -42,7 +42,7 @@ const CHIP_CLASS: Record<SubsystemChip, string> = {
   ALARM: "alarm",
 };
 
-// The design brief's icons: Lucide battery, orbit, cpu and radio.
+// The design brief's icons: Lucide battery, orbit, cpu, radio and thermometer.
 const ICONS: Record<SubsystemId, React.ReactNode> = {
   EPS: (
     <>
@@ -69,6 +69,7 @@ const ICONS: Record<SubsystemId, React.ReactNode> = {
       <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19" />
     </>
   ),
+  TCS: <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />,
 };
 
 /** Lucide cpu: the OBC card's icon, and the rail's for this screen. */

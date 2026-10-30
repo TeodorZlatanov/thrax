@@ -82,6 +82,21 @@ class SensorReadings:
         """The battery's temperature, as its sensor reads it."""
         return self.temperatures.battery_c
 
+    @property
+    def onboard_computer_temperature_c(self) -> float:
+        """The onboard computer's temperature, as its sensor reads it."""
+        return self.temperatures.onboard_computer_c
+
+    @property
+    def solar_array_temperature_c(self) -> float:
+        """The solar array's temperature, as its sensor reads it."""
+        return self.temperatures.solar_array_c
+
+    @property
+    def structure_temperature_c(self) -> float:
+        """The structure's temperature, as its sensor reads it."""
+        return self.temperatures.structure_c
+
 
 class Spacecraft:
     """The simulated spacecraft, moved forward in time by `advance_to`.

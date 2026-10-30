@@ -22,6 +22,8 @@ import {
   adcsModeTone,
   formatUtcTime,
   formatValue,
+  heaterModeTone,
+  heaterView,
   storeFill,
   modeView,
   telemetryView,
@@ -30,12 +32,12 @@ import {
 import { useArchivedValues } from "./useArchivedValues";
 import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
-import { parseBatchGet } from "./yamcsApi";
+import { parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
 import "./Telemetry.css";
 
 const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
-const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "ADCS", "Link"];
+const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "ADCS", "Thermal", "Link"];
 
 type TelemetryProps = {
   passes: PassesAnswer | null;
@@ -120,6 +122,8 @@ function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
                       <StoreFill count={value.value} />
                     ) : parameter.name === "ADCS_MODE" && typeof value.value === "string" ? (
                       <span className={`chip ${adcsModeTone(value.value)}`}>{value.value}</span>
+                    ) : parameter.name === "HEATER_STATE" && values ? (
+                      <HeaterRow snapshot={values.snapshot} />
                     ) : (
                       formatValue(value, parameter.decimals, parameter.unit, parameter.name)
                     )}
@@ -152,6 +156,18 @@ function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
         ))}
       </table>
     </section>
+  );
+}
+
+/** The heater's row: "On" or "Off", then its setting as a chip, AUTO blue and OFF amber. */
+function HeaterRow({ snapshot }: { snapshot: TelemetrySnapshot }) {
+  const heater = heaterView(snapshot);
+  if (heater === null) return <span className="muted">No data</span>;
+  return (
+    <span className="heater-row">
+      {heater.state}
+      {heater.mode && <span className={`chip ${heaterModeTone(heater.mode)}`}>{heater.mode}</span>}
+    </span>
   );
 }
 

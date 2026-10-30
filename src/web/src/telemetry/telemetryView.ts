@@ -132,6 +132,24 @@ export function adcsModeTone(mode: string): "warning" | "info" {
   return mode === "DETUMBLE" ? "warning" : "info";
 }
 
+/** The heater's setting chip: blue while the thermostat runs it, amber while it is held OFF. */
+export function heaterModeTone(mode: string): "warning" | "info" {
+  return mode === "OFF" ? "warning" : "info";
+}
+
+/** The heater's row: "On" or "Off", and its setting (AUTO or OFF) when a packet has said. */
+export function heaterView(
+  snapshot: TelemetrySnapshot,
+): { state: string; mode: string | null } | null {
+  const state = snapshot.HEATER_STATE?.value;
+  if (typeof state !== "string") return null;
+  const mode = snapshot.HEATER_MODE?.value;
+  return {
+    state: state === "ON" ? "On" : "Off",
+    mode: typeof mode === "string" && mode !== "NONE" ? mode : null,
+  };
+}
+
 /** Housekeeping's interval in seconds, from the newest packet; 1 s before it says. */
 export function housekeepingInterval(snapshot: TelemetrySnapshot): number {
   const value = snapshot.HK_INTERVAL?.value;

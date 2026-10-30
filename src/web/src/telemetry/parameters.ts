@@ -1,5 +1,5 @@
 /** A group of Telemetry parameters, as the latest values card lists them. */
-export type ParameterGroup = "Power" | "Platform" | "ADCS" | "Link";
+export type ParameterGroup = "Power" | "Platform" | "ADCS" | "Thermal" | "Link";
 
 /** How to show one Telemetry parameter of BALKAN-2-SIM's Housekeeping. */
 export type ParameterInfo = {
@@ -47,6 +47,17 @@ export const PARAMETERS: readonly ParameterInfo[] = [
   { name: "ATT_QX", label: "Quaternion X", group: "ADCS", unit: "", decimals: 4 },
   { name: "ATT_QY", label: "Quaternion Y", group: "ADCS", unit: "", decimals: 4 },
   { name: "ATT_QZ", label: "Quaternion Z", group: "ADCS", unit: "", decimals: 4 },
+  { name: "BAT_T", label: "Battery temperature", group: "Thermal", unit: "°C", decimals: 1 },
+  {
+    name: "OBC_T",
+    label: "Onboard computer temperature",
+    group: "Thermal",
+    unit: "°C",
+    decimals: 1,
+  },
+  { name: "SA_T", label: "Solar array temperature", group: "Thermal", unit: "°C", decimals: 1 },
+  { name: "STRUCT_T", label: "Structure temperature", group: "Thermal", unit: "°C", decimals: 1 },
+  { name: "HEATER_STATE", label: "Heater", group: "Thermal", unit: "", decimals: 0 },
   { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
   { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
   { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },
@@ -60,8 +71,11 @@ export const GAUGES = [
   { name: "BUS_P", label: "Bus load", unit: "W", decimals: 1, min: 0, max: 30 },
 ] as const;
 
-/** Housekeeping values the header reads but the table doesn't list: why and when safe mode began. */
-export const MODE_PARAMETERS = ["SAFE_REASON", "SAFE_SINCE"] as const;
+/**
+ * Housekeeping values the screen reads but the table doesn't list as rows: why and when safe mode
+ * began, for the header, and the heater's setting, beside the heater's row.
+ */
+export const MODE_PARAMETERS = ["SAFE_REASON", "SAFE_SINCE", "HEATER_MODE"] as const;
 
 /** The request body for Yamcs's batch get of every parameter's latest value. */
 export const BATCH_GET_BODY = JSON.stringify({

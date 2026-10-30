@@ -1,10 +1,10 @@
 import { type Contact, primeStationName } from "../telemetry/contactApi";
 import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
-import { formatUptime, storeFill } from "../telemetry/telemetryView";
+import { formatUptime, heaterView, storeFill } from "../telemetry/telemetryView";
 import type { LimitState, TelemetrySnapshot, TelemetryValue } from "../telemetry/yamcsApi";
 
 /** The subsystems S7 has cards for, in the grid's order. */
-export type SubsystemId = "EPS" | "ADCS" | "OBC" | "COMMS";
+export type SubsystemId = "EPS" | "ADCS" | "OBC" | "COMMS" | "TCS";
 
 /** A card's status chip: the worst limit state among its values; null before any value. */
 export type SubsystemChip = "NOMINAL" | "WARN" | "ALARM";
@@ -33,6 +33,8 @@ export type SubsystemCard = {
 export const WHEEL_TOP_RPM = 6000;
 /** The Link margin that fills COMMS's Progress bar: a strong pass, as S4 draws its bars. */
 export const FULL_LINK_MARGIN_DB = 20;
+/** The battery's WARN range in °C, which TCS's Progress bar spans. */
+export const BATTERY_RANGE_C = { low: 0, high: 45 } as const;
 
 const RANK: Record<LimitState, number> = { none: 0, ok: 0, warn: 1, alarm: 2 };
 
@@ -82,7 +84,7 @@ export function passLinkMargin(contact: Contact | null): number | null {
 
 const clamp = (fraction: number) => Math.min(Math.max(fraction, 0), 1);
 
-/** The four cards from the newest values, the onboard time offset and the stations' contact. */
+/** The five cards from the newest values, the onboard time offset and the stations' contact. */
 export function subsystemCards(
   snapshot: TelemetrySnapshot,
   offset: OnboardOffset | null,
@@ -96,6 +98,8 @@ export function subsystemCards(
   const power = number(snapshot, "TX_POWER");
   const packets = number(snapshot, "HK_COUNT");
   const margin = passLinkMargin(contact);
+  const battery = number(snapshot, "BAT_T");
+  const heater = heaterView(snapshot);
   const chipOf = (names: string[]) => worstLimit(names.map((name) => snapshot[name]));
   return [
     {
@@ -180,6 +184,26 @@ export function subsystemCards(
       progress: margin === null ? null : clamp(margin / FULL_LINK_MARGIN_DB),
       sparkline: "TX_POWER",
       target: { screen: "ground-stations" },
+    },
+    {
+      id: "TCS",
+      what: "Thermal Control",
+      chip: chipOf(["BAT_T", "OBC_T", "SA_T", "STRUCT_T"]),
+      rows: [
+        { label: "Battery", value: fixed(battery, 1, "°C") },
+        { label: "Onboard computer", value: fixed(number(snapshot, "OBC_T"), 1, "°C") },
+        { label: "Solar array", value: fixed(number(snapshot, "SA_T"), 1, "°C") },
+        {
+          label: "Heater",
+          value: heater === null ? null : [heater.state, heater.mode].filter(Boolean).join(" · "),
+        },
+      ],
+      progress:
+        battery === null
+          ? null
+          : clamp((battery - BATTERY_RANGE_C.low) / (BATTERY_RANGE_C.high - BATTERY_RANGE_C.low)),
+      sparkline: "BAT_T",
+      target: { screen: "telemetry", plot: "BAT_T" },
     },
   ];
 }

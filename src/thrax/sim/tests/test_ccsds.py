@@ -15,6 +15,8 @@ from thrax.sim.ccsds import (
 )
 from thrax.sim.housekeeping import (
     HOUSEKEEPING_APID,
+    HeaterMode,
+    HeaterState,
     Housekeeping,
     OnboardMode,
     SafeReason,
@@ -53,8 +55,14 @@ A_SAMPLE = Housekeeping(
     adcs_load_w=1.25,
     uhf_radio_load_w=6.7,
     heater_load_w=0.0,
+    battery_temperature_c=6.25,
+    onboard_computer_temperature_c=-2.5,
+    solar_array_temperature_c=-53.21,
+    structure_temperature_c=4.07,
+    heater_mode=HeaterMode.AUTO,
+    heater=HeaterState.ON,
 )
-LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH"
+LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB"
 AT = datetime(2026, 10, 28, 7, 21, 6, 500_000, tzinfo=UTC)
 
 
@@ -130,7 +138,7 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
 
     values = struct.unpack(LAYOUT, packet[19:-2])
-    assert len(packet) == 88
+    assert len(packet) == 98
     assert values == (
         1,
         8725,
@@ -166,6 +174,12 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
         125,
         670,
         0,
+        625,
+        -250,
+        -5321,
+        407,
+        1,
+        1,
     )
 
 
@@ -208,6 +222,21 @@ def test_source_data_from_before_attitude_reads_with_the_attitude_at_zero():
     assert sample.quaternion == (0.0, 0.0, 0.0, 0.0)
     assert sample.wheel_speed_rpm == (0.0, 0.0, 0.0)
     assert sample.adcs_load_w == 0.0
+
+
+def test_source_data_from_before_thermal_reads_with_the_temperatures_at_zero():
+    before = source_data(A_SAMPLE)[:67]
+
+    sample = from_source_data(before)
+
+    assert sample.adcs_load_w == pytest.approx(1.25)
+    assert (
+        sample.battery_temperature_c,
+        sample.onboard_computer_temperature_c,
+        sample.solar_array_temperature_c,
+        sample.structure_temperature_c,
+    ) == (0.0, 0.0, 0.0, 0.0)
+    assert (sample.heater_mode, sample.heater) == (None, HeaterState.OFF)
 
 
 def test_source_data_from_before_the_loads_reads_with_the_loads_at_zero():

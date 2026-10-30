@@ -64,6 +64,9 @@ class AtRest:
     quaternion = (1.0, 0.0, 0.0, 0.0)
     wheel_speed_rad_s = (0.0, 0.0, 0.0)
     battery_temperature_c = 20.0
+    onboard_computer_temperature_c = 20.0
+    solar_array_temperature_c = 20.0
+    structure_temperature_c = 20.0
     onboard_computer_load_w = 0.4
     adcs_load_w = 0.5
     uhf_radio_load_w = 6.7

@@ -12,6 +12,7 @@ from typing import Protocol
 from thrax.sim.ccsds import pus_tm_packet
 from thrax.sim.housekeeping import (
     HeaterMode,
+    HeaterState,
     Housekeeping,
     OnboardMode,
     SafeReason,
@@ -143,6 +144,21 @@ class Readings(AttitudeReadings, Protocol):
     @property
     def battery_temperature_c(self) -> float:
         """The battery's temperature."""
+        ...
+
+    @property
+    def onboard_computer_temperature_c(self) -> float:
+        """The onboard computer's temperature."""
+        ...
+
+    @property
+    def solar_array_temperature_c(self) -> float:
+        """The solar array's temperature."""
+        ...
+
+    @property
+    def structure_temperature_c(self) -> float:
+        """The structure's temperature."""
         ...
 
     @property
@@ -505,6 +521,12 @@ class OnboardSoftware:
                 adcs_load_w=readings.adcs_load_w,
                 uhf_radio_load_w=readings.uhf_radio_load_w,
                 heater_load_w=readings.heater_load_w,
+                battery_temperature_c=readings.battery_temperature_c,
+                onboard_computer_temperature_c=readings.onboard_computer_temperature_c,
+                solar_array_temperature_c=readings.solar_array_temperature_c,
+                structure_temperature_c=readings.structure_temperature_c,
+                heater_mode=state.heater_mode,
+                heater=HeaterState.ON if state.heater_on else HeaterState.OFF,
             ),
             self.onboard_time(utc),
         )

@@ -9,6 +9,8 @@ import {
   formatUptime,
   formatValue,
   gaugeFill,
+  heaterModeTone,
+  heaterView,
   LATE_AFTER_MS,
   modeView,
   storeFill,
@@ -355,12 +357,55 @@ describe("the Power group", () => {
   });
 });
 
+describe("the Thermal group", () => {
+  it("lists the four temperatures in °C to 1 decimal, then the heater", () => {
+    const thermal = PARAMETERS.filter((parameter) => parameter.group === "Thermal");
+
+    expect(thermal.map((parameter) => parameter.name)).toEqual([
+      "BAT_T",
+      "OBC_T",
+      "SA_T",
+      "STRUCT_T",
+      "HEATER_STATE",
+    ]);
+    for (const temperature of thermal.slice(0, 4)) {
+      expect(temperature).toMatchObject({ unit: "°C", decimals: 1 });
+    }
+    expect(formatValue({ value: -53.21 }, 1, "°C", "SA_T")).toBe("-53.2 °C");
+  });
+
+  it("asks Yamcs for the heater's setting beside its state", () => {
+    const asked = (JSON.parse(BATCH_GET_BODY) as { id: { name: string }[] }).id.map(
+      (id) => id.name,
+    );
+
+    expect(asked).toEqual(
+      expect.arrayContaining(["/BALKAN2/HEATER_STATE", "/BALKAN2/HEATER_MODE"]),
+    );
+  });
+
+  it("reads the heater as On or Off with its setting, AUTO blue and OFF amber", () => {
+    const at = { generationMs: 0, limit: "none" as const, warning: null, alarm: null };
+    const snapshot = (state: string, mode?: string): TelemetrySnapshot => ({
+      HEATER_STATE: { ...at, value: state },
+      ...(mode ? { HEATER_MODE: { ...at, value: mode } } : {}),
+    });
+
+    expect(heaterView(snapshot("ON", "AUTO"))).toEqual({ state: "On", mode: "AUTO" });
+    expect(heaterView(snapshot("OFF", "OFF"))).toEqual({ state: "Off", mode: "OFF" });
+    expect(heaterView(snapshot("OFF", "NONE"))).toEqual({ state: "Off", mode: null });
+    expect(heaterView(snapshot("OFF"))).toEqual({ state: "Off", mode: null });
+    expect(heaterView({})).toBeNull();
+    expect([heaterModeTone("AUTO"), heaterModeTone("OFF")]).toEqual(["info", "warning"]);
+  });
+});
+
 describe("the ADCS group", () => {
   it("lists the attitude between Platform and Link, mode first", () => {
     const groups = [...new Set(PARAMETERS.map((parameter) => parameter.group))];
     const adcs = PARAMETERS.filter((parameter) => parameter.group === "ADCS");
 
-    expect(groups).toEqual(["Power", "Platform", "ADCS", "Link"]);
+    expect(groups).toEqual(["Power", "Platform", "ADCS", "Thermal", "Link"]);
     expect(adcs.map((parameter) => parameter.name)).toEqual([
       "ADCS_MODE",
       "POINT_ERR",

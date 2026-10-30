@@ -40,6 +40,12 @@ const SNAPSHOT: TelemetrySnapshot = {
   RW_X: value(1234),
   RW_Y: value(-4901, "warn"),
   RW_Z: value(89),
+  BAT_T: value(9.0),
+  OBC_T: value(-2.5),
+  SA_T: value(42.41),
+  STRUCT_T: value(5.08),
+  HEATER_STATE: value("ON", "none"),
+  HEATER_MODE: value("AUTO", "none"),
 };
 
 const PLANA: StationLink = {
@@ -85,6 +91,7 @@ describe("the subsystem cards", () => {
       "ADCS",
       "OBC",
       "COMMS",
+      "TCS",
     ]);
   });
 
@@ -149,6 +156,29 @@ describe("the subsystem cards", () => {
     expect(between.progress).toBeNull();
   });
 
+  it("give TCS three temperatures and the heater, the battery's range as its bar", () => {
+    const tcs = card("TCS");
+
+    expect(tcs.what).toBe("Thermal Control");
+    expect(tcs.rows).toEqual([
+      { label: "Battery", value: "9.0 °C" },
+      { label: "Onboard computer", value: "-2.5 °C" },
+      { label: "Solar array", value: "42.4 °C" },
+      { label: "Heater", value: "On · AUTO" },
+    ]);
+    // The battery's place in its 0 to 45 °C WARN range.
+    expect(tcs.progress).toBeCloseTo(9 / 45);
+    expect(tcs.chip).toBe("NOMINAL");
+    expect(tcs.sparkline).toBe("BAT_T");
+  });
+
+  it("give TCS the worst limit state of the four temperatures", () => {
+    expect(card("TCS", { ...SNAPSHOT, BAT_T: value(-3.8, "warn") }).chip).toBe("WARN");
+    expect(card("TCS", { ...SNAPSHOT, STRUCT_T: value(-45, "warn") }).chip).toBe("WARN");
+    expect(card("TCS", { ...SNAPSHOT, SA_T: value(-105, "alarm") }).chip).toBe("ALARM");
+    expect(card("TCS", { ...SNAPSHOT, BAT_T: value(-3.8, "warn") }).progress).toBe(0);
+  });
+
   it("say No data, with no chip and no bar, before any Telemetry", () => {
     const eps = card("EPS", {});
 
@@ -163,6 +193,7 @@ describe("the subsystem cards", () => {
       { screen: "telemetry", plot: "POINT_ERR" },
       { screen: "telemetry", plot: "STORE_COUNT" },
       { screen: "ground-stations" },
+      { screen: "telemetry", plot: "BAT_T" },
     ]);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { PARAMETERS } from "./parameters";
+import { MODE_PARAMETERS, PARAMETERS } from "./parameters";
 import { parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
 
 const ARCHIVE_POLL_MS = 10_000;
@@ -8,9 +8,9 @@ const ARCHIVE_POLL_MS = 10_000;
 /** Fetch each parameter's newest value from the Yamcs archive, as one snapshot. */
 async function lastArchivedValues(signal: AbortSignal): Promise<TelemetrySnapshot> {
   const newest = await Promise.all(
-    PARAMETERS.map(async (parameter) => {
+    [...PARAMETERS.map((parameter) => parameter.name), ...MODE_PARAMETERS].map(async (name) => {
       const response = await fetch(
-        `/yamcs/api/archive/thrax/parameters/BALKAN2/${parameter.name}?limit=1&order=desc`,
+        `/yamcs/api/archive/thrax/parameters/BALKAN2/${name}?limit=1&order=desc`,
         { signal },
       );
       if (!response.ok) throw new Error(`The archive answered ${response.status}`);

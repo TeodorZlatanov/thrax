@@ -226,6 +226,79 @@
         </IntegerDataEncoding>
       </FloatParameterType>
 
+      <!-- Thermal. Each temperature's limits are its unit's range (tech.md). NONE is only in
+           samples the Onboard store recorded before thermal. -->
+      <FloatParameterType name="battery_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="0" maxInclusive="45" />
+            <CriticalRange minInclusive="-20" maxInclusive="60" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="onboard_computer_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-20" maxInclusive="75" />
+            <CriticalRange minInclusive="-30" maxInclusive="85" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="solar_array_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-80" maxInclusive="100" />
+            <CriticalRange minInclusive="-100" maxInclusive="120" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="structure_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-40" maxInclusive="85" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <EnumeratedParameterType name="heater_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="AUTO" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="heater_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF" />
+          <Enumeration value="1" label="ON" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+
       <!-- Command verification. The codes are a Thrax assumption, the same as the Onboard Software's. -->
       <EnumeratedParameterType name="failure_reason">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
@@ -322,6 +395,12 @@
       <Parameter name="ADCS_P" parameterTypeRef="power" shortDescription="ADCS load" />
       <Parameter name="UHF_P" parameterTypeRef="power" shortDescription="UHF radio load" />
       <Parameter name="HEATER_P" parameterTypeRef="power" shortDescription="Heater load" />
+      <Parameter name="BAT_T" parameterTypeRef="battery_temperature" shortDescription="Battery temperature" />
+      <Parameter name="OBC_T" parameterTypeRef="onboard_computer_temperature" shortDescription="Onboard computer temperature" />
+      <Parameter name="SA_T" parameterTypeRef="solar_array_temperature" shortDescription="Solar array temperature" />
+      <Parameter name="STRUCT_T" parameterTypeRef="structure_temperature" shortDescription="Structure temperature" />
+      <Parameter name="HEATER_MODE" parameterTypeRef="heater_mode" shortDescription="Battery heater setting" />
+      <Parameter name="HEATER_STATE" parameterTypeRef="heater_state" shortDescription="Battery heater" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -417,6 +496,12 @@
           <ParameterRefEntry parameterRef="ADCS_P" />
           <ParameterRefEntry parameterRef="UHF_P" />
           <ParameterRefEntry parameterRef="HEATER_P" />
+          <ParameterRefEntry parameterRef="BAT_T" />
+          <ParameterRefEntry parameterRef="OBC_T" />
+          <ParameterRefEntry parameterRef="SA_T" />
+          <ParameterRefEntry parameterRef="STRUCT_T" />
+          <ParameterRefEntry parameterRef="HEATER_MODE" />
+          <ParameterRefEntry parameterRef="HEATER_STATE" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>

@@ -16,6 +16,8 @@ import pytest
 
 from thrax.sim.ccsds import DUMP_CHANNEL, LIVE_CHANNEL, tm_frame
 from thrax.sim.housekeeping import (
+    HeaterMode,
+    HeaterState,
     Housekeeping,
     OnboardMode,
     SafeReason,
@@ -61,6 +63,12 @@ SAMPLE = Housekeeping(
     adcs_load_w=1.75,
     uhf_radio_load_w=6.7,
     heater_load_w=1.0,
+    battery_temperature_c=6.25,
+    onboard_computer_temperature_c=-2.5,
+    solar_array_temperature_c=-53.21,
+    structure_temperature_c=4.07,
+    heater_mode=HeaterMode.AUTO,
+    heater=HeaterState.ON,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -95,6 +103,12 @@ EXPECTED = {
     "ADCS_P": 1.75,
     "UHF_P": 6.7,
     "HEATER_P": 1.0,
+    "BAT_T": 6.25,
+    "OBC_T": -2.5,
+    "SA_T": -53.21,
+    "STRUCT_T": 4.07,
+    "HEATER_MODE": "AUTO",
+    "HEATER_STATE": "ON",
 }
 
 
@@ -335,6 +349,29 @@ def test_the_loads_by_subsystem_are_in_watts_with_no_limits(name):
     parameter_type = answer.json()["type"]
     assert [unit["unit"] for unit in parameter_type["unitSet"]] == ["W"]
     assert "defaultAlarm" not in parameter_type
+
+
+@pytest.mark.parametrize(
+    ("name", "ranges"),
+    [
+        ("BAT_T", [("WARNING", 0.0, 45.0), ("CRITICAL", -20.0, 60.0)]),
+        ("OBC_T", [("WARNING", -20.0, 75.0), ("CRITICAL", -30.0, 85.0)]),
+        ("SA_T", [("WARNING", -80.0, 100.0), ("CRITICAL", -100.0, 120.0)]),
+        ("STRUCT_T", [("WARNING", -40.0, 85.0)]),
+    ],
+)
+def test_the_temperatures_are_in_celsius_with_their_units_ranges(name, ranges):
+    answer = httpx2.get(
+        f"{YAMCS_URL}/api/mdb/{YAMCS_INSTANCE}/parameters/BALKAN2/{name}", timeout=10
+    )
+
+    answer.raise_for_status()
+    parameter_type = answer.json()["type"]
+    assert [unit["unit"] for unit in parameter_type["unitSet"]] == ["degC"]
+    assert [
+        (r["level"], r["minInclusive"], r["maxInclusive"])
+        for r in parameter_type["defaultAlarm"]["staticAlarmRanges"]
+    ] == ranges
 
 
 def test_the_schedule_list_report_decodes_into_its_entries(moment):
