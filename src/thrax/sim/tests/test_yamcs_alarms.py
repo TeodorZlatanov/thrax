@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
+from thrax.sim.ccsds import DUMP_CHANNEL, LIVE_CHANNEL
 from thrax.sim.housekeeping import OnboardMode, SafeReason
 from thrax.sim.tests.test_yamcs_decoding import (
     SAMPLE,
@@ -71,14 +72,21 @@ def wait_for(check, *, wait_s: float = ALARM_WAIT_S):
         time.sleep(0.5)
 
 
-def back_in_limits(name: str, at: datetime) -> None:
+def back_in_limits(name: str, at: datetime, *, processor: str = "realtime") -> None:
     """Send an in-limits sample at `at` and acknowledge `name`'s alarm, so the next one is new."""
-    send(frame_of(SAMPLE, at))
-    wait_for(lambda: realtime_value("BAT_SOC") == SAMPLE.state_of_charge_pct)
-    alarm = active_alarm(name)
+    channel = DUMP_CHANNEL if processor == "dump" else LIVE_CHANNEL
+    send(frame_of(SAMPLE, at, channel=channel))
+    if processor == "realtime":
+        wait_for(lambda: realtime_value("BAT_SOC") == SAMPLE.state_of_charge_pct)
+    else:
+        # The dump processor has no latest value to wait on; give it the time it takes to decode.
+        time.sleep(1)
+    alarm = active_alarm(name, processor=processor)
     if alarm is not None:
-        acknowledge(alarm)
-    assert wait_for(lambda: active_alarm(name) is None), f"{name}'s alarm didn't clear"
+        acknowledge(alarm, processor=processor)
+    assert wait_for(lambda: active_alarm(name, processor=processor) is None), (
+        f"{name}'s alarm didn't clear"
+    )
 
 
 @pytest.mark.parametrize(
@@ -115,3 +123,19 @@ def test_safe_mode_raises_a_critical_alarm(moment):
     assert alarm is not None
     assert alarm["severity"] == "CRITICAL"
     assert alarm["parameterDetail"]["triggerValue"]["engValue"]["stringValue"] == "SAFE"
+
+
+def test_a_dumped_sample_past_its_limit_raises_an_alarm_at_its_own_time(moment):
+    recorded_at = moment - timedelta(hours=3)
+    back_in_limits("BAT_SOC", recorded_at, processor="dump")
+    low = replace(SAMPLE, state_of_charge_pct=30.0)
+
+    send(frame_of(low, recorded_at + timedelta(minutes=1), channel=DUMP_CHANNEL))
+
+    alarm = wait_for(lambda: active_alarm("BAT_SOC", processor="dump"))
+    assert alarm is not None
+    assert alarm["severity"] == "WARNING"
+    triggered = datetime.fromisoformat(alarm["triggerTime"])
+    assert abs(triggered - (recorded_at + timedelta(minutes=1))) < timedelta(milliseconds=500)
+    received = datetime.fromisoformat(alarm["parameterDetail"]["triggerValue"]["acquisitionTime"])
+    assert received - triggered > timedelta(days=365)

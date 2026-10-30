@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type Alarm, alarmsUrl, parseAlarms } from "./alarmsApi";
 import { alarmCount, alarmRows, headerLine, limitText, raisedText } from "./alarmsView";
-import { RECORDED_ALARMS } from "./recordedAlarms";
+import { RECORDED_ALARMS, RECORDED_DUMP_ALARMS } from "./recordedAlarms";
 
 const NOW = Date.parse("2021-11-02T09:00:00Z");
 
@@ -48,6 +48,19 @@ describe("Yamcs's active alarms", () => {
     expect(parseAlarms(RECORDED_ALARMS, "realtime")).toEqual([SAFE, LOW_CHARGE]);
   });
 
+  it("are read from the dump processor, at the time the sample was recorded", () => {
+    const [dumped] = parseAlarms(RECORDED_DUMP_ALARMS, "dump");
+    expect(dumped).toMatchObject({
+      processor: "dump",
+      name: "/BALKAN2/BAT_SOC",
+      level: "WARN",
+      triggeredAt: "2021-11-02T01:30:27.001Z",
+      value: 30,
+      limit: { side: "below", bound: 40 },
+    });
+    expect(alarmsUrl("dump")).toBe("/yamcs/api/processors/thrax/dump/alarms");
+  });
+
   it("are none when Yamcs leaves the list out", () => {
     expect(parseAlarms({}, "realtime")).toEqual([]);
   });
@@ -82,6 +95,7 @@ describe("the open alarms card", () => {
         value: "SAFE",
         limit: null,
         raised: "04:17:37",
+        dumped: false,
         state: "UNACKNOWLEDGED",
         outOfLimits: true,
       },
@@ -92,11 +106,17 @@ describe("the open alarms card", () => {
         value: "10.0 %",
         limit: "below 20 %",
         raised: "04:17:27",
+        dumped: false,
         state: "UNACKNOWLEDGED",
         outOfLimits: false,
       },
     ]);
     expect(alarmRows([{ ...LOW_CHARGE, acknowledged: true }], NOW)[0]?.state).toBe("ACKNOWLEDGED");
+  });
+
+  it("says which alarms came down in a Dump", () => {
+    const rows = alarmRows([{ ...WARM_BATTERY, processor: "dump" }, SAFE], NOW);
+    expect(rows.map((row) => row.dumped)).toEqual([false, true]);
   });
 
   it("puts the limit crossed in words, with the parameter's unit", () => {

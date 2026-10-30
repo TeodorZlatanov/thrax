@@ -37,6 +37,10 @@
   white-space: nowrap;
 }
 
+.alarms-table .dumped {
+  font-family: var(--font-sans);
+}
+
 .alarm-parameter {
   font-weight: 600;
 }

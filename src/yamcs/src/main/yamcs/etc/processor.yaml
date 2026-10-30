@@ -20,6 +20,21 @@ realtime:
     recordInitialValues: true
     recordLocalValues: true
 
+# Dumped packets from the Onboard store, kept apart from realtime so the latest values never step
+# back in time. Its alarm server raises alarms from dumped samples at their generation time; Yamcs
+# sends every processor's alarms to the alarms_realtime stream, so they are archived with the rest.
+dump:
+  services:
+    - class: org.yamcs.StreamTmPacketProvider
+    - class: org.yamcs.algorithms.AlgorithmManager
+  config:
+    subscribeAll: true
+    alarm:
+      parameterCheck: true
+      parameterServer: enabled
+    tmProcessor:
+      ignoreOutOfContainerEntries: false
+
 # Step-by-step archive replays.
 Archive:
   services:

@@ -15,8 +15,10 @@ export type AlarmRow = {
   value: string;
   /** "below 20 %"; null for an enumeration alarm. */
   limit: string | null;
-  /** UTC, "14:02:11", with the day before it when it isn't today's. */
+  /** UTC, "14:02:11", with the day before it when it isn't today's: the sample's own time. */
   raised: string;
+  /** Raised from a sample that came down in a Dump, not live. */
+  dumped: boolean;
   state: AlarmState;
   outOfLimits: boolean;
 };
@@ -73,6 +75,7 @@ export function alarmRows(alarms: readonly Alarm[], nowMs: number): AlarmRow[] {
       value: formatValue({ value: alarm.value }, decimals, unit, parameter),
       limit: alarm.limit && limitText(alarm.limit, parameter),
       raised: raisedText(alarm.triggeredAt, nowMs),
+      dumped: alarm.processor === "dump",
       state: alarm.acknowledged ? "ACKNOWLEDGED" : "UNACKNOWLEDGED",
       outOfLimits: alarm.outOfLimits,
     };

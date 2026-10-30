@@ -18,6 +18,10 @@ services:
     args:
       name: realtime
       type: realtime
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: dump
+      type: dump
   - class: org.yamcs.parameterarchive.ParameterArchive
     args:
       realtimeFiller:
@@ -112,6 +116,7 @@ streamConfig:
     - name: tm_realtime
       processor: realtime
     - name: tm_dump
+      processor: dump
   invalidTm: invalid_tm_stream
   tc:
     - name: tc_realtime

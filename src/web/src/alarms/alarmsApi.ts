@@ -1,5 +1,5 @@
 /** The Yamcs processors that raise alarms: live Telemetry, and the Onboard store's Dumps. */
-export type AlarmProcessor = "realtime";
+export type AlarmProcessor = "realtime" | "dump";
 
 /** WARN is Yamcs's WARNING and ALARM its CRITICAL; Thrax uses no other levels. */
 export type AlarmLevel = "WARN" | "ALARM";
@@ -140,4 +140,9 @@ export function parseAlarms(body: unknown, processor: AlarmProcessor): Alarm[] {
 /** `parseAlarms` for the realtime processor, stable for `usePoll`. */
 export function parseRealtimeAlarms(body: unknown): Alarm[] {
   return parseAlarms(body, "realtime");
+}
+
+/** `parseAlarms` for the dump processor, stable for `usePoll`. */
+export function parseDumpAlarms(body: unknown): Alarm[] {
+  return parseAlarms(body, "dump");
 }

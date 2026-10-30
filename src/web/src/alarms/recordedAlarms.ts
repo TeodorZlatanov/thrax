@@ -208,3 +208,129 @@ export const RECORDED_ALARMS = {
     },
   ],
 } as const;
+
+// The dump processor's answer, from the same run: a State of charge of 30% recorded at 01:30:27
+// UTC that came down in a Dump.
+export const RECORDED_DUMP_ALARMS = {
+  alarms: [
+    {
+      type: "PARAMETER",
+      triggerTime: "2021-11-02T01:30:27.001Z",
+      id: {
+        name: "BAT_SOC",
+        namespace: "/BALKAN2",
+      },
+      seqNum: 3,
+      severity: "WARNING",
+      violations: 1,
+      count: 3,
+      notificationType: "ACTIVE",
+      parameterDetail: {
+        triggerValue: {
+          id: {
+            name: "/BALKAN2/BAT_SOC",
+          },
+          rawValue: {
+            type: "UINT32",
+            uint32Value: 3000,
+          },
+          engValue: {
+            type: "DOUBLE",
+            doubleValue: 30.0,
+          },
+          acquisitionTime: "2026-10-30T13:49:28.280Z",
+          generationTime: "2021-11-02T01:30:27.001Z",
+          acquisitionStatus: "ACQUIRED",
+          monitoringResult: "WARNING",
+          rangeCondition: "LOW",
+          alarmRange: [
+            {
+              level: "WARNING",
+              minInclusive: 40.0,
+            },
+            {
+              level: "CRITICAL",
+              minInclusive: 20.0,
+            },
+          ],
+        },
+        mostSevereValue: {
+          id: {
+            name: "/BALKAN2/BAT_SOC",
+          },
+          rawValue: {
+            type: "UINT32",
+            uint32Value: 3000,
+          },
+          engValue: {
+            type: "DOUBLE",
+            doubleValue: 30.0,
+          },
+          acquisitionTime: "2026-10-30T13:49:28.280Z",
+          generationTime: "2021-11-02T01:30:27.001Z",
+          acquisitionStatus: "ACQUIRED",
+          monitoringResult: "WARNING",
+          rangeCondition: "LOW",
+          alarmRange: [
+            {
+              level: "WARNING",
+              minInclusive: 40.0,
+            },
+            {
+              level: "CRITICAL",
+              minInclusive: 20.0,
+            },
+          ],
+        },
+        currentValue: {
+          id: {
+            name: "/BALKAN2/BAT_SOC",
+          },
+          rawValue: {
+            type: "UINT32",
+            uint32Value: 8725,
+          },
+          engValue: {
+            type: "DOUBLE",
+            doubleValue: 87.25,
+          },
+          acquisitionTime: "2026-10-30T13:49:34.500Z",
+          generationTime: "2020-10-31T23:29:34.001Z",
+          acquisitionStatus: "ACQUIRED",
+          monitoringResult: "IN_LIMITS",
+          alarmRange: [
+            {
+              level: "WARNING",
+              minInclusive: 40.0,
+            },
+            {
+              level: "CRITICAL",
+              minInclusive: 20.0,
+            },
+          ],
+        },
+        parameter: {
+          name: "BAT_SOC",
+          qualifiedName: "/BALKAN2/BAT_SOC",
+          shortDescription: "State of charge",
+          type: {
+            engType: "float",
+            unitSet: [
+              {
+                unit: "%",
+              },
+            ],
+            name: "state_of_charge",
+            qualifiedName: "/BALKAN2/state_of_charge",
+          },
+          dataSource: "TELEMETERED",
+        },
+      },
+      processOK: true,
+      triggered: false,
+      acknowledged: false,
+      readonly: false,
+      pending: false,
+    },
+  ],
+} as const;

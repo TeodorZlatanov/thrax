@@ -33,7 +33,10 @@ function OpenAlarm({ row }: { row: AlarmRow }) {
         {row.value}
         {row.limit && <span className="muted"> · {row.limit}</span>}
       </td>
-      <td className="mono time">{row.raised}</td>
+      <td className="mono time">
+        {row.raised}
+        {row.dumped && <span className="dumped"> · in a Dump</span>}
+      </td>
       <td className={row.outOfLimits ? "" : "muted"}>
         {row.outOfLimits ? "Out of limits" : "Back in limits"}
       </td>
