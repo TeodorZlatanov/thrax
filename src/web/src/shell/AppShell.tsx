@@ -336,6 +336,7 @@ export function AppShell() {
               nowMs={nowMs}
               onOpen={(target) => {
                 if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
+                else openScreen(target.screen);
               }}
             />
           )}

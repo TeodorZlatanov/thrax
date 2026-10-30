@@ -1,0 +1,163 @@
+"""What the ops service reads from Yamcs: the command history."""
+
+import logging
+from datetime import datetime
+from typing import Literal, Protocol
+
+import httpx2
+from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
+
+PAGES_AT_MOST = 20
+"""How many pages of 100 Commands one read follows: far more than a day of Commanding."""
+
+type Outcome = Literal["COMPLETED", "FAILED", "TIMED OUT", "REMOVED"]
+
+
+class CommandRecord(BaseModel):
+    """A Command from Yamcs's command history, and how its Command verification ended."""
+
+    id: str
+    name: str
+    """The Command's name without its space system: "SET_MODE"."""
+    arguments: list[str]
+    """The values the Operator gave, in the order Yamcs lists them."""
+    sent_at: datetime
+    """When it went up, or when it was issued if it never did."""
+    outcome: Outcome | None
+    """None while it is still on its way."""
+    message: str | None
+    waiting_in_queue: bool
+    """Queued and neither released nor sent: held, or lost if Yamcs restarted since."""
+
+
+class YamcsSource(Protocol):
+    """Yamcs as the ops service sees it, or a fake in tests."""
+
+    def commands_since(self, start: datetime) -> list[CommandRecord] | None:
+        """Return the Commands issued since `start`, or None when Yamcs can't be read."""
+        ...
+
+    def held_command_ids(self) -> set[str] | None:
+        """Return the ids of the Commands held in the next-pass queue, or None if unreadable."""
+        ...
+
+
+def _value(value: dict) -> object:
+    """A Yamcs value as Python: a time as text, a number as a number, anything else as text."""
+    for key in ("stringValue", "uint32Value", "sint32Value", "uint64Value", "sint64Value"):
+        if key in value:
+            return value[key]
+    for key in ("floatValue", "doubleValue", "booleanValue"):
+        if key in value:
+            return value[key]
+    return value.get("type")
+
+
+def outcome_of(attributes: dict[str, object]) -> tuple[Outcome, str | None] | None:
+    """How a Command's verification ended, from its history attributes; None while on its way.
+
+    The same rules as the Commanding screen's history, less the stages a Command passes through.
+    """
+
+    def status(key: str) -> object:
+        return attributes.get(f"{key}_Status")
+
+    def message(key: str) -> str:
+        text = attributes.get(f"{key}_Message")
+        return text if isinstance(text, str) and text else "no reason given"
+
+    for key, stage in (
+        ("Verifier_Acceptance", "acceptance"),
+        ("Verifier_Completion", "completion"),
+    ):
+        if status(key) == "NOK":
+            return "FAILED", f"failed at {stage}: {message(key)}"
+    if status("Acknowledge_Released") == "NOK" and message("Acknowledge_Released").startswith(
+        "Rejected"
+    ):
+        return "REMOVED", "removed from the queue"
+    for key in ("Acknowledge_Queued", "Acknowledge_Released", "Acknowledge_Sent"):
+        if status(key) == "NOK":
+            return "FAILED", f"not sent: {message(key)}"
+    for key, stage in (
+        ("Verifier_Acceptance", "acceptance"),
+        ("Verifier_Completion", "completion"),
+    ):
+        if status(key) == "TIMEOUT":
+            return "TIMED OUT", f"no {stage} report"
+    if status("Verifier_Completion") == "OK":
+        return "COMPLETED", None
+    return None
+
+
+def command_record(entry: dict) -> CommandRecord:
+    """One entry of Yamcs's command history as the ops service reads it."""
+    attributes = {attribute["name"]: _value(attribute["value"]) for attribute in entry["attr"]}
+    # Whole-second times read better without Yamcs's milliseconds: "2026-10-30T08:40:00Z".
+    arguments = [
+        str(_value(assignment["value"])).replace(".000Z", "Z")
+        for assignment in entry.get("assignments", [])
+        if assignment.get("userInput")
+    ]
+    sent = attributes.get("Acknowledge_Sent_Time")
+    sent_at = datetime.fromisoformat(sent if isinstance(sent, str) else entry["generationTime"])
+    outcome = outcome_of(attributes)
+    waiting = attributes.get("Acknowledge_Queued_Status") == "OK" and not any(
+        f"{key}_Status" in attributes for key in ("Acknowledge_Released", "Acknowledge_Sent")
+    )
+    return CommandRecord(
+        id=entry["id"],
+        name=entry["commandName"].rsplit("/", 1)[-1],
+        arguments=arguments,
+        sent_at=sent_at,
+        outcome=outcome[0] if outcome else None,
+        message=outcome[1] if outcome else None,
+        waiting_in_queue=waiting and outcome is None,
+    )
+
+
+class YamcsClient:
+    """Reads Yamcs's command history over its HTTP API."""
+
+    def __init__(self, base_url: str, *, instance: str = "thrax", timeout_s: float = 5.0) -> None:
+        """Read the Yamcs at `base_url`, such as `http://yamcs:8090/yamcs`, for `instance`."""
+        self._base_url = base_url.rstrip("/")
+        self._instance = instance
+        self._timeout_s = timeout_s
+
+    def commands_since(self, start: datetime) -> list[CommandRecord] | None:
+        """Return the Commands issued since `start`, oldest first; None if Yamcs can't be read."""
+        url = f"{self._base_url}/api/archive/{self._instance}/commands"
+        params: dict[str, str | int] = {
+            "start": start.isoformat().replace("+00:00", "Z"),
+            "order": "asc",
+            "limit": 100,
+        }
+        records: list[CommandRecord] = []
+        try:
+            for _ in range(PAGES_AT_MOST):
+                response = httpx2.get(url, params=params, timeout=self._timeout_s)
+                response.raise_for_status()
+                page = response.json()
+                records.extend(command_record(entry) for entry in page.get("commands", []))
+                token = page.get("continuationToken")
+                if not token:
+                    break
+                params["next"] = token
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's command history can't be read (%s)", error)
+            return None
+        return records
+
+    def held_command_ids(self) -> set[str] | None:
+        """Return the ids of the Commands held in the next-pass queue, or None if unreadable."""
+        url = f"{self._base_url}/api/processors/{self._instance}/realtime/queues/next-pass/commands"
+        try:
+            response = httpx2.get(url, timeout=self._timeout_s)
+            response.raise_for_status()
+            return {command["id"] for command in response.json().get("commands", [])}
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's next-pass queue can't be read (%s)", error)
+            return None

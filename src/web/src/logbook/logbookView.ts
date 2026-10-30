@@ -3,11 +3,15 @@ import type { EntryKind, LogbookEntry } from "./logbookApi";
 /** The kind filters S11 offers, in order, with their chip labels. */
 export const KIND_FILTERS: readonly { kind: EntryKind; label: string }[] = [
   { kind: "pass", label: "Passes" },
+  { kind: "command", label: "Commands" },
   { kind: "note", label: "Notes" },
 ];
 
-/** Where an entry leads: the station's card on S4; null when it leads nowhere, as a note. */
-export type EntryTarget = { screen: "ground-stations"; stationId: string } | null;
+/** Where an entry leads: a station's card on S4, or S5 for a Command; null for a note. */
+export type EntryTarget =
+  | { screen: "ground-stations"; stationId: string }
+  | { screen: "commanding" }
+  | null;
 
 /** One row of the Logbook list. */
 export type EntryRow = {
@@ -25,6 +29,7 @@ function targetOf(entry: LogbookEntry): EntryTarget {
   if (entry.subject_kind === "station" && entry.subject_id !== null) {
     return { screen: "ground-stations", stationId: entry.subject_id };
   }
+  if (entry.subject_kind === "command") return { screen: "commanding" };
   return null;
 }
 

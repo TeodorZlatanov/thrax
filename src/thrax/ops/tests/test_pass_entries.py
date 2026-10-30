@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.stations_client import FinishedPass, InContact
-from thrax.ops.tests.fakes import FakeStations
+from thrax.ops.tests.fakes import FakeStations, FakeYamcs
 
 AOS = datetime(2026, 10, 30, 11, 51, 17, 111892, tzinfo=UTC)
 LOS = AOS + timedelta(minutes=8, seconds=37)
@@ -29,6 +29,7 @@ def ops(database_url: str, stations: FakeStations) -> TestClient:
         create_app(
             database_url=database_url,
             stations=stations,
+            yamcs=FakeYamcs(),
             contact_every_s=0.01,
             passes_every_s=0.01,
         )

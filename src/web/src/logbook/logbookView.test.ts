@@ -77,6 +77,17 @@ describe("the Logbook's rows", () => {
     expect(entryRows([los])[0]?.target).toEqual({ screen: "ground-stations", stationId: "dubbo" });
   });
 
+  it("lead a Command entry to S5", () => {
+    const dump: LogbookEntry = {
+      ...NOTE,
+      kind: "command",
+      text: "DUMP 2026-10-30T08:40:00Z 2026-10-30T09:12:00Z · COMPLETED",
+      subject_kind: "command",
+      subject_id: "1793351669570-172.26.0.8-0",
+    };
+    expect(entryRows([dump])[0]?.target).toEqual({ screen: "commanding" });
+  });
+
   it("start a correction with the note's time", () => {
     expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
   });
