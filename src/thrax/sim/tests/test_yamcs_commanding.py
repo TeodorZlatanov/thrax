@@ -201,6 +201,8 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("ADCS_MODE", {"mode": "DETUMBLE"}, 8, 1, bytes([0, 4, 1])),
         ("ADCS_MODE", {"mode": "SUN"}, 8, 1, bytes([0, 4, 2])),
         ("ADCS_MODE", {"mode": "NADIR"}, 8, 1, bytes([0, 4, 3])),
+        ("HEATER", {"mode": "AUTO"}, 8, 1, bytes([0, 5, 1])),
+        ("HEATER", {"mode": "OFF"}, 8, 1, bytes([0, 5, 2])),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(

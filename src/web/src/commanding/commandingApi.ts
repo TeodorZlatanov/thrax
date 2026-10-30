@@ -73,6 +73,7 @@ const GROUP_ORDER = [
   "ONBOARD STORE",
   "TIME",
   "ADCS",
+  "THERMAL",
 ];
 
 function groupRank(group: string): number {

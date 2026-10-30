@@ -159,14 +159,23 @@ describe("Yamcs's Command list", () => {
     });
     const commands = parseCommandList({
       commands: [
+        named("HEATER", "THERMAL"),
         named("HK_ON", "HOUSEKEEPING"),
+        named("ADCS_MODE", "ADCS"),
         named("TX_ON", "TRANSMITTER"),
         named("PING", "TEST"),
         named("SET_MODE", "MODE"),
       ],
     });
 
-    expect(commands.map((command) => command.name)).toEqual(["PING", "SET_MODE", "HK_ON", "TX_ON"]);
+    expect(commands.map((command) => command.name)).toEqual([
+      "PING",
+      "SET_MODE",
+      "HK_ON",
+      "TX_ON",
+      "ADCS_MODE",
+      "HEATER",
+    ]);
   });
 
   it("is empty when the database has no Commands", () => {

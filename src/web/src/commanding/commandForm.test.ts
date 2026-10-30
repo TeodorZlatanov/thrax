@@ -124,6 +124,28 @@ describe("ADCS_MODE", () => {
   });
 });
 
+describe("HEATER", () => {
+  const HEATER = command("HEATER", { risky: { kind: "when", argument: "mode", value: "OFF" } });
+
+  it("asks again for OFF, in the app flow's words, and not for AUTO", () => {
+    expect(confirmationFor(HEATER, { mode: "OFF" })).toEqual({
+      title: "Switch the battery heater off?",
+      body: "Nothing keeps the battery warm in eclipse. Below 0 °C it can be damaged.",
+      confirm: "Switch heater off",
+    });
+    expect(confirmationFor(HEATER, { mode: "AUTO" })).toBeNull();
+  });
+
+  it("names the button for queueing and scheduling OFF", () => {
+    expect(confirmationFor(HEATER, { mode: "OFF" }, "queue")?.confirm).toBe("Queue heater off");
+    expect(confirmationFor(HEATER, { mode: "OFF" }, "schedule")?.confirm).toBe(
+      "Schedule heater off",
+    );
+    expect(riskyName(HEATER, { mode: "OFF" })).toBe("HEATER OFF");
+    expect(riskyEffect(HEATER, { mode: "OFF" })).toBe("Nothing keeps the battery warm");
+  });
+});
+
 describe("risky Commands when queued", () => {
   it("names the button for queueing, and says in a few words what each will do", () => {
     const txOff = command("TX_OFF", { risky: { kind: "always" } });

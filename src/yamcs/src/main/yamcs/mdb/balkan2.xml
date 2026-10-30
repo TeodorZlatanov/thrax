@@ -681,6 +681,13 @@
           <Enumeration value="3" label="NADIR" />
         </EnumerationList>
       </EnumeratedArgumentType>
+      <EnumeratedArgumentType name="heater_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="AUTO" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
     </ArgumentTypeSet>
 
     <MetaCommandSet>
@@ -890,6 +897,26 @@
           <Argument name="mode" argumentTypeRef="adcs_mode" />
         </ArgumentList>
         <CommandContainer name="ADCS_MODE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="HEATER" shortDescription="Let the thermostat run the battery heater (AUTO), or keep it off (OFF).">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">THERMAL</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=OFF</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="5" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="heater_mode" />
+        </ArgumentList>
+        <CommandContainer name="HEATER">
           <EntryList>
             <ArgumentRefEntry argumentRef="mode" />
           </EntryList>

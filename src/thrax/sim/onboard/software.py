@@ -87,6 +87,7 @@ SET_MODE_FUNCTION = 1
 TX_ON_FUNCTION = 2
 TX_OFF_FUNCTION = 3
 ADCS_MODE_FUNCTION = 4
+HEATER_FUNCTION = 5
 TIME_SERVICE = 9
 SET_ONBOARD_TIME = 128
 """A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
@@ -806,7 +807,9 @@ class OnboardSoftware:
         if self._state.mode is OnboardMode.SAFE:
             raise CommandRefused(FailureReason.NOT_ALLOWED_IN_SAFE_MODE)
 
-    def _set(self, **changes: bool | int | ScheduleState | AdcsMode) -> Callable[[datetime], None]:
+    def _set(
+        self, **changes: bool | int | ScheduleState | AdcsMode | HeaterMode
+    ) -> Callable[[datetime], None]:
         def run(_: datetime) -> None:
             self._state = replace(self._state, **changes)
 
@@ -849,6 +852,8 @@ class OnboardSoftware:
             return self._set(transmitter_on=False)
         if function == ADCS_MODE_FUNCTION:
             return self._accept_adcs_mode(arguments)
+        if function == HEATER_FUNCTION:
+            return self._accept_heater(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
 
     def _accept_adcs_mode(self, arguments: bytes) -> Callable[[datetime], None]:
@@ -859,6 +864,15 @@ class OnboardSoftware:
         if mode is AdcsMode.NADIR:
             self._refuse_in_safe_mode()
         return self._set(adcs_mode=mode)
+
+    def _accept_heater(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check HEATER: OFF waits for NOMINAL, as safe mode keeps the battery warm."""
+        if len(arguments) != 1 or arguments[0] not in iter(HeaterMode):
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        mode = HeaterMode(arguments[0])
+        if mode is HeaterMode.OFF:
+            self._refuse_in_safe_mode()
+        return self._set(heater_mode=mode)
 
     def take_reports(self, room: int) -> list[Report]:
         """Remove and return the oldest waiting reports that fit together in `room` octets."""
