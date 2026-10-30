@@ -5,10 +5,11 @@ import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
-import type { Contact } from "./contactApi";
+import { type Contact, primeStationName } from "./contactApi";
 import { Gauge } from "./Gauge";
 import { LimitChip } from "./LimitChip";
 import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
+import { rereadKey } from "./archivedSeries";
 import { readPlotParameter, savePlotParameter } from "./plotParameter";
 import { TelemetryPlot } from "./TelemetryPlot";
 import {
@@ -161,7 +162,13 @@ export function Telemetry({
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
   const [plotted, setPlotted] = useState(readPlotParameter);
   const [archiveAttempt, setArchiveAttempt] = useState(0);
-  const history = usePlotHistory(plotted, archiveAttempt, yamcs.latest?.[plotted], nowMs);
+  const history = usePlotHistory(
+    plotted,
+    archiveAttempt,
+    rereadKey(contact.latest !== null && primeStationName(contact.latest) !== null, nowMs),
+    yamcs.latest?.[plotted],
+    nowMs,
+  );
   const limits = useParameterLimits(plotted, archiveAttempt);
   const eclipses = useMemo(
     () =>

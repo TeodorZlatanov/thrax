@@ -5,7 +5,9 @@ import {
   type ArchivedSeries,
   fetchArchivedSeries,
   MAX_ARCHIVE_PAGES,
+  mergeReread,
   parseArchivePage,
+  rereadKey,
 } from "./archivedSeries";
 import { WINDOW_MS } from "./plotModel";
 
@@ -137,5 +139,64 @@ describe("a live value", () => {
 
     expect(next.samples.at(-1)).toEqual({ timeMs: NOW - 1000, value: 2 });
     expect(next.states.get(2)).toBe("SAFE");
+  });
+});
+
+describe("a dumped minute that also came down live", () => {
+  it("is plotted once, though the archive holds it twice", async () => {
+    const { getJson } = archiveOf([
+      {
+        parameter: [
+          sample("2026-10-29T09:00:00Z", 90),
+          sample("2026-10-29T09:00:00Z", 90),
+          sample("2026-10-29T09:00:01Z", 91),
+        ],
+      },
+    ]);
+
+    const series = await fetchArchivedSeries("BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
+
+    expect(series.samples.map((entry) => entry.value)).toEqual([90, 91]);
+  });
+});
+
+describe("reading the archive again", () => {
+  const at = (time: string, value: number) => ({ timeMs: Date.parse(time), value });
+  const STOP = Date.parse("2026-10-29T12:24:00Z");
+
+  it("takes the fresh read, with dumped values the shown series never had", () => {
+    const shown: ArchivedSeries = { samples: [at("2026-10-29T12:23:59Z", 80)], states: new Map() };
+    const fetched: ArchivedSeries = {
+      samples: [at("2026-10-29T03:00:00Z", 60), at("2026-10-29T12:23:59Z", 80)],
+      states: new Map(),
+    };
+
+    expect(mergeReread(fetched, shown, STOP)).toBe(fetched);
+  });
+
+  it("keeps the live values that arrived while the read was under way", () => {
+    const live = at("2026-10-29T12:24:01Z", 81);
+    const shown: ArchivedSeries = {
+      samples: [at("2026-10-29T12:23:59Z", 80), live],
+      states: new Map([[1, "NOMINAL"]]),
+    };
+    const fetched: ArchivedSeries = {
+      samples: [at("2026-10-29T03:00:00Z", 60), at("2026-10-29T12:23:59Z", 80)],
+      states: new Map(),
+    };
+
+    const merged = mergeReread(fetched, shown, STOP);
+
+    expect(merged.samples).toEqual([...fetched.samples, live]);
+    expect(merged.states.get(1)).toBe("NOMINAL");
+  });
+
+  it("happens every 15 s while a station is in contact, and once more when contact ends", () => {
+    const start = Date.parse("2026-10-29T12:24:00Z");
+
+    expect(rereadKey(true, start)).toBe(rereadKey(true, start + 14_999));
+    expect(rereadKey(true, start + 15_000)).not.toBe(rereadKey(true, start));
+    expect(rereadKey(false, start)).not.toBe(rereadKey(true, start));
+    expect(rereadKey(false, start)).toBe(rereadKey(false, start + 3_600_000));
   });
 });

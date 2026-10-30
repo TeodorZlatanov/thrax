@@ -42,6 +42,29 @@ describe("the plot's runs", () => {
     expect(splitIntoRuns(samples)).toHaveLength(1);
   });
 
+  it("draws dumped values every 60 s as a line, beside a pass's values every second", () => {
+    const dumped = [0, 60_000, 120_000, 180_000];
+    const pass = [181_000, 182_000, 183_000];
+    const samples = [...dumped, ...pass].map((timeMs) => ({ timeMs, value: 1 }));
+
+    expect(splitIntoRuns(samples)).toHaveLength(1);
+  });
+
+  it("breaks around one dumped value alone between two long gaps", () => {
+    const samples = [0, 1000, 3_600_000, 7_200_000, 7_201_000].map((timeMs) => ({
+      timeMs,
+      value: 1,
+    }));
+
+    expect(splitIntoRuns(samples).map((run) => run.length)).toEqual([2, 1, 2]);
+  });
+
+  it("breaks dumped values where a minute is missing", () => {
+    const samples = [0, 60_000, 180_000, 240_000].map((timeMs) => ({ timeMs, value: 1 }));
+
+    expect(splitIntoRuns(samples).map((run) => run.length)).toEqual([2, 2]);
+  });
+
   it("still breaks a 10 s stream at the gap between passes", () => {
     const samples = [0, 10_000, 20_000, 5_400_000, 5_410_000].map((timeMs) => ({
       timeMs,

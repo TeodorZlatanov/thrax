@@ -172,9 +172,16 @@ export function timeTicksMs(startMs: number, endMs: number): number[] {
 export const GAP_STEP_RATIO = 1.5;
 
 /**
+ * A step longer than this is always a gap. Housekeeping's longest step is 60 s, the Onboard store's
+ * and the longest interval, so a one-minute step never breaks the line by this rule alone.
+ */
+export const ALWAYS_GAP_MS = 90_000;
+
+/**
  * Split samples, oldest first, at each gap: a step longer than `GAP_MS` and over `GAP_STEP_RATIO`
- * times the longer step beside it. So Housekeeping every 10 s in safe mode draws as a line, while
- * the time between passes, or Frames lost in a pass, still breaks it.
+ * times the longer step beside it, or any step longer than `ALWAYS_GAP_MS`. So Housekeeping every
+ * 10 s in safe mode, or dumped every 60 s, draws as a line, while the time between passes, or
+ * Frames lost in a pass, still breaks it, even around one dumped value alone.
  */
 export function splitIntoRuns<T extends { timeMs: number }>(samples: readonly T[]): T[][] {
   const steps = samples.slice(1).map((sample, index) => sample.timeMs - samples[index].timeMs);
@@ -183,7 +190,8 @@ export function splitIntoRuns<T extends { timeMs: number }>(samples: readonly T[
   samples.forEach((sample, index) => {
     const step = index > 0 ? steps[index - 1] : 0;
     const beside = Math.max(steps[index - 2] ?? 0, steps[index] ?? 0);
-    if (index > 0 && step > GAP_MS && step > GAP_STEP_RATIO * beside) {
+    const gap = step > ALWAYS_GAP_MS || (step > GAP_MS && step > GAP_STEP_RATIO * beside);
+    if (index > 0 && gap) {
       runs.push(run);
       run = [];
     }

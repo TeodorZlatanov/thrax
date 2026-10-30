@@ -87,12 +87,44 @@ export async function fetchArchivedSeries(
   let next: string | null = null;
   for (let page = 0; page < MAX_ARCHIVE_PAGES; page++) {
     const answer = parseArchivePage(await getJson(archivePageUrl(name, startMs, stopMs, next)));
-    samples.push(...answer.samples);
+    for (const sample of answer.samples) {
+      // A recorded minute that also came down live is archived twice, with the same values.
+      if (sample.timeMs !== samples.at(-1)?.timeMs) samples.push(sample);
+    }
     for (const [value, state] of answer.states) states.set(value, state);
     next = answer.next;
     if (next === null) return { samples, states };
   }
   throw new Error(`${name} has more than ${MAX_ARCHIVE_PAGES} pages in the window`);
+}
+
+/**
+ * The series a fresh read up to `stopMs` gives, with the live values the shown series gained after
+ * `stopMs` while the read was under way, so a re-read never takes a value off the plot.
+ */
+export function mergeReread(
+  fetched: ArchivedSeries,
+  shown: ArchivedSeries,
+  stopMs: number,
+): ArchivedSeries {
+  const last = fetched.samples.at(-1)?.timeMs ?? -Infinity;
+  const newer = shown.samples.filter((sample) => sample.timeMs > Math.max(stopMs, last));
+  if (newer.length === 0) return fetched;
+  return {
+    samples: [...fetched.samples, ...newer],
+    states: new Map([...shown.states, ...fetched.states]),
+  };
+}
+
+/** How often the plot reads the archive again while a station is in contact, for dumped values. */
+export const REREAD_EVERY_MS = 15_000;
+
+/**
+ * When the plot should read the archive again: a key that changes every `REREAD_EVERY_MS` while a
+ * station is in contact, and once more when contact ends, for the last dumped values.
+ */
+export function rereadKey(inContact: boolean, nowMs: number): string {
+  return inContact ? `contact ${Math.floor(nowMs / REREAD_EVERY_MS)}` : "between passes";
 }
 
 /**
