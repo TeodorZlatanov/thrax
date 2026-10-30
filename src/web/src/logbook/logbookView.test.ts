@@ -88,6 +88,17 @@ describe("the Logbook's rows", () => {
     expect(entryRows([dump])[0]?.target).toEqual({ screen: "commanding" });
   });
 
+  it("lead a mode entry to S3 plotting that mode", () => {
+    const change: LogbookEntry = {
+      ...NOTE,
+      kind: "mode",
+      text: "ADCS mode DETUMBLE → SUN",
+      subject_kind: "parameter",
+      subject_id: "ADCS_MODE",
+    };
+    expect(entryRows([change])[0]?.target).toEqual({ screen: "telemetry", plot: "ADCS_MODE" });
+  });
+
   it("start a correction with the note's time", () => {
     expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
   });

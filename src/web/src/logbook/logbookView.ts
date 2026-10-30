@@ -4,13 +4,18 @@ import type { EntryKind, LogbookEntry } from "./logbookApi";
 export const KIND_FILTERS: readonly { kind: EntryKind; label: string }[] = [
   { kind: "pass", label: "Passes" },
   { kind: "command", label: "Commands" },
+  { kind: "mode", label: "Modes" },
   { kind: "note", label: "Notes" },
 ];
 
-/** Where an entry leads: a station's card on S4, or S5 for a Command; null for a note. */
+/**
+ * Where an entry leads: a station's card on S4, S5 for a Command, or S3 plotting a mode; null
+ * for a note.
+ */
 export type EntryTarget =
   | { screen: "ground-stations"; stationId: string }
   | { screen: "commanding" }
+  | { screen: "telemetry"; plot: string }
   | null;
 
 /** One row of the Logbook list. */
@@ -30,6 +35,9 @@ function targetOf(entry: LogbookEntry): EntryTarget {
     return { screen: "ground-stations", stationId: entry.subject_id };
   }
   if (entry.subject_kind === "command") return { screen: "commanding" };
+  if (entry.subject_kind === "parameter" && entry.subject_id !== null) {
+    return { screen: "telemetry", plot: entry.subject_id };
+  }
   return null;
 }
 

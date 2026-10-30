@@ -336,7 +336,10 @@ export function AppShell() {
               nowMs={nowMs}
               onOpen={(target) => {
                 if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
-                else openScreen(target.screen);
+                else {
+                  if (target.screen === "telemetry") savePlotParameter(target.plot);
+                  openScreen(target.screen);
+                }
               }}
             />
           )}

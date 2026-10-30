@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from thrax.ops.stations_client import FinishedPass, InContact
-from thrax.ops.yamcs_client import CommandRecord
+from thrax.ops.yamcs_client import CommandRecord, ValueRange
 
 
 class FakeStations:
@@ -30,6 +30,7 @@ class FakeYamcs:
     def __init__(self) -> None:
         self.commands: list[CommandRecord] | None = []
         self.held: set[str] | None = set()
+        self.ranges: dict[str, list[ValueRange]] | None = {}
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -38,3 +39,8 @@ class FakeYamcs:
 
     def held_command_ids(self) -> set[str] | None:
         return self.held
+
+    def value_ranges(self, parameter: str, start: datetime) -> list[ValueRange] | None:
+        if self.ranges is None:
+            return None
+        return [each for each in self.ranges.get(parameter, []) if each.start >= start]

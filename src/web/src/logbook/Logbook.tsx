@@ -83,6 +83,7 @@ type LogbookProps = {
 const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
   "ground-stations": "Open in Ground Stations",
   commanding: "Open in Commanding",
+  telemetry: "Plot in Telemetry",
 };
 
 /**

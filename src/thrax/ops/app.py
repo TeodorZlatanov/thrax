@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
 from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
+from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
@@ -22,6 +23,7 @@ from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 CONTACT_EVERY_S = 5.0
 PASSES_EVERY_S = 30.0
 COMMANDS_EVERY_S = 5.0
+MODES_EVERY_S = 60.0
 
 logger = logging.getLogger(__name__)
 
@@ -52,18 +54,21 @@ def create_app(
     contact_every_s: float = CONTACT_EVERY_S,
     passes_every_s: float = PASSES_EVERY_S,
     commands_every_s: float = COMMANDS_EVERY_S,
+    modes_every_s: float = MODES_EVERY_S,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
     While it runs, it writes the Logbook's pass entries from `stations`, every `contact_every_s`
     for AOS and every `passes_every_s` for the pass log, and its Command entries from `yamcs`'s
-    command history every `commands_every_s`. `now` times the Operator's notes. The Live Mission's
+    command history every `commands_every_s`, and its mode entries from the Mode's and the ADCS
+    mode's value ranges every `modes_every_s`. `now` times the Operator's notes. The Live Mission's
     Sim Clock runs at real time, so the service's own UTC clock is the Sim Clock's.
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
     passes = PassWatcher(stations, logbook)
     commands = CommandWatcher(yamcs, logbook, now)
+    modes = ModeWatcher(yamcs, logbook, now)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -73,6 +78,7 @@ def create_app(
             asyncio.create_task(_every(contact_every_s, passes.check_contact)),
             asyncio.create_task(_every(passes_every_s, passes.check_passes)),
             asyncio.create_task(_every(commands_every_s, commands.check)),
+            asyncio.create_task(_every(modes_every_s, modes.check)),
         ]
         try:
             yield

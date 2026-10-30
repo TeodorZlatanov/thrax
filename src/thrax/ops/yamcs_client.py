@@ -1,4 +1,4 @@
-"""What the ops service reads from Yamcs: the command history."""
+"""What the ops service reads from Yamcs: the command history, and a parameter's value ranges."""
 
 import logging
 from datetime import datetime
@@ -32,6 +32,14 @@ class CommandRecord(BaseModel):
     """Queued and neither released nor sent: held, or lost if Yamcs restarted since."""
 
 
+class ValueRange(BaseModel):
+    """A run of one value of a parameter, by the samples' generation time."""
+
+    start: datetime
+    value: str
+    samples: int
+
+
 class YamcsSource(Protocol):
     """Yamcs as the ops service sees it, or a fake in tests."""
 
@@ -41,6 +49,10 @@ class YamcsSource(Protocol):
 
     def held_command_ids(self) -> set[str] | None:
         """Return the ids of the Commands held in the next-pass queue, or None if unreadable."""
+        ...
+
+    def value_ranges(self, parameter: str, start: datetime) -> list[ValueRange] | None:
+        """Return `parameter`'s value ranges since `start`, oldest first; None if unreadable."""
         ...
 
 
@@ -161,3 +173,33 @@ class YamcsClient:
         except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
             logger.warning("Yamcs's next-pass queue can't be read (%s)", error)
             return None
+
+    def value_ranges(self, parameter: str, start: datetime) -> list[ValueRange] | None:
+        """Return `parameter`'s value ranges since `start`, oldest first; None if unreadable.
+
+        Ranges are by generation time, so samples a Dump brings down later slot into place.
+        """
+        url = f"{self._base_url}/api/archive/{self._instance}/parameters/BALKAN2/{parameter}/ranges"
+        try:
+            response = httpx2.get(
+                url,
+                params={"start": start.isoformat().replace("+00:00", "Z")},
+                timeout=self._timeout_s,
+            )
+            response.raise_for_status()
+            return [value_range(entry) for entry in response.json().get("range", [])]
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError, IndexError) as error:
+            logger.warning("Yamcs's ranges of %s can't be read (%s)", parameter, error)
+            return None
+
+
+def value_range(entry: dict) -> ValueRange:
+    """One of Yamcs's value ranges; of several values in one range, the most sampled."""
+    _, most_sampled = max(
+        zip(entry["counts"], entry["engValues"], strict=True), key=lambda pair: pair[0]
+    )
+    return ValueRange(
+        start=datetime.fromisoformat(entry["start"]),
+        value=str(_value(most_sampled)),
+        samples=sum(entry["counts"]),
+    )
