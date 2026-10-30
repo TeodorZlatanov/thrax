@@ -20,6 +20,7 @@ import {
   spacecraftView,
   type OrbitView,
 } from "./overviewView";
+import { LastPassesCard } from "./LastPassesCard";
 import { PowerCard } from "./PowerCard";
 import "./MissionOverview.css";
 
@@ -52,6 +53,8 @@ type MissionOverviewProps = {
   /** Open Orbit Tracking on its pass card, as the pass status pill does. */
   onOpenNextPass: () => void;
   onOpen: (target: OverviewTarget) => void;
+  /** Open Ground Stations on a station's card. */
+  onOpenStation: (stationId: string) => void;
 };
 
 type KpiCardProps = {
@@ -146,6 +149,7 @@ export function MissionOverview({
   nowMs,
   onOpenNextPass,
   onOpen,
+  onOpenStation,
 }: MissionOverviewProps) {
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const elementSet = elementSetPoll.latest;
@@ -300,6 +304,7 @@ export function MissionOverview({
       <div className="overview-cards">
         <PowerCard pastEclipses={pastEclipses} nowMs={nowMs} />
         <OrbitCard view={orbitView(elementSet)} stale={isLost(elementSetPoll)} />
+        <LastPassesCard nextPass={nextPass} nowMs={nowMs} onOpenStation={onOpenStation} />
       </div>
     </section>
   );

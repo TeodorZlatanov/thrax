@@ -265,6 +265,7 @@ export function AppShell() {
               nowMs={nowMs}
               pastEclipses={pastEclipses.latest}
               onOpenNextPass={openPassCard}
+              onOpenStation={openGroundStationsCard}
               onOpen={(target) => {
                 if (target.screen === "telemetry" && target.plot) savePlotParameter(target.plot);
                 openScreen(target.screen);

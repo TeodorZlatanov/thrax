@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { CurrentElementSet, GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassList, PassSummary } from "../passes/passesApi";
 import type { LimitState, TelemetrySnapshot } from "../telemetry/yamcsApi";
+import type { LoggedPass } from "../stations/passLogApi";
 import {
   batteryView,
+  lastPassRows,
   nextPassView,
+  noPassesLoggedText,
   onboardView,
   orbitView,
   overviewSubtitle,
@@ -239,5 +242,72 @@ describe("the Onboard card", () => {
       storeFill: null,
       line: "Onboard store · offset not measured",
     });
+  });
+});
+
+describe("the last passes card", () => {
+  const svalbard: LoggedPass = {
+    station_id: "svalbard",
+    station_name: "Svalbard",
+    aos: "2026-10-30T11:16:04Z",
+    los: "2026-10-30T11:27:46Z",
+    frames_received: 1404,
+    frames_lost: 3,
+    command_frames_sent: 0,
+    best_link_margin_db: 17.06,
+    best_uplink_margin_db: 31.2,
+    cut: false,
+  };
+
+  it("gives each Pass's station, AOS, duration, Frames and best margin", () => {
+    expect(lastPassRows([svalbard], NOW)).toEqual([
+      {
+        key: "svalbard-2026-10-30T11:16:04Z",
+        stationId: "svalbard",
+        station: "Svalbard",
+        aos: "11:16:04 UTC",
+        duration: "11 min 42 s",
+        frames: "1,404 · 3 lost",
+        margin: "17.1 dB",
+        marginState: "ok",
+        marginFill: 17.06 / 20,
+        cut: false,
+      },
+    ]);
+  });
+
+  it("dates a Pass from another day, and marks a cut one", () => {
+    const yesterday = {
+      ...svalbard,
+      aos: "2026-10-29T22:01:00Z",
+      los: "2026-10-29T22:04:30Z",
+      cut: true,
+    };
+    expect(lastPassRows([yesterday], NOW)[0]).toMatchObject({
+      aos: "29 Oct 22:01:00 UTC",
+      duration: "3 min 30 s",
+      cut: true,
+    });
+  });
+
+  it("colours the margin bar as S4 does: WARN below 3 dB, ALARM below 0 dB", () => {
+    const at = (db: number) => lastPassRows([{ ...svalbard, best_link_margin_db: db }], NOW)[0];
+    expect(at(3).marginState).toBe("ok");
+    expect(at(2.9).marginState).toBe("warn");
+    expect(at(0).marginState).toBe("warn");
+    expect(at(-0.1)).toMatchObject({ marginState: "alarm", margin: "-0.1 dB", marginFill: 0 });
+    expect(at(25).marginFill).toBe(1);
+  });
+
+  it("names the next Pass before any is logged", () => {
+    expect(
+      noPassesLoggedText({ kind: "next", station: "PLANA", countdown: "1:23:45", line: "" }),
+    ).toBe("No passes logged yet. The next is PLANA in 1:23:45.");
+    expect(
+      noPassesLoggedText({ kind: "in-progress", station: "DUBBO", countdown: "4:42", line: "" }),
+    ).toBe("No passes logged yet. One is in progress at DUBBO, LOS in 4:42.");
+    expect(noPassesLoggedText({ kind: "message", text: "Predicting passes" })).toBe(
+      "No passes logged yet.",
+    );
   });
 });

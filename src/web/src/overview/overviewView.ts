@@ -1,7 +1,16 @@
 import type { CurrentElementSet, GroundStation, NoOrbitData } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { type GreyingContext, usablePasses } from "../passes/passGreying";
-import { formatCountdown, formatPassTime, nextPass, passesInProgress } from "../passes/passTimes";
+import {
+  formatCountdown,
+  formatDuration,
+  formatPassTime,
+  nextPass,
+  passesInProgress,
+} from "../passes/passTimes";
+import { type MarginState, marginState } from "../stations/groundStationsView";
+import type { LoggedPass } from "../stations/passLogApi";
+import { FULL_LINK_MARGIN_DB } from "../subsystems/subsystemsView";
 import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
 import { adcsModeTone, STORE_SAMPLE_S, storeFill } from "../telemetry/telemetryView";
 import type { TelemetrySnapshot } from "../telemetry/yamcsApi";
@@ -184,4 +193,46 @@ export function onboardView(
     storeFill: Math.round(storeFill(count).fraction * 100),
     line: `${days.toFixed(1)} days stored · ${clock}`,
   };
+}
+
+/** One row of the last passes card. */
+export type LastPassRow = {
+  key: string;
+  stationId: string;
+  station: string;
+  aos: string;
+  duration: string;
+  frames: string;
+  margin: string;
+  marginState: MarginState;
+  /** The margin bar's fill, from 0 to 1. */
+  marginFill: number;
+  /** Cut short by the emulator stopping, so its LOS is the stop's. */
+  cut: boolean;
+};
+
+/** The last passes card's rows, newest first, as the pass log gives them. */
+export function lastPassRows(logged: readonly LoggedPass[], nowMs: number): LastPassRow[] {
+  return logged.map((entry) => ({
+    key: `${entry.station_id}-${entry.aos}`,
+    stationId: entry.station_id,
+    station: entry.station_name,
+    aos: `${formatPassTime(entry.aos, nowMs)} UTC`,
+    duration: formatDuration((Date.parse(entry.los) - Date.parse(entry.aos)) / 1000),
+    frames: `${entry.frames_received.toLocaleString("en-GB")} · ${entry.frames_lost.toLocaleString("en-GB")} lost`,
+    margin: `${entry.best_link_margin_db.toFixed(1)} dB`,
+    marginState: marginState(entry.best_link_margin_db),
+    marginFill: Math.min(Math.max(entry.best_link_margin_db / FULL_LINK_MARGIN_DB, 0), 1),
+    cut: entry.cut,
+  }));
+}
+
+/** What the last passes card says before any Pass is logged, naming the next one if it can. */
+export function noPassesLoggedText(next: NextPassView): string {
+  if (next.kind === "next")
+    return `No passes logged yet. The next is ${next.station} in ${next.countdown}.`;
+  if (next.kind === "in-progress") {
+    return `No passes logged yet. One is in progress at ${next.station}, LOS in ${next.countdown}.`;
+  }
+  return "No passes logged yet.";
 }

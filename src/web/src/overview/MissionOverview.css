@@ -262,3 +262,87 @@
     animation: none;
   }
 }
+
+/* The last passes card: the table style, the best Link margin as a 4 px bar beside its value. */
+.passes-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.passes-table th[scope="col"] {
+  padding: 0 10px var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.passes-table th[scope="row"],
+.passes-table td {
+  height: 44px;
+  padding: 0 10px;
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.passes-table tbody tr {
+  cursor: pointer;
+}
+
+.passes-table tbody tr:hover > * {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* The station is a button for the keyboard, drawn as the row's text. */
+.passes-table .text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.passes-table .chip.cut {
+  margin-left: var(--space-2);
+}
+
+.margin-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.margin-bar {
+  display: block;
+  width: 120px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.margin-bar i {
+  display: block;
+  height: 100%;
+}
+
+.margin-bar.nominal i {
+  background: var(--nominal);
+}
+
+.margin-bar.warning i {
+  background: var(--warning);
+}
+
+.margin-bar.alarm i {
+  background: var(--alarm);
+}
+
+.card.greyed .margin-bar i {
+  background: var(--muted);
+}
