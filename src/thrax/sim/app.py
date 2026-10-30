@@ -21,7 +21,7 @@ from thrax.sim.catch_up import catch_up
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink
-from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures
+from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, ThermostatFigures
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
@@ -122,6 +122,10 @@ def create_app(
             ),
             clock_drift_s_per_day=model.onboard_clock.drift_s_per_day.value,
             adcs=adcs_figures(model.attitude),
+            thermostat=ThermostatFigures(
+                on_below_c=model.thermal.heater_on_below_c.value,
+                off_above_c=model.thermal.heater_off_above_c.value,
+            ),
             state=spacecraft.state.software,
         )
 

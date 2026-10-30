@@ -4,7 +4,12 @@ import math
 from datetime import UTC, datetime, timedelta
 
 from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
-from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, SoftwareState
+from thrax.sim.onboard.software import (
+    OnboardSoftware,
+    SafeModeFigures,
+    SoftwareState,
+    ThermostatFigures,
+)
 from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -19,6 +24,10 @@ THERMAL_MODEL = load_spacecraft_model().thermal
 THERMAL = ThermalFigures.from_model(THERMAL_MODEL)
 COLD = Temperatures.all_at(THERMAL_MODEL.starting_temperature_c.value)
 """The first start's temperatures."""
+THERMOSTAT = ThermostatFigures(
+    on_below_c=THERMAL_MODEL.heater_on_below_c.value,
+    off_above_c=THERMAL_MODEL.heater_off_above_c.value,
+)
 
 
 def onboard_software(
@@ -35,6 +44,7 @@ def onboard_software(
         safe_mode=SAFE_MODE,
         clock_drift_s_per_day=clock_drift_s_per_day,
         adcs=ADCS,
+        thermostat=THERMOSTAT,
         state=state,
     )
 
@@ -42,7 +52,7 @@ def onboard_software(
 class AtRest:
     """Readings of a body at rest pointing +Z at the Sun, wheels still, nothing acting.
 
-    Its loads are the subsystems' at rest, with the transmitter on.
+    Its loads are the subsystems' at rest, with the transmitter on, and it is at room temperature.
     """
 
     body_rate_rad_s = (0.0, 0.0, 0.0)
@@ -53,6 +63,7 @@ class AtRest:
     orbit_rate_rad_s = 0.0011
     quaternion = (1.0, 0.0, 0.0, 0.0)
     wheel_speed_rad_s = (0.0, 0.0, 0.0)
+    battery_temperature_c = 20.0
     onboard_computer_load_w = 0.4
     adcs_load_w = 0.5
     uhf_radio_load_w = 6.7

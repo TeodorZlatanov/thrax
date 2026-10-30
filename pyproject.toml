@@ -104,5 +104,6 @@ forbidden_modules = [
   "thrax.sim.onboard_state",
   "thrax.sim.power",
   "thrax.sim.spacecraft",
+  "thrax.sim.thermal",
   "thrax.sim.true_position",
 ]

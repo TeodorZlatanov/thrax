@@ -167,9 +167,9 @@ def test_a_battery_that_crosses_20_percent_while_thrax_is_off_enters_safe_mode_t
 
     assert (software.mode, software.safe_reason) == (OnboardMode.SAFE, SafeReason.LOW_CHARGE)
     assert software.safe_since is not None
-    # Timed to the catch-up's step: the whole minute after it crossed, within its first minute.
+    # Timed to the catch-up's step: the whole 10 s after it crossed, within its first minute.
     assert at < software.safe_since <= at + timedelta(minutes=2)
-    assert software.safe_since.second == 0
+    assert software.safe_since.second % 10 == 0
 
 
 def entry(frame: bytes, release_time: datetime) -> ScheduleEntry:

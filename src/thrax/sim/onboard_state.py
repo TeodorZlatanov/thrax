@@ -13,6 +13,7 @@ from thrax.sim.housekeeping import (
     EARLIER_SOURCE_DATA_LENGTHS,
     SOURCE_DATA_LENGTH,
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
+    HeaterMode,
     OnboardMode,
     SafeReason,
     ScheduleState,
@@ -165,7 +166,8 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
 
     A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held;
     one from before the Onboard store starts with it empty, one from before onboard time with
-    the clock set true at `at`, and one from before attitude in DETUMBLE.
+    the clock set true at `at`, one from before attitude in DETUMBLE, and one from before thermal
+    with the heater in AUTO and off.
     """
     if not isinstance(saved, dict):
         return SoftwareState(last_valid_command=at, clock_set_at=at, adcs_mode=AdcsMode.DETUMBLE)
@@ -191,6 +193,8 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         # A file from before attitude starts tumbling, so the ADCS starts in DETUMBLE.
         adcs_mode=AdcsMode[saved.get("adcs_mode", AdcsMode.DETUMBLE.name)],
         momentum_dumping=bool(saved.get("momentum_dumping", False)),
+        heater_mode=HeaterMode[saved.get("heater_mode", HeaterMode.AUTO.name)],
+        heater_on=bool(saved.get("heater_on", False)),
     )
 
 
@@ -226,6 +230,8 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "clock_offset_s": software.clock_offset_s,
         "adcs_mode": software.adcs_mode.name,
         "momentum_dumping": software.momentum_dumping,
+        "heater_mode": software.heater_mode.name,
+        "heater_on": software.heater_on,
     }
 
 

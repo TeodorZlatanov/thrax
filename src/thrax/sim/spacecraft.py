@@ -77,6 +77,11 @@ class SensorReadings:
     wheel_speed_rad_s: Vec3
     temperatures: Temperatures
 
+    @property
+    def battery_temperature_c(self) -> float:
+        """The battery's temperature, as its sensor reads it."""
+        return self.temperatures.battery_c
+
 
 class Spacecraft:
     """The simulated spacecraft, moved forward in time by `advance_to`.

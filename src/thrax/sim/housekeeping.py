@@ -45,6 +45,13 @@ class ScheduleState(IntEnum):
     SUSPENDED = 3
 
 
+class HeaterMode(IntEnum):
+    """Whether the thermostat runs the battery heater (AUTO) or keeps it off (OFF)."""
+
+    AUTO = 1
+    OFF = 2
+
+
 class TransmitterState(IntEnum):
     """Whether the UHF transmitter is on."""
 

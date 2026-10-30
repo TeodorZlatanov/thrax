@@ -99,6 +99,7 @@ def loads_of(onboard_software: OnboardSoftware) -> Loads:
     return Loads(
         platform_safe=onboard_software.platform_draw_safe,
         transmitter_on=onboard_software.transmitter_on,
+        heater_on=onboard_software.heater_on,
     )
 
 

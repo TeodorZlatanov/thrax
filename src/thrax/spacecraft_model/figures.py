@@ -179,6 +179,9 @@ class ThermalModel(_Strict):
     earth_infrared_w_m2: Figure
     starting_temperature_c: Figure
     """Every node's temperature on a first start."""
+    heater_on_below_c: Figure
+    """In AUTO the thermostat switches the battery heater on below this, and off above the next."""
+    heater_off_above_c: Figure
 
 
 class SpacecraftModel(_Strict):

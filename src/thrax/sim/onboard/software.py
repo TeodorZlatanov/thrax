@@ -11,6 +11,7 @@ from typing import Protocol
 
 from thrax.sim.ccsds import pus_tm_packet
 from thrax.sim.housekeeping import (
+    HeaterMode,
     Housekeeping,
     OnboardMode,
     SafeReason,
@@ -140,6 +141,11 @@ class Readings(AttitudeReadings, Protocol):
         ...
 
     @property
+    def battery_temperature_c(self) -> float:
+        """The battery's temperature."""
+        ...
+
+    @property
     def onboard_computer_load_w(self) -> float:
         """The onboard computer's draw."""
         ...
@@ -206,6 +212,14 @@ class SafeModeFigures:
     """Below this, it enters safe mode."""
     watchdog: timedelta
     """This long without a valid Command, it enters safe mode."""
+
+
+@dataclass(frozen=True)
+class ThermostatFigures:
+    """Where the thermostat switches the battery heater in AUTO, from the spacecraft model file."""
+
+    on_below_c: float
+    off_above_c: float
 
 
 @dataclass(frozen=True)
@@ -289,6 +303,8 @@ class SoftwareState:
     adcs_mode: AdcsMode = AdcsMode.SUN
     momentum_dumping: bool = False
     """Whether the magnetorquers are dumping the wheels' momentum."""
+    heater_mode: HeaterMode = HeaterMode.AUTO
+    heater_on: bool = False
 
 
 class OnboardSoftware:
@@ -296,8 +312,8 @@ class OnboardSoftware:
 
     Every Command gets a PUS 1 acceptance report and, once it has run, a completion report, whatever
     its acknowledgement flags say. A Frame that can't be trusted is dropped with no report at all.
-    The physics follows the two switches it sets, `platform_draw_safe` and `transmitter_on`, and
-    the ADCS's actuator commands, `adcs_command`.
+    The physics follows the switches it sets, `platform_draw_safe`, `transmitter_on` and
+    `heater_on`, and the ADCS's actuator commands, `adcs_command`.
     """
 
     def __init__(
@@ -308,6 +324,7 @@ class OnboardSoftware:
         safe_mode: SafeModeFigures,
         clock_drift_s_per_day: float,
         adcs: AdcsFigures,
+        thermostat: ThermostatFigures,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
@@ -320,6 +337,7 @@ class OnboardSoftware:
         self._transmit_power_dbm = transmit_power_dbm
         self._safe_mode = safe_mode
         self._adcs = adcs
+        self._thermostat = thermostat
         self._adcs_command = AdcsCommand()
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
@@ -350,6 +368,11 @@ class OnboardSoftware:
     def platform_draw_safe(self) -> bool:
         """Whether the platform runs at its safe mode draw."""
         return self._state.mode is OnboardMode.SAFE
+
+    @property
+    def heater_on(self) -> bool:
+        """Whether the battery heater is on."""
+        return self._state.heater_on
 
     @property
     def transmitter_on(self) -> bool:
@@ -392,6 +415,7 @@ class OnboardSoftware:
         """
         self.check_safe_mode(utc, readings.state_of_charge_pct)
         self.run_due_entries(utc)
+        self.run_thermostat(utc, readings.battery_temperature_c)
         self._control_attitude(utc, readings)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
@@ -399,6 +423,26 @@ class OnboardSoftware:
         state = self._state
         if state.housekeeping_on and second % state.interval_s == 0:
             self._housekeeping = self._sample(utc, readings)
+
+    def run_thermostat(self, utc: datetime, battery_c: float) -> None:
+        """Switch the battery heater by the battery's temperature in AUTO; in OFF it stays off.
+
+        Between the two thresholds the heater stays as it was.
+        """
+        state = self._state
+        on = state.heater_on
+        if state.heater_mode is HeaterMode.OFF or battery_c > self._thermostat.off_above_c:
+            on = False
+        elif battery_c < self._thermostat.on_below_c:
+            on = True
+        if on is not state.heater_on:
+            logger.info(
+                "The battery heater went %s at %s, at %.1f °C",
+                "on" if on else "off",
+                utc.isoformat(),
+                battery_c,
+            )
+            self._state = replace(state, heater_on=on)
 
     def _control_attitude(self, utc: datetime, readings: Readings) -> None:
         state = self._state
@@ -587,6 +631,7 @@ class OnboardSoftware:
             state,
             mode=OnboardMode.SAFE,
             adcs_mode=AdcsMode.SUN,
+            heater_mode=HeaterMode.AUTO,
             safe_reason=reason,
             safe_since=utc,
             transmitter_on=True,

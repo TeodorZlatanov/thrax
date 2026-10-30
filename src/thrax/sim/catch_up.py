@@ -12,6 +12,9 @@ from thrax.sim.onboard.store import RECORD_EVERY_S
 from thrax.sim.rotation import ZERO, Vec3, cross, from_axes, norm, scale, to_body, unit
 from thrax.sim.spacecraft import Spacecraft
 
+STEP_S = 10
+"""The catch-up's step: the thermal model's, so the thermostat switches as often as it would."""
+
 DETUMBLE_WITHIN = timedelta(minutes=190)
 """Two orbits: how long DETUMBLE is given to bring 5 °/s to rest (tech.md)."""
 
@@ -24,10 +27,11 @@ NADIR_FILLING: Vec3 = (0.0, 1.0, 0.0)
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:
     """Advance the battery, the attitude, the temperatures and the Onboard Software to `now`.
 
-    It goes a minute at a time. Each step ends on a whole minute and checks the safe mode triggers,
-    so safe mode starts in time order and its lower draw applies from then on. A low-charge entry
-    is timed to the step; the watchdog's is exact. On each whole minute the Onboard store records a
-    sample of that minute's readings, as it would have in flight. A step also ends at each Onboard
+    It goes 10 s at a time. Each step ends on a whole 10 s and checks the safe mode triggers, so
+    safe mode starts in time order and its lower draw applies from then on. A low-charge entry is
+    timed to the step; the watchdog's is exact. Each step runs the thermostat, so the heater
+    switches, and draws, as it would have. On each whole minute the Onboard store records a sample
+    of that minute's readings, as it would have in flight. A step also ends at each Onboard
     Schedule entry's release time, the Sim Clock time the onboard clock reads it, so the entry runs
     at its own time, after the battery and the triggers have been worked up to it, and a TX OFF
     lowers the load from then on. Nothing is sent: the entries' reports are held for the next
@@ -51,7 +55,7 @@ def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: dat
     while moment < now:
         releases = (entry.release_time for entry in onboard_software.state.schedule)
         due = [at for at in map(onboard_software.sim_time_of, releases) if moment < at]
-        step_start, moment = moment, min(_next_whole_minute(moment), now, *due)
+        step_start, moment = moment, min(_next_step(moment), now, *due)
         settled = (
             _settled_attitude(
                 spacecraft,
@@ -65,6 +69,7 @@ def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: dat
         spacecraft.advance_to(moment, eclipses=eclipses, settled=settled)
         onboard_software.check_safe_mode(moment, spacecraft.power_readings().state_of_charge_pct)
         onboard_software.run_due_entries(moment)
+        onboard_software.run_thermostat(moment, spacecraft.state.temperatures.battery_c)
         spacecraft.switch(loads_of(onboard_software))
         if moment.timestamp() % RECORD_EVERY_S == 0:
             onboard_software.record(moment, spacecraft.readings())
@@ -110,7 +115,5 @@ def _settled_attitude(
     return AttitudeState(quaternion=quaternion, body_rate_rad_s=rate, wheel_speed_rad_s=wheels)
 
 
-def _next_whole_minute(moment: datetime) -> datetime:
-    return datetime.fromtimestamp(
-        (int(moment.timestamp()) // RECORD_EVERY_S + 1) * RECORD_EVERY_S, UTC
-    )
+def _next_step(moment: datetime) -> datetime:
+    return datetime.fromtimestamp((int(moment.timestamp()) // STEP_S + 1) * STEP_S, UTC)

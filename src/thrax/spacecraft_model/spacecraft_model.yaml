@@ -221,3 +221,12 @@ thermal:
     value: -5.0
     source:
       name: "Thrax assumption: cold, as after a long eclipse, so the heater shows on the first start"
+  # The battery heater's thermostat in AUTO; its 1 W draw is under power.
+  heater_on_below_c:
+    value: 0.0
+    source:
+      name: "Thrax assumption: the battery's lowest charging temperature"
+  heater_off_above_c:
+    value: 10.0
+    source:
+      name: "Thrax assumption: 10 K above, so the heater doesn't switch every few seconds"
