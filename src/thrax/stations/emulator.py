@@ -22,6 +22,7 @@ from thrax.astro.propagation import TemeState
 from thrax.astro.range_rate import doppler_shift, range_rate
 from thrax.ground_stations.catalogue import GroundStation
 from thrax.ground_stations.status import InMaintenance, station_status
+from thrax.stations.pass_log import LoggedPass
 
 POSITION_GOOD_FOR = timedelta(seconds=3)
 """How long a position stays usable; after that, with no newer one, nothing is forwarded."""
@@ -81,6 +82,9 @@ class ForwardedFrame:
 
 @dataclass
 class _PassCounts:
+    aos: datetime
+    best_link_margin_db: float
+    best_uplink_margin_db: float | None
     frames_received: int = 0
     frames_lost: int = 0
     command_frames_sent: int = 0
@@ -124,17 +128,20 @@ class GroundStationEmulator:
         *,
         uplink_radio: UplinkRadio,
         send_up: Callable[[bytes], object],
+        log_pass: Callable[[LoggedPass], object],
     ) -> None:
         """Watch `stations` for `transmitter`, and pass the Prime station's Frames to `forward`.
 
-        Command Frames that reach the spacecraft go to `send_up`. `draws` decides each Frame's
-        fate, either way; production seeds it from the system, tests fake it.
+        Command Frames that reach the spacecraft go to `send_up`. Each Pass goes to `log_pass` at
+        its LOS. `draws` decides each Frame's fate, either way; production seeds it from the
+        system, tests fake it.
         """
         self._stations = stations
         self._transmitter = transmitter
         self._forward = forward
         self._draws = draws
         self._send_up = send_up
+        self._log_pass = log_pass
         self._uplink_figures = {
             station.id: _UplinkFigures(
                 station.uplink_transmitter(
@@ -152,6 +159,8 @@ class GroundStationEmulator:
         self._uplink_station: _LiveLink | None = None
         self._command_frames_dropped = 0
         self._position_at: datetime | None = None
+        self._last_position_at: datetime | None = None
+        """Unlike `_position_at`, kept when a reading has no position: a cut Pass ends here."""
         self._in_contact: list[_LiveLink] = []
         self._prime: _LiveLink | None = None
         self._passes: dict[str, _PassCounts] = {}
@@ -163,7 +172,7 @@ class GroundStationEmulator:
 
         A station's Pass starts at the first position above its mask and ends at the first one
         below it, or the first in a maintenance window. With no position, nothing is in contact
-        but no Pass ends.
+        but no Pass ends. The best Link margins of a Pass are the highest at any of its positions.
         """
         if teme is None:
             self._position_at, self._in_contact = None, []
@@ -189,10 +198,10 @@ class GroundStationEmulator:
                         else None,
                     )
                 )
-                self._start_pass(station)
+                self._start_pass(in_contact[-1], utc)
             else:
                 self._end_pass(station, utc)
-        self._position_at = utc
+        self._position_at = self._last_position_at = utc
         self._in_contact = in_contact
         # max keeps the first of equal margins, so ties go to catalogue order.
         self._prime = max(in_contact, key=lambda seen: seen.budget.link_margin_db, default=None)
@@ -202,21 +211,52 @@ class GroundStationEmulator:
             default=None,
         )
 
-    def _start_pass(self, station: GroundStation) -> None:
-        if station.id not in self._passes:
-            self._passes[station.id] = _PassCounts()
-            self._last_passes.pop(station.id, None)
-
-    def _end_pass(self, station: GroundStation, utc: datetime) -> None:
-        counts = self._passes.pop(station.id, None)
-        if counts is not None:
-            self._last_passes[station.id] = LastPass(
-                station,
-                utc,
-                counts.frames_received,
-                counts.frames_lost,
-                counts.command_frames_sent,
+    def _start_pass(self, seen: _LiveLink, utc: datetime) -> None:
+        """Start a Pass at its first position, or raise its best margins at a later one."""
+        uplink_margin = seen.uplink.link_margin_db if seen.uplink else None
+        counts = self._passes.get(seen.station.id)
+        if counts is None:
+            self._passes[seen.station.id] = _PassCounts(
+                utc, seen.budget.link_margin_db, uplink_margin
             )
+            self._last_passes.pop(seen.station.id, None)
+            return
+        counts.best_link_margin_db = max(counts.best_link_margin_db, seen.budget.link_margin_db)
+        if uplink_margin is not None and counts.best_uplink_margin_db is not None:
+            counts.best_uplink_margin_db = max(counts.best_uplink_margin_db, uplink_margin)
+
+    def _end_pass(self, station: GroundStation, utc: datetime, *, cut: bool = False) -> None:
+        counts = self._passes.pop(station.id, None)
+        if counts is None:
+            return
+        self._last_passes[station.id] = LastPass(
+            station,
+            utc,
+            counts.frames_received,
+            counts.frames_lost,
+            counts.command_frames_sent,
+        )
+        self._log_pass(
+            LoggedPass(
+                station_id=station.id,
+                station_name=station.name,
+                aos=counts.aos,
+                los=utc,
+                frames_received=counts.frames_received,
+                frames_lost=counts.frames_lost,
+                command_frames_sent=counts.command_frames_sent,
+                best_link_margin_db=counts.best_link_margin_db,
+                best_uplink_margin_db=counts.best_uplink_margin_db,
+                cut=cut,
+            )
+        )
+
+    def cut_every_pass(self) -> None:
+        """End each Pass in progress at the last position, logged as cut, as the emulator stops."""
+        if self._last_position_at is None:
+            return
+        for station in self._stations:
+            self._end_pass(station, self._last_position_at, cut=True)
 
     def _fresh(self, now: datetime) -> bool:
         return self._position_at is not None and now - self._position_at <= POSITION_GOOD_FOR

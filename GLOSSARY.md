@@ -146,6 +146,10 @@ _Avoid_: rise, rise time
 Loss of signal: the moment a pass ends, when the spacecraft sets below the station's elevation mask.
 _Avoid_: set, set time
 
+**Pass log**:
+The Ground Station Emulator's record of every finished Pass at every station: its AOS, LOS, the Frames received and lost, the Command Frames sent, and the best Link margin each way. A Pass the emulator stopped during is logged as cut.
+_Avoid_: pass history, contact log
+
 **Look angles**:
 Where the spacecraft is in a ground station's sky: its elevation above the horizon, its azimuth clockwise from north, and its range from the antenna.
 _Avoid_: pointing angles, alt-az (in prose)

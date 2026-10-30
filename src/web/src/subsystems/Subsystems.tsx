@@ -4,6 +4,7 @@ import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import { PASS_LOG_URL, parsePassLog } from "../stations/passLogApi";
 import { type Contact, primeStationName } from "../telemetry/contactApi";
 import { NEWEST_HOUSEKEEPING_URL, parseOnboardOffset } from "../telemetry/onboardTime";
 import { BATCH_GET_BODY } from "../telemetry/parameters";
@@ -24,6 +25,8 @@ import "./Subsystems.css";
 
 const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
+// A Pass is logged only at its LOS, so a slow poll is enough.
+const PASS_LOG_POLL_MS = 30_000;
 const SPARKLINE_WIDTH = 300;
 const SPARKLINE_HEIGHT = 46;
 
@@ -180,6 +183,7 @@ export function Subsystems({ passes, stations, contact, nowMs, onOpen }: Subsyst
     { postJson: BATCH_GET_BODY },
   );
   const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
+  const passLog = usePoll(`${PASS_LOG_URL}?limit=1`, PASS_LOG_POLL_MS, parsePassLog);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;
@@ -200,7 +204,12 @@ export function Subsystems({ passes, stations, contact, nowMs, onOpen }: Subsyst
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
-  const cards = subsystemCards(values?.snapshot ?? {}, offsetPoll.latest, knownContact);
+  const cards = subsystemCards(
+    values?.snapshot ?? {},
+    offsetPoll.latest,
+    knownContact,
+    passLog.latest?.[0] ?? null,
+  );
   const sparklines = useSparklines(
     cards.map((card) => card.sparkline),
     nowMs,

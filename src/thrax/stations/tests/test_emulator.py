@@ -15,6 +15,7 @@ from thrax.ground_stations.catalogue import MaintenanceWindow, load_station_cata
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.app import create_app
 from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
+from thrax.stations.pass_log import PassLog
 from thrax.stations.simulator_position import PositionReading
 
 STATIONS = load_station_catalogue()
@@ -106,7 +107,9 @@ class FakeYamcs:
         return True
 
 
-def emulator_for(stations, yamcs, *draws: float, spacecraft=None) -> GroundStationEmulator:
+def emulator_for(
+    stations, yamcs, *draws: float, spacecraft=None, log_pass=None
+) -> GroundStationEmulator:
     return GroundStationEmulator(
         stations,
         TRANSMITTER,
@@ -114,6 +117,7 @@ def emulator_for(stations, yamcs, *draws: float, spacecraft=None) -> GroundStati
         Draws(*draws),
         uplink_radio=UPLINK_RADIO,
         send_up=(spacecraft or FakeYamcs()).send,
+        log_pass=log_pass or (lambda _: None),
     )
 
 
@@ -341,7 +345,7 @@ def a_free_udp_port() -> int:
         return probe.getsockname()[1]
 
 
-def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
+def test_contact_reports_each_link_the_prime_station_and_the_last_frame(tmp_path):
     yamcs = FakeYamcs()
     port = a_free_udp_port()
     app = create_app(
@@ -354,6 +358,7 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
         uplink_radio=UPLINK_RADIO,
         simulator_link=FakeYamcs(),
         commands_port=None,
+        pass_log=PassLog(tmp_path),
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -414,7 +419,7 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame():
     assert {station["status"] for station in contact["stations"]} == {"online"}
 
 
-def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_order():
+def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_order(tmp_path):
     hartebeesthoek = in_maintenance(STATIONS[3], NOW - timedelta(hours=1), NOW + timedelta(hours=1))
     dubbo = in_maintenance(STATIONS[4], NOW + timedelta(hours=1), NOW + timedelta(hours=2))
     stations = [*STATIONS[:3], hartebeesthoek, dubbo, STATIONS[5]]
@@ -428,6 +433,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
         uplink_radio=UPLINK_RADIO,
         simulator_link=FakeYamcs(),
         commands_port=None,
+        pass_log=PassLog(tmp_path),
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -455,7 +461,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
     ]
 
 
-def test_contact_lists_a_station_s_last_pass_after_its_los():
+def test_contact_lists_a_station_s_last_pass_after_its_los(tmp_path):
     readings = iter(
         [
             PositionReading(utc=NOW, teme=overhead(PLANA, NOW)),
@@ -473,6 +479,7 @@ def test_contact_lists_a_station_s_last_pass_after_its_los():
         uplink_radio=UPLINK_RADIO,
         simulator_link=FakeYamcs(),
         commands_port=None,
+        pass_log=PassLog(tmp_path),
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -501,7 +508,7 @@ def test_contact_lists_a_station_s_last_pass_after_its_los():
     ]
 
 
-def test_contact_without_a_position_has_no_links():
+def test_contact_without_a_position_has_no_links(tmp_path):
     app = create_app(
         stations=STATIONS,
         transmitter=TRANSMITTER,
@@ -512,6 +519,7 @@ def test_contact_without_a_position_has_no_links():
         uplink_radio=UPLINK_RADIO,
         simulator_link=FakeYamcs(),
         commands_port=None,
+        pass_log=PassLog(tmp_path),
         now=lambda: NOW,
         position_every_s=0.01,
     )
@@ -651,7 +659,7 @@ def test_a_station_in_maintenance_never_transmits():
     assert not emulator.uplink(COMMAND, NOW)
 
 
-def test_contact_forwards_command_frames_from_yamcs_to_the_simulator():
+def test_contact_forwards_command_frames_from_yamcs_to_the_simulator(tmp_path):
     simulator = FakeYamcs()
     port = a_free_udp_port()
     app = create_app(
@@ -664,6 +672,7 @@ def test_contact_forwards_command_frames_from_yamcs_to_the_simulator():
         uplink_radio=UPLINK_RADIO,
         simulator_link=simulator,
         commands_port=port,
+        pass_log=PassLog(tmp_path),
         now=lambda: NOW,
         position_every_s=0.01,
     )

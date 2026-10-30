@@ -96,12 +96,13 @@ services:
 
   # The Ground Station Emulator: takes the Simulator's Frames over UDP and forwards to Yamcs the
   # ones a station can hear, and sends Yamcs's Command Frames up through the uplink station. It
-  # keeps nothing on disk.
+  # keeps only the pass log on disk, in its own volume.
   stations:
     <<: *app
     command: ["python", "-m", "thrax.stations"]
     environment:
       THRAX_RELOAD: "1"
+      THRAX_STATIONS_STATE: /var/lib/thrax/stations-state
       THRAX_SIM_POSITION_URL: http://sim:8001/position
       THRAX_YAMCS_HOST: yamcs
       THRAX_YAMCS_FRAMES_PORT: "10015"
@@ -109,6 +110,13 @@ services:
       THRAX_COMMANDS_PORT: "10018"
       THRAX_SIM_HOST: sim
       THRAX_SIM_COMMANDS_PORT: "10020"
+    volumes:
+      - .:/workspace
+      - stations-state:/var/lib/thrax/stations-state
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
 
   web:
     <<: *app
@@ -185,6 +193,7 @@ volumes:
   cache:
   toolbox-home:
   sim-state:
+  stations-state:
   orbit-data:
   yamcs-data:
   maven-cache:

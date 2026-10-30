@@ -1,3 +1,4 @@
+import type { LoggedPass } from "../stations/passLogApi";
 import { type Contact, primeStationName } from "../telemetry/contactApi";
 import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
 import { formatUptime, heaterView, storeFill } from "../telemetry/telemetryView";
@@ -84,11 +85,37 @@ export function passLinkMargin(contact: Contact | null): number | null {
 
 const clamp = (fraction: number) => Math.min(Math.max(fraction, 0), 1);
 
-/** The five cards from the newest values, the onboard time offset and the stations' contact. */
+/**
+ * COMMS's Link margin row: the Prime station's live margin during a Pass, or the last logged
+ * Pass's best margin between passes, so the card says which it shows.
+ */
+function linkMarginRow(
+  contact: Contact | null,
+  lastPass: LoggedPass | null,
+): { row: CardRow; marginDb: number | null } {
+  const live = passLinkMargin(contact);
+  if (live !== null)
+    return { row: { label: "Link margin", value: fixed(live, 1, "dB") }, marginDb: live };
+  if (lastPass === null)
+    return { row: { label: "Link margin", value: "Between passes" }, marginDb: null };
+  return {
+    row: {
+      label: "Last Pass margin",
+      value: `${lastPass.best_link_margin_db.toFixed(1)} dB · ${lastPass.station_name}`,
+    },
+    marginDb: lastPass.best_link_margin_db,
+  };
+}
+
+/**
+ * The five cards from the newest values, the onboard time offset, the stations' contact and the
+ * last logged Pass.
+ */
 export function subsystemCards(
   snapshot: TelemetrySnapshot,
   offset: OnboardOffset | null,
   contact: Contact | null,
+  lastPass: LoggedPass | null,
 ): SubsystemCard[] {
   const charge = number(snapshot, "BAT_SOC");
   const wheel = fastestWheelRpm(snapshot);
@@ -97,7 +124,7 @@ export function subsystemCards(
   const store = number(snapshot, "STORE_COUNT");
   const power = number(snapshot, "TX_POWER");
   const packets = number(snapshot, "HK_COUNT");
-  const margin = passLinkMargin(contact);
+  const link = linkMarginRow(contact, lastPass);
   const battery = number(snapshot, "BAT_T");
   const heater = heaterView(snapshot);
   const chipOf = (names: string[]) => worstLimit(names.map((name) => snapshot[name]));
@@ -176,12 +203,9 @@ export function subsystemCards(
         { label: "Transmitter", value: text(snapshot, "TX_STATE") },
         { label: "Transmit power", value: fixed(power, 1, "dBm") },
         { label: "Packets sent", value: packets === null ? null : packets.toLocaleString("en") },
-        {
-          label: "Link margin",
-          value: margin === null ? "Between passes" : fixed(margin, 1, "dB"),
-        },
+        link.row,
       ],
-      progress: margin === null ? null : clamp(margin / FULL_LINK_MARGIN_DB),
+      progress: link.marginDb === null ? null : clamp(link.marginDb / FULL_LINK_MARGIN_DB),
       sparkline: "TX_POWER",
       target: { screen: "ground-stations" },
     },

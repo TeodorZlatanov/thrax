@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { LoggedPass } from "../stations/passLogApi";
 import type { Contact, StationLink } from "../telemetry/contactApi";
 import type { LimitState, TelemetrySnapshot } from "../telemetry/yamcsApi";
 import {
@@ -77,7 +78,7 @@ const IN_CONTACT: Contact = {
 const BETWEEN_PASSES: Contact = { ...IN_CONTACT, links: [], prime: null };
 
 function card(id: string, snapshot = SNAPSHOT, contact: Contact | null = IN_CONTACT) {
-  const found = subsystemCards(snapshot, { offsetS: 1.3, measuredAtMs: AT }, contact).find(
+  const found = subsystemCards(snapshot, { offsetS: 1.3, measuredAtMs: AT }, contact, null).find(
     (c) => c.id === id,
   );
   if (!found) throw new Error(`no ${id} card`);
@@ -86,7 +87,7 @@ function card(id: string, snapshot = SNAPSHOT, contact: Contact | null = IN_CONT
 
 describe("the subsystem cards", () => {
   it("come in the grid's order", () => {
-    expect(subsystemCards(SNAPSHOT, null, null).map((c) => c.id)).toEqual([
+    expect(subsystemCards(SNAPSHOT, null, null, null).map((c) => c.id)).toEqual([
       "EPS",
       "ADCS",
       "OBC",
@@ -156,6 +157,30 @@ describe("the subsystem cards", () => {
     expect(between.progress).toBeNull();
   });
 
+  it("give COMMS the last logged Pass's best margin between passes, and the live one in a pass", () => {
+    const logged: LoggedPass = {
+      station_id: "svalbard",
+      station_name: "Svalbard",
+      aos: "2026-10-30T08:01:00Z",
+      los: "2026-10-30T08:12:30Z",
+      frames_received: 640,
+      frames_lost: 3,
+      command_frames_sent: 0,
+      best_link_margin_db: 17.06,
+      best_uplink_margin_db: 31.2,
+      cut: false,
+    };
+    const comms = (contact: Contact) =>
+      subsystemCards(SNAPSHOT, null, contact, logged).find((c) => c.id === "COMMS");
+
+    expect(comms(BETWEEN_PASSES)?.rows[3]).toEqual({
+      label: "Last Pass margin",
+      value: "17.1 dB · Svalbard",
+    });
+    expect(comms(BETWEEN_PASSES)?.progress).toBeCloseTo(17.06 / 20);
+    expect(comms(IN_CONTACT)?.rows[3]).toEqual({ label: "Link margin", value: "12.3 dB" });
+  });
+
   it("give TCS three temperatures and the heater, the battery's range as its bar", () => {
     const tcs = card("TCS");
 
@@ -188,7 +213,7 @@ describe("the subsystem cards", () => {
   });
 
   it("open S3 plotting the main parameter, or S4 for the radio", () => {
-    expect(subsystemCards(SNAPSHOT, null, null).map((c) => c.target)).toEqual([
+    expect(subsystemCards(SNAPSHOT, null, null, null).map((c) => c.target)).toEqual([
       { screen: "telemetry", plot: "BAT_SOC" },
       { screen: "telemetry", plot: "POINT_ERR" },
       { screen: "telemetry", plot: "STORE_COUNT" },

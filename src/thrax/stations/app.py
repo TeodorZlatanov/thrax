@@ -7,9 +7,10 @@ import random
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from pathlib import Path
+from typing import Annotated, Literal, Protocol
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from thrax.astro.link_budget import Transmitter
@@ -22,6 +23,7 @@ from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
+from thrax.stations.pass_log import MOST_PASSES, LoggedPass, PassLog
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
 POSITION_EVERY_S = 1.0
@@ -152,6 +154,7 @@ def create_app(
     uplink_radio: UplinkRadio,
     simulator_link: FrameLink,
     commands_port: int | None,
+    pass_log: PassLog,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     position_every_s: float = POSITION_EVERY_S,
 ) -> FastAPI:
@@ -160,7 +163,8 @@ def create_app(
     It reads the true position from `read_position` every `position_every_s`, and listens for
     the Simulator's Frames on UDP `frames_port` and Yamcs's Command Frames on UDP
     `commands_port` (None: no listener, for tests that call it). The Command Frames the uplink
-    station gets through go to `simulator_link`. `draws` decides which Frames are lost.
+    station gets through go to `simulator_link`. `draws` decides which Frames are lost. Each
+    finished Pass goes into `pass_log`, and so does each Pass in progress when the app stops.
     """
     emulator = GroundStationEmulator(
         stations,
@@ -169,6 +173,7 @@ def create_app(
         draws,
         uplink_radio=uplink_radio,
         send_up=simulator_link.send,
+        log_pass=pass_log.append,
     )
 
     async def follow_the_spacecraft() -> None:
@@ -202,6 +207,7 @@ def create_app(
                 await follower
             for transport in transports:
                 transport.close()
+            emulator.cut_every_pass()
             simulator_link.stop()
             yamcs_link.stop()
 
@@ -261,6 +267,13 @@ def create_app(
             stations=[_status_answer(station, current) for station in stations],
         )
 
+    @app.get("/passes")
+    def read_passes(
+        limit: Annotated[int, Query(ge=1, le=MOST_PASSES)] = 10,
+    ) -> list[LoggedPass]:
+        """Return the last passes from the pass log, the latest LOS first."""
+        return pass_log.newest(limit)
+
     return app
 
 
@@ -289,4 +302,5 @@ app = create_app(
         int(os.environ.get("THRAX_SIM_COMMANDS_PORT", "10020")),
     ),
     commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
+    pass_log=PassLog(Path(os.environ.get("THRAX_STATIONS_STATE", "/var/lib/thrax/stations-state"))),
 )

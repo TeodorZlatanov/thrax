@@ -15,8 +15,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # The toolbox's home volume takes this directory's owner (the node user, uid 1000) when created.
 RUN mkdir -p /home/dev && chown 1000:1000 /home/dev
 
-# The services' state volumes (sim-state, orbit-data) take these directories' owner when created.
-RUN mkdir -p /var/lib/thrax/sim-state /var/lib/thrax/orbit-data && chown -R 1000:1000 /var/lib/thrax
+# The services' state volumes (sim-state, stations-state, orbit-data) take these directories'
+# owner when created.
+RUN mkdir -p /var/lib/thrax/sim-state /var/lib/thrax/stations-state /var/lib/thrax/orbit-data \
+    && chown -R 1000:1000 /var/lib/thrax
 
 # The same for the package and cache volumes, which compose.yaml mounts over these paths in the repo.
 RUN mkdir -p /workspace/.venv /workspace/node_modules /workspace/src/web/node_modules /workspace/.cache \
