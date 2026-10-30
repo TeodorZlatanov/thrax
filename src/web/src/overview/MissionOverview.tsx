@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from "react";
 
+import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { type GroundStation, parseElementSet } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
@@ -19,6 +20,7 @@ import {
   spacecraftView,
   type OrbitView,
 } from "./overviewView";
+import { PowerCard } from "./PowerCard";
 import "./MissionOverview.css";
 
 // The element set changes a few times a day; its age is shown in whole hours.
@@ -44,6 +46,8 @@ type MissionOverviewProps = {
   stations: readonly GroundStation[];
   /** The Ground Station Emulator's `/contact` poll. */
   contact: Poll<Contact>;
+  /** Flight Dynamics' eclipses of the last 24 hours, for the power card. */
+  pastEclipses: EclipsesAnswer | null;
   nowMs: number;
   /** Open Orbit Tracking on its pass card, as the pass status pill does. */
   onOpenNextPass: () => void;
@@ -138,6 +142,7 @@ export function MissionOverview({
   passes,
   stations,
   contact,
+  pastEclipses,
   nowMs,
   onOpenNextPass,
   onOpen,
@@ -293,6 +298,7 @@ export function MissionOverview({
         )}
       </div>
       <div className="overview-cards">
+        <PowerCard pastEclipses={pastEclipses} nowMs={nowMs} />
         <OrbitCard view={orbitView(elementSet)} stale={isLost(elementSetPoll)} />
       </div>
     </section>

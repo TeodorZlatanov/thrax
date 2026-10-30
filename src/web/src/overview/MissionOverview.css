@@ -173,3 +173,92 @@
     animation: none;
   }
 }
+
+/* The power card: the mock's two series on S3's plot axes. */
+.power-legend {
+  display: flex;
+  gap: var(--space-4);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.power-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.power-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.power-legend .generated,
+.power-generated {
+  color: var(--accent);
+  background: var(--accent);
+}
+
+.power-legend .consumed,
+.power-consumed {
+  color: var(--warning);
+  background: var(--warning);
+}
+
+.power-generated,
+.power-consumed {
+  background: none;
+}
+
+.power-chart {
+  position: relative;
+  height: 240px;
+}
+
+.power-chart .line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.power-chart .fill {
+  fill: currentColor;
+  opacity: 0.2;
+}
+
+.card.greyed .power-chart .line {
+  stroke: var(--muted);
+}
+
+.card.greyed .power-chart .fill {
+  fill: var(--muted);
+}
+
+.power-empty {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+
+.skeleton-chart {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-input);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-chart {
+    animation: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Select } from "../controls/Select";
 import { PARAMETERS, type ParameterInfo } from "./parameters";
@@ -17,6 +17,7 @@ import {
 } from "./plotModel";
 import { formatUtcTime, formatValue } from "./telemetryView";
 import type { PlotHistory } from "./usePlotHistory";
+import { useWidth } from "./useWidth";
 
 /** The plot's height inside its card, from the design brief. */
 const PLOT_HEIGHT_PX = 240;
@@ -46,20 +47,6 @@ type TelemetryPlotProps = {
 
 function cardLabel(parameter: ParameterInfo): string {
   return parameter.unit ? `${parameter.label} (${parameter.unit})` : parameter.label;
-}
-
-/** Tracks an element's width, so the plot's ticks and line are laid out in real pixels. */
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
 }
 
 /** The axes, behind everything else. */

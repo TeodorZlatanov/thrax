@@ -263,6 +263,7 @@ export function AppShell() {
               stations={stationsLoad.stations}
               contact={contact}
               nowMs={nowMs}
+              pastEclipses={pastEclipses.latest}
               onOpenNextPass={openPassCard}
               onOpen={(target) => {
                 if (target.screen === "telemetry" && target.plot) savePlotParameter(target.plot);
