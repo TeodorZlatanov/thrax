@@ -22,6 +22,7 @@ from thrax.sim.housekeeping import (
 from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
+from thrax.sim.thermal import Temperatures
 
 STATE_FILE_NAME = "onboard-state.json"
 
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class OnboardState:
-    """The battery, the attitude and the downlink's counters at a Sim Clock time.
+    """The battery, the attitude, the temperatures and the downlink's counters at a Sim Clock time.
 
     `software` is what the Onboard Software was doing at `at`.
     """
@@ -44,6 +45,7 @@ class OnboardState:
     """The Frames sent on the dump channel; the rest went on the live channel."""
     software: SoftwareState = field(default_factory=SoftwareState)
     attitude: AttitudeState = field(default_factory=AttitudeState)
+    temperatures: Temperatures = field(default_factory=Temperatures)
 
 
 def _time(text: object) -> datetime | None:
@@ -137,6 +139,27 @@ def _attitude_to(attitude: AttitudeState) -> dict[str, object]:
     }
 
 
+def _temperatures_from(saved: object, first: Temperatures) -> Temperatures:
+    """Read the temperatures; a file from before thermal starts with `first`, the first start's."""
+    if not isinstance(saved, dict):
+        return first
+    return Temperatures(
+        solar_array_c=float(saved["solar_array_c"]),
+        structure_c=float(saved["structure_c"]),
+        battery_c=float(saved["battery_c"]),
+        onboard_computer_c=float(saved["onboard_computer_c"]),
+    )
+
+
+def _temperatures_to(temperatures: Temperatures) -> dict[str, object]:
+    return {
+        "solar_array_c": temperatures.solar_array_c,
+        "structure_c": temperatures.structure_c,
+        "battery_c": temperatures.battery_c,
+        "onboard_computer_c": temperatures.onboard_computer_c,
+    }
+
+
 def _software_from(saved: object, at: datetime) -> SoftwareState:
     """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
 
@@ -214,13 +237,19 @@ class OnboardStateStore:
         self._file = folder / STATE_FILE_NAME
 
     def load_or_start_full(
-        self, now: datetime, *, full_energy_wh: float, first_attitude: AttitudeState
+        self,
+        now: datetime,
+        *,
+        full_energy_wh: float,
+        first_attitude: AttitudeState,
+        first_temperatures: Temperatures,
     ) -> OnboardState:
         """Return the saved state, or a full battery and zero counters at `now` without one.
 
         Without one, the Onboard Software starts NOMINAL, its watchdog counting from `now`. The
         attitude starts as `first_attitude`, with the ADCS in DETUMBLE, both without a saved
-        state and with one from before attitude.
+        state and with one from before attitude. The temperatures start as `first_temperatures`
+        without a saved state and with one from before thermal.
         """
         try:
             saved = json.loads(self._file.read_text())
@@ -233,6 +262,7 @@ class OnboardStateStore:
                 dump_frames_sent=int(saved.get("dump_frames_sent", 0)),
                 software=_software_from(saved.get("software"), at),
                 attitude=_attitude_from(saved.get("attitude"), first_attitude),
+                temperatures=_temperatures_from(saved.get("temperatures"), first_temperatures),
             )
         except FileNotFoundError:
             logger.info("No onboard state at %s; the battery starts full", self._file)
@@ -249,6 +279,7 @@ class OnboardStateStore:
                 last_valid_command=now, clock_set_at=now, adcs_mode=AdcsMode.DETUMBLE
             ),
             attitude=first_attitude,
+            temperatures=first_temperatures,
         )
 
     def save(self, state: OnboardState) -> None:
@@ -264,6 +295,7 @@ class OnboardStateStore:
                     "dump_frames_sent": state.dump_frames_sent,
                     "software": _software_to(state.software),
                     "attitude": _attitude_to(state.attitude),
+                    "temperatures": _temperatures_to(state.temperatures),
                 }
             )
         )

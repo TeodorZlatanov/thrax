@@ -14,12 +14,13 @@ from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.rotation import axis_angle, from_axes, norm, product, scale, unit
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.tests.onboard import ATTITUDE, onboard_software
+from thrax.sim.tests.onboard import ATTITUDE, THERMAL, onboard_software
 from thrax.sim.tests.recorded_orbit import (
     RECORDED_ELEMENT_SET,
     RECORDED_EPOCH,
     store_recorded_element_set,
 )
+from thrax.sim.thermal import Temperatures
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -38,15 +39,22 @@ class Flight:
         software: SoftwareState,
         *,
         energy_wh: float = 80.0,
+        temperatures: Temperatures | None = None,
     ) -> None:
         folder.mkdir(exist_ok=True)
         store_recorded_element_set(folder)
         self.spacecraft = Spacecraft(
             OnboardState(
-                energy_wh=energy_wh, at=NOW, frames_sent=0, packets_sent=0, attitude=attitude
+                energy_wh=energy_wh,
+                at=NOW,
+                frames_sent=0,
+                packets_sent=0,
+                attitude=attitude,
+                temperatures=temperatures or Temperatures(),
             ),
             figures=FIGURES,
             attitude=ATTITUDE,
+            thermal=THERMAL,
             true_position=TruePosition(ElementSetStore(folder)),
         )
         self.software: OnboardSoftware = onboard_software(software)

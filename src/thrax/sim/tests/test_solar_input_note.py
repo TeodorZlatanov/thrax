@@ -17,7 +17,7 @@ from thrax.sim.power import NOMINAL
 from thrax.sim.rotation import Vec3, from_axes, scale, unit
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.tests.flight import FIGURES
-from thrax.sim.tests.onboard import ATTITUDE, onboard_software
+from thrax.sim.tests.onboard import ATTITUDE, THERMAL, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_ELEMENT_SET, store_recorded_element_set
 from thrax.sim.true_position import TruePosition
 
@@ -61,6 +61,7 @@ def in_nadir(folder, utc: datetime, *, energy_wh: float) -> Spacecraft:
         ),
         figures=FIGURES,
         attitude=ATTITUDE,
+        thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(folder)),
     )
 

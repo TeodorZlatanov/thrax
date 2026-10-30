@@ -25,6 +25,7 @@ from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
+from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import SpacecraftModel, load_spacecraft_model
 
@@ -97,9 +98,11 @@ def create_app(
             clock.now(),
             full_energy_wh=figures.battery_capacity_wh,
             first_attitude=tumbling(first_rate),
+            first_temperatures=Temperatures.all_at(model.thermal.starting_temperature_c.value),
         ),
         figures=figures,
         attitude=AttitudeFigures.from_model(model.attitude),
+        thermal=ThermalFigures.from_model(model.thermal),
         true_position=TruePosition(ElementSetStore(orbit_data_folder)),
     )
 

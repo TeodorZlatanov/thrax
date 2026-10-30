@@ -23,7 +23,7 @@ from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateS
 from thrax.sim.power import PowerFigures
 from thrax.sim.rotation import cross, norm
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.tests.onboard import ATTITUDE, TUMBLING, onboard_software
+from thrax.sim.tests.onboard import ATTITUDE, COLD, THERMAL, TUMBLING, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import load_spacecraft_model
@@ -50,7 +50,9 @@ def test_the_attitude_and_the_adcs_mode_are_saved_and_loaded_unchanged(tmp_path)
     )
 
     store.save(saved)
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+    loaded = store.load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    )
 
     assert loaded.attitude == TURNED
     assert (loaded.software.adcs_mode, loaded.software.momentum_dumping) == (AdcsMode.NADIR, True)
@@ -65,7 +67,9 @@ def test_a_stage_11_state_file_starts_tumbling_in_detumble(tmp_path):
     del saved["software"]["momentum_dumping"]
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+    loaded = store.load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    )
 
     assert loaded.attitude == TUMBLING
     assert math.degrees(norm(loaded.attitude.body_rate_rad_s)) == pytest.approx(5)
@@ -75,7 +79,7 @@ def test_a_stage_11_state_file_starts_tumbling_in_detumble(tmp_path):
 
 def test_a_fresh_spacecraft_starts_tumbling_in_detumble(tmp_path):
     loaded = OnboardStateStore(tmp_path).load_or_start_full(
-        START, full_energy_wh=99.0, first_attitude=TUMBLING
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
     )
 
     assert loaded.attitude == TUMBLING
@@ -88,6 +92,7 @@ def caught_up(folder, attitude: AttitudeState, mode: AdcsMode, *, hours: float):
         OnboardState(energy_wh=80.0, at=START, frames_sent=0, packets_sent=0, attitude=attitude),
         figures=FIGURES,
         attitude=ATTITUDE,
+        thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(folder)),
     )
     software = onboard_software(SoftwareState(adcs_mode=mode))
@@ -157,7 +162,9 @@ def test_a_stage_11_onboard_store_keeps_its_samples_with_the_attitude_at_zero(tm
     ).decode("ascii")
     (saved_to / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+    loaded = store.load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    )
 
     kept = loaded.software.store
     assert [sample.onboard_time for sample in kept] == [s.onboard_time for s in recorded]
@@ -190,7 +197,9 @@ def test_a_stage_12_onboard_store_keeps_its_samples_with_the_loads_at_zero(tmp_p
     ).decode("ascii")
     (saved_to / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
+    loaded = store.load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    )
 
     kept = loaded.software.store
     assert [sample.onboard_time for sample in kept] == [s.onboard_time for s in recorded]

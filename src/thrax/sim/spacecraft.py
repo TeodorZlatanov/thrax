@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.magnetic_field import dipole_field
@@ -32,14 +32,19 @@ from thrax.sim.rotation import (
     Vec3,
     angle_between,
     cross,
+    dot,
     norm,
     scale,
     to_body,
     unit,
 )
+from thrax.sim.thermal import Heating, Surroundings, Temperatures, ThermalFigures, step
 from thrax.sim.true_position import TruePosition
 
 NANOTESLA = 1e-9
+EARTH_RADIUS_KM = 6378.137
+THERMAL_STEP = timedelta(seconds=10)
+"""The longest step the thermal model takes, well under the onboard computer's 135 s."""
 Z_AXIS: Vec3 = (0.0, 0.0, 1.0)
 
 logger = logging.getLogger(__name__)
@@ -70,6 +75,7 @@ class SensorReadings:
     orbit_rate_rad_s: float
     quaternion: Quaternion
     wheel_speed_rad_s: Vec3
+    temperatures: Temperatures
 
 
 class Spacecraft:
@@ -87,12 +93,14 @@ class Spacecraft:
         *,
         figures: PowerFigures,
         attitude: AttitudeFigures,
+        thermal: ThermalFigures,
         true_position: TruePosition,
     ) -> None:
         """Start from `state`, as loaded from disk or fresh."""
         self._state = state
         self._figures = figures
         self._attitude = attitude
+        self._thermal = thermal
         self._true_position = true_position
         self._loads = NOMINAL
         self._actuators = AT_REST
@@ -147,15 +155,18 @@ class Spacecraft:
         eclipses: Sequence[Eclipse] | None = None,
         settled: AttitudeState | None = None,
     ) -> None:
-        """Bring the battery and the attitude forward to `now`; without an orbit, no field acts.
+        """Bring the battery, the attitude and the temperatures forward to `now`.
+
+        Without an orbit no field acts, and the Earth neither lights nor warms the spacecraft.
 
         `eclipses`, when given, are ones found already over a span that covers this one, so a
         catch-up through hours of steps searches for them only once. `settled`, when given, is the
         attitude at `now`, set instead of propagated, as the catch-up does.
 
         The array's angle to the Sun and the wheels' speeds hold over the advance: the attitude's
-        at `start`, or the settled one's. That is a second live, and a minute of the catch-up. The
-        catch-up doesn't simulate dumps, so its magnetorquers count as off.
+        at `start`, or the settled one's. That is a second live, and a step of the catch-up. The
+        catch-up doesn't simulate dumps, so its magnetorquers count as off. The temperatures take
+        steps of at most `THERMAL_STEP`, each in what the spacecraft sees at its start.
         """
         start = self._state.at
         if now <= start:
@@ -186,7 +197,54 @@ class Spacecraft:
                 )
             except PropagationError:
                 logger.exception("Can't propagate between %s and %s", start, now)
-        self._state = replace(self._state, energy_wh=energy_wh, at=now, attitude=attitude)
+        temperatures = self._state.temperatures
+        cursor = start
+        while cursor < now:
+            step_end = min(cursor + THERMAL_STEP, now)
+            temperatures = step(
+                temperatures,
+                self._thermal,
+                *self._thermal_inputs(held, cursor, loads),
+                seconds=(step_end - cursor).total_seconds(),
+            )
+            cursor = step_end
+        self._state = replace(
+            self._state,
+            energy_wh=energy_wh,
+            at=now,
+            attitude=attitude,
+            temperatures=temperatures,
+        )
+
+    def _thermal_inputs(
+        self, attitude: AttitudeState, utc: datetime, loads: Loads
+    ) -> tuple[Surroundings, Heating]:
+        """Return what the spacecraft sees at `utc`, and where its electrical power goes."""
+        q = attitude.quaternion
+        sun = sun_position(utc)
+        true_state = self.true_state(utc)
+        if true_state is None:
+            surroundings = Surroundings(
+                sun_direction=to_body(q, unit(_tuple(sun))), sunlit=True, nadir_direction=None
+            )
+        else:
+            position = _tuple(true_state.position_km)
+            up, toward_sun = unit(position), unit(_tuple(sun))
+            surroundings = Surroundings(
+                sun_direction=to_body(q, toward_sun),
+                sunlit=not shadow(true_state.position_km, sun).in_eclipse,
+                nadir_direction=to_body(q, scale(up, -1)),
+                earth_ratio=EARTH_RADIUS_KM / norm(position),
+                sun_height=max(0.0, dot(up, toward_sun)),
+            )
+        subsystems = self._figures.subsystem_loads(loads)
+        generation = self._figures.generation_w(_sun_angle_rad(attitude, utc))
+        return surroundings, Heating(
+            solar_input_w=generation if surroundings.sunlit else 0.0,
+            onboard_computer_w=subsystems.onboard_computer_w,
+            heater_w=subsystems.heater_w,
+            rest_w=subsystems.bus_load_w - subsystems.onboard_computer_w - subsystems.heater_w,
+        )
 
     def _propagated(self, start: datetime, end: datetime) -> AttitudeState:
         """Propagate the attitude from `start` to `end` in the field at `start`.
@@ -242,6 +300,7 @@ class Spacecraft:
             orbit_rate_rad_s=orbit_rate,
             quaternion=q,
             wheel_speed_rad_s=attitude.wheel_speed_rad_s,
+            temperatures=self._state.temperatures,
         )
 
     def power_readings(self) -> PowerReadings:

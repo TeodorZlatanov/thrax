@@ -9,7 +9,7 @@ from thrax.sim.onboard.schedule import CAPACITY, decode_insert
 from thrax.sim.onboard.software import FailureReason, HousekeepingDue, OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
-from thrax.sim.tests.onboard import TUMBLING, Charged, onboard_software
+from thrax.sim.tests.onboard import COLD, TUMBLING, Charged, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
@@ -387,7 +387,9 @@ def test_the_schedule_its_state_and_held_reports_are_saved_and_loaded_unchanged(
         OnboardState(energy_wh=50.0, at=AT, frames_sent=3, packets_sent=9, software=software.state)
     )
 
-    loaded = store.load_or_start_full(AT, full_energy_wh=99.0, first_attitude=TUMBLING).software
+    loaded = store.load_or_start_full(
+        AT, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    ).software
     assert loaded == software.state
     assert len(loaded.schedule) == 1
     assert len(loaded.held_reports) == 1
@@ -401,7 +403,9 @@ def test_a_stage_9_state_file_loads_with_an_empty_enabled_schedule(tmp_path):
         del saved["software"][key]
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(AT, full_energy_wh=99.0, first_attitude=TUMBLING).software
+    loaded = store.load_or_start_full(
+        AT, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+    ).software
 
     assert (loaded.schedule, loaded.schedule_state, loaded.held_reports) == (
         (),

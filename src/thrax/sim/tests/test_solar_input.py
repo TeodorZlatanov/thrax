@@ -13,7 +13,7 @@ from thrax.sim.onboard.software import OnboardMode, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.tests.flight import FIGURES, NOW, ORBIT_S, Flight, pointed
-from thrax.sim.tests.onboard import ATTITUDE, onboard_software
+from thrax.sim.tests.onboard import ATTITUDE, THERMAL, onboard_software
 from thrax.sim.tests.recorded_orbit import store_recorded_element_set
 from thrax.sim.true_position import TruePosition
 
@@ -74,6 +74,7 @@ def caught_up(folder, attitude: AttitudeState, mode: AdcsMode, *, energy_wh: flo
         OnboardState(energy_wh=energy_wh, at=NOW, frames_sent=0, packets_sent=0, attitude=attitude),
         figures=FIGURES,
         attitude=ATTITUDE,
+        thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(folder)),
     )
     software = onboard_software(SoftwareState(adcs_mode=mode))

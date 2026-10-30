@@ -22,7 +22,7 @@ NADIR_FILLING: Vec3 = (0.0, 1.0, 0.0)
 
 
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:
-    """Advance the battery, the attitude and the Onboard Software together to `now`.
+    """Advance the battery, the attitude, the temperatures and the Onboard Software to `now`.
 
     It goes a minute at a time. Each step ends on a whole minute and checks the safe mode triggers,
     so safe mode starts in time order and its lower draw applies from then on. A low-charge entry

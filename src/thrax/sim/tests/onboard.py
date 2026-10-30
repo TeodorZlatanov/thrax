@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
 from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, SoftwareState
+from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
 LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
@@ -14,6 +15,10 @@ ADCS = adcs_figures(ATTITUDE_MODEL)
 ATTITUDE = AttitudeFigures.from_model(ATTITUDE_MODEL)
 TUMBLING = tumbling(math.radians(5))
 """The first start's attitude."""
+THERMAL_MODEL = load_spacecraft_model().thermal
+THERMAL = ThermalFigures.from_model(THERMAL_MODEL)
+COLD = Temperatures.all_at(THERMAL_MODEL.starting_temperature_c.value)
+"""The first start's temperatures."""
 
 
 def onboard_software(

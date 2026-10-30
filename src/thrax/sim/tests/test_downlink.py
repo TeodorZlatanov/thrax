@@ -14,7 +14,7 @@ from thrax.sim.onboard.software import OnboardSoftware, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.tests.onboard import ATTITUDE, Charged, onboard_software
+from thrax.sim.tests.onboard import ATTITUDE, THERMAL, Charged, onboard_software
 from thrax.sim.tests.recorded_commands import TX_ON
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
@@ -56,6 +56,7 @@ def test_each_second_sends_one_frame_with_the_next_counters(tmp_path):
         OnboardState(energy_wh=80.0, at=NOW, frames_sent=41, packets_sent=41),
         figures=FIGURES,
         attitude=ATTITUDE,
+        thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(tmp_path)),
     )
     link = FakeFrameLink()
@@ -121,6 +122,7 @@ def downlink_with(tmp_path, software: OnboardSoftware, link: FakeFrameLink) -> D
         OnboardState(energy_wh=80.0, at=NOW, frames_sent=41, packets_sent=41),
         figures=FIGURES,
         attitude=ATTITUDE,
+        thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(tmp_path)),
     )
     return Downlink(spacecraft, software, link.send)

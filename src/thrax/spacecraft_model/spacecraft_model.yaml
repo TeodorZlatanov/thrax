@@ -172,3 +172,52 @@ attitude:
     value: 20
     source:
       name: "Thrax assumption: a dump runs until every wheel is below 20%"
+
+# Four lumped thermal nodes (tech.md). The array and the structure face space; the battery and the
+# onboard computer sit inside and conduct to the structure.
+thermal:
+  solar_array:
+    mass_kg: 0.6
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 0.1
+    area_m2: 0.11
+    absorptivity: 0.91
+    emissivity: 0.85
+    source:
+      name: "Azur Space 3G30-Advanced datasheet for the absorptivity; the rest Thrax assumptions for a 6U deployable array"
+  structure:
+    mass_kg: 4.0
+    specific_heat_j_per_kg_k: 900
+    area_m2: 0.27
+    absorptivity: 0.7
+    emissivity: 0.8
+    source:
+      name: "Thrax assumption: hard-anodized aluminium; absorptivity 0.7 keeps the battery near 5 °C"
+  battery:
+    mass_kg: 0.6
+    specific_heat_j_per_kg_k: 1000
+    conductance_w_per_k: 0.05
+    source:
+      name: "Thrax assumption: an insulated mount, so the 1 W heater can lift the battery 20 K"
+  onboard_computer:
+    mass_kg: 0.15
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 1.0
+    source:
+      name: "Thrax assumption: a board bolted to the structure"
+  solar_constant_w_m2:
+    value: 1361
+    source:
+      name: "The total solar irradiance at 1 au, a standard value"
+  albedo:
+    value: 0.3
+    source:
+      name: "The Earth's mean albedo, a standard value"
+  earth_infrared_w_m2:
+    value: 237
+    source:
+      name: "The Earth's mean outgoing infrared, a standard value"
+  starting_temperature_c:
+    value: -5.0
+    source:
+      name: "Thrax assumption: cold, as after a long eclipse, so the heater shows on the first start"

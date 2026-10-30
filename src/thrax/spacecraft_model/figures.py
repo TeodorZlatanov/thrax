@@ -152,6 +152,35 @@ class AttitudeModel(_Strict):
     dump_until_pct: Figure
 
 
+class ThermalNode(_Strict):
+    """One lumped thermal node: its heat capacity, its faces to space, its path to the structure."""
+
+    mass_kg: float = Field(gt=0)
+    specific_heat_j_per_kg_k: float = Field(gt=0)
+    conductance_w_per_k: float = Field(default=0.0, ge=0)
+    """To the structure; zero for the structure itself."""
+    area_m2: float = Field(default=0.0, ge=0)
+    """Facing space, on each side for the array; zero for a node inside."""
+    absorptivity: float = Field(default=0.0, ge=0, le=1)
+    emissivity: float = Field(default=0.0, ge=0, le=1)
+    source: Provenance
+
+
+class ThermalModel(_Strict):
+    """The four thermal nodes, the light and heat around the Earth, and where they start."""
+
+    solar_array: ThermalNode
+    structure: ThermalNode
+    battery: ThermalNode
+    onboard_computer: ThermalNode
+    solar_constant_w_m2: Figure
+    albedo: Figure
+    """The share of sunlight the Earth reflects."""
+    earth_infrared_w_m2: Figure
+    starting_temperature_c: Figure
+    """Every node's temperature on a first start."""
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
@@ -161,6 +190,7 @@ class SpacecraftModel(_Strict):
     safe_mode: SafeMode
     onboard_clock: OnboardClock
     attitude: AttitudeModel
+    thermal: ThermalModel
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

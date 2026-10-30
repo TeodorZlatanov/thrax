@@ -10,7 +10,7 @@ from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import HousekeepingDue, OnboardSoftware, SoftwareState
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
-from thrax.sim.tests.onboard import TUMBLING, Charged, onboard_software
+from thrax.sim.tests.onboard import COLD, TUMBLING, Charged, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
 from thrax.sim.tests.recorded_schedule import TIME_TAGGED_PING, TIME_TAGGED_PING_AT
@@ -71,7 +71,9 @@ def test_the_clock_is_saved_and_loaded_unchanged(tmp_path):
     )
 
     assert (
-        store.load_or_start_full(SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING).software
+        store.load_or_start_full(
+            SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+        ).software
         == state
     )
 
@@ -85,7 +87,7 @@ def test_a_stage_10_state_file_loads_with_the_clock_set_true_at_its_time(tmp_pat
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
     loaded = store.load_or_start_full(
-        A_DAY_LATER, full_energy_wh=99.0, first_attitude=TUMBLING
+        A_DAY_LATER, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
     ).software
 
     assert (loaded.clock_set_at, loaded.clock_offset_s) == (SET_AT, 0.0)
@@ -93,7 +95,7 @@ def test_a_stage_10_state_file_loads_with_the_clock_set_true_at_its_time(tmp_pat
 
 def test_a_fresh_spacecraft_starts_with_its_clock_set_true(tmp_path):
     loaded = OnboardStateStore(tmp_path).load_or_start_full(
-        SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING
+        SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
     )
 
     assert (loaded.software.clock_set_at, loaded.software.clock_offset_s) == (SET_AT, 0.0)
@@ -121,7 +123,9 @@ def test_the_clock_keeps_drifting_while_thrax_is_off(tmp_path):
 
     store = (
         OnboardStateStore(state)
-        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .load_or_start_full(
+            now, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+        )
         .software.store
     )
     last = store[-1]
@@ -232,7 +236,9 @@ def test_the_catch_up_runs_an_entry_when_the_onboard_clock_reached_its_time(tmp_
 
     software = (
         OnboardStateStore(state)
-        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .load_or_start_full(
+            now, full_energy_wh=99.0, first_attitude=TUMBLING, first_temperatures=COLD
+        )
         .software
     )
     assert software.schedule == ()
