@@ -9,11 +9,16 @@ from thrax.sim.downlink import loads_of
 from thrax.sim.onboard.adcs import AdcsMode, target_axes
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.store import RECORD_EVERY_S
-from thrax.sim.rotation import ZERO, cross, from_axes, norm, scale, to_body, unit
+from thrax.sim.rotation import ZERO, Vec3, cross, from_axes, norm, scale, to_body, unit
 from thrax.sim.spacecraft import Spacecraft
 
 DETUMBLE_WITHIN = timedelta(minutes=190)
 """Two orbits: how long DETUMBLE is given to bring 5 °/s to rest (tech.md)."""
+
+ALL_FILLING: Vec3 = (1.0, 1.0, 1.0)
+"""A body held still against the stars, as in SUN, fills every wheel."""
+NADIR_FILLING: Vec3 = (0.0, 1.0, 0.0)
+"""NADIR turns the body about Y once an orbit, so only the Y wheel fills."""
 
 
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:
@@ -75,14 +80,15 @@ def _settled_attitude(
     """
     adcs = onboard_software.adcs_figures
     current = spacecraft.state.attitude
+    mode = onboard_software.state.adcs_mode
     wheels = settled_wheel_speeds(
         current.wheel_speed_rad_s,
         spacecraft.attitude_figures,
         seconds=seconds,
         dump_above=adcs.dump_above,
         dump_until=adcs.dump_until,
+        filling=NADIR_FILLING if mode is AdcsMode.NADIR else ALL_FILLING,
     )
-    mode = onboard_software.state.adcs_mode
     true_state = spacecraft.true_state(moment)
     if true_state is None:
         return replace(current, body_rate_rad_s=ZERO, wheel_speed_rad_s=wheels)

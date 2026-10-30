@@ -263,18 +263,25 @@ def settled_wheel_speeds(
     seconds: float,
     dump_above: float,
     dump_until: float,
+    filling: Vec3 = (1.0, 1.0, 1.0),
 ) -> Vec3:
     """Return the wheels' speeds `seconds` later in a settled attitude, in closed form.
 
     The wheels take up the constant disturbance, so each one's momentum grows by the torque times
-    the time. Whenever it passes `dump_above` of a wheel's momentum it falls back to `dump_until`,
-    as a dump would take it: a sawtooth. The dump's own time, under an orbit, is left out.
+    the time, times its share in `filling`. Whenever it passes `dump_above` of a wheel's momentum
+    it falls back to `dump_until`, as a dump would take it: a sawtooth. The dump's own time, under
+    an orbit, is left out.
+
+    A body turning about one axis, as in NADIR, fills only that axis's wheel: the disturbance about
+    the other two turns with the body and averages out over each turn.
     """
     full = figures.wheel_momentum_nms
     top, bottom = dump_above * full, dump_until * full
     settled = []
-    for speed in speeds:
-        momentum = speed * figures.wheel_inertia_kg_m2 + figures.disturbance_torque_nm * seconds
+    for speed, share in zip(speeds, filling, strict=True):
+        momentum = (
+            speed * figures.wheel_inertia_kg_m2 + share * figures.disturbance_torque_nm * seconds
+        )
         if momentum > top:
             momentum = bottom + (momentum - top) % (top - bottom)
         settled.append(momentum / figures.wheel_inertia_kg_m2)

@@ -124,6 +124,16 @@ def test_nadir_through_a_gap_ends_on_the_earth_turning_with_the_orbit(tmp_path):
     assert norm(cross(rate, normal)) < 1e-6 * norm(rate)
 
 
+def test_nadir_through_a_gap_fills_only_the_wheel_about_the_orbit_normal(tmp_path):
+    spacecraft, _ = caught_up(tmp_path, TURNED, AdcsMode.NADIR, hours=2)
+
+    # The disturbance about X and Z turns with the body and averages out over each orbit.
+    x, y, z = spacecraft.state.attitude.wheel_speed_rad_s
+    gained = ATTITUDE.disturbance_torque_nm * 2 * 3600 / ATTITUDE.wheel_inertia_kg_m2
+    assert (x, z) == (120.5, 400.0)
+    assert y == pytest.approx(-33.25 + gained)
+
+
 def test_a_stage_11_onboard_store_keeps_its_samples_with_the_attitude_at_zero(tmp_path):
     flown, saved_to = tmp_path / "flown", tmp_path / "state"
     flown.mkdir()
