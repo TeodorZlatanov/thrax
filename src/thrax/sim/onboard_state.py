@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from thrax.sim.housekeeping import OnboardMode, SafeReason
-from thrax.sim.onboard.software import SoftwareState
+from thrax.sim.housekeeping import OnboardMode, SafeReason, ScheduleState
+from thrax.sim.onboard.schedule import ScheduleEntry
+from thrax.sim.onboard.software import Report, SoftwareState
 
 STATE_FILE_NAME = "onboard-state.json"
 
@@ -32,8 +33,27 @@ def _time(text: object) -> datetime | None:
     return None if text is None else datetime.fromisoformat(str(text))
 
 
+def _entry_from(saved: dict) -> ScheduleEntry:
+    return ScheduleEntry(
+        release_utc=datetime.fromisoformat(saved["release_utc"]),
+        packet=bytes.fromhex(saved["packet"]),
+    )
+
+
+def _report_from(saved: dict) -> Report:
+    return Report(
+        service=int(saved["service"]),
+        subtype=int(saved["subtype"]),
+        source_data=bytes.fromhex(saved["source_data"]),
+        utc=datetime.fromisoformat(saved["utc"]),
+    )
+
+
 def _software_from(saved: object, at: datetime) -> SoftwareState:
-    """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`."""
+    """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
+
+    A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held.
+    """
     if not isinstance(saved, dict):
         return SoftwareState(last_valid_command=at)
     return SoftwareState(
@@ -45,6 +65,9 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         housekeeping_on=bool(saved["housekeeping_on"]),
         interval_s=int(saved["interval_s"]),
         interval_before_safe_s=int(saved["interval_before_safe_s"]),
+        schedule=tuple(_entry_from(entry) for entry in saved.get("schedule", [])),
+        schedule_state=ScheduleState[saved.get("schedule_state", ScheduleState.ENABLED.name)],
+        held_reports=tuple(_report_from(report) for report in saved.get("held_reports", [])),
     )
 
 
@@ -60,6 +83,20 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "housekeeping_on": software.housekeeping_on,
         "interval_s": software.interval_s,
         "interval_before_safe_s": software.interval_before_safe_s,
+        "schedule": [
+            {"release_utc": entry.release_utc.isoformat(), "packet": entry.packet.hex()}
+            for entry in software.schedule
+        ],
+        "schedule_state": software.schedule_state.name,
+        "held_reports": [
+            {
+                "service": report.service,
+                "subtype": report.subtype,
+                "source_data": report.source_data.hex(),
+                "utc": report.utc.isoformat(),
+            }
+            for report in software.held_reports
+        ],
     }
 
 

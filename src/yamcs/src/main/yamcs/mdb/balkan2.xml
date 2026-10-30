@@ -135,6 +135,14 @@
         <UnitSet><Unit>s</Unit></UnitSet>
         <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
       </IntegerParameterType>
+      <EnumeratedParameterType name="schedule_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="ENABLED" />
+          <Enumeration value="2" label="DISABLED" />
+          <Enumeration value="3" label="SUSPENDED" />
+        </EnumerationList>
+      </EnumeratedParameterType>
       <EnumeratedParameterType name="transmitter_state">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -226,6 +234,7 @@
       <Parameter name="SAFE_REASON" parameterTypeRef="safe_reason" shortDescription="Why safe mode began" />
       <Parameter name="SAFE_SINCE" parameterTypeRef="gps_time" shortDescription="When safe mode began" />
       <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
+      <Parameter name="SCHEDULE_STATE" parameterTypeRef="schedule_state" shortDescription="Onboard Schedule" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -302,6 +311,7 @@
           <ParameterRefEntry parameterRef="SAFE_REASON" />
           <ParameterRefEntry parameterRef="SAFE_SINCE" />
           <ParameterRefEntry parameterRef="HK_INTERVAL" />
+          <ParameterRefEntry parameterRef="SCHEDULE_STATE" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -354,6 +364,23 @@
         <BaseContainer containerRef="verification_report">
           <RestrictionCriteria>
             <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- A skip report: an Onboard Schedule entry that fell due while the schedule was suspended
+           or disabled, so it never started. -->
+      <SequenceContainer name="start_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="4" />
           </RestrictionCriteria>
         </BaseContainer>
       </SequenceContainer>
@@ -739,6 +766,37 @@
           </ArgumentAssignmentList>
         </BaseMetaCommand>
         <CommandContainer name="SCHEDULE_LIST">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_ENABLE" shortDescription="Let the Onboard Schedule run its entries again.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_ENABLE">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_DISABLE" shortDescription="Stop the Onboard Schedule: entries that fall due are skipped.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="2" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_DISABLE">
           <EntryList />
           <BaseContainer containerRef="schedule" />
         </CommandContainer>

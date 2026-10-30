@@ -23,3 +23,17 @@
   width: 1%;
   white-space: nowrap;
 }
+
+/* The schedule's state chip sits beside the title. */
+.schedule-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Why entries aren't running: amber, 13 px, above the table. */
+.schedule-suspended {
+  margin-bottom: var(--space-3);
+  color: var(--warning);
+  font-size: 13px;
+}

@@ -11,6 +11,7 @@ import {
   runTimeProblem,
   scheduleNotice,
   scheduleRows,
+  scheduleStateView,
   stationAt,
 } from "./scheduleView";
 
@@ -215,5 +216,37 @@ describe("the run time field", () => {
       );
     }
     expect(runTimeProblem("2026-10-29 18:00:00", NOW_MS)).toBeNull();
+  });
+});
+
+describe("the schedule's state", () => {
+  it("is green and offers Disable while enabled, grey and offers Enable while disabled", () => {
+    expect(scheduleStateView("ENABLED", "NOMINAL")).toEqual({
+      chip: "ENABLED",
+      tone: "nominal",
+      line: null,
+      action: "disable",
+    });
+    expect(scheduleStateView("DISABLED", "NOMINAL")).toMatchObject({
+      tone: "neutral",
+      action: "enable",
+    });
+  });
+
+  it("says why it is suspended, and offers Enable only once back in NOMINAL", () => {
+    expect(scheduleStateView("SUSPENDED", "SAFE")).toEqual({
+      chip: "SUSPENDED",
+      tone: "warning",
+      line: "Suspended: BALKAN-2-SIM is in safe mode. Entries that fall due are skipped.",
+      action: null,
+    });
+    expect(scheduleStateView("SUSPENDED", "NOMINAL")).toMatchObject({
+      line: "Suspended since safe mode. Enable the schedule to run entries again.",
+      action: "enable",
+    });
+  });
+
+  it("shows nothing before Yamcs has a value", () => {
+    expect(scheduleStateView(undefined, undefined)).toBeNull();
   });
 });

@@ -23,6 +23,15 @@ export const SCHEDULE_REPORT_URL = `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packe
 
 /** The Onboard Schedule's own Commands, which the add entry form doesn't offer. */
 export const SCHEDULE_LIST = { qualifiedName: "/BALKAN2/SCHEDULE_LIST", arguments: [] };
+export const SCHEDULE_ENABLE = { qualifiedName: "/BALKAN2/SCHEDULE_ENABLE", arguments: [] };
+export const SCHEDULE_DISABLE = { qualifiedName: "/BALKAN2/SCHEDULE_DISABLE", arguments: [] };
+
+/** Where the schedule's state and the Mode come from: Housekeeping's latest values in Yamcs. */
+export const STATE_VALUES_URL = `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/parameters:batchGet`;
+export const STATE_VALUES_BODY = JSON.stringify({
+  id: [{ name: "/BALKAN2/SCHEDULE_STATE" }, { name: "/BALKAN2/OBC_MODE" }],
+  fromCache: true,
+});
 export const SCHEDULE_DELETE = {
   qualifiedName: "/BALKAN2/SCHEDULE_DELETE",
   arguments: [

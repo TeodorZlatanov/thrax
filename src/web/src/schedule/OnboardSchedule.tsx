@@ -27,12 +27,17 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
+import { parseBatchGet } from "../telemetry/yamcsApi";
 import {
   deleteValues,
   parseScheduleReport,
   SCHEDULE_DELETE,
+  SCHEDULE_DISABLE,
+  SCHEDULE_ENABLE,
   SCHEDULE_LIST,
   SCHEDULE_REPORT_URL,
+  STATE_VALUES_BODY,
+  STATE_VALUES_URL,
 } from "./scheduleApi";
 import {
   parseRunTime,
@@ -41,7 +46,9 @@ import {
   runTimeProblem,
   type ScheduleRow,
   scheduleNotice,
+  DISABLE_CONFIRMATION,
   scheduleRows,
+  scheduleStateView,
   stationAt,
 } from "./scheduleView";
 import "../commanding/Commanding.css";
@@ -339,8 +346,12 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   const report = usePoll(SCHEDULE_REPORT_URL, REPORT_POLL_MS, (body) => ({
     latest: parseScheduleReport(body),
   }));
+  const values = usePoll(STATE_VALUES_URL, REPORT_POLL_MS, parseBatchGet, {
+    postJson: STATE_VALUES_BODY,
+  });
   const yamcsLost = isLost(history) || isLost(library) || isLost(report);
   const [adding, setAdding] = useState(false);
+  const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const view = commandingContactView({
     contact: contact.latest,
@@ -354,6 +365,10 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   const latestReport = report.latest?.latest ?? null;
   const rows = loaded ? scheduleRows(latestReport, history.latest ?? [], nowMs) : null;
   const notice = rows === null ? null : scheduleNotice(latestReport, rows, view);
+  const state = scheduleStateView(
+    String(values.latest?.SCHEDULE_STATE?.value ?? ""),
+    String(values.latest?.OBC_MODE?.value ?? ""),
+  );
   const station =
     latestReport &&
     stationAt(latestReport.generationMs, passes, contact.latest?.last_passes ?? [], stations);
@@ -375,12 +390,35 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
     <section className="screen onboard-schedule" aria-labelledby="onboard-schedule-title">
       <header className="screen-head">
         <div>
-          <h1 id="onboard-schedule-title">Onboard Schedule</h1>
+          <div className="schedule-title">
+            <h1 id="onboard-schedule-title">Onboard Schedule</h1>
+            {state && <span className={`chip ${state.tone}`}>{state.chip}</span>}
+          </div>
           <p className="screen-line">
             {latestReport ? reportLine(latestReport, station) : view.line}
           </p>
         </div>
         <div className="actions">
+          {state?.action === "enable" && (
+            <button
+              type="button"
+              className="button"
+              disabled={yamcsLost}
+              onClick={() => void sendScheduleCommand(SCHEDULE_ENABLE, {})}
+            >
+              Enable schedule
+            </button>
+          )}
+          {state?.action === "disable" && (
+            <button
+              type="button"
+              className="button"
+              disabled={yamcsLost}
+              onClick={() => setConfirmingDisable(true)}
+            >
+              Disable schedule
+            </button>
+          )}
           <button
             type="button"
             className="button"
@@ -410,6 +448,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
           {error}
         </p>
       )}
+      {state?.line && <p className="schedule-suspended">{state.line}</p>}
       <div className="schedule-cards">
         {adding && library.latest && (
           <AddEntry
@@ -430,6 +469,19 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
           }
         />
       </div>
+      {confirmingDisable && (
+        <ConfirmDialog
+          title={DISABLE_CONFIRMATION.title}
+          confirm={DISABLE_CONFIRMATION.confirm}
+          onConfirm={() => {
+            setConfirmingDisable(false);
+            void sendScheduleCommand(SCHEDULE_DISABLE, {});
+          }}
+          onCancel={() => setConfirmingDisable(false)}
+        >
+          {DISABLE_CONFIRMATION.body}
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

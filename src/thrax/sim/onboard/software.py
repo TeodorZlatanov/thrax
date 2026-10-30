@@ -13,12 +13,15 @@ from thrax.sim.housekeeping import (
     Housekeeping,
     OnboardMode,
     SafeReason,
+    ScheduleState,
     TransmitterState,
     housekeeping_packet,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
     DELETE_BY_REQUEST_ID,
+    DISABLE_SCHEDULE,
+    ENABLE_SCHEDULE,
     INSERT,
     SCHEDULING_SERVICE,
     SUMMARY_REPORT,
@@ -49,6 +52,7 @@ never fill it; the bound is there in case that changes.
 VERIFICATION_SERVICE = 1
 ACCEPTANCE_SUCCESS = 1
 ACCEPTANCE_FAILURE = 2
+START_FAILURE = 4
 COMPLETION_SUCCESS = 7
 TEST_SERVICE = 17
 PING = 1
@@ -197,6 +201,7 @@ class SoftwareState:
     """The interval safe mode replaced, which NOMINAL restores."""
     schedule: tuple[ScheduleEntry, ...] = ()
     """The Onboard Schedule's entries still to run, soonest first."""
+    schedule_state: ScheduleState = ScheduleState.ENABLED
     held_reports: tuple[Report, ...] = ()
     """What entries reported when they ran, oldest first, waiting for the next ground Command."""
 
@@ -297,6 +302,7 @@ class OnboardSoftware:
                 safe_reason=state.safe_reason,
                 safe_since=state.safe_since,
                 interval_s=state.interval_s,
+                schedule_state=state.schedule_state,
             ),
             utc,
         )
@@ -339,7 +345,8 @@ class OnboardSoftware:
 
         Each runs at its own release time, through the same checks as a Command from the ground,
         and its reports are held for the next ground Command. A run isn't ground contact, so the
-        watchdog doesn't hear of it.
+        watchdog doesn't hear of it. While the schedule is disabled or suspended, an entry that
+        falls due is skipped instead, and its skip report says why.
         """
         while self._state.schedule and self._state.schedule[0].release_utc <= utc:
             entry, *rest = self._state.schedule
@@ -353,6 +360,13 @@ class OnboardSoftware:
     def _run_entry(self, entry: ScheduleEntry) -> None:
         at = entry.release_utc
         command = decode_tc_packet(entry.packet)
+        skipped = {
+            ScheduleState.SUSPENDED: FailureReason.SKIPPED_SUSPENDED,
+            ScheduleState.DISABLED: FailureReason.SKIPPED_DISABLED,
+        }.get(self._state.schedule_state)
+        if skipped is not None:
+            self._report(START_FAILURE, command.request_id + bytes([skipped]), at)
+            return
         try:
             run = self._accept(command, at)
         except CommandRefused as refusal:
@@ -396,6 +410,7 @@ class OnboardSoftware:
             safe_reason=reason,
             safe_since=utc,
             transmitter_on=True,
+            schedule_state=ScheduleState.SUSPENDED,
             interval_before_safe_s=state.interval_s,
             interval_s=SAFE_MODE_INTERVAL_S,
         )
@@ -418,6 +433,11 @@ class OnboardSoftware:
         kind = (command.service, command.subtype)
         if kind == (SCHEDULING_SERVICE, INSERT):
             return self._accept_insert(command.application_data, utc)
+        if kind == (SCHEDULING_SERVICE, ENABLE_SCHEDULE) and not command.application_data:
+            self._refuse_in_safe_mode()
+            return self._set(schedule_state=ScheduleState.ENABLED)
+        if kind == (SCHEDULING_SERVICE, DISABLE_SCHEDULE) and not command.application_data:
+            return self._set(schedule_state=ScheduleState.DISABLED)
         if kind == (SCHEDULING_SERVICE, DELETE_BY_REQUEST_ID):
             return self._accept_delete(command.application_data)
         if kind == (SCHEDULING_SERVICE, SUMMARY_REPORT_ALL):
@@ -483,7 +503,7 @@ class OnboardSoftware:
         if self._state.mode is OnboardMode.SAFE:
             raise CommandRefused(FailureReason.NOT_ALLOWED_IN_SAFE_MODE)
 
-    def _set(self, **changes: bool | int) -> Callable[[datetime], None]:
+    def _set(self, **changes: bool | int | ScheduleState) -> Callable[[datetime], None]:
         def run(_: datetime) -> None:
             self._state = replace(self._state, **changes)
 

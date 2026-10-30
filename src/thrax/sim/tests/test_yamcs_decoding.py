@@ -19,6 +19,7 @@ from thrax.sim.housekeeping import (
     Housekeeping,
     OnboardMode,
     SafeReason,
+    ScheduleState,
     TransmitterState,
     housekeeping_packet,
 )
@@ -47,6 +48,7 @@ SAMPLE = Housekeeping(
     safe_reason=SafeReason.NONE,
     safe_since=None,
     interval_s=1,
+    schedule_state=ScheduleState.ENABLED,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -62,6 +64,7 @@ EXPECTED = {
     "HK_COUNT": 4321,
     "SAFE_REASON": "NONE",
     "HK_INTERVAL": 1,
+    "SCHEDULE_STATE": "ENABLED",
 }
 
 

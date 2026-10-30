@@ -212,3 +212,52 @@ export function runTimeProblem(text: string, nowMs: number): string | null {
     ? null
     : `Enter a time after now, as ${runTimeExample(nowMs)} UTC`;
 }
+
+/** The schedule's state as S6 shows it: the chip, the amber line above the table, and the button. */
+export type ScheduleStateView = {
+  chip: "ENABLED" | "DISABLED" | "SUSPENDED";
+  tone: "nominal" | "neutral" | "warning";
+  /** Why entries aren't running, while SUSPENDED. */
+  line: string | null;
+  /** The button beside the chip; null in safe mode, where enabling is refused. */
+  action: "enable" | "disable" | null;
+};
+
+/**
+ * Decide the chip from Housekeeping's SCHEDULE_STATE and OBC_MODE; null until Yamcs has a value.
+ * SUSPENDED starts with safe mode and lasts, back in NOMINAL, until a Command enables it.
+ */
+export function scheduleStateView(
+  state: string | undefined,
+  mode: string | undefined,
+): ScheduleStateView | null {
+  switch (state) {
+    case "ENABLED":
+      return { chip: "ENABLED", tone: "nominal", line: null, action: "disable" };
+    case "DISABLED":
+      return { chip: "DISABLED", tone: "neutral", line: null, action: "enable" };
+    case "SUSPENDED":
+      return mode === "SAFE"
+        ? {
+            chip: "SUSPENDED",
+            tone: "warning",
+            line: "Suspended: BALKAN-2-SIM is in safe mode. Entries that fall due are skipped.",
+            action: null,
+          }
+        : {
+            chip: "SUSPENDED",
+            tone: "warning",
+            line: "Suspended since safe mode. Enable the schedule to run entries again.",
+            action: "enable",
+          };
+    default:
+      return null;
+  }
+}
+
+/** The confirmation "Disable schedule" asks for (S6). */
+export const DISABLE_CONFIRMATION = {
+  title: "Disable the Onboard Schedule?",
+  body: "No entry runs until a Command enables it again.",
+  confirm: "Disable Onboard Schedule",
+};

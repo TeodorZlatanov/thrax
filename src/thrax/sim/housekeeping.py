@@ -35,6 +35,14 @@ class SafeReason(IntEnum):
     COMMANDED = 3
 
 
+class ScheduleState(IntEnum):
+    """Whether the Onboard Schedule runs its entries; SUSPENDED from safe mode until enabled."""
+
+    ENABLED = 1
+    DISABLED = 2
+    SUSPENDED = 3
+
+
 class TransmitterState(IntEnum):
     """Whether the UHF transmitter is on."""
 
@@ -64,10 +72,11 @@ class Housekeeping:
     """None while NOMINAL."""
     interval_s: int
     """How often Housekeeping comes down."""
+    schedule_state: ScheduleState
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIB")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBB")
 
 
 def _raw(value: float, resolution: float) -> int:
@@ -92,6 +101,7 @@ def source_data(sample: Housekeeping) -> bytes:
         sample.safe_reason,
         gps_seconds(sample.safe_since) if sample.safe_since else 0,
         sample.interval_s,
+        sample.schedule_state,
     )
 
 

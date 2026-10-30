@@ -1,17 +1,22 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from thrax.sim.ccsds import crc16_ccitt
-from thrax.sim.housekeeping import SafeReason
+from thrax.sim.housekeeping import SafeReason, ScheduleState
 from thrax.sim.onboard.schedule import CAPACITY, decode_insert
-from thrax.sim.onboard.software import FailureReason, OnboardSoftware
+from thrax.sim.onboard.software import FailureReason, HousekeepingDue, OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame
+from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
 from thrax.sim.tests.recorded_schedule import (
     INNER_START,
     SCHEDULE_DELETE_PING,
+    SCHEDULE_DISABLE,
+    SCHEDULE_ENABLE,
     SCHEDULE_LIST,
     TIME_TAGGED_HK_INTERVAL_10_S,
     TIME_TAGGED_PING,
@@ -260,21 +265,79 @@ def test_a_refused_command_doesnt_release_the_held_reports():
     assert len(software.state.held_reports) == 3
 
 
-def test_an_entry_refused_when_it_runs_reports_why():
+@pytest.mark.parametrize("enter", ["commanded", "low charge", "watchdog"])
+def test_safe_mode_suspends_the_schedule_and_an_entry_due_in_it_is_skipped(enter):
     software = stored(TIME_TAGGED_TX_OFF)
-    software.enter_safe_mode(SafeReason.COMMANDED, AT)
+    if enter == "commanded":
+        software.receive(SET_MODE_SAFE, AT)
+    elif enter == "low charge":
+        software.check_safe_mode(AT, 19.0)
+    else:
+        software.check_safe_mode(AT + timedelta(hours=48), 80.0)
+    reports(software)
+    assert software.state.schedule_state is ScheduleState.SUSPENDED
 
     software.tick(TIME_TAGGED_TX_OFF_AT, Charged())
 
+    assert software.state.schedule == ()
     assert held(software) == [
         (
             1,
-            2,
-            TX_OFF_REQUEST_ID + bytes([FailureReason.NOT_ALLOWED_IN_SAFE_MODE]),
+            4,
+            TX_OFF_REQUEST_ID + bytes([FailureReason.SKIPPED_SUSPENDED]),
             TIME_TAGGED_TX_OFF_AT,
         ),
     ]
     assert software.transmitter_on
+
+
+def test_the_schedule_stays_suspended_after_nominal_until_enabled():
+    software = stored()
+    software.receive(SET_MODE_SAFE, AT)
+    software.receive(SET_MODE_NOMINAL, AT)
+    assert software.state.schedule_state is ScheduleState.SUSPENDED
+
+    software.receive(SCHEDULE_ENABLE, AT)
+
+    assert software.state.schedule_state is ScheduleState.ENABLED
+
+
+def test_enable_is_refused_in_safe_mode():
+    software = stored()
+    software.receive(SET_MODE_SAFE, AT)
+    reports(software)
+
+    software.receive(SCHEDULE_ENABLE, AT)
+
+    [(_, subtype, data)] = reports(software)
+    assert (subtype, data[4]) == (2, FailureReason.NOT_ALLOWED_IN_SAFE_MODE)
+    assert software.state.schedule_state is ScheduleState.SUSPENDED
+
+
+def test_a_disabled_schedule_skips_its_entries_and_stays_disabled_after_safe_mode():
+    software = stored(TIME_TAGGED_PING)
+    software.receive(SCHEDULE_DISABLE, AT)
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+    assert held(software) == [
+        (1, 4, PING_REQUEST_ID + bytes([FailureReason.SKIPPED_DISABLED]), TIME_TAGGED_PING_AT)
+    ]
+
+    software.receive(SET_MODE_SAFE, AT)
+    software.receive(SCHEDULE_DISABLE, AT)
+    software.receive(SET_MODE_NOMINAL, AT)
+
+    assert software.state.schedule_state is ScheduleState.DISABLED
+
+
+def test_housekeeping_carries_the_schedule_state():
+    software = stored()
+    software.receive(SET_MODE_SAFE, AT)
+    software.tick(AT.replace(second=10), Charged())
+
+    [due] = [
+        packet for packet in software.take_packets(10_000) if isinstance(packet, HousekeepingDue)
+    ]
+    assert due.sample.schedule_state is ScheduleState.SUSPENDED
 
 
 def test_a_run_isnt_ground_contact_for_the_watchdog():
@@ -323,3 +386,36 @@ def test_deleting_an_entry_that_isnt_there_fails():
     [(_, subtype, data)] = reports(software)
     assert (subtype, data[4]) == (2, FailureReason.NO_SUCH_ENTRY)
     assert len(software.state.schedule) == 1
+
+
+def test_the_schedule_its_state_and_held_reports_are_saved_and_loaded_unchanged(tmp_path):
+    software = stored(TIME_TAGGED_PING, TIME_TAGGED_TX_OFF)
+    software.receive(SCHEDULE_DISABLE, AT)
+    software.tick(TIME_TAGGED_PING_AT, Charged())
+    store = OnboardStateStore(tmp_path)
+
+    store.save(
+        OnboardState(energy_wh=50.0, at=AT, frames_sent=3, packets_sent=9, software=software.state)
+    )
+
+    loaded = store.load_or_start_full(AT, full_energy_wh=99.0).software
+    assert loaded == software.state
+    assert len(loaded.schedule) == 1
+    assert len(loaded.held_reports) == 1
+
+
+def test_a_stage_9_state_file_loads_with_an_empty_enabled_schedule(tmp_path):
+    store = OnboardStateStore(tmp_path)
+    store.save(OnboardState(energy_wh=50.0, at=AT, frames_sent=3, packets_sent=9))
+    saved = json.loads((tmp_path / STATE_FILE_NAME).read_text())
+    for key in ("schedule", "schedule_state", "held_reports"):
+        del saved["software"][key]
+    (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(AT, full_energy_wh=99.0).software
+
+    assert (loaded.schedule, loaded.schedule_state, loaded.held_reports) == (
+        (),
+        ScheduleState.ENABLED,
+        (),
+    )

@@ -16,7 +16,7 @@ import httpx2
 import pytest
 
 from thrax.sim.ccsds import tm_frame
-from thrax.sim.housekeeping import OnboardMode, SafeReason
+from thrax.sim.housekeeping import OnboardMode, SafeReason, ScheduleState
 from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.telecommand import decode_tc_frame, decode_tc_packet
@@ -316,3 +316,30 @@ def test_an_entry_deleted_through_yamcs_leaves_the_onboard_schedule(uplink):
     attributes = history_once(delete_id, "Verifier_Completion_Status")
     assert attributes["Verifier_Completion_Status"] == "OK"
     assert software.state.schedule == ()
+
+
+def test_enable_in_safe_mode_fails_through_yamcs_with_its_reason(uplink):
+    command_id = send_command("SCHEDULE_ENABLE")
+    frame, _ = uplink.recvfrom(2048)
+
+    software = onboard_software()
+    software.enter_safe_mode(SafeReason.COMMANDED, datetime.now(UTC))
+    software.receive(frame, datetime.now(UTC))
+    downlink(software)
+
+    attributes = history_once(command_id, "Verifier_Acceptance_Status")
+    assert attributes["Verifier_Acceptance_Message"] == "not allowed in safe mode"
+
+
+def test_disable_decodes_onboard_and_completes(uplink):
+    command_id = send_command("SCHEDULE_DISABLE")
+    frame, _ = uplink.recvfrom(2048)
+
+    software = onboard_software()
+    software.receive(frame, datetime.now(UTC))
+    downlink(software)
+
+    assert (
+        history_once(command_id, "Verifier_Completion_Status")["Verifier_Completion_Status"] == "OK"
+    )
+    assert software.state.schedule_state is ScheduleState.DISABLED
