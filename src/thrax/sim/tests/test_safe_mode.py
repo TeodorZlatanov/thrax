@@ -316,3 +316,22 @@ def test_the_store_is_saved_and_loaded_unchanged(tmp_path):
     assert loaded.software.store == software.state.store
     assert len(loaded.software.store) == 3
     assert loaded.dump_frames_sent == 2
+
+
+def test_a_store_that_cant_be_read_starts_empty_and_keeps_the_rest_of_the_state(tmp_path):
+    software = SoftwareState(last_valid_command=START, mode=OnboardMode.SAFE)
+    store = OnboardStateStore(tmp_path)
+    store.save(
+        OnboardState(energy_wh=42.0, at=START, frames_sent=3, packets_sent=9, software=software)
+    )
+    saved = json.loads((tmp_path / STATE_FILE_NAME).read_text())
+    saved["software"]["store"] = "AAAA"
+    (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+
+    assert (loaded.energy_wh, loaded.software.mode, loaded.software.store) == (
+        42.0,
+        OnboardMode.SAFE,
+        (),
+    )

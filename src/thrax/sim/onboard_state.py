@@ -91,6 +91,15 @@ def _store_from(text: str) -> tuple[HousekeepingDue, ...]:
     )
 
 
+def _readable_store(text: str) -> tuple[HousekeepingDue, ...]:
+    """Read the Onboard store, or start it empty when its layout changed, keeping the rest."""
+    try:
+        return _store_from(text)
+    except ValueError as error:
+        logger.warning("The saved Onboard store is unreadable (%s); it starts empty", error)
+        return ()
+
+
 def _software_from(saved: object, at: datetime) -> SoftwareState:
     """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
 
@@ -112,7 +121,7 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         schedule=tuple(_entry_from(entry) for entry in saved.get("schedule", [])),
         schedule_state=ScheduleState[saved.get("schedule_state", ScheduleState.ENABLED.name)],
         held_reports=tuple(_report_from(report) for report in saved.get("held_reports", [])),
-        store=_store_from(saved.get("store", "")),
+        store=_readable_store(saved.get("store", "")),
         clock_set_at=_time(saved["clock_set_at"]) if "clock_set_at" in saved else at,
         clock_offset_s=float(saved.get("clock_offset_s", 0.0)),
     )
