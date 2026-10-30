@@ -100,7 +100,7 @@ def test_a_stage_8_state_file_loads_as_nominal_with_the_transmitter_on(tmp_path)
 
     loaded = OnboardStateStore(tmp_path).load_or_start_full(START, full_energy_wh=99.0)
 
-    assert loaded.software == SoftwareState(last_valid_command=START)
+    assert loaded.software == SoftwareState(last_valid_command=START, clock_set_at=START)
 
 
 @pytest.fixture
@@ -184,7 +184,7 @@ def test_entries_that_fell_due_while_thrax_was_off_run_in_order_each_at_its_own_
     software = start_simulator(folders, START + timedelta(hours=1), saved_with(schedule))
 
     assert software.schedule == ()
-    completions = [report.utc for report in software.held_reports if report.subtype == 7]
+    completions = [report.onboard_time for report in software.held_reports if report.subtype == 7]
     assert completions == [ping_at, tx_off_at]
     assert not software.transmitter_on
 
@@ -197,7 +197,7 @@ def test_an_entry_due_after_the_watchdog_ran_out_is_skipped(folders):
 
     assert software.safe_reason is SafeReason.WATCHDOG
     [skip] = software.held_reports
-    assert (skip.subtype, skip.source_data[4], skip.utc) == (
+    assert (skip.subtype, skip.source_data[4], skip.onboard_time) == (
         4,
         FailureReason.SKIPPED_SUSPENDED,
         due,
@@ -244,7 +244,7 @@ def test_the_store_records_each_whole_minute_while_thrax_was_off(folders):
 
     store = start_simulator_store(folders, now, saved_with((), energy_fraction=0.5))
 
-    times = [recorded.utc for recorded in store]
+    times = [recorded.onboard_time for recorded in store]
     assert times[0] == START.replace(second=0) + timedelta(minutes=1)
     assert len(times) == 120
     assert all(later - earlier == timedelta(minutes=1) for earlier, later in pairwise(times))
@@ -274,7 +274,9 @@ def test_a_safe_mode_entry_while_thrax_was_off_shows_in_the_minutes_recorded_aft
     store = start_simulator_store(folders, START + timedelta(hours=1), saved)
 
     # The watchdog runs out at 00:30:01, between the minutes recorded at 00:30 and 00:31.
-    modes = {recorded.utc - START.replace(second=0): recorded.sample.mode for recorded in store}
+    modes = {
+        recorded.onboard_time - START.replace(second=0): recorded.sample.mode for recorded in store
+    }
     assert modes[timedelta(minutes=30)] is OnboardMode.NOMINAL
     assert modes[timedelta(minutes=31)] is OnboardMode.SAFE
     assert store[-1].sample.bus_load_w < store[0].sample.bus_load_w

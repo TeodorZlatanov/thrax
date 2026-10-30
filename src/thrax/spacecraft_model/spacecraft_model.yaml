@@ -78,6 +78,13 @@ receiver:
 
 # What the Onboard Software decides safe mode by. Change the watchdog for a drill (0.17 is about
 # 10 minutes), then restart the Simulator.
+# The onboard computer's clock, which runs fast until a Command sets it.
+onboard_clock:
+  drift_s_per_day:
+    value: 1.0
+    source:
+      name: "Thrax assumption: no published figure for the EnduroSat onboard computer's clock"
+
 safe_mode:
   low_state_of_charge_pct:
     value: 20

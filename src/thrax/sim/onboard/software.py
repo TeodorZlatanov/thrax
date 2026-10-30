@@ -179,7 +179,8 @@ class Report:
     service: int
     subtype: int
     source_data: bytes
-    utc: datetime
+    onboard_time: datetime
+    """When it was made, by the onboard clock: the time its packet carries."""
 
     @property
     def length(self) -> int:
@@ -194,7 +195,7 @@ class Report:
             service=self.service,
             subtype=self.subtype,
             message_counter=sequence_count,
-            utc=self.utc,
+            utc=self.onboard_time,
             source_data=self.source_data,
         )
 
@@ -207,7 +208,8 @@ class HousekeepingDue:
     """
 
     sample: Housekeeping
-    utc: datetime
+    onboard_time: datetime
+    """When it was sampled, by the onboard clock: the time its packet carries."""
 
     @property
     def length(self) -> int:
@@ -219,7 +221,7 @@ class HousekeepingDue:
         return housekeeping_packet(
             replace(self.sample, packets_sent=sequence_count),
             sequence_count=sequence_count,
-            utc=self.utc,
+            utc=self.onboard_time,
         )
 
 
@@ -244,6 +246,10 @@ class SoftwareState:
     """What entries reported when they ran, oldest first, waiting for the next ground Command."""
     store: tuple[HousekeepingDue, ...] = ()
     """The Onboard store: one sample a minute, oldest first, up to `STORE_CAPACITY`."""
+    clock_set_at: datetime | None = None
+    """When, by the Sim Clock, the onboard clock was last set; None, as in tests, never drifts."""
+    clock_offset_s: float = 0.0
+    """How far the onboard clock was ahead of the Sim Clock when it was last set."""
 
 
 class OnboardSoftware:
@@ -260,13 +266,16 @@ class OnboardSoftware:
         live_mission_start: datetime,
         transmit_power_dbm: float,
         safe_mode: SafeModeFigures,
+        clock_drift_s_per_day: float,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
 
-        Housekeeping's uptime counts from `live_mission_start`.
+        Housekeeping's uptime counts from `live_mission_start`. The onboard clock gains
+        `clock_drift_s_per_day` seconds a day from when it was last set.
         """
         self._live_mission_start = live_mission_start
+        self._clock_drift_s_per_day = clock_drift_s_per_day
         self._transmit_power_dbm = transmit_power_dbm
         self._safe_mode = safe_mode
         self._state = state or SoftwareState()
@@ -296,6 +305,21 @@ class OnboardSoftware:
         After TX OFF it stays on until the Frame carrying TX OFF's completion report has gone.
         """
         return self._state.transmitter_on or self._last_before_off is not None
+
+    def onboard_time(self, utc: datetime) -> datetime:
+        """The onboard clock's reading at Sim Clock `utc`: ahead by its offset at that moment."""
+        return utc + timedelta(seconds=self.clock_offset_s(utc))
+
+    def clock_offset_s(self, utc: datetime) -> float:
+        """How far the onboard clock is ahead of the Sim Clock at `utc`, in seconds.
+
+        It grows by the drift for each day since the clock was last set.
+        """
+        state = self._state
+        if state.clock_set_at is None:
+            return state.clock_offset_s
+        days = (utc - state.clock_set_at).total_seconds() / 86_400
+        return state.clock_offset_s + days * self._clock_drift_s_per_day
 
     def tick(self, utc: datetime, readings: Readings) -> None:
         """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
@@ -333,7 +357,7 @@ class OnboardSoftware:
                 schedule_state=state.schedule_state,
                 store_count=len(state.store),
             ),
-            utc,
+            self.onboard_time(utc),
         )
 
     def record(self, utc: datetime, readings: Readings) -> None:
@@ -488,14 +512,21 @@ class OnboardSoftware:
             return self._accept_delete(command.application_data)
         if kind == (SCHEDULING_SERVICE, SUMMARY_REPORT_ALL):
             return lambda at: self._send(
-                Report(SCHEDULING_SERVICE, SUMMARY_REPORT, summary_report(self._state.schedule), at)
+                Report(
+                    SCHEDULING_SERVICE,
+                    SUMMARY_REPORT,
+                    summary_report(self._state.schedule),
+                    self.onboard_time(at),
+                )
             )
         if kind == (STORAGE_SERVICE, BY_TIME_RANGE_RETRIEVAL):
             return self._accept_dump(command.application_data)
         if kind == (STORAGE_SERVICE, DELETE_UP_TO):
             return self._accept_delete_up_to(command.application_data)
         if kind == (TEST_SERVICE, PING):
-            return lambda utc: self._send(Report(TEST_SERVICE, PING_REPLY, b"", utc))
+            return lambda utc: self._send(
+                Report(TEST_SERVICE, PING_REPLY, b"", self.onboard_time(utc))
+            )
         if kind == (FUNCTION_MANAGEMENT_SERVICE, PERFORM_FUNCTION):
             return self._accept_function(command.application_data)
         if command.service == HOUSEKEEPING_SERVICE:
@@ -552,7 +583,7 @@ class OnboardSoftware:
             raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE) from reason
         if end < start:
             raise CommandRefused(FailureReason.SPAN_REVERSED)
-        packets = [sample for sample in self._state.store if start <= sample.utc <= end]
+        packets = [sample for sample in self._state.store if start <= sample.onboard_time <= end]
         if not packets:
             raise CommandRefused(FailureReason.NOTHING_RECORDED)
 
@@ -570,9 +601,9 @@ class OnboardSoftware:
             raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE) from reason
 
         def delete(_: datetime) -> None:
-            kept = tuple(sample for sample in self._state.store if sample.utc > end)
+            kept = tuple(sample for sample in self._state.store if sample.onboard_time > end)
             self._state = replace(self._state, store=kept)
-            self._dumping = deque(sample for sample in self._dumping if sample.utc > end)
+            self._dumping = deque(sample for sample in self._dumping if sample.onboard_time > end)
 
         return delete
 
@@ -639,7 +670,7 @@ class OnboardSoftware:
         return taken
 
     def _report(self, subtype: int, source_data: bytes, utc: datetime) -> Report:
-        report = Report(VERIFICATION_SERVICE, subtype, source_data, utc)
+        report = Report(VERIFICATION_SERVICE, subtype, source_data, self.onboard_time(utc))
         self._send(report)
         return report
 
@@ -653,7 +684,7 @@ class OnboardSoftware:
                 "The report outbox is full; dropped TM[%d,%d] from %s",
                 dropped.service,
                 dropped.subtype,
-                dropped.utc.isoformat(),
+                dropped.onboard_time.isoformat(),
             )
         self._outbox.append(report)
 
@@ -664,7 +695,7 @@ class OnboardSoftware:
                 "The held reports are full; dropped TM[%d,%d] from %s",
                 held[0].service,
                 held[0].subtype,
-                held[0].utc.isoformat(),
+                held[0].onboard_time.isoformat(),
             )
             held = held[1:]
         self._state = replace(self._state, held_reports=(*held, report))

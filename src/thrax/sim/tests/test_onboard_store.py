@@ -41,11 +41,11 @@ def recording(start: datetime, end: datetime) -> OnboardSoftware:
 
 
 def store_times(software: OnboardSoftware) -> list[datetime]:
-    return [recorded.utc for recorded in software.state.store]
+    return [recorded.onboard_time for recorded in software.state.store]
 
 
 def dumped_times(software: OnboardSoftware) -> list[datetime]:
-    return [sample.utc for sample in software.take_dumped(1_000_000, most=1_000_000)]
+    return [sample.onboard_time for sample in software.take_dumped(1_000_000, most=1_000_000)]
 
 
 def test_a_sample_is_recorded_on_each_whole_minute_and_not_between():
@@ -75,7 +75,7 @@ def test_recording_goes_on_in_safe_mode_with_the_transmitter_off_and_with_housek
 
     assert software.state.housekeeping_on is housekeeping_on
     [recorded] = software.state.store
-    assert (recorded.utc, recorded.sample.mode, recorded.sample.transmitter) == (
+    assert (recorded.onboard_time, recorded.sample.mode, recorded.sample.transmitter) == (
         DUMP_FROM,
         mode,
         transmitter,
@@ -92,7 +92,7 @@ def test_a_full_store_drops_its_oldest_sample():
 
     assert len(software.state.store) == STORE_CAPACITY
     assert software.state.store[0] == newest
-    assert software.state.store[-1].utc == DUMP_FROM + 2 * MINUTE
+    assert software.state.store[-1].onboard_time == DUMP_FROM + 2 * MINUTE
 
 
 def test_a_recorded_sample_keeps_what_housekeeping_would_have_said_then():
@@ -131,7 +131,7 @@ def test_dumped_packets_go_three_at_most_at_a_time():
     first = software.take_dumped(10_000, most=3)
     second = software.take_dumped(10_000, most=3)
 
-    assert [sample.utc for sample in first + second] == [
+    assert [sample.onboard_time for sample in first + second] == [
         DUMP_FROM + minute * MINUTE for minute in range(6)
     ]
     assert software.take_dumped(10_000, most=3) == []

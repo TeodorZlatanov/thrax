@@ -96,6 +96,13 @@ class SafeMode(_Strict):
     """Hours without a valid Command before the ground-contact watchdog fires."""
 
 
+class OnboardClock(_Strict):
+    """How the onboard computer's clock keeps time."""
+
+    drift_s_per_day: Figure
+    """Seconds it gains each day; positive runs fast."""
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
@@ -103,6 +110,7 @@ class SpacecraftModel(_Strict):
     radio: Radio
     receiver: SpacecraftReceiver
     safe_mode: SafeMode
+    onboard_clock: OnboardClock
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

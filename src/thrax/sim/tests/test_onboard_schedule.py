@@ -186,7 +186,7 @@ def stored(*frames: bytes) -> OnboardSoftware:
 
 def held(software: OnboardSoftware) -> list[tuple[int, int, bytes, datetime]]:
     return [
-        (report.service, report.subtype, report.source_data, report.utc)
+        (report.service, report.subtype, report.source_data, report.onboard_time)
         for report in software.state.held_reports
     ]
 

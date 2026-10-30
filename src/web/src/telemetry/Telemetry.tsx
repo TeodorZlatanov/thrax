@@ -8,6 +8,12 @@ import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { type Contact, primeStationName } from "./contactApi";
 import { Gauge } from "./Gauge";
 import { LimitChip } from "./LimitChip";
+import {
+  formatOffset,
+  NEWEST_HOUSEKEEPING_URL,
+  type OnboardOffset,
+  parseOnboardOffset,
+} from "./onboardTime";
 import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
 import { rereadKey } from "./archivedSeries";
 import { readPlotParameter, savePlotParameter } from "./plotParameter";
@@ -27,6 +33,7 @@ import { parseBatchGet } from "./yamcsApi";
 import "./Telemetry.css";
 
 const VALUES_POLL_MS = 1000;
+const OFFSET_POLL_MS = 5000;
 const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "Link"];
 
 type TelemetryProps = {
@@ -55,11 +62,13 @@ function headlineFor(view: TelemetryView): string {
 
 type LatestValuesProps = {
   view: TelemetryView;
+  /** The onboard time offset the ground last measured; null before any Housekeeping. */
+  offset: OnboardOffset | null;
   plotted: string;
   onPlot: (name: string) => void;
 };
 
-function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
+function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
   return (
@@ -118,6 +127,24 @@ function LatestValues({ view, plotted, onPlot }: LatestValuesProps) {
                 </tr>
               );
             })}
+            {group === "Platform" && (
+              // Measured on the ground, not sent down, so it has no plot and no limits.
+              <tr>
+                <th scope="row">
+                  <span className="plain-row-label">Onboard time offset</span>
+                </th>
+                <td className="mono value">
+                  {view.kind === "loading" ? (
+                    <span className="skeleton" />
+                  ) : offset === null ? (
+                    <span className="muted">No data</span>
+                  ) : (
+                    formatOffset(offset.offsetS)
+                  )}
+                </td>
+                <td className="limit" />
+              </tr>
+            )}
           </tbody>
         ))}
       </table>
@@ -156,6 +183,7 @@ export function Telemetry({
     parseBatchGet,
     { postJson: BATCH_GET_BODY },
   );
+  const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;
@@ -279,7 +307,7 @@ export function Telemetry({
           onRetry={() => setArchiveAttempt((attempt) => attempt + 1)}
           nowMs={nowMs}
         />
-        <LatestValues view={view} plotted={plotted} onPlot={plot} />
+        <LatestValues view={view} offset={offsetPoll.latest} plotted={plotted} onPlot={plot} />
       </div>
     </section>
   );

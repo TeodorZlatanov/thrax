@@ -8,12 +8,19 @@ LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 SAFE_MODE = SafeModeFigures(low_state_of_charge_pct=20.0, watchdog=timedelta(hours=48))
 
 
-def onboard_software(state: SoftwareState | None = None) -> OnboardSoftware:
-    """Return an Onboard Software starting from `state`, or a fresh one."""
+def onboard_software(
+    state: SoftwareState | None = None, *, clock_drift_s_per_day: float = 0.0
+) -> OnboardSoftware:
+    """Return an Onboard Software starting from `state`, or a fresh one.
+
+    Its clock keeps perfect time unless a test gives it a drift, so packet times are the Sim
+    Clock's.
+    """
     return OnboardSoftware(
         live_mission_start=LIVE_MISSION_START,
         transmit_power_dbm=30.0,
         safe_mode=SAFE_MODE,
+        clock_drift_s_per_day=clock_drift_s_per_day,
         state=state,
     )
 

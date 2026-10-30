@@ -109,6 +109,7 @@ def create_app(
                 low_state_of_charge_pct=model.safe_mode.low_state_of_charge_pct.value,
                 watchdog=timedelta(hours=model.safe_mode.watchdog_hours.value),
             ),
+            clock_drift_s_per_day=model.onboard_clock.drift_s_per_day.value,
             state=spacecraft.state.software,
         )
 

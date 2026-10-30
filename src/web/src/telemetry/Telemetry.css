@@ -305,6 +305,11 @@
   cursor: pointer;
 }
 
+/* A row that isn't a parameter, such as the onboard time offset: a label, not a plot button. */
+.plain-row-label {
+  font-size: 12px;
+}
+
 .telemetry-table tr.plotted th[scope="row"],
 .telemetry-table tr.plotted td {
   background: rgba(108, 196, 255, 0.1);

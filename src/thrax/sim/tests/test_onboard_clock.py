@@ -1,0 +1,114 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from thrax.sim.app import create_app
+from thrax.sim.onboard.software import HousekeepingDue, OnboardSoftware, SoftwareState
+from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
+from thrax.sim.tests.onboard import Charged, onboard_software
+from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
+from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
+
+SET_AT = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
+A_DAY_LATER = SET_AT + timedelta(days=1)
+
+
+def drifting(offset_s: float = 0.0) -> OnboardSoftware:
+    """An Onboard Software whose clock was set `offset_s` ahead at `SET_AT`, gaining 1 s a day."""
+    return onboard_software(
+        SoftwareState(clock_set_at=SET_AT, clock_offset_s=offset_s), clock_drift_s_per_day=1.0
+    )
+
+
+def test_the_clock_gains_a_second_a_day_from_when_it_was_set():
+    software = drifting()
+
+    assert software.clock_offset_s(SET_AT) == 0.0
+    assert software.clock_offset_s(SET_AT + timedelta(hours=6)) == pytest.approx(0.25)
+    assert software.clock_offset_s(A_DAY_LATER) == pytest.approx(1.0)
+    assert software.onboard_time(A_DAY_LATER) == A_DAY_LATER + timedelta(seconds=1)
+
+
+def test_the_offset_it_was_set_with_carries_on_drifting():
+    assert drifting(offset_s=-0.5).clock_offset_s(A_DAY_LATER) == pytest.approx(0.5)
+
+
+def test_housekeeping_and_the_store_carry_onboard_time():
+    software = drifting()
+
+    software.tick(A_DAY_LATER, Charged())
+
+    [housekeeping] = software.take_packets(10_000)
+    assert isinstance(housekeeping, HousekeepingDue)
+    assert housekeeping.onboard_time == A_DAY_LATER + timedelta(seconds=1)
+    [recorded] = software.state.store
+    assert recorded.onboard_time == A_DAY_LATER + timedelta(seconds=1)
+
+
+def test_reports_carry_onboard_time():
+    software = drifting()
+
+    software.receive(RECORDED_PING_FRAME, A_DAY_LATER)
+
+    reports = software.take_reports(10_000)
+    assert [report.subtype for report in reports] == [1, 2, 7]
+    assert {report.onboard_time for report in reports} == {A_DAY_LATER + timedelta(seconds=1)}
+
+
+def test_the_clock_is_saved_and_loaded_unchanged(tmp_path):
+    state = SoftwareState(clock_set_at=SET_AT, clock_offset_s=0.375)
+    store = OnboardStateStore(tmp_path)
+
+    store.save(
+        OnboardState(energy_wh=50.0, at=SET_AT, frames_sent=0, packets_sent=0, software=state)
+    )
+
+    assert store.load_or_start_full(SET_AT, full_energy_wh=99.0).software == state
+
+
+def test_a_stage_10_state_file_loads_with_the_clock_set_true_at_its_time(tmp_path):
+    store = OnboardStateStore(tmp_path)
+    store.save(OnboardState(energy_wh=50.0, at=SET_AT, frames_sent=0, packets_sent=0))
+    saved = json.loads((tmp_path / STATE_FILE_NAME).read_text())
+    del saved["software"]["clock_set_at"]
+    del saved["software"]["clock_offset_s"]
+    (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(A_DAY_LATER, full_energy_wh=99.0).software
+
+    assert (loaded.clock_set_at, loaded.clock_offset_s) == (SET_AT, 0.0)
+
+
+def test_a_fresh_spacecraft_starts_with_its_clock_set_true(tmp_path):
+    loaded = OnboardStateStore(tmp_path).load_or_start_full(SET_AT, full_energy_wh=99.0)
+
+    assert (loaded.software.clock_set_at, loaded.software.clock_offset_s) == (SET_AT, 0.0)
+
+
+def test_the_clock_keeps_drifting_while_thrax_is_off(tmp_path):
+    state, orbit_data = tmp_path / "state", tmp_path / "orbit-data"
+    state.mkdir()
+    orbit_data.mkdir()
+    store_recorded_element_set(orbit_data)
+    start = RECORDED_EPOCH.replace(second=0, microsecond=0) + timedelta(hours=1)
+    now = start + timedelta(days=1)
+    OnboardStateStore(state).save(
+        OnboardState(
+            energy_wh=50.0,
+            at=start,
+            frames_sent=0,
+            packets_sent=0,
+            software=SoftwareState(last_valid_command=start, clock_set_at=start),
+        )
+    )
+
+    with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
+        pass
+
+    store = OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software.store
+    last = store[-1]
+    assert last.onboard_time - now == pytest.approx(
+        timedelta(seconds=1), abs=timedelta(milliseconds=1)
+    )

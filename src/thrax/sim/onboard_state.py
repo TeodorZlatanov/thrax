@@ -57,7 +57,8 @@ def _report_from(saved: dict) -> Report:
         service=int(saved["service"]),
         subtype=int(saved["subtype"]),
         source_data=bytes.fromhex(saved["source_data"]),
-        utc=datetime.fromisoformat(saved["utc"]),
+        # A file from before onboard time named it "utc"; the two were the same then.
+        onboard_time=datetime.fromisoformat(saved.get("onboard_time", saved.get("utc"))),
     )
 
 
@@ -69,7 +70,7 @@ def _store_to(store: tuple[HousekeepingDue, ...]) -> str:
     """Pack the Onboard store into one base64 field: a week of samples is about 0.7 MB."""
     return base64.b64encode(
         b"".join(
-            _RECORDED_AT.pack(round(recorded.utc.timestamp() * 1_000_000))
+            _RECORDED_AT.pack(round(recorded.onboard_time.timestamp() * 1_000_000))
             + source_data(recorded.sample)
             for recorded in store
         )
@@ -94,10 +95,11 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
     """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
 
     A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held;
-    one from before the Onboard store starts with it empty.
+    one from before the Onboard store starts with it empty, and one from before onboard time with
+    the clock set true at `at`.
     """
     if not isinstance(saved, dict):
-        return SoftwareState(last_valid_command=at)
+        return SoftwareState(last_valid_command=at, clock_set_at=at)
     return SoftwareState(
         mode=OnboardMode[saved["mode"]],
         safe_reason=SafeReason[saved["safe_reason"]],
@@ -111,6 +113,8 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         schedule_state=ScheduleState[saved.get("schedule_state", ScheduleState.ENABLED.name)],
         held_reports=tuple(_report_from(report) for report in saved.get("held_reports", [])),
         store=_store_from(saved.get("store", "")),
+        clock_set_at=_time(saved["clock_set_at"]) if "clock_set_at" in saved else at,
+        clock_offset_s=float(saved.get("clock_offset_s", 0.0)),
     )
 
 
@@ -136,11 +140,13 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
                 "service": report.service,
                 "subtype": report.subtype,
                 "source_data": report.source_data.hex(),
-                "utc": report.utc.isoformat(),
+                "onboard_time": report.onboard_time.isoformat(),
             }
             for report in software.held_reports
         ],
         "store": _store_to(software.store),
+        "clock_set_at": software.clock_set_at.isoformat() if software.clock_set_at else None,
+        "clock_offset_s": software.clock_offset_s,
     }
 
 
@@ -178,7 +184,7 @@ class OnboardStateStore:
             at=now,
             frames_sent=0,
             packets_sent=0,
-            software=SoftwareState(last_valid_command=now),
+            software=SoftwareState(last_valid_command=now, clock_set_at=now),
         )
 
     def save(self, state: OnboardState) -> None:
