@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { type Alarm, alarmsUrl, parseAlarms } from "./alarmsApi";
-import { alarmCount, alarmRows, headerLine, limitText, raisedText } from "./alarmsView";
+import {
+  alarmCount,
+  alarmNotice,
+  alarmRows,
+  headerLine,
+  limitText,
+  raisedText,
+} from "./alarmsView";
 import { RECORDED_ALARMS, RECORDED_DUMP_ALARMS } from "./recordedAlarms";
 
 const NOW = Date.parse("2021-11-02T09:00:00Z");
@@ -148,5 +155,28 @@ describe("the alarm count", () => {
   it("is in S9's header line", () => {
     expect(headerLine([WARM_BATTERY, SAFE])).toBe("2 unacknowledged");
     expect(headerLine([])).toBe("Nothing waits to be acknowledged");
+  });
+});
+
+describe("the alarm notice", () => {
+  it("shows the newest alarm to arrive that waits, and how many others wait", () => {
+    const later = { ...WARM_BATTERY, receivedAt: "2026-10-30T13:40:00Z" };
+    expect(alarmNotice([SAFE, later, LOW_CHARGE])).toEqual({
+      alarm: later,
+      parameter: "BAT_T",
+      reading: "47.3 °C · above 45 °C",
+      dumped: null,
+      more: 2,
+    });
+  });
+
+  it("says when a dumped sample happened", () => {
+    const dumped: Alarm = { ...LOW_CHARGE, processor: "dump", receivedAt: "2026-10-30T13:40:00Z" };
+    expect(alarmNotice([SAFE, dumped])?.dumped).toBe("Seen in a Dump, at 04:17 UTC");
+  });
+
+  it("moves on once an alarm is acknowledged, and goes when none waits", () => {
+    expect(alarmNotice([{ ...SAFE, acknowledged: true }, LOW_CHARGE])?.alarm).toBe(LOW_CHARGE);
+    expect(alarmNotice([{ ...SAFE, acknowledged: true }])).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { SirenIcon } from "../alarms/Alarms";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
   addNote,
@@ -48,6 +49,7 @@ const KIND_ICONS: Record<EntryKind, React.ReactNode> = {
       <rect width="20" height="14" x="2" y="5" rx="7" />
     </>
   ),
+  alarm: <SirenIcon />,
   note: (
     <>
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
@@ -56,10 +58,13 @@ const KIND_ICONS: Record<EntryKind, React.ReactNode> = {
   ),
 };
 
-/** A kind's icon tile, as the event log draws it. */
-export function KindIcon({ kind }: { kind: EntryKind }) {
+/** A kind's icon tile, as the event log draws it; an alarm's tile takes its level's colour. */
+export function KindIcon({ kind, tone }: { kind: EntryKind; tone: "alarm" | "warning" | null }) {
   return (
-    <span className="icon-tile logbook-icon" aria-hidden="true">
+    <span
+      className={tone ? `icon-tile logbook-icon ${tone}` : "icon-tile logbook-icon"}
+      aria-hidden="true"
+    >
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -86,6 +91,7 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
   "ground-stations": "Open in Ground Stations",
   commanding: "Open in Commanding",
   telemetry: "Plot in Telemetry",
+  alarms: "Open in Alarms",
 };
 
 /**
@@ -136,7 +142,7 @@ export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
       <header className="screen-head">
         <div>
           <h1 id="logbook-title">Logbook</h1>
-          <p className="screen-line">Every Pass, Command and mode change, and your notes</p>
+          <p className="screen-line">Every Pass, Command, alarm and mode change, and your notes</p>
         </div>
       </header>
 
@@ -227,7 +233,7 @@ export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
               const entry = entries.find((each) => each.id === row.id);
               return (
                 <li key={row.id} className={`logbook-entry ${row.kind}`}>
-                  <KindIcon kind={row.kind} />
+                  <KindIcon kind={row.kind} tone={row.tone} />
                   <div className="logbook-line">
                     <p>{row.text}</p>
                     {row.correction && <small className="muted">{row.correction}</small>}

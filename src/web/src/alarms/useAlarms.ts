@@ -1,3 +1,5 @@
+import { useCallback, useState } from "react";
+
 import { isLost, usePoll } from "../polling/usePoll";
 import { type Alarm, alarmsUrl, parseDumpAlarms, parseRealtimeAlarms } from "./alarmsApi";
 
@@ -5,16 +7,26 @@ import { type Alarm, alarmsUrl, parseDumpAlarms, parseRealtimeAlarms } from "./a
 const ALARMS_POLL_MS = 5000;
 
 /** Yamcs's active alarms, for every screen: null until Yamcs first answers. */
-export type ActiveAlarms = { alarms: Alarm[] | null; lost: boolean };
+export type ActiveAlarms = {
+  alarms: Alarm[] | null;
+  lost: boolean;
+  /** Ask again at once, after an acknowledgement changed what Yamcs holds. */
+  refresh: () => void;
+};
 
 /**
  * Poll both processors' alarm servers, live and dumped Telemetry; the shell holds one poll for
  * the count, the notice and S9.
  */
 export function useAlarms(): ActiveAlarms {
-  const realtime = usePoll(alarmsUrl("realtime"), ALARMS_POLL_MS, parseRealtimeAlarms);
-  const dump = usePoll(alarmsUrl("dump"), ALARMS_POLL_MS, parseDumpAlarms);
+  const [changes, setChanges] = useState(0);
+  const refresh = useCallback(() => setChanges((count) => count + 1), []);
+  const refreshKey = String(changes);
+  const realtime = usePoll(alarmsUrl("realtime"), ALARMS_POLL_MS, parseRealtimeAlarms, {
+    refreshKey,
+  });
+  const dump = usePoll(alarmsUrl("dump"), ALARMS_POLL_MS, parseDumpAlarms, { refreshKey });
   const alarms =
     realtime.latest === null || dump.latest === null ? null : [...realtime.latest, ...dump.latest];
-  return { alarms, lost: isLost(realtime) || isLost(dump) };
+  return { alarms, lost: isLost(realtime) || isLost(dump), refresh };
 }

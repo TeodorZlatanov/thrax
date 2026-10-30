@@ -139,3 +139,43 @@ def test_a_dumped_sample_past_its_limit_raises_an_alarm_at_its_own_time(moment):
     assert abs(triggered - (recorded_at + timedelta(minutes=1))) < timedelta(milliseconds=500)
     received = datetime.fromisoformat(alarm["parameterDetail"]["triggerValue"]["acquisitionTime"])
     assert received - triggered > timedelta(days=365)
+
+
+def archived_alarm(name: str, triggered_at: datetime) -> dict | None:
+    """The archive's record of BALKAN2/`name`'s alarm raised at `triggered_at`."""
+    response = httpx2.get(
+        f"{YAMCS_URL}/api/archive/{YAMCS_INSTANCE}/alarms",
+        params={
+            "start": (triggered_at - timedelta(milliseconds=500)).isoformat(),
+            "stop": (triggered_at + timedelta(milliseconds=500)).isoformat(),
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    for alarm in response.json().get("alarms", []):
+        if alarm["id"]["name"] == f"/BALKAN2/{name}":
+            return alarm
+    return None
+
+
+def test_an_acknowledgement_and_its_comment_reach_the_archive(moment):
+    at = moment + timedelta(seconds=30)
+    back_in_limits("BAT_SOC", at)
+    raised_at = at + timedelta(seconds=1)
+    send(frame_of(replace(SAMPLE, state_of_charge_pct=30.0), raised_at))
+    alarm = wait_for(lambda: active_alarm("BAT_SOC"))
+    assert alarm is not None
+
+    acknowledge(alarm, "Seen; battery warming up")
+
+    def acknowledged() -> dict | None:
+        archived = archived_alarm("BAT_SOC", datetime.fromisoformat(alarm["triggerTime"]))
+        return archived if archived and "acknowledgeInfo" in archived else None
+
+    archived = wait_for(acknowledged)
+    assert archived is not None
+    assert archived["acknowledgeInfo"]["acknowledgeMessage"] == "Seen; battery warming up"
+    assert archived["seqNum"] == alarm["seqNum"]
+    still_out = active_alarm("BAT_SOC")
+    assert still_out is not None
+    assert still_out["acknowledged"] is True

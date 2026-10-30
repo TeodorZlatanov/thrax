@@ -46,7 +46,7 @@ export function EventLogCard({ onOpenLogbook }: EventLogCardProps) {
                 className="event-log-entry"
                 onClick={() => onOpenLogbook(row.day)}
               >
-                <KindIcon kind={row.kind} />
+                <KindIcon kind={row.kind} tone={row.tone} />
                 <span className="event-log-text">{row.text}</span>
                 <time className="mono muted">{row.time}</time>
               </button>

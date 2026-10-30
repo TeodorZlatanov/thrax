@@ -1,6 +1,10 @@
+import { Fragment, useState } from "react";
+
 import { NotesButton } from "../notes/NotesButton";
+import { AcknowledgeForm } from "./AcknowledgeForm";
+import type { Alarm } from "./alarmsApi";
+import { type AlarmRow, alarmKey, alarmRows, headerLine } from "./alarmsView";
 import type { ActiveAlarms } from "./useAlarms";
-import { type AlarmRow, alarmRows, headerLine } from "./alarmsView";
 import "./Alarms.css";
 
 /** Lucide siren: the rail's icon for this screen, and the Logbook's for alarm entries. */
@@ -21,37 +25,77 @@ export function SirenIcon() {
 
 const LEVEL_TONE = { WARN: "warning", ALARM: "alarm" } as const;
 
-function OpenAlarm({ row }: { row: AlarmRow }) {
+type OpenAlarmProps = {
+  row: AlarmRow;
+  alarm: Alarm;
+  active: ActiveAlarms;
+  acknowledging: boolean;
+  onAcknowledge: (key: string | null) => void;
+};
+
+function OpenAlarm({ row, alarm, active, acknowledging, onAcknowledge }: OpenAlarmProps) {
   const tone = LEVEL_TONE[row.level];
   return (
-    <tr>
-      <td>
-        <span className={`chip ${tone}`}>{row.level}</span>
-      </td>
-      <td className="alarm-parameter">{row.parameter}</td>
-      <td className="mono">
-        {row.value}
-        {row.limit && <span className="muted"> · {row.limit}</span>}
-      </td>
-      <td className="mono time">
-        {row.raised}
-        {row.dumped && <span className="dumped"> · in a Dump</span>}
-      </td>
-      <td className={row.outOfLimits ? "" : "muted"}>
-        {row.outOfLimits ? "Out of limits" : "Back in limits"}
-      </td>
-      <td>
-        <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
-          {row.state}
-        </span>
-      </td>
-    </tr>
+    <Fragment>
+      <tr>
+        <td>
+          <span className={`chip ${tone}`}>{row.level}</span>
+        </td>
+        <td className="alarm-parameter">{row.parameter}</td>
+        <td className="mono">
+          {row.value}
+          {row.limit && <span className="muted"> · {row.limit}</span>}
+        </td>
+        <td className="mono time">
+          {row.raised}
+          {row.dumped && <span className="dumped"> · in a Dump</span>}
+        </td>
+        <td className={row.outOfLimits ? "" : "muted"}>
+          {row.outOfLimits ? "Out of limits" : "Back in limits"}
+        </td>
+        <td>
+          <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
+            {row.state}
+          </span>
+        </td>
+        <td className="row-actions">
+          {row.state === "UNACKNOWLEDGED" && !acknowledging && (
+            <button
+              type="button"
+              className="button small"
+              disabled={active.lost}
+              aria-label={`Acknowledge ${row.parameter}`}
+              onClick={() => onAcknowledge(row.key)}
+            >
+              Acknowledge
+            </button>
+          )}
+        </td>
+      </tr>
+      {acknowledging && (
+        <tr className="acknowledge-row">
+          <td colSpan={7}>
+            <AcknowledgeForm
+              alarm={alarm}
+              disabled={active.lost}
+              onAcknowledged={() => {
+                onAcknowledge(null);
+                active.refresh();
+              }}
+              onCancel={() => onAcknowledge(null)}
+            />
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 }
 
 /** S9: the alarms that still need the Operator. */
 export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number }) {
   const rows = active.alarms && alarmRows(active.alarms, nowMs);
+  const byKey = new Map(active.alarms?.map((alarm) => [alarmKey(alarm), alarm]));
+  const [acknowledging, setAcknowledging] = useState<string | null>(null);
   return (
     <section className="screen alarms" aria-labelledby="alarms-title">
       <header className="screen-head">
@@ -92,12 +136,27 @@ export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number 
                 <th scope="col">Raised (UTC)</th>
                 <th scope="col">Now</th>
                 <th scope="col">State</th>
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <OpenAlarm key={row.key} row={row} />
-              ))}
+              {rows.map((row) => {
+                const alarm = byKey.get(row.key);
+                return (
+                  alarm && (
+                    <OpenAlarm
+                      key={row.key}
+                      row={row}
+                      alarm={alarm}
+                      active={active}
+                      acknowledging={acknowledging === row.key}
+                      onAcknowledge={setAcknowledging}
+                    />
+                  )
+                );
+              })}
             </tbody>
           </table>
         )}

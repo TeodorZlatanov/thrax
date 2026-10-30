@@ -2,9 +2,9 @@
 export const LOGBOOK_URL = "/api/ops/logbook";
 
 /** What a Logbook entry records. */
-export type EntryKind = "pass" | "command" | "mode" | "note";
+export type EntryKind = "pass" | "command" | "mode" | "alarm" | "note";
 
-const KINDS: readonly EntryKind[] = ["pass", "command", "mode", "note"];
+const KINDS: readonly EntryKind[] = ["pass", "command", "mode", "alarm", "note"];
 
 /** One Logbook entry, as the ops service gives it. */
 export type LogbookEntry = {
@@ -12,7 +12,7 @@ export type LogbookEntry = {
   at: string;
   kind: EntryKind;
   text: string;
-  /** What `subject_id` names: a station, a Command, a parameter; null for a note. */
+  /** What `subject_id` names: a station, a Command, a parameter, an alarm; null for a note. */
   subject_kind: string | null;
   subject_id: string | null;
   /** For a correction note, the id of the note it corrects. */

@@ -51,6 +51,7 @@ describe("the Logbook's rows", () => {
         text: "Correction to the note of 13:58 UTC: it was TX ON",
         correction: "Corrects the note of 13:58 UTC",
         target: null,
+        tone: null,
       },
       {
         id: 7,
@@ -60,6 +61,7 @@ describe("the Logbook's rows", () => {
         text: "Sent TX OFF",
         correction: null,
         target: null,
+        tone: null,
       },
     ]);
   });
@@ -99,6 +101,21 @@ describe("the Logbook's rows", () => {
       subject_id: "ADCS_MODE",
     };
     expect(entryRows([change])[0]?.target).toEqual({ screen: "telemetry", plot: "ADCS_MODE" });
+  });
+
+  it("lead an alarm entry to S9, in its level's colour", () => {
+    const raised: LogbookEntry = {
+      ...NOTE,
+      kind: "alarm",
+      text: "ALARM raised · OBC_MODE SAFE",
+      subject_kind: "alarm",
+      subject_id: "/BALKAN2/OBC_MODE:2021-11-02T04:34:43.001000+00:00:8",
+    };
+    const acknowledged = { ...raised, text: "WARN acknowledged · BAT_SOC · Seen" };
+    expect(entryRows([raised, acknowledged]).map((row) => [row.target, row.tone])).toEqual([
+      [{ screen: "alarms" }, "alarm"],
+      [{ screen: "alarms" }, "warning"],
+    ]);
   });
 
   it("start a correction with the note's time", () => {

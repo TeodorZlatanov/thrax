@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from thrax.ops.stations_client import FinishedPass, InContact
-from thrax.ops.yamcs_client import CommandRecord, ValueRange
+from thrax.ops.yamcs_client import AlarmRecord, CommandRecord, ValueRange
 
 
 class FakeStations:
@@ -25,12 +25,13 @@ class NoStations(FakeStations):
 
 
 class FakeYamcs:
-    """A Yamcs whose command history a test sets; None is unreachable."""
+    """A Yamcs whose command history, value ranges and alarms a test sets; None is unreachable."""
 
     def __init__(self) -> None:
         self.commands: list[CommandRecord] | None = []
         self.held: set[str] | None = set()
         self.ranges: dict[str, list[ValueRange]] | None = {}
+        self.alarms: list[AlarmRecord] | None = []
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -44,3 +45,8 @@ class FakeYamcs:
         if self.ranges is None:
             return None
         return [each for each in self.ranges.get(parameter, []) if each.start >= start]
+
+    def alarms_since(self, start: datetime) -> list[AlarmRecord] | None:
+        if self.alarms is None:
+            return None
+        return [alarm for alarm in self.alarms if alarm.triggered_at >= start]

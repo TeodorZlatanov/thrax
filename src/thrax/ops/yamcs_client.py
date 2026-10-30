@@ -1,7 +1,7 @@
-"""What the ops service reads from Yamcs: the command history, and a parameter's value ranges."""
+"""What the ops service reads from Yamcs: command history, value ranges and the alarm archive."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
 import httpx2
@@ -13,6 +13,13 @@ PAGES_AT_MOST = 20
 """How many pages of 100 Commands one read follows: far more than a day of Commanding."""
 
 type Outcome = Literal["COMPLETED", "FAILED", "TIMED OUT", "REMOVED"]
+
+type AlarmLevel = Literal["WARN", "ALARM"]
+
+DUMPED_AFTER = timedelta(minutes=1)
+"""How long after its generation a sample can reach Yamcs live: any later, it came in a Dump."""
+
+_LEVELS: dict[str, AlarmLevel] = {"WARNING": "WARN", "CRITICAL": "ALARM"}
 
 
 class CommandRecord(BaseModel):
@@ -40,6 +47,23 @@ class ValueRange(BaseModel):
     samples: int
 
 
+class AlarmRecord(BaseModel):
+    """An alarm from Yamcs's alarm archive, and its acknowledgement once it has had one."""
+
+    name: str
+    """The parameter, "/BALKAN2/BAT_SOC"."""
+    seq_num: int
+    level: AlarmLevel
+    triggered_at: datetime
+    """The generation time of the sample that raised it."""
+    value: str
+    """The value that raised it: "10", "47.25", "SAFE"."""
+    dumped: bool
+    acknowledged_at: datetime | None
+    comment: str | None
+    """The acknowledgement's comment, if it had one."""
+
+
 class YamcsSource(Protocol):
     """Yamcs as the ops service sees it, or a fake in tests."""
 
@@ -53,6 +77,10 @@ class YamcsSource(Protocol):
 
     def value_ranges(self, parameter: str, start: datetime) -> list[ValueRange] | None:
         """Return `parameter`'s value ranges since `start`, oldest first; None if unreadable."""
+        ...
+
+    def alarms_since(self, start: datetime) -> list[AlarmRecord] | None:
+        """Return the alarms raised since `start`, oldest first; None if unreadable."""
         ...
 
 
@@ -130,6 +158,33 @@ def command_record(entry: dict) -> CommandRecord:
     )
 
 
+def _number_text(value: object) -> str:
+    """A value as an entry writes it: 10, 18.2, 47.25, without trailing zeros."""
+    if isinstance(value, float):
+        return f"{round(value, 2):g}"
+    return str(value)
+
+
+def alarm_record(entry: dict) -> AlarmRecord:
+    """One alarm of Yamcs's alarm archive as the ops service reads it."""
+    trigger = entry["parameterDetail"]["triggerValue"]
+    generated = datetime.fromisoformat(trigger["generationTime"])
+    received = datetime.fromisoformat(trigger["acquisitionTime"])
+    acknowledgement = entry.get("acknowledgeInfo")
+    return AlarmRecord(
+        name=entry["id"]["name"],
+        seq_num=entry["seqNum"],
+        level=_LEVELS[entry["severity"]],
+        triggered_at=datetime.fromisoformat(entry["triggerTime"]),
+        value=_number_text(_value(trigger["engValue"])),
+        dumped=received - generated > DUMPED_AFTER,
+        acknowledged_at=(
+            datetime.fromisoformat(acknowledgement["acknowledgeTime"]) if acknowledgement else None
+        ),
+        comment=(acknowledgement or {}).get("acknowledgeMessage") or None,
+    )
+
+
 class YamcsClient:
     """Reads Yamcs's command history over its HTTP API."""
 
@@ -191,6 +246,38 @@ class YamcsClient:
         except (httpx2.HTTPError, ValueError, KeyError, TypeError, IndexError) as error:
             logger.warning("Yamcs's ranges of %s can't be read (%s)", parameter, error)
             return None
+
+    def alarms_since(self, start: datetime) -> list[AlarmRecord] | None:
+        """Return the alarms raised since `start`, oldest first; None if Yamcs can't be read.
+
+        Read from the archive, not the active list: an alarm acknowledged once its value is back
+        in limits leaves the active list at once, and only the archive keeps the acknowledgement.
+        """
+        url = f"{self._base_url}/api/archive/{self._instance}/alarms"
+        params: dict[str, str | int] = {
+            "start": start.isoformat().replace("+00:00", "Z"),
+            "order": "asc",
+            "limit": 100,
+        }
+        records: list[AlarmRecord] = []
+        try:
+            for _ in range(PAGES_AT_MOST):
+                response = httpx2.get(url, params=params, timeout=self._timeout_s)
+                response.raise_for_status()
+                page = response.json()
+                records.extend(
+                    alarm_record(entry)
+                    for entry in page.get("alarms", [])
+                    if entry.get("type") == "PARAMETER"
+                )
+                token = page.get("continuationToken")
+                if not token:
+                    break
+                params["next"] = token
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's alarm archive can't be read (%s)", error)
+            return None
+        return records
 
 
 def value_range(entry: dict) -> ValueRange:

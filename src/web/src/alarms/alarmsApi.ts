@@ -146,3 +146,20 @@ export function parseRealtimeAlarms(body: unknown): Alarm[] {
 export function parseDumpAlarms(body: unknown): Alarm[] {
   return parseAlarms(body, "dump");
 }
+
+/**
+ * Acknowledge `alarm` on the processor that holds it, with the Operator's comment if they gave
+ * one. Rejects with the line S9 and the notice show.
+ */
+export async function acknowledgeAlarm(alarm: Alarm, comment: string): Promise<void> {
+  const trimmed = comment.trim();
+  const response = await fetch(
+    `${alarmsUrl(alarm.processor)}${alarm.name}/${alarm.seqNum}:acknowledge`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(trimmed ? { comment: trimmed } : {}),
+    },
+  ).catch(() => null);
+  if (!response?.ok) throw new Error("Couldn't reach Yamcs. Try again.");
+}

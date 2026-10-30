@@ -5,6 +5,7 @@ import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
 import { AlarmCount } from "../alarms/AlarmCount";
+import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
@@ -378,6 +379,7 @@ export function AppShell() {
             primeNotice={primeNotice}
             greying={greying}
           >
+            <AlarmNotice active={activeAlarms} onOpen={() => openScreen("alarms")} />
             {aosNotice && (
               <div className="pass-notice lasting">
                 <span className="status-dot info" aria-hidden="true" />
