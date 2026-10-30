@@ -47,9 +47,15 @@ class PowerModel(_Strict):
     """The power subsystem's figures."""
 
     solar_generation: Watts
-    platform_draw: Watts
-    platform_draw_safe_mode: Watts
+    onboard_computer_draw: Watts
+    uhf_radio_draw: Watts
     transmitter_draw: Watts
+    adcs_draw: Watts
+    wheel_draw_per_1000_rpm: Watts
+    magnetorquer_draw: Watts
+    heater_draw: Watts
+    rest_of_platform_draw: Watts
+    rest_of_platform_draw_safe_mode: Watts
     battery: Battery
     cell_voltage: CellVoltage
 

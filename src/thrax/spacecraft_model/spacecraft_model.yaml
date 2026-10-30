@@ -6,19 +6,46 @@ power:
     source:
       name: "EnduroSat 6U deployable solar array: up to 38.4 W with the Sun along +Z, the way its cells face"
       url: https://www.endurosat.com/products/6u-deployable-solar-array/
-  platform_draw:
-    watts: 10.0
+  # The loads by subsystem. At rest, with the transmitter off, they sum to the 10 W platform of
+  # milestone 2 (the low end of EnduroSat's 6U average-power class), and to 6 W in safe mode.
+  onboard_computer_draw:
+    watts: 0.4
     source:
-      name: "Thrax assumption: the low end of EnduroSat's 6U average-power class"
-  platform_draw_safe_mode:
-    watts: 6.0
+      name: "EnduroSat OBC Type I: 104 mA at 3.3 V"
+  uhf_radio_draw:
+    watts: 1.2
     source:
-      name: "Thrax assumption: safe mode sheds load; no figure is published"
+      name: "EnduroSat UHF Transceiver II: 1.2 W DC receiving"
+      url: https://endurosat.com/products/uhf-transceiver-ii
   transmitter_draw:
     watts: 5.5
     source:
-      name: "EnduroSat UHF Transceiver II: 5.5 W DC while transmitting"
+      name: "EnduroSat UHF Transceiver II: 5.5 W DC while transmitting, on top of receiving"
       url: https://endurosat.com/products/uhf-transceiver-ii
+  adcs_draw:
+    watts: 0.5
+    source:
+      name: "Thrax assumption: the ADCS's computer and sensors"
+  wheel_draw_per_1000_rpm:
+    watts: 0.1
+    source:
+      name: "Thrax assumption: each wheel's draw grows with its speed"
+  magnetorquer_draw:
+    watts: 0.5
+    source:
+      name: "Thrax assumption: each magnetorquer's coil while it is on"
+  heater_draw:
+    watts: 1.0
+    source:
+      name: "Thrax assumption: an example battery heater from a CubeSat thermal paper"
+  rest_of_platform_draw:
+    watts: 7.9
+    source:
+      name: "Thrax assumption: the EPS, the idle payload and the other electronics"
+  rest_of_platform_draw_safe_mode:
+    watts: 3.9
+    source:
+      name: "Thrax assumption: safe mode sheds the rest of the platform; no figure is published"
   battery:
     capacity_wh: 99.0
     cells_in_series: 4

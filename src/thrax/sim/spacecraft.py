@@ -94,7 +94,10 @@ class Spacecraft:
         self._actuators = AT_REST
 
     def switch(self, loads: Loads) -> None:
-        """Take the Onboard Software's switches; they apply from the last `advance_to` on."""
+        """Take the Onboard Software's switches; they apply from the last `advance_to` on.
+
+        The wheels' speeds and the magnetorquers' dipoles come from the attitude and the actuators.
+        """
         self._loads = loads
 
     def actuate(self, actuators: Actuators) -> None:
@@ -146,13 +149,20 @@ class Spacecraft:
         catch-up through hours of steps searches for them only once. `settled`, when given, is the
         attitude at `now`, set instead of propagated, as the catch-up does.
 
-        The array keeps one angle to the Sun over the advance: the attitude's at `start`, or the
-        settled one's. That is a second live, and a minute of the catch-up.
+        The array's angle to the Sun and the wheels' speeds hold over the advance: the attitude's
+        at `start`, or the settled one's. That is a second live, and a minute of the catch-up. The
+        catch-up doesn't simulate dumps, so its magnetorquers count as off.
         """
         start = self._state.at
         if now <= start:
             return
-        sun_angle = _sun_angle_rad(settled or self._state.attitude, start)
+        held = settled or self._state.attitude
+        sun_angle = _sun_angle_rad(held, start)
+        loads = replace(
+            self._loads,
+            wheel_speed_rad_s=held.wheel_speed_rad_s,
+            dipole_am2=ZERO if settled else self._actuators.dipole_am2,
+        )
         attitude = settled or self._propagated(start, now)
         orbit = self._true_position.orbit(now)
         energy_wh = self._state.energy_wh
@@ -167,7 +177,7 @@ class Spacecraft:
                     start=start,
                     end=now,
                     eclipses=eclipses,
-                    loads=self._loads,
+                    loads=loads,
                     sun_angle_rad=sun_angle,
                 )
             except PropagationError:
@@ -236,12 +246,18 @@ class Spacecraft:
         sunlit = (
             true_state is None or not shadow(true_state.position_km, sun_position(utc)).in_eclipse
         )
+        attitude = self._state.attitude
+        loads = replace(
+            self._loads,
+            wheel_speed_rad_s=attitude.wheel_speed_rad_s,
+            dipole_am2=self._actuators.dipole_am2,
+        )
         return readings(
             self._state.energy_wh,
             self._figures,
             sunlit=sunlit,
-            loads=self._loads,
-            sun_angle_rad=_sun_angle_rad(self._state.attitude, utc),
+            loads=loads,
+            sun_angle_rad=_sun_angle_rad(attitude, utc),
         )
 
     def count_downlink(self, packets: int, *, dumped: bool = False) -> None:

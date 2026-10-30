@@ -21,11 +21,12 @@ from thrax.spacecraft_model.figures import load_spacecraft_model
 FIGURES = PowerFigures.from_model(load_spacecraft_model().power)
 ORBIT = Orbit(RECORDED_ELEMENT_SET)
 HALF_FULL_WH = FIGURES.battery_capacity_wh / 2
+RAD_S_PER_RPM = 2 * math.pi / 60
 
 
 def test_the_figures_are_the_agreed_ones():
     assert FIGURES.solar_generation_w == 38.4
-    assert FIGURES.load_w(NOMINAL) == 15.5
+    assert FIGURES.load_w(NOMINAL) == pytest.approx(15.5)
     assert FIGURES.battery_capacity_wh == 99
 
 
@@ -150,14 +151,53 @@ def test_the_load_follows_the_safe_mode_draw_and_the_transmitter():
     def load(platform_safe: bool, transmitter_on: bool) -> float:
         return FIGURES.load_w(Loads(platform_safe=platform_safe, transmitter_on=transmitter_on))
 
-    assert (load(False, True), load(True, True)) == (15.5, 11.5)
-    assert (load(False, False), load(True, False)) == (10.0, 6.0)
+    assert (load(False, True), load(True, True)) == pytest.approx((15.5, 11.5))
+    # At rest, the platform of milestone 2 and the safe mode platform of milestone 3.
+    assert (load(False, False), load(True, False)) == pytest.approx((10.0, 6.0))
+
+
+def test_each_subsystem_draws_its_own_load_and_the_bus_load_is_their_sum():
+    loads = Loads(
+        platform_safe=False,
+        transmitter_on=True,
+        heater_on=True,
+        wheel_speed_rad_s=(2000 * RAD_S_PER_RPM, -1000 * RAD_S_PER_RPM, 500 * RAD_S_PER_RPM),
+        dipole_am2=(0.2, 0.0, -0.1),
+    )
+
+    subsystems = FIGURES.subsystem_loads(loads)
+
+    assert subsystems.onboard_computer_w == pytest.approx(0.4)
+    assert subsystems.adcs_w == pytest.approx(0.5 + 0.1 * 3.5 + 0.5 * 2)
+    assert subsystems.uhf_radio_w == pytest.approx(1.2 + 5.5)
+    assert subsystems.heater_w == pytest.approx(1.0)
+    assert subsystems.rest_of_platform_w == pytest.approx(7.9)
+    assert subsystems.bus_load_w == pytest.approx(0.4 + 1.85 + 6.7 + 1.0 + 7.9)
+    reading = readings(HALF_FULL_WH, FIGURES, sunlit=False, loads=loads)
+    assert (
+        reading.onboard_computer_load_w,
+        reading.adcs_load_w,
+        reading.uhf_radio_load_w,
+        reading.heater_load_w,
+        reading.bus_load_w,
+    ) == pytest.approx((0.4, 1.85, 6.7, 1.0, 17.85))
+
+
+def test_safe_mode_sheds_the_rest_of_the_platform_and_nothing_else():
+    safe = FIGURES.subsystem_loads(Loads(platform_safe=True, transmitter_on=False))
+
+    assert safe.rest_of_platform_w == pytest.approx(3.9)
+    assert (safe.onboard_computer_w, safe.adcs_w, safe.uhf_radio_w, safe.heater_w) == (
+        pytest.approx((0.4, 0.5, 1.2, 0.0))
+    )
 
 
 def test_readings_give_safe_modes_bus_load():
     safe = Loads(platform_safe=True, transmitter_on=True)
 
-    assert readings(HALF_FULL_WH, FIGURES, sunlit=False, loads=safe).bus_load_w == 11.5
+    assert readings(HALF_FULL_WH, FIGURES, sunlit=False, loads=safe).bus_load_w == pytest.approx(
+        11.5
+    )
 
 
 # The orbit of docs/notes/power-budget.md: the eclipse from 23:25:33.2 UTC on 2026-10-27, then

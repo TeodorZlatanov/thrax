@@ -1,4 +1,4 @@
-"""BALKAN-2-SIM's power subsystem: an array facing +Z, a switched load, and one battery.
+"""BALKAN-2-SIM's power subsystem: an array facing +Z, the subsystems' loads, and one battery.
 
 The model and what it leaves out are derived in `docs/notes/state-of-charge.md`, and the array's
 angle to the Sun in `docs/notes/solar-input.md`.
@@ -10,20 +10,52 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from thrax.astro.eclipse import Eclipse
+from thrax.sim.rotation import ZERO, Vec3
 from thrax.spacecraft_model.figures import PowerModel
 
 SECONDS_PER_HOUR = 3600
+RPM_PER_RAD_S = 60 / (2 * math.pi)
 
 
 @dataclass(frozen=True)
 class Loads:
-    """What the Onboard Software has switched: the platform's safe mode draw and the transmitter."""
+    """What draws power: the Onboard Software's switches, and what the ADCS has running.
+
+    A magnetorquer is on while its dipole isn't zero.
+    """
 
     platform_safe: bool
     transmitter_on: bool
+    heater_on: bool = False
+    wheel_speed_rad_s: Vec3 = ZERO
+    dipole_am2: Vec3 = ZERO
 
 
 NOMINAL = Loads(platform_safe=False, transmitter_on=True)
+
+
+@dataclass(frozen=True)
+class SubsystemLoads:
+    """Each subsystem's draw in W; the bus load is their sum."""
+
+    onboard_computer_w: float
+    adcs_w: float
+    uhf_radio_w: float
+    """Receiving, and transmitting while the transmitter is on."""
+    heater_w: float
+    rest_of_platform_w: float
+    """The EPS, the idle payload and the other electronics: what safe mode sheds."""
+
+    @property
+    def bus_load_w(self) -> float:
+        """The whole bus load."""
+        return (
+            self.onboard_computer_w
+            + self.adcs_w
+            + self.uhf_radio_w
+            + self.heater_w
+            + self.rest_of_platform_w
+        )
 
 
 @dataclass(frozen=True)
@@ -32,9 +64,16 @@ class PowerFigures:
 
     solar_generation_w: float
     """With the Sun along +Z, the way the array's cells face."""
-    platform_draw_w: float
-    platform_draw_safe_mode_w: float
+    onboard_computer_draw_w: float
+    uhf_radio_draw_w: float
     transmitter_draw_w: float
+    """On top of the UHF radio's receiving draw."""
+    adcs_draw_w: float
+    wheel_draw_per_1000_rpm_w: float
+    magnetorquer_draw_w: float
+    heater_draw_w: float
+    rest_of_platform_draw_w: float
+    rest_of_platform_draw_safe_mode_w: float
     battery_capacity_wh: float
     cell_voltage_by_state_of_charge: tuple[float, ...]
     """Rested cell voltage at 0%, 10%, ... 100% State of charge."""
@@ -47,19 +86,41 @@ class PowerFigures:
         """
         return self.solar_generation_w * max(0.0, math.cos(sun_angle_rad))
 
+    def subsystem_loads(self, loads: Loads) -> SubsystemLoads:
+        """Return each subsystem's draw under `loads`."""
+        wheels_krpm = sum(abs(speed) for speed in loads.wheel_speed_rad_s) * RPM_PER_RAD_S / 1000
+        magnetorquers_on = sum(1 for dipole in loads.dipole_am2 if dipole != 0)
+        return SubsystemLoads(
+            onboard_computer_w=self.onboard_computer_draw_w,
+            adcs_w=self.adcs_draw_w
+            + self.wheel_draw_per_1000_rpm_w * wheels_krpm
+            + self.magnetorquer_draw_w * magnetorquers_on,
+            uhf_radio_w=self.uhf_radio_draw_w
+            + (self.transmitter_draw_w if loads.transmitter_on else 0.0),
+            heater_w=self.heater_draw_w if loads.heater_on else 0.0,
+            rest_of_platform_w=self.rest_of_platform_draw_safe_mode_w
+            if loads.platform_safe
+            else self.rest_of_platform_draw_w,
+        )
+
     def load_w(self, loads: Loads) -> float:
-        """Return the whole bus load: the platform's draw, and the transmitter's while it is on."""
-        platform_w = self.platform_draw_safe_mode_w if loads.platform_safe else self.platform_draw_w
-        return platform_w + (self.transmitter_draw_w if loads.transmitter_on else 0.0)
+        """Return the whole bus load under `loads`."""
+        return self.subsystem_loads(loads).bus_load_w
 
     @classmethod
     def from_model(cls, model: PowerModel) -> PowerFigures:
         """Take the power figures from the spacecraft model file, without their Provenance."""
         return cls(
             solar_generation_w=model.solar_generation.watts,
-            platform_draw_w=model.platform_draw.watts,
-            platform_draw_safe_mode_w=model.platform_draw_safe_mode.watts,
+            onboard_computer_draw_w=model.onboard_computer_draw.watts,
+            uhf_radio_draw_w=model.uhf_radio_draw.watts,
             transmitter_draw_w=model.transmitter_draw.watts,
+            adcs_draw_w=model.adcs_draw.watts,
+            wheel_draw_per_1000_rpm_w=model.wheel_draw_per_1000_rpm.watts,
+            magnetorquer_draw_w=model.magnetorquer_draw.watts,
+            heater_draw_w=model.heater_draw.watts,
+            rest_of_platform_draw_w=model.rest_of_platform_draw.watts,
+            rest_of_platform_draw_safe_mode_w=model.rest_of_platform_draw_safe_mode.watts,
             battery_capacity_wh=model.battery.capacity_wh,
             cell_voltage_by_state_of_charge=model.cell_voltage.volts_by_state_of_charge,
             cells_in_series=model.battery.cells_in_series,
@@ -77,6 +138,10 @@ class PowerReadings:
     solar_input_w: float
     solar_array_current_a: float
     bus_load_w: float
+    onboard_computer_load_w: float
+    adcs_load_w: float
+    uhf_radio_load_w: float
+    heater_load_w: float
 
 
 def advance(
@@ -162,7 +227,8 @@ def readings(
     state_of_charge = 100 * energy_wh / figures.battery_capacity_wh
     voltage = battery_voltage(state_of_charge, figures)
     generation_w = figures.generation_w(sun_angle_rad) if sunlit else 0.0
-    load_w = figures.load_w(loads)
+    subsystems = figures.subsystem_loads(loads)
+    load_w = subsystems.bus_load_w
     surplus_w = generation_w - load_w
     full = energy_wh >= figures.battery_capacity_wh
     return PowerReadings(
@@ -172,4 +238,8 @@ def readings(
         solar_input_w=generation_w,
         solar_array_current_a=generation_w / voltage,
         bus_load_w=load_w,
+        onboard_computer_load_w=subsystems.onboard_computer_w,
+        adcs_load_w=subsystems.adcs_w,
+        uhf_radio_load_w=subsystems.uhf_radio_w,
+        heater_load_w=subsystems.heater_w,
     )
