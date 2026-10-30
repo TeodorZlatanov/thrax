@@ -94,3 +94,54 @@ safe_mode:
     value: 48
     source:
       name: "Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures"
+
+# The body and its attitude control, from milestone 4. BALKAN-2-SIM stays a 6U although the real
+# BALKAN-2 is reportedly a 16U: only the orbit is shadowed (agreed 2026-10-30).
+attitude:
+  body:
+    size_mm: [100.0, 226.3, 340.5]
+    mass_kg: 12.0
+    # Body axes: +Z is the deployed solar array's normal, -Z carries the imager, X along the
+    # 100 mm side and Y along the 226.3 mm side.
+    source:
+      name: "EnduroSat 6U structure and platform (2022 product presentation): the size, and the top of the 6U bus plus payload mass range"
+  inertia_kg_m2:
+    value: [0.167, 0.126, 0.061]
+    source:
+      name: "Thrax assumption: a uniform box of the body's size and mass, deployed arrays left out"
+  reaction_wheels:
+    momentum_nms: 0.0162
+    speed_rpm: 6000
+    torque_nm: 0.001
+    source:
+      name: "CubeSpace CW0162 through NASA's Small Spacecraft State of the Art (2026) for the momentum; a CubeWheel paper for the speed; the torque is a Thrax assumption"
+      url: https://www.nasa.gov/smallsat-institute/sst-soa/guidance-navigation-and-control/
+  magnetorquer_dipole_am2:
+    value: 0.2
+    source:
+      name: "Thrax assumption: the low end of the CubeTorquer range in NASA's Small Spacecraft State of the Art (2026)"
+      url: https://www.nasa.gov/smallsat-institute/sst-soa/guidance-navigation-and-control/
+  disturbance_torque_nm:
+    value: 2.0e-7
+    source:
+      name: "Thrax assumption: constant about each body axis, within the range typical of a 6U in low orbit"
+  detumble_above_deg_per_s:
+    value: 3.0
+    source:
+      name: "Thrax assumption: no published EnduroSat figure"
+  detumble_until_deg_per_s:
+    value: 0.5
+    source:
+      name: "Thrax assumption: no published EnduroSat figure"
+  first_start_rate_deg_per_s:
+    value: 5.0
+    source:
+      name: "Thrax assumption: a tumble after separation, which DETUMBLE ends within two orbits"
+  dump_above_pct:
+    value: 80
+    source:
+      name: "Thrax assumption: momentum is dumped above 80% of a wheel's momentum, about 4,800 rpm"
+  dump_until_pct:
+    value: 20
+    source:
+      name: "Thrax assumption: a dump runs until every wheel is below 20%"

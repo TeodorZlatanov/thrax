@@ -29,3 +29,19 @@ def test_the_safe_mode_figures_load_with_their_provenance():
         model.safe_mode.watchdog_hours.source,
     ):
         assert source.name.startswith("Thrax assumption")
+
+
+def test_the_attitude_figures_load_with_their_provenance():
+    attitude = load_spacecraft_model().attitude
+
+    assert attitude.body.mass_kg == 12.0
+    assert attitude.inertia_kg_m2.value == (0.167, 0.126, 0.061)
+    assert attitude.reaction_wheels.momentum_nms == 0.0162
+    assert attitude.reaction_wheels.speed_rpm == 6000
+    assert attitude.magnetorquer_dipole_am2.value == 0.2
+    assert attitude.disturbance_torque_nm.value == 2e-7
+    assert attitude.detumble_above_deg_per_s.value == 3.0
+    assert attitude.detumble_until_deg_per_s.value == 0.5
+    for source in (attitude.inertia_kg_m2.source, attitude.disturbance_torque_nm.source):
+        assert source.name.startswith("Thrax assumption")
+    assert attitude.reaction_wheels.source.url

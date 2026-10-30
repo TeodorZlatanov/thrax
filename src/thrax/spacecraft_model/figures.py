@@ -103,6 +103,49 @@ class OnboardClock(_Strict):
     """Seconds it gains each day; positive runs fast."""
 
 
+class Body(_Strict):
+    """The body's outside size in mm, X by Y by Z, and its mass."""
+
+    size_mm: tuple[float, float, float]
+    mass_kg: float = Field(gt=0)
+    source: Provenance
+
+
+class Axes(_Strict):
+    """A figure for each body axis, X, Y and Z."""
+
+    value: tuple[float, float, float]
+    source: Provenance
+
+
+class ReactionWheels(_Strict):
+    """The three reaction wheels, one along each body axis, all alike."""
+
+    momentum_nms: float = Field(gt=0)
+    """The momentum each holds at its top speed."""
+    speed_rpm: float = Field(gt=0)
+    torque_nm: float = Field(gt=0)
+    source: Provenance
+
+
+class AttitudeModel(_Strict):
+    """The body, its actuators, the disturbance on it, and the ADCS's thresholds."""
+
+    body: Body
+    inertia_kg_m2: Axes
+    """The principal moments of inertia; the body axes are taken as the principal axes."""
+    reaction_wheels: ReactionWheels
+    magnetorquer_dipole_am2: Figure
+    """Each of the three magnetorquers' largest dipole, one along each body axis."""
+    disturbance_torque_nm: Figure
+    """A constant torque about each body axis."""
+    detumble_above_deg_per_s: Figure
+    detumble_until_deg_per_s: Figure
+    first_start_rate_deg_per_s: Figure
+    dump_above_pct: Figure
+    dump_until_pct: Figure
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
@@ -111,6 +154,7 @@ class SpacecraftModel(_Strict):
     receiver: SpacecraftReceiver
     safe_mode: SafeMode
     onboard_clock: OnboardClock
+    attitude: AttitudeModel
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

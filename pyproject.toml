@@ -21,6 +21,7 @@ dev = [
   "granian[reload]>=2.8.5",
   "import-linter>=2.15",
   "jupyterlab>=4.5.11",
+  "ppigrf>=2.1.0",
   "pytest>=9.1.1",
   "ruff>=0.17.2",
   "skyfield>=1.55",
@@ -96,6 +97,7 @@ source_modules = ["thrax.sim.onboard"]
 forbidden_modules = [
   "thrax.astro",
   "thrax.sim.app",
+  "thrax.sim.attitude",
   "thrax.sim.clock",
   "thrax.sim.clock_state",
   "thrax.sim.downlink",
