@@ -10,7 +10,7 @@ from thrax.sim.onboard.schedule import decode_insert
 from thrax.sim.onboard.software import HousekeepingDue, OnboardSoftware, SoftwareState
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
-from thrax.sim.tests.onboard import Charged, onboard_software
+from thrax.sim.tests.onboard import TUMBLING, Charged, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
 from thrax.sim.tests.recorded_schedule import TIME_TAGGED_PING, TIME_TAGGED_PING_AT
@@ -70,7 +70,10 @@ def test_the_clock_is_saved_and_loaded_unchanged(tmp_path):
         OnboardState(energy_wh=50.0, at=SET_AT, frames_sent=0, packets_sent=0, software=state)
     )
 
-    assert store.load_or_start_full(SET_AT, full_energy_wh=99.0).software == state
+    assert (
+        store.load_or_start_full(SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING).software
+        == state
+    )
 
 
 def test_a_stage_10_state_file_loads_with_the_clock_set_true_at_its_time(tmp_path):
@@ -81,13 +84,17 @@ def test_a_stage_10_state_file_loads_with_the_clock_set_true_at_its_time(tmp_pat
     del saved["software"]["clock_offset_s"]
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(A_DAY_LATER, full_energy_wh=99.0).software
+    loaded = store.load_or_start_full(
+        A_DAY_LATER, full_energy_wh=99.0, first_attitude=TUMBLING
+    ).software
 
     assert (loaded.clock_set_at, loaded.clock_offset_s) == (SET_AT, 0.0)
 
 
 def test_a_fresh_spacecraft_starts_with_its_clock_set_true(tmp_path):
-    loaded = OnboardStateStore(tmp_path).load_or_start_full(SET_AT, full_energy_wh=99.0)
+    loaded = OnboardStateStore(tmp_path).load_or_start_full(
+        SET_AT, full_energy_wh=99.0, first_attitude=TUMBLING
+    )
 
     assert (loaded.software.clock_set_at, loaded.software.clock_offset_s) == (SET_AT, 0.0)
 
@@ -112,7 +119,11 @@ def test_the_clock_keeps_drifting_while_thrax_is_off(tmp_path):
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
 
-    store = OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software.store
+    store = (
+        OnboardStateStore(state)
+        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .software.store
+    )
     last = store[-1]
     assert last.onboard_time - now == pytest.approx(
         timedelta(seconds=1), abs=timedelta(milliseconds=1)
@@ -219,7 +230,11 @@ def test_the_catch_up_runs_an_entry_when_the_onboard_clock_reached_its_time(tmp_
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
 
-    software = OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software
+    software = (
+        OnboardStateStore(state)
+        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .software
+    )
     assert software.schedule == ()
     completion = next(report for report in software.held_reports if report.subtype == 7)
     assert completion.onboard_time == pytest.approx(release, abs=timedelta(milliseconds=1))

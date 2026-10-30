@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from thrax.sim.attitude import AttitudeState
 from thrax.sim.housekeeping import (
     SOURCE_DATA_LENGTH,
     OnboardMode,
@@ -16,6 +17,7 @@ from thrax.sim.housekeeping import (
     from_source_data,
     source_data,
 )
+from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
 
@@ -26,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class OnboardState:
-    """The battery's energy at a Sim Clock time, the downlink's counters, and the Onboard Software.
+    """The battery, the attitude and the downlink's counters at a Sim Clock time.
 
     `software` is what the Onboard Software was doing at `at`.
     """
@@ -39,6 +41,7 @@ class OnboardState:
     dump_frames_sent: int = 0
     """The Frames sent on the dump channel; the rest went on the live channel."""
     software: SoftwareState = field(default_factory=SoftwareState)
+    attitude: AttitudeState = field(default_factory=AttitudeState)
 
 
 def _time(text: object) -> datetime | None:
@@ -101,15 +104,40 @@ def _readable_store(text: str) -> tuple[HousekeepingDue, ...]:
         return ()
 
 
+def _vector(saved: object) -> tuple[float, float, float]:
+    x, y, z = (float(component) for component in saved)  # ty: ignore[not-iterable]
+    return (x, y, z)
+
+
+def _attitude_from(saved: object, first: AttitudeState) -> AttitudeState:
+    """Read the attitude; a file from before attitude starts with `first`, the first start's."""
+    if not isinstance(saved, dict):
+        return first
+    w, x, y, z = (float(component) for component in saved["quaternion"])
+    return AttitudeState(
+        quaternion=(w, x, y, z),
+        body_rate_rad_s=_vector(saved["body_rate_rad_s"]),
+        wheel_speed_rad_s=_vector(saved["wheel_speed_rad_s"]),
+    )
+
+
+def _attitude_to(attitude: AttitudeState) -> dict[str, object]:
+    return {
+        "quaternion": list(attitude.quaternion),
+        "body_rate_rad_s": list(attitude.body_rate_rad_s),
+        "wheel_speed_rad_s": list(attitude.wheel_speed_rad_s),
+    }
+
+
 def _software_from(saved: object, at: datetime) -> SoftwareState:
     """Read the Onboard Software's part; a file from before it existed starts NOMINAL at `at`.
 
     A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held;
-    one from before the Onboard store starts with it empty, and one from before onboard time with
-    the clock set true at `at`.
+    one from before the Onboard store starts with it empty, one from before onboard time with
+    the clock set true at `at`, and one from before attitude in DETUMBLE.
     """
     if not isinstance(saved, dict):
-        return SoftwareState(last_valid_command=at, clock_set_at=at)
+        return SoftwareState(last_valid_command=at, clock_set_at=at, adcs_mode=AdcsMode.DETUMBLE)
     return SoftwareState(
         mode=OnboardMode[saved["mode"]],
         safe_reason=SafeReason[saved["safe_reason"]],
@@ -125,6 +153,9 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         store=_readable_store(saved.get("store", "")),
         clock_set_at=_time(saved["clock_set_at"]) if "clock_set_at" in saved else at,
         clock_offset_s=float(saved.get("clock_offset_s", 0.0)),
+        # A file from before attitude starts tumbling, so the ADCS starts in DETUMBLE.
+        adcs_mode=AdcsMode[saved.get("adcs_mode", AdcsMode.DETUMBLE.name)],
+        momentum_dumping=bool(saved.get("momentum_dumping", False)),
     )
 
 
@@ -157,6 +188,8 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "store": _store_to(software.store),
         "clock_set_at": software.clock_set_at.isoformat() if software.clock_set_at else None,
         "clock_offset_s": software.clock_offset_s,
+        "adcs_mode": software.adcs_mode.name,
+        "momentum_dumping": software.momentum_dumping,
     }
 
 
@@ -167,10 +200,14 @@ class OnboardStateStore:
         """Keep the state in `folder`, which must exist and be writable."""
         self._file = folder / STATE_FILE_NAME
 
-    def load_or_start_full(self, now: datetime, *, full_energy_wh: float) -> OnboardState:
+    def load_or_start_full(
+        self, now: datetime, *, full_energy_wh: float, first_attitude: AttitudeState
+    ) -> OnboardState:
         """Return the saved state, or a full battery and zero counters at `now` without one.
 
-        Without one, the Onboard Software starts NOMINAL, its watchdog counting from `now`.
+        Without one, the Onboard Software starts NOMINAL, its watchdog counting from `now`. The
+        attitude starts as `first_attitude`, with the ADCS in DETUMBLE, both without a saved
+        state and with one from before attitude.
         """
         try:
             saved = json.loads(self._file.read_text())
@@ -182,6 +219,7 @@ class OnboardStateStore:
                 packets_sent=int(saved["packets_sent"]),
                 dump_frames_sent=int(saved.get("dump_frames_sent", 0)),
                 software=_software_from(saved.get("software"), at),
+                attitude=_attitude_from(saved.get("attitude"), first_attitude),
             )
         except FileNotFoundError:
             logger.info("No onboard state at %s; the battery starts full", self._file)
@@ -194,7 +232,10 @@ class OnboardStateStore:
             at=now,
             frames_sent=0,
             packets_sent=0,
-            software=SoftwareState(last_valid_command=now, clock_set_at=now),
+            software=SoftwareState(
+                last_valid_command=now, clock_set_at=now, adcs_mode=AdcsMode.DETUMBLE
+            ),
+            attitude=first_attitude,
         )
 
     def save(self, state: OnboardState) -> None:
@@ -209,6 +250,7 @@ class OnboardStateStore:
                     "packets_sent": state.packets_sent,
                     "dump_frames_sent": state.dump_frames_sent,
                     "software": _software_to(state.software),
+                    "attitude": _attitude_to(state.attitude),
                 }
             )
         )

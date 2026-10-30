@@ -12,6 +12,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from thrax.sim.onboard.adcs import AdcsFigures
 from thrax.sim.rotation import (
     IDENTITY,
     ZERO,
@@ -19,6 +20,7 @@ from thrax.sim.rotation import (
     Vec3,
     add,
     cross,
+    multiply,
     normalized,
     scale,
     to_body,
@@ -64,6 +66,22 @@ class AttitudeFigures:
         )
 
 
+def adcs_figures(model: AttitudeModel) -> AdcsFigures:
+    """Return what the Onboard Software's ADCS is told of the hardware, from the model file."""
+    figures = AttitudeFigures.from_model(model)
+    return AdcsFigures(
+        inertia_kg_m2=figures.inertia_kg_m2,
+        wheel_inertia_kg_m2=figures.wheel_inertia_kg_m2,
+        wheel_momentum_nms=figures.wheel_momentum_nms,
+        wheel_torque_nm=figures.wheel_torque_nm,
+        dipole_am2=figures.dipole_am2,
+        detumble_above_rad_s=math.radians(model.detumble_above_deg_per_s.value),
+        detumble_until_rad_s=math.radians(model.detumble_until_deg_per_s.value),
+        dump_above=model.dump_above_pct.value / 100,
+        dump_until=model.dump_until_pct.value / 100,
+    )
+
+
 @dataclass(frozen=True)
 class AttitudeState:
     """Where the body points and how it turns."""
@@ -104,12 +122,10 @@ def magnetic_torque(dipole_am2: Vec3, field_t: Vec3) -> Vec3:
 
 def body_momentum(state: AttitudeState, figures: AttitudeFigures) -> Vec3:
     """Return the angular momentum of the body and its wheels, in the body frame, in N·m·s."""
-    inertia = figures.inertia_kg_m2
-    return tuple(
-        inertia[axis] * state.body_rate_rad_s[axis]
-        + figures.wheel_inertia_kg_m2 * state.wheel_speed_rad_s[axis]
-        for axis in range(3)
-    )  # ty: ignore[invalid-return-type]
+    return add(
+        multiply(figures.inertia_kg_m2, state.body_rate_rad_s),
+        scale(state.wheel_speed_rad_s, figures.wheel_inertia_kg_m2),
+    )
 
 
 def limited(actuators: Actuators, state: AttitudeState, figures: AttitudeFigures) -> Actuators:
@@ -238,3 +254,28 @@ def _normalize_quaternion(vector: list[float]) -> list[float]:
 
 def _clip(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
+
+
+def settled_wheel_speeds(
+    speeds: Vec3,
+    figures: AttitudeFigures,
+    *,
+    seconds: float,
+    dump_above: float,
+    dump_until: float,
+) -> Vec3:
+    """Return the wheels' speeds `seconds` later in a settled attitude, in closed form.
+
+    The wheels take up the constant disturbance, so each one's momentum grows by the torque times
+    the time. Whenever it passes `dump_above` of a wheel's momentum it falls back to `dump_until`,
+    as a dump would take it: a sawtooth. The dump's own time, under an orbit, is left out.
+    """
+    full = figures.wheel_momentum_nms
+    top, bottom = dump_above * full, dump_until * full
+    settled = []
+    for speed in speeds:
+        momentum = speed * figures.wheel_inertia_kg_m2 + figures.disturbance_torque_nm * seconds
+        if momentum > top:
+            momentum = bottom + (momentum - top) % (top - bottom)
+        settled.append(momentum / figures.wheel_inertia_kg_m2)
+    return (settled[0], settled[1], settled[2])

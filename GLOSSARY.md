@@ -37,12 +37,52 @@ _Avoid_: reference, citation
 ## Onboard
 
 **Mode**:
-The Onboard Software's overall state, which decides what the spacecraft does: NOMINAL or SAFE. DETUMBLE arrives with attitude.
+The Onboard Software's overall state, which decides what the spacecraft does: NOMINAL or SAFE. Where the spacecraft points is the ADCS mode's business, not the Mode's.
 _Avoid_: state, status, operating mode
 
 **Safe mode**:
 The Mode the spacecraft falls into by itself when something is wrong (a low State of charge, or no valid Command for too long). It sheds load, keeps transmitting and waits for the ground. Only a Command returns it to NOMINAL.
 _Avoid_: survival mode, emergency mode, fail-safe
+
+**ADCS**:
+The attitude determination and control system: the part of the Onboard Software that reads the attitude sensors and drives the Reaction wheels and Magnetorquers, once a second.
+_Avoid_: AOCS, attitude system, GNC
+
+**ADCS mode**:
+What the ADCS is trying to do: DETUMBLE, SUN or NADIR. It sits beside the Mode; safe mode sets it to SUN.
+_Avoid_: attitude mode, pointing mode, Mode (alone)
+
+**DETUMBLE**:
+The ADCS mode that slows a turning spacecraft with its Magnetorquers. The ADCS enters it by itself above 3 °/s of Body rate and goes to SUN below 0.5 °/s.
+_Avoid_: rate damping, B-dot mode
+
+**SUN**:
+The ADCS mode that points the solar arrays (+Z) at the Sun with the Reaction wheels, and holds that pointing through an Eclipse.
+_Avoid_: sun pointing, safe pointing, charging mode
+
+**NADIR**:
+The ADCS mode that points the imager (−Z) at the Earth below, with +X along the direction of travel.
+_Avoid_: Earth pointing, nadir pointing (as a name), imaging mode
+
+**Body rate**:
+How fast the spacecraft turns, in °/s, as its gyros measure it about its own axes.
+_Avoid_: spin rate, angular rate (in prose), tumble rate
+
+**Pointing error**:
+The angle between the axis the ADCS mode points and its target: +Z and the Sun in SUN, −Z and the Earth below in NADIR.
+_Avoid_: attitude error, off-pointing, accuracy
+
+**Reaction wheel**:
+One of three flywheels, one along each body axis, that the ADCS speeds up or slows down to turn the spacecraft the other way. Each holds 16.2 mNms at 6,000 rpm.
+_Avoid_: momentum wheel, RW (in prose), flywheel
+
+**Magnetorquer**:
+One of three coils, one along each body axis, that push against Earth's magnetic field. They slow a tumble in DETUMBLE and do Momentum dumping.
+_Avoid_: torquer, torque rod, magnetic actuator
+
+**Momentum dumping**:
+Emptying the Reaction wheels with the Magnetorquers once one passes 80% of its momentum, until all are below 20%. It runs by itself in SUN and NADIR, about once a day.
+_Avoid_: desaturation, unloading, momentum management
 
 **Onboard store**:
 The spacecraft's own memory for Telemetry recorded between Passes, which keeps the newest and overwrites the oldest when full.

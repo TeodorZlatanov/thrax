@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
@@ -15,6 +16,7 @@ from pydantic import BaseModel
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.links.udp import UdpFrameLink
+from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
 from thrax.sim.catch_up import catch_up
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
@@ -89,9 +91,15 @@ def create_app(
     onboard_store = OnboardStateStore(state_folder)
     model = spacecraft_model or load_spacecraft_model()
     figures = PowerFigures.from_model(model.power)
+    first_rate = math.radians(model.attitude.first_start_rate_deg_per_s.value)
     spacecraft = Spacecraft(
-        onboard_store.load_or_start_full(clock.now(), full_energy_wh=figures.battery_capacity_wh),
+        onboard_store.load_or_start_full(
+            clock.now(),
+            full_energy_wh=figures.battery_capacity_wh,
+            first_attitude=tumbling(first_rate),
+        ),
         figures=figures,
+        attitude=AttitudeFigures.from_model(model.attitude),
         true_position=TruePosition(ElementSetStore(orbit_data_folder)),
     )
 
@@ -110,6 +118,7 @@ def create_app(
                 watchdog=timedelta(hours=model.safe_mode.watchdog_hours.value),
             ),
             clock_drift_s_per_day=model.onboard_clock.drift_s_per_day.value,
+            adcs=adcs_figures(model.attitude),
             state=spacecraft.state.software,
         )
 
@@ -120,9 +129,10 @@ def create_app(
         catch_up(spacecraft, onboard_software, now)
         save_onboard_state()
         logger.info(
-            "After catching up: battery at %.1f%%, %s",
+            "After catching up: battery at %.1f%%, %s, ADCS in %s",
             spacecraft.power_readings().state_of_charge_pct,
             onboard_software.state.mode.name,
+            onboard_software.state.adcs_mode.name,
         )
         downlink = Downlink(
             spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None

@@ -1,13 +1,22 @@
-"""BALKAN-2-SIM as the Simulator flies it: the true position and the onboard power state."""
+"""BALKAN-2-SIM as the Simulator flies it: the true position, the power and the attitude."""
 
 import logging
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
+from thrax.astro.magnetic_field import dipole_field
 from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
+from thrax.astro.vector import Vector
+from thrax.sim.attitude import (
+    AT_REST,
+    Actuators,
+    AttitudeFigures,
+    AttitudeState,
+    propagate,
+)
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import (
     NOMINAL,
@@ -17,30 +26,74 @@ from thrax.sim.power import (
     advance_through,
     readings,
 )
+from thrax.sim.rotation import ZERO, Quaternion, Vec3, cross, norm, scale, to_body, unit
 from thrax.sim.true_position import TruePosition
 
+NANOTESLA = 1e-9
+
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SensorReadings:
+    """Everything the Onboard Software's sensors read at one moment, perfect and in SI units.
+
+    Body-frame vectors are unit directions except the field and the rates.
+    """
+
+    state_of_charge_pct: float
+    battery_voltage_v: float
+    battery_current_a: float
+    solar_input_w: float
+    solar_array_current_a: float
+    bus_load_w: float
+    body_rate_rad_s: Vec3
+    magnetic_field_t: Vec3
+    sun_direction: Vec3
+    nadir_direction: Vec3 | None
+    velocity_direction: Vec3 | None
+    orbit_rate_rad_s: float
+    quaternion: Quaternion
+    wheel_speed_rad_s: Vec3
 
 
 class Spacecraft:
     """The simulated spacecraft, moved forward in time by `advance_to`.
 
     The battery is advanced over the eclipses between the last time and now, whether that is one
-    second or the hours the platform was off, so the live and catch-up paths are the same.
+    second or the hours the platform was off, so the live and catch-up paths are the same. The
+    attitude is propagated under the actuators last commanded, or, in the catch-up, set to the
+    attitude it would have settled in.
     """
 
     def __init__(
-        self, state: OnboardState, *, figures: PowerFigures, true_position: TruePosition
+        self,
+        state: OnboardState,
+        *,
+        figures: PowerFigures,
+        attitude: AttitudeFigures,
+        true_position: TruePosition,
     ) -> None:
         """Start from `state`, as loaded from disk or fresh."""
         self._state = state
         self._figures = figures
+        self._attitude = attitude
         self._true_position = true_position
         self._loads = NOMINAL
+        self._actuators = AT_REST
 
     def switch(self, loads: Loads) -> None:
         """Take the Onboard Software's switches; they apply from the last `advance_to` on."""
         self._loads = loads
+
+    def actuate(self, actuators: Actuators) -> None:
+        """Take the ADCS's actuator commands; they hold from the last `advance_to` on."""
+        self._actuators = actuators
+
+    @property
+    def attitude_figures(self) -> AttitudeFigures:
+        """The figures the attitude is propagated with."""
+        return self._attitude
 
     @property
     def state(self) -> OnboardState:
@@ -69,15 +122,23 @@ class Spacecraft:
             logger.exception("Can't propagate between %s and %s", start, end)
             return None
 
-    def advance_to(self, now: datetime, *, eclipses: Sequence[Eclipse] | None = None) -> None:
-        """Bring the battery forward to `now`; without an orbit, it holds its energy.
+    def advance_to(
+        self,
+        now: datetime,
+        *,
+        eclipses: Sequence[Eclipse] | None = None,
+        settled: AttitudeState | None = None,
+    ) -> None:
+        """Bring the battery and the attitude forward to `now`; without an orbit, no field acts.
 
         `eclipses`, when given, are ones found already over a span that covers this one, so a
-        catch-up through hours of steps searches for them only once.
+        catch-up through hours of steps searches for them only once. `settled`, when given, is the
+        attitude at `now`, set instead of propagated, as the catch-up does.
         """
         start = self._state.at
         if now <= start:
             return
+        attitude = settled or self._propagated(start, now)
         orbit = self._true_position.orbit(now)
         energy_wh = self._state.energy_wh
         if orbit is not None:
@@ -95,7 +156,59 @@ class Spacecraft:
                 )
             except PropagationError:
                 logger.exception("Can't propagate between %s and %s", start, now)
-        self._state = replace(self._state, energy_wh=energy_wh, at=now)
+        self._state = replace(self._state, energy_wh=energy_wh, at=now, attitude=attitude)
+
+    def _propagated(self, start: datetime, end: datetime) -> AttitudeState:
+        """Propagate the attitude from `start` to `end` in the field at `start`.
+
+        The field moves with the orbit by about a degree a minute, so holding it over a tick costs
+        nothing worth having.
+        """
+        true_state = self.true_state(start)
+        field = ZERO
+        if true_state is not None:
+            field_nt = dipole_field(true_state.position_km, start)
+            field = (field_nt.x * NANOTESLA, field_nt.y * NANOTESLA, field_nt.z * NANOTESLA)
+        return propagate(
+            self._state.attitude,
+            self._attitude,
+            self._actuators,
+            field_t=field,
+            seconds=(end - start).total_seconds(),
+        )
+
+    def readings(self) -> SensorReadings:
+        """Return every sensor's reading at the time of the last `advance_to`."""
+        utc = self._state.at
+        power = self.power_readings()
+        attitude = self._state.attitude
+        q = attitude.quaternion
+        sun = to_body(q, unit(_tuple(sun_position(utc))))
+        true_state = self.true_state(utc)
+        field, nadir, velocity, orbit_rate = ZERO, None, None, 0.0
+        if true_state is not None:
+            position = _tuple(true_state.position_km)
+            moving = _tuple(true_state.velocity_km_per_s)
+            field = to_body(q, scale(_tuple(dipole_field(true_state.position_km, utc)), NANOTESLA))
+            nadir = to_body(q, scale(unit(position), -1))
+            velocity = to_body(q, unit(moving))
+            orbit_rate = norm(cross(position, moving)) / norm(position) ** 2
+        return SensorReadings(
+            state_of_charge_pct=power.state_of_charge_pct,
+            battery_voltage_v=power.battery_voltage_v,
+            battery_current_a=power.battery_current_a,
+            solar_input_w=power.solar_input_w,
+            solar_array_current_a=power.solar_array_current_a,
+            bus_load_w=power.bus_load_w,
+            body_rate_rad_s=attitude.body_rate_rad_s,
+            magnetic_field_t=field,
+            sun_direction=sun,
+            nadir_direction=nadir,
+            velocity_direction=velocity,
+            orbit_rate_rad_s=orbit_rate,
+            quaternion=q,
+            wheel_speed_rad_s=attitude.wheel_speed_rad_s,
+        )
 
     def power_readings(self) -> PowerReadings:
         """Return the power sensors' readings at the time of the last `advance_to`.
@@ -117,3 +230,7 @@ class Spacecraft:
             dump_frames_sent=self._state.dump_frames_sent + int(dumped),
             packets_sent=self._state.packets_sent + packets,
         )
+
+
+def _tuple(vector: Vector) -> Vec3:
+    return (vector.x, vector.y, vector.z)

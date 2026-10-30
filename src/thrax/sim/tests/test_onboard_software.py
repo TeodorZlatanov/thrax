@@ -12,7 +12,7 @@ from thrax.sim.onboard.software import (
     OnboardSoftware,
 )
 from thrax.sim.onboard.telecommand import decode_tc_frame
-from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.onboard import AtRest, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_NOMINAL, SET_MODE_SAFE
 from thrax.sim.tests.recorded_ping import (
     RECORDED_PING_FRAME,
@@ -142,7 +142,7 @@ def test_a_full_outbox_drops_the_oldest_report():
     assert (waiting[0].service, waiting[0].subtype) == (1, 7)
 
 
-class Sensors:
+class Sensors(AtRest):
     """Power readings for the Onboard Software, at a State of charge."""
 
     def __init__(self, state_of_charge_pct: float = 87.0) -> None:

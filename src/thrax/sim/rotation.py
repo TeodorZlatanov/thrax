@@ -33,6 +33,11 @@ def scale(a: Vec3, factor: float) -> Vec3:
     return (a[0] * factor, a[1] * factor, a[2] * factor)
 
 
+def multiply(a: Vec3, b: Vec3) -> Vec3:
+    """Return a and b multiplied component by component, as a diagonal inertia times a rate."""
+    return (a[0] * b[0], a[1] * b[1], a[2] * b[2])
+
+
 def dot(a: Vec3, b: Vec3) -> float:
     """Return a · b."""
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

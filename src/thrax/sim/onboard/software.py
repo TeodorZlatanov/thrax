@@ -19,6 +19,7 @@ from thrax.sim.housekeeping import (
     housekeeping_packet,
     source_data,
 )
+from thrax.sim.onboard.adcs import AdcsCommand, AdcsFigures, AdcsMode, AttitudeReadings, decide
 from thrax.sim.onboard.schedule import (
     CAPACITY,
     DELETE_BY_REQUEST_ID,
@@ -93,8 +94,8 @@ _TM_HEADERS_LENGTH = 6 + 13 + 2
 logger = logging.getLogger(__name__)
 
 
-class Readings(Protocol):
-    """What the power sensors read, as the Onboard Software sees them: it can't reach further."""
+class Readings(AttitudeReadings, Protocol):
+    """What the sensors read, as the Onboard Software sees them: it can't reach further."""
 
     @property
     def state_of_charge_pct(self) -> float:
@@ -253,6 +254,9 @@ class SoftwareState:
     """When, by the Sim Clock, the onboard clock was last set; None, as in tests, never drifts."""
     clock_offset_s: float = 0.0
     """How far the onboard clock was ahead of the Sim Clock when it was last set."""
+    adcs_mode: AdcsMode = AdcsMode.SUN
+    momentum_dumping: bool = False
+    """Whether the magnetorquers are dumping the wheels' momentum."""
 
 
 class OnboardSoftware:
@@ -260,7 +264,8 @@ class OnboardSoftware:
 
     Every Command gets a PUS 1 acceptance report and, once it has run, a completion report, whatever
     its acknowledgement flags say. A Frame that can't be trusted is dropped with no report at all.
-    The physics follows the two switches it sets, `platform_draw_safe` and `transmitter_on`.
+    The physics follows the two switches it sets, `platform_draw_safe` and `transmitter_on`, and
+    the ADCS's actuator commands, `adcs_command`.
     """
 
     def __init__(
@@ -270,6 +275,7 @@ class OnboardSoftware:
         transmit_power_dbm: float,
         safe_mode: SafeModeFigures,
         clock_drift_s_per_day: float,
+        adcs: AdcsFigures,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
@@ -281,6 +287,8 @@ class OnboardSoftware:
         self._clock_drift_s_per_day = clock_drift_s_per_day
         self._transmit_power_dbm = transmit_power_dbm
         self._safe_mode = safe_mode
+        self._adcs = adcs
+        self._adcs_command = AdcsCommand()
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
         self._housekeeping: HousekeepingDue | None = None
@@ -295,6 +303,16 @@ class OnboardSoftware:
     def state(self) -> SoftwareState:
         """The state to save."""
         return self._state
+
+    @property
+    def adcs_figures(self) -> AdcsFigures:
+        """What the ADCS knows of the hardware, including when it dumps momentum."""
+        return self._adcs
+
+    @property
+    def adcs_command(self) -> AdcsCommand:
+        """The wheel torques and dipoles the ADCS gave on the last tick, held until the next."""
+        return self._adcs_command
 
     @property
     def platform_draw_safe(self) -> bool:
@@ -336,17 +354,42 @@ class OnboardSoftware:
     def tick(self, utc: datetime, readings: Readings) -> None:
         """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
 
-        Housekeeping is due on each whole multiple of its interval. The Onboard store records a
-        sample each whole minute, whatever the Mode, the transmitter or Housekeeping's switch.
+        The ADCS decides its commands for the coming second. Housekeeping is due on each whole
+        multiple of its interval. The Onboard store records a sample each whole minute, whatever
+        the Mode, the transmitter or Housekeeping's switch.
         """
         self.check_safe_mode(utc, readings.state_of_charge_pct)
         self.run_due_entries(utc)
+        self._control_attitude(utc, readings)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
             self.record(utc, readings)
         state = self._state
         if state.housekeeping_on and second % state.interval_s == 0:
             self._housekeeping = self._sample(utc, readings)
+
+    def _control_attitude(self, utc: datetime, readings: Readings) -> None:
+        state = self._state
+        decision = decide(state.adcs_mode, state.momentum_dumping, readings, self._adcs)
+        if decision.mode is not state.adcs_mode:
+            logger.info(
+                "The ADCS went from %s to %s at %s",
+                state.adcs_mode.name,
+                decision.mode.name,
+                utc.isoformat(),
+            )
+        self._state = replace(state, adcs_mode=decision.mode, momentum_dumping=decision.dumping)
+        self._adcs_command = decision.command
+
+    def settle_attitude(self) -> None:
+        """Take a detumble as finished and no dump running, as the catch-up settles them."""
+        mode = self._state.adcs_mode
+        self._state = replace(
+            self._state,
+            adcs_mode=AdcsMode.SUN if mode is AdcsMode.DETUMBLE else mode,
+            momentum_dumping=False,
+        )
+        self._adcs_command = AdcsCommand()
 
     def _sample(self, utc: datetime, readings: Readings) -> HousekeepingDue:
         state = self._state

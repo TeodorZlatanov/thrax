@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from thrax.sim.housekeeping import TransmitterState
 from thrax.sim.onboard.software import FailureReason, HousekeepingDue, OnboardSoftware, Report
-from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.onboard import AtRest, onboard_software
 from thrax.sim.tests.recorded_commands import (
     HK_INTERVAL_10_S,
     HK_OFF,
@@ -16,7 +16,7 @@ from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
 START = datetime(2026, 10, 29, 14, 0, 0, tzinfo=UTC)
 
 
-class Sensors:
+class Sensors(AtRest):
     state_of_charge_pct = 87.0
     battery_voltage_v = 15.9
     battery_current_a = -0.9

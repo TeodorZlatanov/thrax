@@ -1,11 +1,19 @@
-"""An Onboard Software for tests, with the model file's safe mode figures."""
+"""An Onboard Software for tests, with the model file's safe mode and ADCS figures."""
 
+import math
 from datetime import UTC, datetime, timedelta
 
+from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
 from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, SoftwareState
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
 LIVE_MISSION_START = datetime(2026, 5, 3, tzinfo=UTC)
 SAFE_MODE = SafeModeFigures(low_state_of_charge_pct=20.0, watchdog=timedelta(hours=48))
+ATTITUDE_MODEL = load_spacecraft_model().attitude
+ADCS = adcs_figures(ATTITUDE_MODEL)
+ATTITUDE = AttitudeFigures.from_model(ATTITUDE_MODEL)
+TUMBLING = tumbling(math.radians(5))
+"""The first start's attitude."""
 
 
 def onboard_software(
@@ -21,11 +29,25 @@ def onboard_software(
         transmit_power_dbm=30.0,
         safe_mode=SAFE_MODE,
         clock_drift_s_per_day=clock_drift_s_per_day,
+        adcs=ADCS,
         state=state,
     )
 
 
-class Charged:
+class AtRest:
+    """Attitude readings of a body at rest pointing +Z at the Sun, wheels still, nothing acting."""
+
+    body_rate_rad_s = (0.0, 0.0, 0.0)
+    magnetic_field_t = (2e-5, 0.0, 0.0)
+    sun_direction = (0.0, 0.0, 1.0)
+    nadir_direction = (0.0, 1.0, 0.0)
+    velocity_direction = (1.0, 0.0, 0.0)
+    orbit_rate_rad_s = 0.0011
+    quaternion = (1.0, 0.0, 0.0, 0.0)
+    wheel_speed_rad_s = (0.0, 0.0, 0.0)
+
+
+class Charged(AtRest):
     """Sensor readings with the battery well charged, so nothing but what a test does acts."""
 
     state_of_charge_pct = 80.0

@@ -10,12 +10,13 @@ from thrax.astro.eclipse import find_eclipses
 from thrax.astro.propagation import Orbit
 from thrax.sim.app import create_app
 from thrax.sim.housekeeping import OnboardMode, SafeReason
+from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.schedule import ScheduleEntry, decode_insert
 from thrax.sim.onboard.software import FailureReason, HousekeepingDue, SoftwareState
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.power import PowerFigures
-from thrax.sim.tests.onboard import Charged, onboard_software
+from thrax.sim.tests.onboard import TUMBLING, Charged, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_SAFE
 from thrax.sim.tests.recorded_orbit import (
     RECORDED_ELEMENT_SET,
@@ -87,7 +88,7 @@ def test_the_onboard_softwares_state_is_saved_and_loaded_unchanged(tmp_path):
 
     store.save(replace(saved, software=software.state))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
     assert loaded.software == software.state
 
 
@@ -98,9 +99,13 @@ def test_a_stage_8_state_file_loads_as_nominal_with_the_transmitter_on(tmp_path)
         )
     )
 
-    loaded = OnboardStateStore(tmp_path).load_or_start_full(START, full_energy_wh=99.0)
+    loaded = OnboardStateStore(tmp_path).load_or_start_full(
+        START, full_energy_wh=99.0, first_attitude=TUMBLING
+    )
 
-    assert loaded.software == SoftwareState(last_valid_command=START, clock_set_at=START)
+    assert loaded.software == SoftwareState(
+        last_valid_command=START, clock_set_at=START, adcs_mode=AdcsMode.DETUMBLE
+    )
 
 
 @pytest.fixture
@@ -118,7 +123,11 @@ def start_simulator(folders, now: datetime, saved: OnboardState) -> SoftwareStat
     OnboardStateStore(state).save(saved)
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
-    return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software
+    return (
+        OnboardStateStore(state)
+        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .software
+    )
 
 
 def test_after_49_hours_off_it_starts_in_safe_mode_from_when_the_watchdog_ran_out(folders):
@@ -227,7 +236,11 @@ def start_simulator_energy(folders, now: datetime, saved: OnboardState) -> float
     OnboardStateStore(state).save(saved)
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
-    return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).energy_wh
+    return (
+        OnboardStateStore(state)
+        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .energy_wh
+    )
 
 
 def start_simulator_store(
@@ -238,7 +251,11 @@ def start_simulator_store(
     OnboardStateStore(state).save(saved)
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
-    return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software.store
+    return (
+        OnboardStateStore(state)
+        .load_or_start_full(now, full_energy_wh=99.0, first_attitude=TUMBLING)
+        .software.store
+    )
 
 
 def test_the_store_records_each_whole_minute_while_thrax_was_off(folders):
@@ -292,7 +309,7 @@ def test_a_stage_10_state_file_loads_with_an_empty_store(tmp_path):
     del saved["dump_frames_sent"]
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
 
     assert (loaded.software.store, loaded.dump_frames_sent) == ((), 0)
 
@@ -314,7 +331,7 @@ def test_the_store_is_saved_and_loaded_unchanged(tmp_path):
         )
     )
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
     assert loaded.software.store == software.state.store
     assert len(loaded.software.store) == 3
     assert loaded.dump_frames_sent == 2
@@ -330,7 +347,7 @@ def test_a_store_that_cant_be_read_starts_empty_and_keeps_the_rest_of_the_state(
     saved["software"]["store"] = "AAAA"
     (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
 
-    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0, first_attitude=TUMBLING)
 
     assert (loaded.energy_wh, loaded.software.mode, loaded.software.store) == (
         42.0,

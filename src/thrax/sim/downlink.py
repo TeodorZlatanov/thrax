@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Protocol
 
+from thrax.sim.attitude import Actuators
 from thrax.sim.ccsds import (
     DUMP_CHANNEL,
     FRAME_DATA_FIELD_LENGTH,
@@ -56,7 +57,7 @@ class Downlink:
         """Bring everything to `now`, send this second's Frames and return them, live first."""
         self._spacecraft.advance_to(now)
         self._apply_switches()
-        self._onboard_software.tick(now, self._spacecraft.power_readings())
+        self._onboard_software.tick(now, self._spacecraft.readings())
         self._apply_switches()
         if not self._onboard_software.transmitter_on:
             return []
@@ -90,6 +91,7 @@ class Downlink:
 
     def _apply_switches(self) -> None:
         self._spacecraft.switch(loads_of(self._onboard_software))
+        self._spacecraft.actuate(actuators_of(self._onboard_software))
 
 
 def loads_of(onboard_software: OnboardSoftware) -> Loads:
@@ -98,3 +100,9 @@ def loads_of(onboard_software: OnboardSoftware) -> Loads:
         platform_safe=onboard_software.platform_draw_safe,
         transmitter_on=onboard_software.transmitter_on,
     )
+
+
+def actuators_of(onboard_software: OnboardSoftware) -> Actuators:
+    """Return the actuator commands the ADCS last gave, for the physics to hold."""
+    command = onboard_software.adcs_command
+    return Actuators(wheel_torque_nm=command.wheel_torque_nm, dipole_am2=command.dipole_am2)
