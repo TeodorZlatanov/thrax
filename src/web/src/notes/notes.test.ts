@@ -12,11 +12,21 @@ const files = {
 };
 
 describe("the notes on Telemetry", () => {
-  it("lists the battery note, the frame decoding note, then the onboard time note", () => {
+  it("lists the battery, frame decoding, onboard time and solar input notes", () => {
     expect(noteEntries(files, "telemetry").map((note) => note.id)).toEqual([
       "state-of-charge",
       "frame-decoding",
       "onboard-time",
+      "solar-input",
+    ]);
+  });
+});
+
+describe("the notes on Subsystems", () => {
+  it("lists the wheel momentum note, then the solar input note", () => {
+    expect(noteEntries(files, "subsystems").map((note) => note.id)).toEqual([
+      "wheel-momentum",
+      "solar-input",
     ]);
   });
 });

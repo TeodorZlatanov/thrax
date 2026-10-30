@@ -21,8 +21,12 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
     { id: "state-of-charge", plannedTitle: "State of charge" },
     { id: "frame-decoding", plannedTitle: "Decoding a Frame" },
     { id: "onboard-time", plannedTitle: "Onboard time" },
+    { id: "solar-input", plannedTitle: "What the arrays take in" },
   ],
-  subsystems: [{ id: "wheel-momentum", plannedTitle: "Filling and emptying a reaction wheel" }],
+  subsystems: [
+    { id: "wheel-momentum", plannedTitle: "Filling and emptying a reaction wheel" },
+    { id: "solar-input", plannedTitle: "What the arrays take in" },
+  ],
   "ground-stations": [
     { id: "link-budget", plannedTitle: "Link budget" },
     { id: "range-rate-and-doppler", plannedTitle: "Range rate and Doppler shift" },
