@@ -152,6 +152,16 @@ function plainValue(value: unknown): string | number | null {
   return null;
 }
 
+/** An argument as the Operator wrote it: a time as "2026-10-30 03:00:00", as its field takes it. */
+function argumentText(value: unknown): string | null {
+  const plain = plainValue(value);
+  if (plain === null) return null;
+  if (isRecord(value) && value.type === "TIMESTAMP") {
+    return new Date(plain).toISOString().slice(0, 19).replace("T", " ");
+  }
+  return String(plain);
+}
+
 function historyEntry(command: unknown): HistoryEntry {
   if (!isRecord(command) || typeof command.id !== "string") fail("command history entry");
   if (typeof command.commandName !== "string" || typeof command.generationTime !== "string") {
@@ -173,8 +183,8 @@ function historyEntry(command: unknown): HistoryEntry {
     arguments: assignments.flatMap((assignment) => {
       if (!isRecord(assignment) || assignment.userInput !== true) return [];
       if (typeof assignment.name !== "string") return [];
-      const value = plainValue(assignment.value);
-      return value === null ? [] : [{ name: assignment.name, value: String(value) }];
+      const value = argumentText(assignment.value);
+      return value === null ? [] : [{ name: assignment.name, value }];
     }),
     attributes,
   };

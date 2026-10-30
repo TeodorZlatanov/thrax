@@ -198,6 +198,32 @@ describe("Yamcs's command history", () => {
     ]);
   });
 
+  it("gives a time argument as its field takes it, so Send again can fill the form", () => {
+    const [dump] = parseCommandHistory({
+      commands: [
+        {
+          id: "1793343190212-172.26.0.8-0",
+          commandName: "/BALKAN2/DUMP",
+          generationTime: "2026-10-30T06:52:33.000Z",
+          assignments: [
+            { name: "service", value: { type: "UINT32", uint32Value: 15 }, userInput: false },
+            {
+              name: "from",
+              value: {
+                type: "TIMESTAMP",
+                stringValue: "2026-10-30T06:42:00.000Z",
+                timestampValue: "1793342557000",
+              },
+              userInput: true,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(dump.arguments).toEqual([{ name: "from", value: "2026-10-30 06:42:00" }]);
+  });
+
   it("is empty with no Commands sent", () => {
     expect(parseCommandHistory({})).toEqual([]);
   });
