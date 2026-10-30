@@ -307,7 +307,7 @@ class OnboardSoftware:
         self.run_due_entries(utc)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
-            self._record(self._sample(utc, readings))
+            self.record(utc, readings)
         state = self._state
         if state.housekeeping_on and second % state.interval_s == 0:
             self._housekeeping = self._sample(utc, readings)
@@ -336,7 +336,9 @@ class OnboardSoftware:
             utc,
         )
 
-    def _record(self, sample: HousekeepingDue) -> None:
+    def record(self, utc: datetime, readings: Readings) -> None:
+        """Record a Housekeeping sample of `readings` at `utc` in the Onboard store."""
+        sample = self._sample(utc, readings)
         # Kept at the resolution it goes down at, so the store saves and loads unchanged.
         recorded = replace(sample, sample=from_source_data(source_data(sample.sample)))
         kept = self._state.store[-(STORE_CAPACITY - 1) :]

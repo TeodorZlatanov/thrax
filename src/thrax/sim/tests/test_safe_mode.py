@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,11 +11,11 @@ from thrax.astro.propagation import Orbit
 from thrax.sim.app import create_app
 from thrax.sim.housekeeping import OnboardMode, SafeReason
 from thrax.sim.onboard.schedule import ScheduleEntry, decode_insert
-from thrax.sim.onboard.software import FailureReason, SoftwareState
+from thrax.sim.onboard.software import FailureReason, HousekeepingDue, SoftwareState
 from thrax.sim.onboard.telecommand import decode_tc_frame
-from thrax.sim.onboard_state import OnboardState, OnboardStateStore
+from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.power import PowerFigures
-from thrax.sim.tests.onboard import onboard_software
+from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_SAFE
 from thrax.sim.tests.recorded_orbit import (
     RECORDED_ELEMENT_SET,
@@ -153,7 +154,9 @@ def test_a_battery_that_crosses_20_percent_while_thrax_is_off_enters_safe_mode_t
 
     assert (software.mode, software.safe_reason) == (OnboardMode.SAFE, SafeReason.LOW_CHARGE)
     assert software.safe_since is not None
-    assert at < software.safe_since <= at + timedelta(minutes=1)
+    # Timed to the catch-up's step: the whole minute after it crossed, within its first minute.
+    assert at < software.safe_since <= at + timedelta(minutes=2)
+    assert software.safe_since.second == 0
 
 
 def entry(frame: bytes, release_utc: datetime) -> ScheduleEntry:
@@ -223,3 +226,91 @@ def start_simulator_energy(folders, now: datetime, saved: OnboardState) -> float
     with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
         pass
     return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).energy_wh
+
+
+def start_simulator_store(
+    folders, now: datetime, saved: OnboardState
+) -> tuple[HousekeepingDue, ...]:
+    """Run the Simulator at `now` from `saved`, and return the Onboard store it saved."""
+    state, orbit_data = folders
+    OnboardStateStore(state).save(saved)
+    with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
+        pass
+    return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).software.store
+
+
+def test_the_store_records_each_whole_minute_while_thrax_was_off(folders):
+    now = START + timedelta(hours=2)
+
+    store = start_simulator_store(folders, now, saved_with((), energy_fraction=0.5))
+
+    times = [recorded.utc for recorded in store]
+    assert times[0] == START.replace(second=0) + timedelta(minutes=1)
+    assert len(times) == 120
+    assert all(later - earlier == timedelta(minutes=1) for earlier, later in pairwise(times))
+
+
+def test_each_minute_recorded_while_thrax_was_off_has_the_power_models_values_then(folders):
+    now = START + timedelta(hours=2)
+
+    store = start_simulator_store(folders, now, saved_with((), energy_fraction=0.5))
+
+    charges = [recorded.sample.state_of_charge_pct for recorded in store]
+    assert charges[0] == pytest.approx(50.0, abs=0.5)
+    assert len(set(charges)) > 10
+    sunlit = [recorded for recorded in store if recorded.sample.solar_input_w > 0]
+    assert 0 < len(sunlit) < len(store)
+
+
+def test_a_safe_mode_entry_while_thrax_was_off_shows_in_the_minutes_recorded_after_it(folders):
+    saved = OnboardState(
+        energy_wh=FIGURES.battery_capacity_wh,
+        at=START,
+        frames_sent=0,
+        packets_sent=0,
+        software=SoftwareState(last_valid_command=START - WATCHDOG + timedelta(minutes=30)),
+    )
+
+    store = start_simulator_store(folders, START + timedelta(hours=1), saved)
+
+    # The watchdog runs out at 00:30:01, between the minutes recorded at 00:30 and 00:31.
+    modes = {recorded.utc - START.replace(second=0): recorded.sample.mode for recorded in store}
+    assert modes[timedelta(minutes=30)] is OnboardMode.NOMINAL
+    assert modes[timedelta(minutes=31)] is OnboardMode.SAFE
+    assert store[-1].sample.bus_load_w < store[0].sample.bus_load_w
+
+
+def test_a_stage_10_state_file_loads_with_an_empty_store(tmp_path):
+    store = OnboardStateStore(tmp_path)
+    store.save(OnboardState(energy_wh=50.0, at=START, frames_sent=3, packets_sent=9))
+    saved = json.loads((tmp_path / STATE_FILE_NAME).read_text())
+    del saved["software"]["store"]
+    del saved["dump_frames_sent"]
+    (tmp_path / STATE_FILE_NAME).write_text(json.dumps(saved))
+
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+
+    assert (loaded.software.store, loaded.dump_frames_sent) == ((), 0)
+
+
+def test_the_store_is_saved_and_loaded_unchanged(tmp_path):
+    software = onboard_software(SoftwareState(last_valid_command=START))
+    for minute in range(3):
+        software.tick(START.replace(second=0) + timedelta(minutes=minute), Charged())
+    store = OnboardStateStore(tmp_path)
+
+    store.save(
+        OnboardState(
+            energy_wh=50.0,
+            at=START,
+            frames_sent=3,
+            packets_sent=9,
+            dump_frames_sent=2,
+            software=software.state,
+        )
+    )
+
+    loaded = store.load_or_start_full(START, full_energy_wh=99.0)
+    assert loaded.software.store == software.state.store
+    assert len(loaded.software.store) == 3
+    assert loaded.dump_frames_sent == 2
