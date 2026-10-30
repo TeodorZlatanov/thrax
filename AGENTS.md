@@ -33,7 +33,7 @@ Installed from agent-kit into `.agents/skills/` (`.claude/skills` links to it). 
 - **Domain docs**: single context. See `docs/agents/domain.md`.
 - **Design**: UI work follows the signed-off `docs/blueprint/design-brief.md`; `code-review` adds an Interface axis (`ui-review`) when a diff touches UI.
 - **Browser testing**: two Playwright MCP browsers in Docker test the running app (`ui-browser-test`). See `docs/agents/browser-testing.md`.
-- **CI and releases**: `.github/workflows/ci.yml` runs the full check on every pull request, and **All checks passed** is the required check (`ci-pipeline`).
+- **CI and releases**: no CI runs yet. `./manage.py check` is the full check, and the pre-commit hook runs it on every commit. The `ci-pipeline` skill applies once a workflow is added back.
 - **Token use**: start each task in a fresh session (`/clear`); between phases prefer `/handoff` and a fresh session to compacting one long session again. Search code with `rg`, or `ast-grep` for code shapes (a call, a function signature), and read the lines you need, not whole files.
 - **Blueprint**: whole product, one milestone at a time; local only; signed off with a date, no name. Work that adds or changes features, screens, stored data, roles, or integrations needs a 6/6 `check-blueprint` before it is broken into tasks or built. See `docs/agents/blueprint.md`.
 
