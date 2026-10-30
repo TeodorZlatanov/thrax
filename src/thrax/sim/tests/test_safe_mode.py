@@ -9,7 +9,9 @@ from thrax.astro.eclipse import find_eclipses
 from thrax.astro.propagation import Orbit
 from thrax.sim.app import create_app
 from thrax.sim.housekeeping import OnboardMode, SafeReason
-from thrax.sim.onboard.software import SoftwareState
+from thrax.sim.onboard.schedule import ScheduleEntry, decode_insert
+from thrax.sim.onboard.software import FailureReason, SoftwareState
+from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.onboard_state import OnboardState, OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.tests.onboard import onboard_software
@@ -20,6 +22,7 @@ from thrax.sim.tests.recorded_orbit import (
     store_recorded_element_set,
 )
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, recorded_packet, with_packet
+from thrax.sim.tests.recorded_schedule import TIME_TAGGED_PING, TIME_TAGGED_TX_OFF
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
 FIGURES = PowerFigures.from_model(load_spacecraft_model().power)
@@ -151,3 +154,72 @@ def test_a_battery_that_crosses_20_percent_while_thrax_is_off_enters_safe_mode_t
     assert (software.mode, software.safe_reason) == (OnboardMode.SAFE, SafeReason.LOW_CHARGE)
     assert software.safe_since is not None
     assert at < software.safe_since <= at + timedelta(minutes=1)
+
+
+def entry(frame: bytes, release_utc: datetime) -> ScheduleEntry:
+    """The recorded insert's Command, stored to run at `release_utc` instead."""
+    return replace(decode_insert(decode_tc_frame(frame).application_data), release_utc=release_utc)
+
+
+def saved_with(
+    schedule: tuple[ScheduleEntry, ...], *, energy_fraction: float = 1.0
+) -> OnboardState:
+    return OnboardState(
+        energy_wh=energy_fraction * FIGURES.battery_capacity_wh,
+        at=START,
+        frames_sent=0,
+        packets_sent=0,
+        software=SoftwareState(last_valid_command=START, schedule=schedule),
+    )
+
+
+def test_entries_that_fell_due_while_thrax_was_off_run_in_order_each_at_its_own_time(folders):
+    ping_at = START + timedelta(minutes=17, seconds=20)
+    tx_off_at = START + timedelta(minutes=30, milliseconds=500)
+    schedule = (entry(TIME_TAGGED_PING, ping_at), entry(TIME_TAGGED_TX_OFF, tx_off_at))
+
+    software = start_simulator(folders, START + timedelta(hours=1), saved_with(schedule))
+
+    assert software.schedule == ()
+    completions = [report.utc for report in software.held_reports if report.subtype == 7]
+    assert completions == [ping_at, tx_off_at]
+    assert not software.transmitter_on
+
+
+def test_an_entry_due_after_the_watchdog_ran_out_is_skipped(folders):
+    due = START + timedelta(hours=48, minutes=5)
+    schedule = (entry(TIME_TAGGED_PING, due),)
+
+    software = start_simulator(folders, START + timedelta(hours=49), saved_with(schedule))
+
+    assert software.safe_reason is SafeReason.WATCHDOG
+    [skip] = software.held_reports
+    assert (skip.subtype, skip.source_data[4], skip.utc) == (
+        4,
+        FailureReason.SKIPPED_SUSPENDED,
+        due,
+    )
+
+
+def test_a_tx_off_that_ran_while_thrax_was_off_lowers_the_load_for_the_rest_of_the_gap(folders):
+    # Half charged, so the battery never fills and caps the difference.
+    off_at = START + timedelta(minutes=10)
+    now = START + timedelta(hours=1)
+    with_window = start_simulator_energy(
+        folders, now, saved_with((entry(TIME_TAGGED_TX_OFF, off_at),), energy_fraction=0.5)
+    )
+    always_on = start_simulator_energy(folders, now, saved_with((), energy_fraction=0.5))
+
+    transmitter_w = load_spacecraft_model().power.transmitter_draw.watts
+    assert with_window - always_on == pytest.approx(
+        transmitter_w * (now - off_at).total_seconds() / 3600, rel=0.05
+    )
+
+
+def start_simulator_energy(folders, now: datetime, saved: OnboardState) -> float:
+    """Run the Simulator at `now` from `saved`, and return the battery energy it saved."""
+    state, orbit_data = folders
+    OnboardStateStore(state).save(saved)
+    with TestClient(create_app(state_folder=state, orbit_data_folder=orbit_data, now=lambda: now)):
+        pass
+    return OnboardStateStore(state).load_or_start_full(now, full_energy_wh=99.0).energy_wh
