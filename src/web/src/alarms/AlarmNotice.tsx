@@ -2,16 +2,20 @@ import { useState } from "react";
 
 import { AcknowledgeForm } from "./AcknowledgeForm";
 import { alarmKey, alarmNotice } from "./alarmsView";
+import { noticeClosed, readNoticeClosedThrough, saveNoticeClosedThrough } from "./noticeDismissal";
 import type { ActiveAlarms } from "./useAlarms";
 
 /**
  * The newest unacknowledged alarm, on every screen. It never dismisses itself and makes no
- * sound; while Yamcs is silent it keeps the last alarm, greyed.
+ * sound; while Yamcs is silent it keeps the last alarm, greyed. The Operator can close it: it
+ * stays closed, on every screen and after a reload, until a newer alarm arrives. The count in the
+ * top bar and S9 still show every alarm waiting.
  */
 export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: () => void }) {
   const notice = active.alarms && alarmNotice(active.alarms);
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
-  if (!notice) return null;
+  const [closedThroughMs, setClosedThroughMs] = useState(readNoticeClosedThrough);
+  if (!notice || noticeClosed(notice.alarm, closedThroughMs)) return null;
   const key = alarmKey(notice.alarm);
   const tone = notice.alarm.level === "ALARM" ? "alarm" : "warning";
 
@@ -21,6 +25,19 @@ export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: 
         <span className={`chip ${tone}`}>{notice.alarm.level}</span>
         <span className="alarm-notice-parameter">{notice.subject}</span>
         {notice.reading && <span className="alarm-notice-reading">{notice.reading}</span>}
+        <button
+          type="button"
+          className="notice-close alarm-notice-close"
+          aria-label="Close the alarm notice"
+          title="Close until a newer alarm"
+          onClick={() => {
+            const receivedMs = Date.parse(notice.alarm.receivedAt);
+            saveNoticeClosedThrough(receivedMs);
+            setClosedThroughMs(receivedMs);
+          }}
+        >
+          ×
+        </button>
       </div>
       {notice.dumped && <p className="alarm-notice-line">{notice.dumped}</p>}
       {notice.more > 0 && <p className="alarm-notice-line">+{notice.more} more</p>}

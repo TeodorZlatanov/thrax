@@ -193,6 +193,11 @@
   gap: var(--space-2);
 }
 
+/* Close sits at the head's far end, as on the pass notices. */
+.alarm-notice-close {
+  margin-left: auto;
+}
+
 .alarm-notice-parameter {
   font-weight: 600;
 }
