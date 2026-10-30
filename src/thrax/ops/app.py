@@ -1,16 +1,18 @@
-"""HTTP interface of the ops service: the Logbook, kept in PostgreSQL."""
+"""HTTP interface of the ops service: the Logbook and the Procedure runs, kept in PostgreSQL."""
 
 import asyncio
 import logging
 import os
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Annotated
+from xml.etree import ElementTree
 
 from fastapi import FastAPI, HTTPException, Query
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from thrax.ops.alarm_entries import AlarmWatcher
 from thrax.ops.command_entries import CommandWatcher
@@ -18,8 +20,11 @@ from thrax.ops.database import upgrade_schema
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
+from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.pass_entries import PassWatcher
+from thrax.ops.procedures import Procedure, load_procedures
+from thrax.ops.runs import CantBeRun, NotTheCurrentStep, Run, RunActive, RunNotFound, Runs
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 
@@ -30,6 +35,12 @@ MODES_EVERY_S = 60.0
 ALARMS_EVERY_S = 5.0
 ELEMENT_SET_EVERY_S = 300.0
 
+REPOSITORY = Path(__file__).resolve().parents[3]
+PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
+SPACECRAFT_DATABASE = (
+    REPOSITORY / "src" / "yamcs" / "src" / "main" / "yamcs" / "mdb" / "balkan2.xml"
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -38,6 +49,21 @@ class NewNote(BaseModel):
 
     text: str = Field(min_length=1)
     corrects: int | None = None
+
+
+type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class SignOff(BaseModel):
+    """Sign off the current step; `fail` fails a Telemetry check that has no fresh value."""
+
+    fail: bool = False
+
+
+class WithReason(BaseModel):
+    """Skip a step or abort a run, which always says why."""
+
+    reason: Reason
 
 
 async def _every(seconds: float, check: Callable[[], None]) -> None:
@@ -63,6 +89,8 @@ def create_app(
     modes_every_s: float = MODES_EVERY_S,
     alarms_every_s: float = ALARMS_EVERY_S,
     element_set_every_s: float = ELEMENT_SET_EVERY_S,
+    procedures_directory: Path = PROCEDURES_DIRECTORY,
+    spacecraft_database: Path = SPACECRAFT_DATABASE,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
@@ -73,8 +101,11 @@ def create_app(
     every `alarms_every_s`. It posts the events that raise alarms Yamcs can't raise itself: the
     stations Offline and each failed Command, checked with contact and the command history, and
     the element set stale from `flight_dynamics`, every `element_set_every_s`. `now` times the
-    Operator's notes. The Live Mission's Sim Clock runs at real time, so the service's own UTC
-    clock is the Sim Clock's.
+    Operator's notes and Procedure runs. The Live Mission's Sim Clock runs at real time, so the
+    service's own UTC clock is the Sim Clock's.
+
+    It reads the Procedure files in `procedures_directory` once, checking their Commands and
+    parameters against the XTCE file at `spacecraft_database`.
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
@@ -83,6 +114,11 @@ def create_app(
     modes = ModeWatcher(yamcs, logbook, now)
     alarms = AlarmWatcher(yamcs, logbook, now)
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
+    runs = Runs(pool)
+    procedures = {
+        procedure.id: procedure
+        for procedure in load_procedures(procedures_directory, _names(spacecraft_database))
+    }
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -139,7 +175,100 @@ def create_app(
         except NotANote as error:
             raise HTTPException(422, str(error)) from error
 
+    @app.get("/procedures")
+    def list_procedures() -> list[Procedure]:
+        """Return every Procedure file by title, each one that can't be run with its problem."""
+        return list(procedures.values())
+
+    @app.post(
+        "/procedures/{procedure_id}/runs",
+        status_code=201,
+        responses={
+            404: {"description": "No such Procedure"},
+            409: {"description": "Another run is active"},
+            422: {"description": "The Procedure can't be run"},
+        },
+    )
+    def start_run(procedure_id: str) -> Run:
+        """Start a run on the Procedure's first step; only one run is active at a time."""
+        procedure = procedures.get(procedure_id)
+        if procedure is None:
+            raise HTTPException(404, f"There is no Procedure {procedure_id}")
+        try:
+            return runs.start(procedure, now())
+        except RunActive as error:
+            raise HTTPException(409, str(error)) from error
+        except CantBeRun as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.get("/runs/active")
+    def active_run() -> Run | None:
+        """Return the active run on its current step, or null."""
+        return runs.active()
+
+    @app.get("/runs/{run_id}", responses={404: {"description": "No such run"}})
+    def read_run(run_id: int) -> Run:
+        """Return one run's record."""
+        try:
+            return runs.get(run_id)
+        except RunNotFound as error:
+            raise HTTPException(404, str(error)) from error
+
+    @app.post(
+        "/runs/{run_id}/steps/{index}/sign-off",
+        responses={
+            404: {"description": "No such run"},
+            409: {"description": "Not the current step, or it can't be signed off yet"},
+        },
+    )
+    def sign_off(run_id: int, index: int, request: SignOff) -> Run:
+        """Sign off the current step and open the next; the last one completes the run."""
+        with _refusals():
+            run = runs.get(run_id)
+            step = run.steps[index] if 0 <= index < len(run.steps) else None
+            if step is None or step.kind != "instruction":
+                raise NotTheCurrentStep("This step can't be signed off from here")
+            return runs.finish_step(run_id, index, now(), "SIGNED OFF")
+
+    @app.post(
+        "/runs/{run_id}/steps/{index}/skip",
+        responses={404: {"description": "No such run"}, 409: {"description": "Not current"}},
+    )
+    def skip(run_id: int, index: int, request: WithReason) -> Run:
+        """Skip the current step with a reason and open the next."""
+        with _refusals():
+            return runs.finish_step(run_id, index, now(), "SKIPPED", reason=request.reason)
+
+    @app.post(
+        "/runs/{run_id}/abort",
+        responses={404: {"description": "No such run"}, 409: {"description": "It has ended"}},
+    )
+    def abort(run_id: int, request: WithReason) -> Run:
+        """End the run ABORTED, with a reason."""
+        with _refusals():
+            return runs.abort(run_id, now(), request.reason)
+
     return app
+
+
+@contextmanager
+def _refusals() -> Generator[None]:
+    """Answer a missing run with 404 and a change to a step that isn't current with 409."""
+    try:
+        yield
+    except RunNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except NotTheCurrentStep as error:
+        raise HTTPException(409, str(error)) from error
+
+
+def _names(spacecraft_database: Path) -> MdbNames:
+    """Read the spacecraft database's names; with none, every Procedure says what it lacks."""
+    try:
+        return read_mdb_names(spacecraft_database)
+    except OSError, ElementTree.ParseError:
+        logger.exception("The spacecraft database can't be read from %s", spacecraft_database)
+        return MdbNames(parameters={}, commands={})
 
 
 app = create_app(

@@ -1,0 +1,223 @@
+/* The Procedures screen (S10): the list beside the run card, in the design brief's run steps. */
+.procedures-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .procedures-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.procedure-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.procedure-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 0;
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+}
+
+.procedure-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.procedure-name p {
+  margin: 4px 0 0;
+}
+
+.procedure-steps {
+  font-size: 12px;
+}
+
+.procedure-problem {
+  color: var(--alarm);
+  font-size: 12px;
+}
+
+.procedure-blocked {
+  margin: var(--space-3) 0 0;
+  font-size: 12px;
+}
+
+.run-retrying {
+  margin: 0 0 var(--space-3);
+  color: var(--warning);
+}
+
+.run-card .abort {
+  color: var(--alarm);
+}
+
+.run-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  font-size: 13px;
+}
+
+/* A 24 px numbered circle: filled in its outcome's colour once done, Accent while current,
+   outlined while later. */
+.step-number {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-step.done .step-number {
+  border-color: transparent;
+  color: var(--background);
+  font-weight: 600;
+}
+
+.run-step.done.nominal .step-number {
+  background: var(--nominal);
+}
+
+.run-step.done.warning .step-number {
+  background: var(--warning);
+}
+
+.run-step.done.alarm .step-number {
+  background: var(--alarm);
+}
+
+.run-step.current .step-number {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--background);
+  font-weight: 600;
+}
+
+.run-step.later .step-text {
+  color: var(--muted);
+}
+
+.step-text {
+  margin: 3px 0 0;
+}
+
+.step-text.mono,
+.current-step .step-text.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.step-note {
+  margin: var(--space-1) 0 0;
+  font-size: 12px;
+}
+
+.current-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-card);
+}
+
+.current-step .step-text {
+  margin: 0;
+  font-size: 14px;
+}
+
+.current-step .step-note {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.step-actions,
+.reason-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.run-card > .reason-form {
+  margin-bottom: var(--space-3);
+}
+
+.reason-form .field-input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.step-record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+}
+
+.step-record .mono {
+  font-size: 12px;
+}
+
+.step-problem {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--alarm);
+  font-size: 12px;
+}
+
+.run-card.greyed .run-step,
+.procedure-list.greyed .procedure-row {
+  color: var(--muted);
+}
+
+.procedures-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+.procedures-skeleton .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .procedures-skeleton .skeleton {
+    animation: none;
+  }
+}

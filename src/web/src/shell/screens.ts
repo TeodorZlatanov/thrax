@@ -9,6 +9,7 @@ export type Screen =
   | "ground-stations"
   | "commanding"
   | "onboard-schedule"
+  | "procedures"
   | "alarms"
   | "logbook";
 
@@ -21,6 +22,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   "ground-stations": "/ground-stations",
   commanding: "/commanding",
   "onboard-schedule": "/onboard-schedule",
+  procedures: "/procedures",
   alarms: "/alarms",
   logbook: "/logbook",
 };

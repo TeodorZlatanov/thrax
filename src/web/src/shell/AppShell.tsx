@@ -9,6 +9,7 @@ import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
+import { ListChecksIcon, Procedures } from "../procedures/Procedures";
 import { MissionOverview } from "../overview/MissionOverview";
 import { savePlotParameter } from "../telemetry/plotParameter";
 import { PassNotices } from "../passes/PassNotices";
@@ -139,6 +140,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <circle cx="16" cy="16" r="6" />
       </>
     ),
+  },
+  {
+    screen: "procedures",
+    name: "Procedures",
+    icon: <ListChecksIcon />,
   },
   {
     screen: "alarms",
@@ -374,6 +380,7 @@ export function AppShell() {
               }}
             />
           )}
+          {screen === "procedures" && <Procedures />}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}

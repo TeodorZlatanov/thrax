@@ -1,0 +1,114 @@
+import { PARAMETERS } from "../telemetry/parameters";
+import type { Procedure, Run, Step, StepOutcome, TelemetryCheck } from "./proceduresApi";
+
+/** Where a step stands in its run. */
+export type StepState = "done" | "current" | "later";
+
+/** The colour of a done step's circle and chip: green, amber or red. */
+export type OutcomeTone = "nominal" | "warning" | "alarm";
+
+/** One step of the run card. */
+export type StepRow = {
+  index: number;
+  /** "3", as the numbered circle shows it. */
+  number: string;
+  step: Step;
+  /** What the step is: its instruction, "SET_MODE · mode NOMINAL", "BAT_SOC at least 30%". */
+  text: string;
+  state: StepState;
+  outcome: StepOutcome | null;
+  tone: OutcomeTone | null;
+  /** When it was done, UTC "14:02:41". */
+  doneAt: string | null;
+  reason: string | null;
+  value: string | null;
+};
+
+const OUTCOME_TONES: Record<StepOutcome, OutcomeTone> = {
+  "SIGNED OFF": "nominal",
+  PASS: "nominal",
+  SKIPPED: "warning",
+  FAIL: "alarm",
+  FAILED: "alarm",
+};
+
+/** A UTC time of day, "14:02:41". */
+export const utcTime = (iso: string) => new Date(iso).toISOString().slice(11, 19);
+
+function withUnit(number: number, parameter: string): string {
+  const unit = PARAMETERS.find((each) => each.name === parameter)?.unit ?? "";
+  if (unit === "%" || unit === "°") return `${number}${unit}`;
+  return unit ? `${number} ${unit}` : String(number);
+}
+
+/** What a Telemetry check expects, in words: "at least 30%", "between 0 and 45 °C", "NOMINAL". */
+export function rangeText(check: TelemetryCheck): string {
+  if (check.labels) return check.labels.join(" or ");
+  const { min, max, parameter } = check;
+  if (min !== null && max !== null) {
+    return `between ${min} and ${withUnit(max, parameter)}`;
+  }
+  if (min !== null) return `at least ${withUnit(min, parameter)}`;
+  if (max !== null) return `at most ${withUnit(max, parameter)}`;
+  return "any value";
+}
+
+/** A step in one line: the instruction, the Command and its arguments, or the check. */
+export function stepText(step: Step): string {
+  switch (step.kind) {
+    case "instruction":
+      return step.text;
+    case "command": {
+      const args = Object.entries(step.args).map(
+        ([name, value]) => `${name} ${value ?? "(you fill it in)"}`,
+      );
+      return args.length ? `${step.name} · ${args.join(", ")}` : step.name;
+    }
+    case "check":
+      return `${step.parameter} ${rangeText(step)}`;
+  }
+}
+
+/** The run card's steps in order: the done ones with their outcome, the current one, the rest. */
+export function stepRows(run: Run): StepRow[] {
+  const records = new Map(run.step_records.map((record) => [record.index, record]));
+  const currentIndex = run.outcome === "ACTIVE" ? run.step_records.at(-1)?.index : undefined;
+  return run.steps.map((step, index) => {
+    const record = records.get(index);
+    let state: StepState = "later";
+    if (index === currentIndex) state = "current";
+    else if (record?.outcome) state = "done";
+    const outcome = record?.outcome ?? null;
+    return {
+      index,
+      number: String(index + 1),
+      step,
+      text: stepText(step),
+      state,
+      outcome,
+      tone: outcome && OUTCOME_TONES[outcome],
+      doneAt: record?.done_at ? utcTime(record.done_at) : null,
+      reason: record?.reason ?? null,
+      value: record?.value ?? null,
+    };
+  });
+}
+
+/** The current step of an active run, or null once it has ended. */
+export function currentIndex(run: Run): number | null {
+  return run.outcome === "ACTIVE" ? (run.step_records.at(-1)?.index ?? null) : null;
+}
+
+/** S10's header line: "Running: Safe mode recovery v1 · step 3 of 7", or that none is. */
+export function headerLine(active: Run | null): string {
+  if (!active) return "No run active";
+  const index = currentIndex(active) ?? 0;
+  return `Running: ${active.title} v${active.version} · step ${index + 1} of ${active.steps.length}`;
+}
+
+/** Why a Procedure can't be started now, or null when it can. */
+export function startProblem(procedure: Procedure, active: Run | null): string | null {
+  if (procedure.problem !== null) return `Can't be run: ${procedure.problem}`;
+  if (active) return `Finish or abort ${active.title} first.`;
+  return null;
+}

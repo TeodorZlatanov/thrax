@@ -2,9 +2,9 @@
 export const LOGBOOK_URL = "/api/ops/logbook";
 
 /** What a Logbook entry records. */
-export type EntryKind = "pass" | "command" | "mode" | "alarm" | "note";
+export type EntryKind = "pass" | "command" | "mode" | "alarm" | "procedure" | "note";
 
-const KINDS: readonly EntryKind[] = ["pass", "command", "mode", "alarm", "note"];
+const KINDS: readonly EntryKind[] = ["pass", "command", "mode", "alarm", "procedure", "note"];
 
 /** One Logbook entry, as the ops service gives it. */
 export type LogbookEntry = {

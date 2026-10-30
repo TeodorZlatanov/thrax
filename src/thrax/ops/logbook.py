@@ -3,11 +3,12 @@
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
+from psycopg import Connection
 from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-type EntryKind = Literal["pass", "command", "mode", "alarm", "note"]
+type EntryKind = Literal["pass", "command", "mode", "alarm", "procedure", "note"]
 
 NEWEST_AT_MOST = 50
 """The most entries one read of the newest returns."""
@@ -21,7 +22,7 @@ class LogbookEntry(BaseModel):
     kind: EntryKind
     text: str
     subject_kind: str | None
-    """What `subject_id` names: a station, a Command, a parameter, an alarm; None for a note."""
+    """What `subject_id` names: a station, Command, parameter, alarm or run; None for a note."""
     subject_id: str | None
     corrects_entry_id: int | None
     """For a correction note, the note it corrects."""
@@ -74,19 +75,7 @@ class Logbook:
     def add_automatic(self, entry: AutomaticEntry) -> bool:
         """Write `entry` unless one with its source key exists; return whether it was written."""
         with self._pool.connection() as connection:
-            written = connection.execute(
-                "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key) "
-                "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
-                (
-                    entry.at,
-                    entry.kind,
-                    entry.text,
-                    entry.subject_kind,
-                    entry.subject_id,
-                    entry.source_key,
-                ),
-            )
-            return written.rowcount == 1
+            return write_automatic(connection, entry)
 
     def on_day(self, day: date, kinds: frozenset[str] | None = None) -> list[LogbookEntry]:
         """Return a UTC day's entries, newest first, only of `kinds` when given."""
@@ -114,6 +103,23 @@ class Logbook:
                 (limit,),
             )
             return cursor.fetchall()
+
+
+def write_automatic(connection: Connection, entry: AutomaticEntry) -> bool:
+    """Write `entry` in `connection`'s transaction unless its source key exists; say if it was."""
+    written = connection.execute(
+        "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key) "
+        "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
+        (
+            entry.at,
+            entry.kind,
+            entry.text,
+            entry.subject_kind,
+            entry.subject_id,
+            entry.source_key,
+        ),
+    )
+    return written.rowcount == 1
 
 
 def _kinds(kinds: frozenset[str] | None) -> list[str] | None:
