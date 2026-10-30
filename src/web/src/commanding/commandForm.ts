@@ -116,6 +116,14 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
     schedule: "Schedule clearing the Onboard store",
     effect: "Every recorded packet not yet dumped is lost",
   },
+  SET_ONBOARD_TIME: {
+    title: "Set onboard time?",
+    body: "BALKAN-2-SIM's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
+    confirm: "Set onboard time",
+    queue: "Queue setting onboard time",
+    schedule: "Schedule setting onboard time",
+    effect: "The onboard clock jumps to the Sim Clock",
+  },
   HK_OFF: {
     title: "Switch Housekeeping off?",
     body: "No Housekeeping comes down until it is switched on again. The Onboard store keeps recording.",

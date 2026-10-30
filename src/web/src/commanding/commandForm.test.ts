@@ -86,6 +86,13 @@ describe("risky Commands", () => {
       body: "Every recorded packet not yet dumped is lost. This can't be undone.",
       confirm: "Clear Onboard store",
     });
+    expect(
+      confirmationFor(command("SET_ONBOARD_TIME", { risky: { kind: "always" } }), {}, "queue"),
+    ).toEqual({
+      title: "Set onboard time?",
+      body: "BALKAN-2-SIM's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
+      confirm: "Queue setting onboard time",
+    });
     expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
   });
 });

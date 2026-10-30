@@ -74,6 +74,9 @@ PERFORM_FUNCTION = 1
 SET_MODE_FUNCTION = 1
 TX_ON_FUNCTION = 2
 TX_OFF_FUNCTION = 3
+TIME_SERVICE = 9
+SET_ONBOARD_TIME = 128
+"""A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
 HOUSEKEEPING_SERVICE = 3
 HOUSEKEEPING_ON = 5
 HOUSEKEEPING_OFF = 6
@@ -523,6 +526,10 @@ class OnboardSoftware:
             return self._accept_dump(command.application_data)
         if kind == (STORAGE_SERVICE, DELETE_UP_TO):
             return self._accept_delete_up_to(command.application_data)
+        if kind == (TIME_SERVICE, SET_ONBOARD_TIME):
+            if command.application_data:
+                raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+            return self._set_clock
         if kind == (TEST_SERVICE, PING):
             return lambda utc: self._send(
                 Report(TEST_SERVICE, PING_REPLY, b"", self.onboard_time(utc))
@@ -573,6 +580,14 @@ class OnboardSoftware:
         if len(kept) == len(self._state.schedule):
             raise CommandRefused(FailureReason.NO_SUCH_ENTRY)
         return self._set_schedule(kept)
+
+    def _set_clock(self, utc: datetime) -> None:
+        """Set the onboard clock to the Sim Clock at `utc`, which it then drifts away from again.
+
+        It carries no time from the ground, so it is still right when released from the queue;
+        a real mission sends the time and allows for the uplink's delay (Thrax assumption).
+        """
+        self._state = replace(self._state, clock_set_at=utc, clock_offset_s=0.0)
 
     def _accept_dump(self, data: bytes) -> Callable[[datetime], None]:
         """Check a Dump of a span; running it replaces whatever the last Dump hadn't sent."""

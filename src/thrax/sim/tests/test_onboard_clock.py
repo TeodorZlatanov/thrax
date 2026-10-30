@@ -9,7 +9,8 @@ from thrax.sim.onboard.software import HousekeepingDue, OnboardSoftware, Softwar
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
-from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
+from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
+from thrax.sim.tests.recorded_time import SET_ONBOARD_TIME
 
 SET_AT = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 A_DAY_LATER = SET_AT + timedelta(days=1)
@@ -112,3 +113,41 @@ def test_the_clock_keeps_drifting_while_thrax_is_off(tmp_path):
     assert last.onboard_time - now == pytest.approx(
         timedelta(seconds=1), abs=timedelta(milliseconds=1)
     )
+
+
+def test_set_onboard_time_brings_the_offset_to_zero_and_it_drifts_again_from_there():
+    software = drifting(offset_s=0.25)
+    request_id = SET_ONBOARD_TIME[5:9]
+
+    software.receive(SET_ONBOARD_TIME, A_DAY_LATER)
+
+    assert [(report.subtype, report.source_data) for report in software.take_reports(10_000)] == [
+        (1, request_id),
+        (7, request_id),
+    ]
+    assert software.clock_offset_s(A_DAY_LATER) == 0.0
+    assert software.clock_offset_s(A_DAY_LATER + timedelta(hours=12)) == pytest.approx(0.5)
+
+
+def test_set_onboard_times_own_reports_carry_the_time_before_and_after_it_ran():
+    software = drifting()
+
+    software.receive(SET_ONBOARD_TIME, A_DAY_LATER)
+
+    acceptance, completion = software.take_reports(10_000)
+    assert acceptance.onboard_time == A_DAY_LATER + timedelta(seconds=1)
+    assert completion.onboard_time == A_DAY_LATER
+
+
+def test_set_onboard_time_with_an_argument_is_refused():
+    # One octet more before the packet's CRC, which with_packet makes valid again.
+    packet = bytearray(SET_ONBOARD_TIME[5:-4] + b"\x01\0\0")
+    packet[4:6] = (int.from_bytes(packet[4:6]) + 1).to_bytes(2)
+    with_argument = with_packet(SET_ONBOARD_TIME, bytes(packet))
+    software = drifting(offset_s=0.25)
+
+    software.receive(with_argument, A_DAY_LATER)
+
+    [refusal] = software.take_reports(10_000)
+    assert (refusal.subtype, refusal.source_data[-1]) == (2, 2)
+    assert software.clock_offset_s(A_DAY_LATER) == pytest.approx(1.25)

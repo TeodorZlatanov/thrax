@@ -898,6 +898,27 @@
           <BaseContainer containerRef="onboard_store" />
         </CommandContainer>
       </MetaCommand>
+
+      <!-- TC[9,128]: set onboard time. A Thrax-defined subtype (the first mission-specific one) and
+           a Thrax assumption: PUS-C has no set-time Command. It carries no time; BALKAN-2-SIM
+           takes the Sim Clock when it arrives, so it is still right when released from the queue. -->
+      <MetaCommand name="SET_ONBOARD_TIME" shortDescription="Set BALKAN-2-SIM's clock to the Sim Clock, so its offset is zero.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TIME</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="9" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="128" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SET_ONBOARD_TIME">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
     </MetaCommandSet>
   </CommandMetaData>
 </SpaceSystem>
