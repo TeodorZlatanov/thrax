@@ -9,6 +9,7 @@ export type Screen =
   | "ground-stations"
   | "commanding"
   | "onboard-schedule"
+  | "alarms"
   | "logbook";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
@@ -20,6 +21,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   "ground-stations": "/ground-stations",
   commanding: "/commanding",
   "onboard-schedule": "/onboard-schedule",
+  alarms: "/alarms",
   logbook: "/logbook",
 };
 

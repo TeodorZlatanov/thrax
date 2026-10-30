@@ -108,6 +108,12 @@
           <Enumeration value="1" label="NOMINAL" />
           <Enumeration value="2" label="SAFE" />
         </EnumerationList>
+        <!-- Safe mode is the spacecraft protecting itself: always an ALARM (F28). -->
+        <DefaultAlarm defaultAlarmLevel="normal">
+          <EnumerationAlarmList>
+            <EnumerationAlarm alarmLevel="critical" enumerationLabel="SAFE" />
+          </EnumerationAlarmList>
+        </DefaultAlarm>
       </EnumeratedParameterType>
       <EnumeratedParameterType name="safe_reason">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />

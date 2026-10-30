@@ -1,0 +1,104 @@
+import { NotesButton } from "../notes/NotesButton";
+import type { ActiveAlarms } from "./useAlarms";
+import { type AlarmRow, alarmRows, headerLine } from "./alarmsView";
+import "./Alarms.css";
+
+/** Lucide siren: the rail's icon for this screen, and the Logbook's for alarm entries. */
+export function SirenIcon() {
+  return (
+    <>
+      <path d="M7 18v-6a5 5 0 1 1 10 0v6" />
+      <path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" />
+      <path d="M21 12h1" />
+      <path d="M18.5 4.5 18 5" />
+      <path d="M2 12h1" />
+      <path d="M12 2v1" />
+      <path d="m4.929 4.929.707.707" />
+      <path d="M12 12v6" />
+    </>
+  );
+}
+
+const LEVEL_TONE = { WARN: "warning", ALARM: "alarm" } as const;
+
+function OpenAlarm({ row }: { row: AlarmRow }) {
+  const tone = LEVEL_TONE[row.level];
+  return (
+    <tr>
+      <td>
+        <span className={`chip ${tone}`}>{row.level}</span>
+      </td>
+      <td className="alarm-parameter">{row.parameter}</td>
+      <td className="mono">
+        {row.value}
+        {row.limit && <span className="muted"> · {row.limit}</span>}
+      </td>
+      <td className="mono time">{row.raised}</td>
+      <td className={row.outOfLimits ? "" : "muted"}>
+        {row.outOfLimits ? "Out of limits" : "Back in limits"}
+      </td>
+      <td>
+        <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
+          {row.state}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+/** S9: the alarms that still need the Operator. */
+export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number }) {
+  const rows = active.alarms && alarmRows(active.alarms, nowMs);
+  return (
+    <section className="screen alarms" aria-labelledby="alarms-title">
+      <header className="screen-head">
+        <div>
+          <h1 id="alarms-title">Alarms</h1>
+          <p className="screen-line">
+            {active.alarms ? headerLine(active.alarms) : "Reading Yamcs's alarms"}
+          </p>
+        </div>
+        <div className="actions">
+          <NotesButton screen="alarms" className="screen-notes-button" />
+        </div>
+      </header>
+      {active.lost && (
+        <p className="alarms-retrying" role="status">
+          Yamcs isn&apos;t responding. Retrying.
+        </p>
+      )}
+      <section className="glass card open-alarms" aria-labelledby="open-alarms-title">
+        <div className="card-head">
+          <h3 id="open-alarms-title">Open alarms</h3>
+        </div>
+        {rows === null ? (
+          <div className="alarms-skeleton" aria-busy="true">
+            {[0, 1, 2].map((row) => (
+              <span key={row} className="skeleton" />
+            ))}
+          </div>
+        ) : rows.length === 0 ? (
+          <p className="empty-state">No alarms. Every parameter is in limits.</p>
+        ) : (
+          <table className={active.lost ? "alarms-table greyed" : "alarms-table"}>
+            <thead>
+              <tr>
+                <th scope="col">Level</th>
+                <th scope="col">Parameter</th>
+                <th scope="col">Value and limit</th>
+                <th scope="col">Raised (UTC)</th>
+                <th scope="col">Now</th>
+                <th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <OpenAlarm key={row.key} row={row} />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </section>
+  );
+}

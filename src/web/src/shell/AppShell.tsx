@@ -4,6 +4,9 @@ import { formatSimClock } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
+import { AlarmCount } from "../alarms/AlarmCount";
+import { Alarms, SirenIcon } from "../alarms/Alarms";
+import { useAlarms } from "../alarms/useAlarms";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { MissionOverview } from "../overview/MissionOverview";
 import { savePlotParameter } from "../telemetry/plotParameter";
@@ -137,6 +140,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
     ),
   },
   {
+    screen: "alarms",
+    name: "Alarms",
+    icon: <SirenIcon />,
+  },
+  {
     screen: "logbook",
     name: "Logbook",
     icon: <NotebookPenIcon />,
@@ -175,6 +183,7 @@ export function AppShell() {
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
   // The day the Logbook was asked to open on, from S8's event log; null is today.
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
+  const activeAlarms = useAlarms();
   const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
   const held = isLost(heldQueue) ? null : (heldQueue.latest?.length ?? null);
@@ -353,6 +362,7 @@ export function AppShell() {
               }}
             />
           )}
+          {screen === "alarms" && <Alarms active={activeAlarms} nowMs={nowMs} />}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}
@@ -407,6 +417,7 @@ export function AppShell() {
               <small>6U · NORAD 69024 (shadowed)</small>
             </div>
             <PassStatusPill status={status} onShow={openPassCard} />
+            <AlarmCount active={activeAlarms} onOpen={() => openScreen("alarms")} />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">
               <svg
                 viewBox="0 0 24 24"

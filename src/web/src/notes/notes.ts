@@ -13,6 +13,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   // Mission Overview only sums up, and the Logbook is a record, so neither has a "?" or notes.
   "mission-overview": [],
   logbook: [],
+  alarms: [{ id: "time-to-limit", plannedTitle: "Time to a limit" }],
   "orbit-tracking": [
     { id: "orbital-period", plannedTitle: "Orbital period" },
     { id: "inertial-to-geodetic", plannedTitle: "Inertial frame to latitude and longitude" },
