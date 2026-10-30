@@ -1,9 +1,15 @@
+import { formatUntil, usablePasses } from "../passes/passGreying";
+import type { PassesAnswer } from "../passes/passesApi";
+import { nextPass } from "../passes/passTimes";
 import { PARAMETERS } from "../telemetry/parameters";
 import { formatValue } from "../telemetry/telemetryView";
-import type { Alarm, AlarmLevel, CrossedLimit } from "./alarmsApi";
+import type { Alarm, AlarmLevel, CrossedLimit, PastAlarm } from "./alarmsApi";
 
 /** An alarm's state, as its chip says it. */
-export type AlarmState = "UNACKNOWLEDGED" | "ACKNOWLEDGED";
+export type AlarmState = "UNACKNOWLEDGED" | "ACKNOWLEDGED" | "SHELVED";
+
+const DUMPED_AFTER_MS = 60_000;
+const HOUR_MS = 3_600_000;
 
 /** One row of S9's open alarms card. */
 export type AlarmRow = {
@@ -20,8 +26,27 @@ export type AlarmRow = {
   /** Raised from a sample that came down in a Dump, not live. */
   dumped: boolean;
   state: AlarmState;
+  /** "until 15:04 UTC" on a shelved alarm; null otherwise. */
+  shelvedUntil: string | null;
   outOfLimits: boolean;
 };
+
+/** One row of S9's history card: an alarm that is over. */
+export type PastAlarmRow = {
+  key: string;
+  level: AlarmLevel;
+  parameter: string;
+  value: string;
+  raised: string;
+  dumped: boolean;
+  /** When it was acknowledged, or null when Yamcs cleared it without one. */
+  acknowledged: string | null;
+  cleared: string;
+  comment: string | null;
+};
+
+/** One of the Shelve menu's choices; a null duration can't be chosen now. */
+export type ShelveChoice = { label: string; durationMs: number | null };
 
 /** What the alarm notice shows: the newest alarm waiting, and how many others wait. */
 export type AlarmNoticeView = {
@@ -74,6 +99,16 @@ export function byUrgency(alarms: readonly Alarm[]): Alarm[] {
   );
 }
 
+function stateOf(alarm: Alarm): AlarmState {
+  if (alarm.shelvedUntil !== null) return "SHELVED";
+  return alarm.acknowledged ? "ACKNOWLEDGED" : "UNACKNOWLEDGED";
+}
+
+/** Alarms that wait for the Operator: neither acknowledged nor shelved. */
+function waitingOf(alarms: readonly Alarm[]): Alarm[] {
+  return alarms.filter((alarm) => !alarm.acknowledged && alarm.shelvedUntil === null);
+}
+
 /** Which alarm a row or the notice is: its processor, parameter and Yamcs's number for it. */
 export function alarmKey(alarm: Alarm): string {
   return `${alarm.processor}:${alarm.name}:${alarm.seqNum}`;
@@ -92,7 +127,8 @@ export function alarmRows(alarms: readonly Alarm[], nowMs: number): AlarmRow[] {
       limit: alarm.limit && limitText(alarm.limit, parameter),
       raised: raisedText(alarm.triggeredAt, nowMs),
       dumped: alarm.processor === "dump",
-      state: alarm.acknowledged ? "ACKNOWLEDGED" : "UNACKNOWLEDGED",
+      state: stateOf(alarm),
+      shelvedUntil: alarm.shelvedUntil && `until ${formatUntil(alarm.shelvedUntil, nowMs)}`,
       outOfLimits: alarm.outOfLimits,
     };
   });
@@ -100,7 +136,7 @@ export function alarmRows(alarms: readonly Alarm[], nowMs: number): AlarmRow[] {
 
 /** The top bar's count of unacknowledged alarms and its colour. */
 export function alarmCount(alarms: readonly Alarm[]): AlarmCount {
-  const waiting = alarms.filter((alarm) => !alarm.acknowledged);
+  const waiting = waitingOf(alarms);
   if (waiting.length === 0) return null;
   return {
     count: waiting.length,
@@ -108,10 +144,15 @@ export function alarmCount(alarms: readonly Alarm[]): AlarmCount {
   };
 }
 
-/** S9's header line: "2 unacknowledged", or that none waits. */
+/** S9's header line: "2 unacknowledged · 1 shelved", or that none waits. */
 export function headerLine(alarms: readonly Alarm[]): string {
-  const waiting = alarms.filter((alarm) => !alarm.acknowledged).length;
-  return waiting === 0 ? "Nothing waits to be acknowledged" : `${waiting} unacknowledged`;
+  const waiting = waitingOf(alarms).length;
+  const shelved = alarms.filter((alarm) => alarm.shelvedUntil !== null).length;
+  const parts = [
+    ...(waiting > 0 ? [`${waiting} unacknowledged`] : []),
+    ...(shelved > 0 ? [`${shelved} shelved`] : []),
+  ];
+  return parts.length === 0 ? "Nothing waits to be acknowledged" : parts.join(" · ");
 }
 
 /**
@@ -119,9 +160,9 @@ export function headerLine(alarms: readonly Alarm[]): string {
  * sample is shown when it comes down, not buried under its own early time.
  */
 export function alarmNotice(alarms: readonly Alarm[]): AlarmNoticeView | null {
-  const waiting = alarms
-    .filter((alarm) => !alarm.acknowledged)
-    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+  const waiting = waitingOf(alarms).sort(
+    (a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt),
+  );
   const [alarm] = waiting;
   if (alarm === undefined) return null;
   const parameter = parameterOf(alarm.name);
@@ -138,4 +179,39 @@ export function alarmNotice(alarms: readonly Alarm[]): AlarmNoticeView | null {
         : null,
     more: waiting.length - 1,
   };
+}
+
+/**
+ * The Shelve menu: 1 hour, 4 hours, or until the next usable Pass's AOS. That last one can't be
+ * chosen while no Pass is predicted.
+ */
+export function shelveChoices(answer: PassesAnswer | null, nowMs: number): ShelveChoice[] {
+  const next =
+    answer?.kind === "passes"
+      ? nextPass(usablePasses(answer.passes, { emulatorLost: false }), nowMs)
+      : null;
+  return [
+    { label: "1 hour", durationMs: HOUR_MS },
+    { label: "4 hours", durationMs: 4 * HOUR_MS },
+    { label: "Until the next AOS", durationMs: next && Date.parse(next.aos) - nowMs },
+  ];
+}
+
+/** The history card's rows, newest first as the archive gives them. */
+export function pastAlarmRows(past: readonly PastAlarm[], nowMs: number): PastAlarmRow[] {
+  return past.map((alarm) => {
+    const parameter = parameterOf(alarm.name);
+    const { unit, decimals } = unitOf(parameter);
+    return {
+      key: `${alarm.name}:${alarm.triggeredAt}`,
+      level: alarm.level,
+      parameter,
+      value: formatValue({ value: alarm.value }, decimals, unit, parameter),
+      raised: raisedText(alarm.triggeredAt, nowMs),
+      dumped: Date.parse(alarm.receivedAt) - Date.parse(alarm.triggeredAt) > DUMPED_AFTER_MS,
+      acknowledged: alarm.acknowledgedAt && raisedText(alarm.acknowledgedAt, nowMs),
+      cleared: raisedText(alarm.clearedAt, nowMs),
+      comment: alarm.comment,
+    };
+  });
 }

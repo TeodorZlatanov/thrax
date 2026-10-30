@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { type Alarm, alarmsUrl, parseAlarms } from "./alarmsApi";
+import type { PassesAnswer } from "../passes/passesApi";
+import { type Alarm, alarmsUrl, parseAlarms, parsePastAlarms, pastAlarmsUrl } from "./alarmsApi";
 import {
   alarmCount,
   alarmNotice,
   alarmRows,
   headerLine,
   limitText,
+  pastAlarmRows,
   raisedText,
+  shelveChoices,
 } from "./alarmsView";
-import { RECORDED_ALARMS, RECORDED_DUMP_ALARMS } from "./recordedAlarms";
+import {
+  RECORDED_ALARMS,
+  RECORDED_DUMP_ALARMS,
+  RECORDED_PAST_ALARMS,
+  RECORDED_SHELVED_ALARMS,
+} from "./recordedAlarms";
 
 const NOW = Date.parse("2021-11-02T09:00:00Z");
 
@@ -24,6 +32,7 @@ const SAFE: Alarm = {
   limit: null,
   outOfLimits: true,
   acknowledged: false,
+  shelvedUntil: null,
 };
 
 const LOW_CHARGE: Alarm = {
@@ -37,6 +46,7 @@ const LOW_CHARGE: Alarm = {
   limit: { side: "below", bound: 20 },
   outOfLimits: false,
   acknowledged: false,
+  shelvedUntil: null,
 };
 
 const WARM_BATTERY: Alarm = {
@@ -104,6 +114,7 @@ describe("the open alarms card", () => {
         raised: "04:17:37",
         dumped: false,
         state: "UNACKNOWLEDGED",
+        shelvedUntil: null,
         outOfLimits: true,
       },
       {
@@ -115,6 +126,7 @@ describe("the open alarms card", () => {
         raised: "04:17:27",
         dumped: false,
         state: "UNACKNOWLEDGED",
+        shelvedUntil: null,
         outOfLimits: false,
       },
     ]);
@@ -178,5 +190,88 @@ describe("the alarm notice", () => {
   it("moves on once an alarm is acknowledged, and goes when none waits", () => {
     expect(alarmNotice([{ ...SAFE, acknowledged: true }, LOW_CHARGE])?.alarm).toBe(LOW_CHARGE);
     expect(alarmNotice([{ ...SAFE, acknowledged: true }])).toBeNull();
+  });
+});
+
+const SHELVED: Alarm = { ...WARM_BATTERY, shelvedUntil: "2021-11-02T10:04:45.742Z" };
+
+describe("a shelved alarm", () => {
+  it("is read with when its shelve ends", () => {
+    const [pointing] = parseAlarms(RECORDED_SHELVED_ALARMS, "realtime");
+    expect(pointing?.shelvedUntil).toBe("2026-10-30T15:04:45.742Z");
+  });
+
+  it("shows SHELVED until its end, raises no notice, and isn't counted", () => {
+    const [row] = alarmRows([SHELVED], NOW);
+    expect(row?.state).toBe("SHELVED");
+    expect(row?.shelvedUntil).toBe("until 10:04 UTC");
+    expect(alarmNotice([SHELVED])).toBeNull();
+    expect(alarmCount([SHELVED])).toBeNull();
+    expect(headerLine([SHELVED, SAFE])).toBe("1 unacknowledged · 1 shelved");
+  });
+
+  it("can be shelved for an hour, four hours, or until the next usable Pass", () => {
+    const pass = {
+      id: "plana-1",
+      station_id: "plana",
+      aos: "2021-11-02T10:30:00Z",
+      los: "2021-11-02T10:40:00Z",
+      duration_s: 600,
+      max_elevation_deg: 40,
+      maintenance: null,
+    };
+    const answer = { kind: "passes", passes: [pass] } as unknown as PassesAnswer;
+    expect(shelveChoices(answer, NOW)).toEqual([
+      { label: "1 hour", durationMs: 3_600_000 },
+      { label: "4 hours", durationMs: 14_400_000 },
+      { label: "Until the next AOS", durationMs: 5_400_000 },
+    ]);
+    expect(shelveChoices(null, NOW)[2]).toEqual({ label: "Until the next AOS", durationMs: null });
+  });
+});
+
+describe("the history card", () => {
+  // The test samples were timed in 2021 and received in 2026, so both read as dumped.
+  it("keeps the archived alarms that are over, with their acknowledgement and clear", () => {
+    const past = parsePastAlarms(RECORDED_PAST_ALARMS);
+    expect(pastAlarmRows(past, Date.parse("2026-10-30T14:00:00Z"))).toEqual([
+      {
+        key: "/BALKAN2/BAT_SOC:2021-11-02T04:29:27.001Z",
+        level: "WARN",
+        parameter: "BAT_SOC",
+        value: "30.0 %",
+        raised: "2021-11-02 04:29:27",
+        dumped: true,
+        acknowledged: "13:49:27",
+        cleared: "13:49:27",
+        comment: null,
+      },
+      {
+        key: "/BALKAN2/BAT_SOC:2021-11-02T01:30:27.001Z",
+        level: "WARN",
+        parameter: "BAT_SOC",
+        value: "30.0 %",
+        raised: "2021-11-02 01:30:27",
+        dumped: true,
+        acknowledged: "13:54:24",
+        cleared: "13:54:24",
+        comment: null,
+      },
+    ]);
+  });
+
+  it("leaves out an acknowledged alarm still out of limits, which Yamcs clears in year 1", () => {
+    const [cleared] = RECORDED_PAST_ALARMS.alarms;
+    const waiting = {
+      ...cleared,
+      clearInfo: { ...cleared.clearInfo, clearTime: "0001-01-01T00:00:00Z" },
+    };
+    expect(parsePastAlarms({ alarms: [waiting] })).toEqual([]);
+  });
+
+  it("reads the last 7 days, newest first", () => {
+    expect(pastAlarmsUrl(Date.parse("2026-10-30T14:00:42Z"))).toBe(
+      "/yamcs/api/archive/thrax/alarms?start=2026-10-23T14%3A00%3A00.000Z&order=desc&limit=200",
+    );
   });
 });

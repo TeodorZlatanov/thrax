@@ -1,11 +1,30 @@
 import { Fragment, useState } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
+import type { PassesAnswer } from "../passes/passesApi";
+import { isLost, usePoll } from "../polling/usePoll";
 import { AcknowledgeForm } from "./AcknowledgeForm";
-import type { Alarm } from "./alarmsApi";
-import { type AlarmRow, alarmKey, alarmRows, headerLine } from "./alarmsView";
+import {
+  type Alarm,
+  parsePastAlarms,
+  pastAlarmsUrl,
+  shelveAlarm,
+  unshelveAlarm,
+} from "./alarmsApi";
+import {
+  type AlarmRow,
+  alarmKey,
+  alarmRows,
+  headerLine,
+  pastAlarmRows,
+  type ShelveChoice,
+  shelveChoices,
+} from "./alarmsView";
 import type { ActiveAlarms } from "./useAlarms";
 import "./Alarms.css";
+
+// The history only gains an alarm when one ends, so it is read less often than the open alarms.
+const HISTORY_POLL_MS = 30_000;
 
 /** Lucide siren: the rail's icon for this screen, and the Logbook's for alarm entries. */
 export function SirenIcon() {
@@ -25,23 +44,57 @@ export function SirenIcon() {
 
 const LEVEL_TONE = { WARN: "warning", ALARM: "alarm" } as const;
 
+/** What opens under a row: the acknowledge comment, or the shelve choices. */
+type RowPanel = { key: string; kind: "acknowledge" | "shelve" } | null;
+
 type OpenAlarmProps = {
   row: AlarmRow;
   alarm: Alarm;
   active: ActiveAlarms;
-  acknowledging: boolean;
-  onAcknowledge: (key: string | null) => void;
+  choices: ShelveChoice[];
+  panel: RowPanel;
+  onPanel: (panel: RowPanel) => void;
+  onOpenParameter: (parameter: string) => void;
 };
 
-function OpenAlarm({ row, alarm, active, acknowledging, onAcknowledge }: OpenAlarmProps) {
+function OpenAlarm({
+  row,
+  alarm,
+  active,
+  choices,
+  panel,
+  onPanel,
+  onOpenParameter,
+}: OpenAlarmProps) {
   const tone = LEVEL_TONE[row.level];
+  const [problem, setProblem] = useState<string | null>(null);
+  const opened = panel?.key === row.key ? panel.kind : null;
+  const change = (action: Promise<void>) => {
+    setProblem(null);
+    action
+      .then(() => {
+        onPanel(null);
+        active.refresh();
+      })
+      .catch((error: unknown) => setProblem((error as Error).message));
+  };
+
   return (
     <Fragment>
-      <tr>
+      <tr className={row.state === "SHELVED" ? "shelved" : undefined}>
         <td>
           <span className={`chip ${tone}`}>{row.level}</span>
         </td>
-        <td className="alarm-parameter">{row.parameter}</td>
+        <td className="alarm-parameter">
+          <button
+            type="button"
+            className="text-link"
+            title={`Plot ${row.parameter} in Telemetry`}
+            onClick={() => onOpenParameter(row.parameter)}
+          >
+            {row.parameter}
+          </button>
+        </td>
         <td className="mono">
           {row.value}
           {row.limit && <span className="muted"> · {row.limit}</span>}
@@ -57,33 +110,91 @@ function OpenAlarm({ row, alarm, active, acknowledging, onAcknowledge }: OpenAla
           <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
             {row.state}
           </span>
+          {row.shelvedUntil && <span className="muted shelved-until"> {row.shelvedUntil}</span>}
         </td>
         <td className="row-actions">
-          {row.state === "UNACKNOWLEDGED" && !acknowledging && (
+          {row.state === "UNACKNOWLEDGED" && opened !== "acknowledge" && (
             <button
               type="button"
               className="button small"
               disabled={active.lost}
               aria-label={`Acknowledge ${row.parameter}`}
-              onClick={() => onAcknowledge(row.key)}
+              onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
             >
               Acknowledge
             </button>
           )}
+          {row.state === "SHELVED" ? (
+            <button
+              type="button"
+              className="button small"
+              disabled={active.lost}
+              aria-label={`Unshelve ${row.parameter}`}
+              onClick={() => change(unshelveAlarm(alarm))}
+            >
+              Unshelve
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button small"
+              disabled={active.lost}
+              aria-expanded={opened === "shelve"}
+              aria-label={`Shelve ${row.parameter}`}
+              onClick={() => onPanel(opened === "shelve" ? null : { key: row.key, kind: "shelve" })}
+            >
+              Shelve
+            </button>
+          )}
         </td>
       </tr>
-      {acknowledging && (
+      {opened === "acknowledge" && (
         <tr className="acknowledge-row">
           <td colSpan={7}>
             <AcknowledgeForm
               alarm={alarm}
               disabled={active.lost}
               onAcknowledged={() => {
-                onAcknowledge(null);
+                onPanel(null);
                 active.refresh();
               }}
-              onCancel={() => onAcknowledge(null)}
+              onCancel={() => onPanel(null)}
             />
+          </td>
+        </tr>
+      )}
+      {opened === "shelve" && (
+        <tr className="acknowledge-row">
+          <td colSpan={7}>
+            <div className="shelve-choices" role="group" aria-label={`Shelve ${row.parameter}`}>
+              <span className="muted">Shelve for</span>
+              {choices.map((choice) => (
+                <button
+                  key={choice.label}
+                  type="button"
+                  className="button small"
+                  disabled={active.lost || choice.durationMs === null}
+                  title={choice.durationMs === null ? "No Pass predicted yet" : undefined}
+                  onClick={() =>
+                    choice.durationMs !== null && change(shelveAlarm(alarm, choice.durationMs))
+                  }
+                >
+                  {choice.label}
+                </button>
+              ))}
+              <button type="button" className="button small" onClick={() => onPanel(null)}>
+                Cancel
+              </button>
+            </div>
+          </td>
+        </tr>
+      )}
+      {problem && (
+        <tr className="acknowledge-row">
+          <td colSpan={7}>
+            <p className="acknowledge-problem" role="alert">
+              {problem}
+            </p>
           </td>
         </tr>
       )}
@@ -91,11 +202,73 @@ function OpenAlarm({ row, alarm, active, acknowledging, onAcknowledge }: OpenAla
   );
 }
 
-/** S9: the alarms that still need the Operator. */
-export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number }) {
+function History({ nowMs }: { nowMs: number }) {
+  const poll = usePoll(pastAlarmsUrl(nowMs), HISTORY_POLL_MS, parsePastAlarms);
+  const rows = poll.latest && pastAlarmRows(poll.latest, nowMs);
+  return (
+    <section className="glass card past-alarms" aria-labelledby="past-alarms-title">
+      <div className="card-head">
+        <h3 id="past-alarms-title">History</h3>
+        <span className="muted alarms-span">Last 7 days</span>
+      </div>
+      {rows === null ? (
+        <div className="alarms-skeleton" aria-busy="true">
+          {[0, 1].map((row) => (
+            <span key={row} className="skeleton" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="empty-state">No alarms have ended in the last 7 days.</p>
+      ) : (
+        <table className={isLost(poll) ? "alarms-table greyed" : "alarms-table"}>
+          <thead>
+            <tr>
+              <th scope="col">Level</th>
+              <th scope="col">Parameter</th>
+              <th scope="col">Value</th>
+              <th scope="col">Raised (UTC)</th>
+              <th scope="col">Acknowledged</th>
+              <th scope="col">Cleared</th>
+              <th scope="col">Comment</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <td>
+                  <span className={`chip ${LEVEL_TONE[row.level]}`}>{row.level}</span>
+                </td>
+                <td className="alarm-parameter">{row.parameter}</td>
+                <td className="mono">{row.value}</td>
+                <td className="mono time">
+                  {row.raised}
+                  {row.dumped && <span className="dumped"> · in a Dump</span>}
+                </td>
+                <td className="mono time">{row.acknowledged ?? "Not acknowledged"}</td>
+                <td className="mono time">{row.cleared}</td>
+                <td className="muted">{row.comment}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+type AlarmsProps = {
+  active: ActiveAlarms;
+  passes: PassesAnswer | null;
+  nowMs: number;
+  onOpenParameter: (parameter: string) => void;
+};
+
+/** S9: the alarms that still need the Operator, and the ones that ended this week. */
+export function Alarms({ active, passes, nowMs, onOpenParameter }: AlarmsProps) {
   const rows = active.alarms && alarmRows(active.alarms, nowMs);
   const byKey = new Map(active.alarms?.map((alarm) => [alarmKey(alarm), alarm]));
-  const [acknowledging, setAcknowledging] = useState<string | null>(null);
+  const [panel, setPanel] = useState<RowPanel>(null);
+  const choices = shelveChoices(passes, nowMs);
   return (
     <section className="screen alarms" aria-labelledby="alarms-title">
       <header className="screen-head">
@@ -151,8 +324,10 @@ export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number 
                       row={row}
                       alarm={alarm}
                       active={active}
-                      acknowledging={acknowledging === row.key}
-                      onAcknowledge={setAcknowledging}
+                      choices={choices}
+                      panel={panel}
+                      onPanel={setPanel}
+                      onOpenParameter={onOpenParameter}
                     />
                   )
                 );
@@ -161,6 +336,7 @@ export function Alarms({ active, nowMs }: { active: ActiveAlarms; nowMs: number 
           </table>
         )}
       </section>
+      <History nowMs={nowMs} />
     </section>
   );
 }

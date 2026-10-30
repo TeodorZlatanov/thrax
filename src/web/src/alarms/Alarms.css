@@ -213,3 +213,47 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+.past-alarms {
+  margin-top: var(--space-4);
+}
+
+.alarms-span {
+  font-size: 12px;
+}
+
+/* A shelved alarm stays listed, greyed, so it is never out of sight. */
+.alarms-table tr.shelved td,
+.alarms-table tr.shelved .chip,
+.alarms-table tr.shelved .text-link {
+  color: var(--muted);
+}
+
+.alarms-table .row-actions {
+  white-space: nowrap;
+}
+
+.alarms-table .row-actions .button + .button {
+  margin-left: var(--space-2);
+}
+
+.alarm-parameter .text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shelved-until {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.shelve-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -26,6 +26,20 @@ export type Alarm = {
   /** Whether the newest value is still outside its limits. */
   outOfLimits: boolean;
   acknowledged: boolean;
+  /** When a shelve ends; null while it isn't shelved. */
+  shelvedUntil: string | null;
+};
+
+/** An alarm that is over, as Yamcs's archive keeps it: acknowledged and back in limits. */
+export type PastAlarm = {
+  name: string;
+  level: AlarmLevel;
+  triggeredAt: string;
+  receivedAt: string;
+  value: number | string;
+  acknowledgedAt: string | null;
+  comment: string | null;
+  clearedAt: string;
 };
 
 /** The processor's active alarms. */
@@ -58,6 +72,9 @@ type YamcsAlarm = {
   triggerTime?: unknown;
   processOK?: unknown;
   acknowledged?: unknown;
+  shelveInfo?: { shelveExpiration?: unknown };
+  acknowledgeInfo?: { acknowledgeTime?: unknown; acknowledgeMessage?: unknown };
+  clearInfo?: { clearTime?: unknown };
   parameterDetail?: { triggerValue?: YamcsParameterValue };
 };
 
@@ -124,6 +141,7 @@ function alarmOf(raw: YamcsAlarm, processor: AlarmProcessor): Alarm {
     limit: limitOf(trigger, raw.severity),
     outOfLimits: raw.processOK !== true,
     acknowledged: raw.acknowledged === true,
+    shelvedUntil: isTime(raw.shelveInfo?.shelveExpiration) ? raw.shelveInfo.shelveExpiration : null,
   };
 }
 
@@ -148,18 +166,72 @@ export function parseDumpAlarms(body: unknown): Alarm[] {
 }
 
 /**
- * Acknowledge `alarm` on the processor that holds it, with the Operator's comment if they gave
- * one. Rejects with the line S9 and the notice show.
+ * The archived alarms raised in the 7 days to `nowMs`, newest first, for S9's history. The start
+ * is kept to the minute so the address changes once a minute, not on every poll.
  */
-export async function acknowledgeAlarm(alarm: Alarm, comment: string): Promise<void> {
-  const trimmed = comment.trim();
+export function pastAlarmsUrl(nowMs: number): string {
+  const start = new Date(Math.floor(nowMs / 60_000) * 60_000 - 7 * 86_400_000).toISOString();
+  const query = new URLSearchParams({ start, order: "desc", limit: "200" });
+  return `/yamcs/api/archive/thrax/alarms?${query.toString()}`;
+}
+
+/** Check the archive's answer, keeping the alarms that are over (Yamcs has cleared them). */
+export function parsePastAlarms(body: unknown): PastAlarm[] {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new Error("Not an alarms answer");
+  }
+  const alarms = (body as { alarms?: unknown }).alarms ?? [];
+  if (!Array.isArray(alarms)) throw new Error("Not an alarms answer");
+  return alarms.flatMap((raw: YamcsAlarm) => {
+    const clearedAt = raw.clearInfo?.clearTime;
+    // Yamcs writes year 1 as the clear time of an acknowledged alarm still out of limits.
+    if (raw.type !== "PARAMETER" || !isTime(clearedAt) || Date.parse(clearedAt) < 0) return [];
+    // The archive has no processor; parsing it as live still checks every field.
+    const alarm = alarmOf(raw, "realtime");
+    const acknowledgedAt = raw.acknowledgeInfo?.acknowledgeTime;
+    const comment = raw.acknowledgeInfo?.acknowledgeMessage;
+    return [
+      {
+        name: alarm.name,
+        level: alarm.level,
+        triggeredAt: alarm.triggeredAt,
+        receivedAt: alarm.receivedAt,
+        value: alarm.value,
+        acknowledgedAt: isTime(acknowledgedAt) ? acknowledgedAt : null,
+        comment: typeof comment === "string" && comment !== "" ? comment : null,
+        clearedAt,
+      },
+    ];
+  });
+}
+
+async function changeAlarm(alarm: Alarm, action: string, body: object): Promise<void> {
   const response = await fetch(
-    `${alarmsUrl(alarm.processor)}${alarm.name}/${alarm.seqNum}:acknowledge`,
+    `${alarmsUrl(alarm.processor)}${alarm.name}/${alarm.seqNum}:${action}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(trimmed ? { comment: trimmed } : {}),
+      body: JSON.stringify(body),
     },
   ).catch(() => null);
   if (!response?.ok) throw new Error("Couldn't reach Yamcs. Try again.");
+}
+
+/** Shelve `alarm` for `durationMs`: it raises no notice until then. Rejects as acknowledge does. */
+export function shelveAlarm(alarm: Alarm, durationMs: number): Promise<void> {
+  return changeAlarm(alarm, "shelve", { shelveDuration: Math.round(durationMs) });
+}
+
+/** Take a shelve back before it ends. Rejects as acknowledge does. */
+export function unshelveAlarm(alarm: Alarm): Promise<void> {
+  return changeAlarm(alarm, "unshelve", {});
+}
+
+/**
+ * Acknowledge `alarm` on the processor that holds it, with the Operator's comment if they gave
+ * one. Rejects with the line S9 and the notice show.
+ */
+export function acknowledgeAlarm(alarm: Alarm, comment: string): Promise<void> {
+  const trimmed = comment.trim();
+  return changeAlarm(alarm, "acknowledge", trimmed ? { comment: trimmed } : {});
 }

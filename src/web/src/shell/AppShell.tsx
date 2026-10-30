@@ -363,7 +363,17 @@ export function AppShell() {
               }}
             />
           )}
-          {screen === "alarms" && <Alarms active={activeAlarms} nowMs={nowMs} />}
+          {screen === "alarms" && (
+            <Alarms
+              active={activeAlarms}
+              passes={passes.latest}
+              nowMs={nowMs}
+              onOpenParameter={(parameter) => {
+                savePlotParameter(parameter);
+                openScreen("telemetry");
+              }}
+            />
+          )}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}

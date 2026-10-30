@@ -179,3 +179,34 @@ def test_an_acknowledgement_and_its_comment_reach_the_archive(moment):
     still_out = active_alarm("BAT_SOC")
     assert still_out is not None
     assert still_out["acknowledged"] is True
+
+
+def change(alarm: dict, action: str, body: dict) -> None:
+    response = httpx2.post(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/alarms"
+        f"{qualified_name(alarm)}/{alarm['seqNum']}:{action}",
+        json=body,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+
+def test_a_shelve_runs_for_its_duration_until_unshelved(moment):
+    at = moment + timedelta(seconds=40)
+    back_in_limits("BAT_SOC", at)
+    send(frame_of(replace(SAMPLE, state_of_charge_pct=30.0), at + timedelta(seconds=1)))
+    alarm = wait_for(lambda: active_alarm("BAT_SOC"))
+    assert alarm is not None
+
+    change(alarm, "shelve", {"shelveDuration": 3_600_000})
+
+    shelved = wait_for(lambda: (active_alarm("BAT_SOC") or {}).get("shelveInfo"))
+    assert shelved
+    lasts = datetime.fromisoformat(shelved["shelveExpiration"]) - datetime.fromisoformat(
+        shelved["shelveTime"]
+    )
+    assert lasts == timedelta(hours=1)
+
+    change(alarm, "unshelve", {})
+
+    assert wait_for(lambda: "shelveInfo" not in (active_alarm("BAT_SOC") or {}))
