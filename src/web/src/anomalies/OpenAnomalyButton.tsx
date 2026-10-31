@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { openAnomaly } from "./anomaliesApi";
 import type { AnomalyStart } from "./anomaliesView";
 
@@ -14,6 +15,7 @@ type OpenAnomalyButtonProps = {
 
 /** Open Anomaly, on S9's rows and S11's entries: opens one prefilled, then S12 on it. */
 export function OpenAnomalyButton({ start, subject, disabled, onOpened }: OpenAnomalyButtonProps) {
+  const addresses = useMissionAddresses();
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   return (
@@ -27,7 +29,7 @@ export function OpenAnomalyButton({ start, subject, disabled, onOpened }: OpenAn
           const { title, links, views } = start();
           setSending(true);
           setProblem(null);
-          openAnomaly(title, "", links, views)
+          openAnomaly(addresses, title, "", links, views)
             .then((anomaly) => onOpened(anomaly.number))
             .catch((error: unknown) => setProblem((error as Error).message))
             .finally(() => setSending(false));

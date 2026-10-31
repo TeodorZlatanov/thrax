@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
 
 import type { Alarm } from "../alarms/alarmsApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import type { PlotRange } from "../telemetry/plotRange";
 import {
-  ANOMALIES_URL,
   type Anomaly,
+  anomaliesUrl,
   anomalyUrl,
   changeAnomalyState,
   editAnomaly,
@@ -152,7 +153,10 @@ function AnomalyCard({
   onOpenTelemetry,
   onOpenLink,
 }: AnomalyCardProps) {
-  const poll = usePoll(anomalyUrl(number), ANOMALIES_POLL_MS, parseAnomaly, { refreshKey });
+  const addresses = useMissionAddresses();
+  const poll = usePoll(anomalyUrl(addresses, number), ANOMALIES_POLL_MS, parseAnomaly, {
+    refreshKey,
+  });
   const [form, setForm] = useState<"close" | "edit" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const greyed = lost || isLost(poll);
@@ -209,7 +213,7 @@ function AnomalyCard({
               type="button"
               className="button primary small"
               disabled={greyed}
-              onClick={() => change(changeAnomalyState(anomaly.number, "INVESTIGATING"))}
+              onClick={() => change(changeAnomalyState(addresses, anomaly.number, "INVESTIGATING"))}
             >
               Start investigating
             </button>
@@ -229,7 +233,7 @@ function AnomalyCard({
               type="button"
               className="button small"
               disabled={greyed}
-              onClick={() => change(changeAnomalyState(anomaly.number, "OPEN"))}
+              onClick={() => change(changeAnomalyState(addresses, anomaly.number, "OPEN"))}
             >
               Reopen
             </button>
@@ -252,7 +256,7 @@ function AnomalyCard({
           submit="Close Anomaly"
           disabled={greyed}
           onSubmit={(resolution) =>
-            changeAnomalyState(anomaly.number, "CLOSED", resolution).then((changed) => {
+            changeAnomalyState(addresses, anomaly.number, "CLOSED", resolution).then((changed) => {
               setForm(null);
               onChanged(changed);
             })
@@ -268,7 +272,7 @@ function AnomalyCard({
           more={{ label: "Description", initial: anomaly.description }}
           disabled={greyed}
           onSubmit={(title, description) =>
-            editAnomaly(anomaly.number, title, description).then((changed) => {
+            editAnomaly(addresses, anomaly.number, title, description).then((changed) => {
               setForm(null);
               onChanged(changed);
             })
@@ -316,8 +320,9 @@ export function Anomalies({
   onOpenTelemetry,
   onOpenLink,
 }: AnomaliesProps) {
+  const addresses = useMissionAddresses();
   const [changes, setChanges] = useState(0);
-  const list = usePoll(ANOMALIES_URL, ANOMALIES_POLL_MS, parseAnomalies, {
+  const list = usePoll(anomaliesUrl(addresses), ANOMALIES_POLL_MS, parseAnomalies, {
     refreshKey: String(changes),
   });
   const [chosen, setChosen] = useState<number | null>(initialNumber);
@@ -365,7 +370,7 @@ export function Anomalies({
               more={{ label: "Description, optional", initial: "" }}
               disabled={lost}
               onSubmit={(title, description) =>
-                openAnomaly(title, description).then((anomaly) => {
+                openAnomaly(addresses, title, description).then((anomaly) => {
                   setOpening(false);
                   onChanged(anomaly);
                 })

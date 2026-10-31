@@ -23,6 +23,7 @@ import {
   KIND_FILTERS,
   utcDay,
 } from "./logbookView";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import "./Logbook.css";
 
@@ -134,6 +135,7 @@ export function Logbook({
   alarms,
   initialHandover,
 }: LogbookProps) {
+  const addresses = useMissionAddresses();
   const scenarioRun = useScenarioRun();
   const composerId = useId();
   const today = utcDay(nowMs);
@@ -141,7 +143,7 @@ export function Logbook({
   const day = chosenDay ?? today;
   const [kinds, setKinds] = useState<EntryKind[]>([]);
   const [saved, setSaved] = useState(0);
-  const poll = usePoll(logbookDayUrl(day, kinds), LOGBOOK_POLL_MS, parseLogbook, {
+  const poll = usePoll(logbookDayUrl(addresses, day, kinds), LOGBOOK_POLL_MS, parseLogbook, {
     refreshKey: String(saved),
   });
   const lost = isLost(poll);
@@ -159,7 +161,7 @@ export function Logbook({
     setSaving(true);
     setProblem(null);
     try {
-      await addNote(text.trim(), corrects?.id ?? null);
+      await addNote(addresses, text.trim(), corrects?.id ?? null);
       setText("");
       setCorrects(null);
       setChosenDay(null);

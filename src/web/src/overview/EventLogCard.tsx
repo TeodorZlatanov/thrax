@@ -1,7 +1,8 @@
 import { isLost, usePoll } from "../polling/usePoll";
 import { KindIcon } from "../logbook/Logbook";
-import { LOGBOOK_URL, parseLogbook } from "../logbook/logbookApi";
+import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
 import { entryRows } from "../logbook/logbookView";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 
 const NEWEST = 8;
 // The Logbook gains entries within seconds of what they record; the card needn't be faster.
@@ -14,7 +15,12 @@ type EventLogCardProps = {
 
 /** The mock's event log: the newest Logbook entries, each opening the Logbook on its day. */
 export function EventLogCard({ onOpenLogbook }: EventLogCardProps) {
-  const poll = usePoll(`${LOGBOOK_URL}?limit=${NEWEST}`, EVENT_LOG_POLL_MS, parseLogbook);
+  const addresses = useMissionAddresses();
+  const poll = usePoll(
+    logbookUrl(addresses, { limit: String(NEWEST) }),
+    EVENT_LOG_POLL_MS,
+    parseLogbook,
+  );
   const stale = isLost(poll);
   const rows = entryRows(poll.latest ?? []);
 

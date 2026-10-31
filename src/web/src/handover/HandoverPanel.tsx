@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { Alarm } from "../alarms/alarmsApi";
-import { ANOMALIES_URL, parseAnomalies } from "../anomalies/anomaliesApi";
+import { anomaliesUrl, parseAnomalies } from "../anomalies/anomaliesApi";
 import { parseCommandHistory, parseQueue, queueUrl, YAMCS_API } from "../commanding/commandingApi";
-import { LOGBOOK_URL, parseLogbook } from "../logbook/logbookApi";
-import type { MissionAddresses } from "../mission/missionAddresses";
+import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
+import { LIVE_ADDRESSES, type MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import { parseScheduleReport, scheduleReportUrl } from "../schedule/scheduleApi";
@@ -76,7 +76,9 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
   // The Onboard Schedule names its entries from the history, so it reads a day back at least.
   const historyFromMs = fromMs === null ? null : Math.min(fromMs, nowMs - DAY_MS);
   const passLog = usePoll(passLogUrl(addresses), DRAFT_POLL_MS, parsePassLog);
-  const anomalies = usePoll(ANOMALIES_URL, DRAFT_POLL_MS, parseAnomalies);
+  // A handover is signed on the Live Mission only, so its draft reads the Live Mission's
+  // Anomalies and notes, never a Scenario run's.
+  const anomalies = usePoll(anomaliesUrl(LIVE_ADDRESSES), DRAFT_POLL_MS, parseAnomalies);
   const history = usePoll(
     historyFromMs === null ? null : commandsSinceUrl(addresses, historyFromMs),
     DRAFT_POLL_MS,
@@ -88,7 +90,7 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
   const notes = usePoll(
     fromMs === null
       ? null
-      : `${LOGBOOK_URL}?${new URLSearchParams({ since: new Date(fromMs).toISOString(), kind: "note" }).toString()}`,
+      : logbookUrl(LIVE_ADDRESSES, { since: new Date(fromMs).toISOString(), kind: "note" }),
     DRAFT_POLL_MS,
     parseLogbook,
   );

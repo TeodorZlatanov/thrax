@@ -34,3 +34,13 @@ export function scenarioAddresses(runId: number): MissionAddresses {
     mission: String(runId),
   };
 }
+
+/**
+ * An ops service address kept to the mission's records: `mission` is appended to whatever query
+ * `url` already has. The ops service reads a missing `mission` as the Live Mission's, so every
+ * Logbook, Procedure, run and Anomaly address goes through here to never fall back silently.
+ */
+export function opsMissionUrl(addresses: MissionAddresses, url: string): string {
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}${new URLSearchParams({ mission: addresses.mission }).toString()}`;
+}

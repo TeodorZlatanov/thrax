@@ -3,10 +3,10 @@ import { useId, useState } from "react";
 import type { Alarm } from "../alarms/alarmsApi";
 import { parsePastAlarms, pastAlarmsUrl } from "../alarms/alarmsApi";
 import { Select } from "../controls/Select";
-import { LOGBOOK_URL, parseLogbook } from "../logbook/logbookApi";
+import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { usePoll } from "../polling/usePoll";
-import { PAST_RUNS_URL, parseRunSummaries } from "../procedures/proceduresApi";
+import { parseRunSummaries, pastRunsUrl } from "../procedures/proceduresApi";
 import { PARAMETERS } from "../telemetry/parameters";
 import type { PlotRange } from "../telemetry/plotRange";
 import { type Anomaly, addLink, addView, type LinkKind } from "./anomaliesApi";
@@ -29,7 +29,6 @@ const PARAMETER_OPTIONS = PARAMETERS.map((parameter) => ({
 }));
 // The picker's lists only need to be fresh when it opens.
 const PICKER_POLL_MS = 30_000;
-const ENTRIES_URL = `${LOGBOOK_URL}?limit=50`;
 const HOUR_MS = 3_600_000;
 
 type ViewFormProps = {
@@ -42,6 +41,7 @@ type ViewFormProps = {
 
 /** Add Telemetry view: a parameter, and a UTC start and end, the end after the start. */
 function ViewForm({ anomaly, nowMs, disabled, onAdded, onCancel }: ViewFormProps) {
+  const addresses = useMissionAddresses();
   const id = useId();
   const [parameter, setParameter] = useState(PARAMETERS[0].name);
   // It starts on the last hour, the commonest view of something just seen.
@@ -62,7 +62,7 @@ function ViewForm({ anomaly, nowMs, disabled, onAdded, onCancel }: ViewFormProps
         setSending(true);
         setProblem(null);
         const toIso = (text: string) => `${text.trim().replace(" ", "T")}Z`;
-        addView(anomaly.number, { parameter, start: toIso(start), end: toIso(end) })
+        addView(addresses, anomaly.number, { parameter, start: toIso(start), end: toIso(end) })
           .then(onAdded)
           .catch((error: unknown) => setProblem((error as Error).message))
           .finally(() => setSending(false));
@@ -151,8 +151,16 @@ function LinkPicker({ anomaly, nowMs, openAlarms, disabled, onLinked, onClose }:
     PICKER_POLL_MS,
     parsePastAlarms,
   );
-  const entries = usePoll(tab === "entry" ? ENTRIES_URL : null, PICKER_POLL_MS, parseLogbook);
-  const runs = usePoll(tab === "run" ? PAST_RUNS_URL : null, PICKER_POLL_MS, parseRunSummaries);
+  const entries = usePoll(
+    tab === "entry" ? logbookUrl(addresses, { limit: "50" }) : null,
+    PICKER_POLL_MS,
+    parseLogbook,
+  );
+  const runs = usePoll(
+    tab === "run" ? pastRunsUrl(addresses) : null,
+    PICKER_POLL_MS,
+    parseRunSummaries,
+  );
   const linked = new Set(anomaly.links.map((link) => `${link.kind}:${link.target}`));
   let choices: LinkChoice[] | null = null;
   if (tab === "alarm") choices = alarmChoices([...openAlarms, ...(past.latest ?? [])], nowMs);
@@ -194,7 +202,7 @@ function LinkPicker({ anomaly, nowMs, openAlarms, disabled, onLinked, onClose }:
                   disabled={disabled || done}
                   onClick={() => {
                     setProblem(null);
-                    addLink(anomaly.number, {
+                    addLink(addresses, anomaly.number, {
                       kind: choice.kind,
                       target: choice.target,
                       label: choice.label,

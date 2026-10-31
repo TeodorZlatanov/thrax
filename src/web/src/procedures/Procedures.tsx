@@ -22,13 +22,13 @@ import type { Contact } from "../telemetry/contactApi";
 import { CommandStepSend, CommandStepVerification } from "./CommandStepSend";
 import {
   abortRun,
-  ACTIVE_RUN_URL,
-  PAST_RUNS_URL,
+  activeRunUrl,
   parseActiveRun,
   parseProcedures,
   parseRun,
   parseRunSummaries,
-  PROCEDURES_URL,
+  pastRunsUrl,
+  proceduresUrl,
   type Run,
   runUrl,
   signOffStep,
@@ -155,6 +155,7 @@ type CurrentStepProps = {
 
 /** The step waiting for the Operator, in the Accent inner card, with Sign off and Skip. */
 function CurrentStep({ row, run, lost, commanding, onChanged }: CurrentStepProps) {
+  const addresses = useMissionAddresses();
   const [skipping, setSkipping] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -173,7 +174,7 @@ function CurrentStep({ row, run, lost, commanding, onChanged }: CurrentStepProps
   const signOff = (fail = false) => {
     setSending(true);
     setProblem(null);
-    signOffStep(run, row.index, fail)
+    signOffStep(addresses, run, row.index, fail)
       .then(onChanged)
       .catch((error: unknown) => setProblem((error as Error).message))
       .finally(() => setSending(false));
@@ -216,7 +217,7 @@ function CurrentStep({ row, run, lost, commanding, onChanged }: CurrentStepProps
           label="Why skip this step?"
           submit="Skip step"
           disabled={lost}
-          onSubmit={(reason) => skipStep(run, row.index, reason).then(onChanged)}
+          onSubmit={(reason) => skipStep(addresses, run, row.index, reason).then(onChanged)}
           onCancel={() => setSkipping(false)}
         />
       ) : (
@@ -281,7 +282,8 @@ const PAST_RUNS_POLL_MS = 15_000;
 
 /** A past run's record, in the run card's place: every step's outcome, time, reason and value. */
 function RunRecord({ runId, nowMs, onBack }: { runId: number; nowMs: number; onBack: () => void }) {
-  const record = usePoll(runUrl(runId), RECORD_POLL_MS, parseRun);
+  const addresses = useMissionAddresses();
+  const record = usePoll(runUrl(addresses, runId), RECORD_POLL_MS, parseRun);
   const run = record.latest;
   const summary = run && pastRunRows([run], nowMs)[0];
   return (
@@ -353,7 +355,10 @@ type PastRunsProps = {
 
 /** The last 20 runs, newest first, each opening its record; the active one opens the run card. */
 function PastRuns({ nowMs, refreshKey, shownRunId, onOpen }: PastRunsProps) {
-  const runs = usePoll(PAST_RUNS_URL, PAST_RUNS_POLL_MS, parseRunSummaries, { refreshKey });
+  const addresses = useMissionAddresses();
+  const runs = usePoll(pastRunsUrl(addresses), PAST_RUNS_POLL_MS, parseRunSummaries, {
+    refreshKey,
+  });
   const rows = runs.latest && pastRunRows(runs.latest, nowMs);
   return (
     <section
@@ -418,6 +423,7 @@ type RunCardProps = {
 
 /** The active run: its steps in order, the current one open, and Abort in the head. */
 function RunCard({ run, lost, commanding, onChanged }: RunCardProps) {
+  const addresses = useMissionAddresses();
   const [aborting, setAborting] = useState(false);
   const rows = stepRows(run);
   return (
@@ -447,7 +453,7 @@ function RunCard({ run, lost, commanding, onChanged }: RunCardProps) {
           label="Why abort the run?"
           submit="Abort run"
           disabled={lost}
-          onSubmit={(reason) => abortRun(run, reason).then(onChanged)}
+          onSubmit={(reason) => abortRun(addresses, run, reason).then(onChanged)}
           onCancel={() => setAborting(false)}
         />
       )}
@@ -493,9 +499,9 @@ type ProceduresProps = {
 /** S10: the Procedures, the active run worked one step at a time, and the runs before it. */
 export function Procedures({ passes, stations, contact, nowMs, initialRunId }: ProceduresProps) {
   const addresses = useMissionAddresses();
-  const procedures = usePoll(PROCEDURES_URL, PROCEDURES_POLL_MS, parseProcedures);
+  const procedures = usePoll(proceduresUrl(addresses), PROCEDURES_POLL_MS, parseProcedures);
   const [changes, setChanges] = useState(0);
-  const active = usePoll(ACTIVE_RUN_URL, ACTIVE_RUN_POLL_MS, parseActive, {
+  const active = usePoll(activeRunUrl(addresses), ACTIVE_RUN_POLL_MS, parseActive, {
     refreshKey: String(changes),
   });
   // The run a change answered with, shown until the poll answers again; a changed refreshKey
@@ -598,7 +604,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
                         title={problem ?? undefined}
                         onClick={() => {
                           setStartError(null);
-                          startRun(procedure.id)
+                          startRun(addresses, procedure.id)
                             .then(onChanged)
                             .catch((error: unknown) => setStartError((error as Error).message));
                         }}

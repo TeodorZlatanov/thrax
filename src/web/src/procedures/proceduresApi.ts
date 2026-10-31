@@ -1,13 +1,26 @@
-/** The ops service's Procedures and runs. */
-export const PROCEDURES_URL = "/api/ops/procedures";
-export const ACTIVE_RUN_URL = "/api/ops/runs/active";
-const RUNS_URL = "/api/ops/runs";
-/** The past runs card's runs: the newest 20. */
-export const PAST_RUNS_URL = `${RUNS_URL}?limit=20`;
+import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
 
-/** One run's full record. */
-export function runUrl(runId: number): string {
-  return `${RUNS_URL}/${runId}`;
+const PROCEDURES_PATH = "/api/ops/procedures";
+const RUNS_PATH = "/api/ops/runs";
+
+/** The Procedures, each with the mission's newest run of it. */
+export function proceduresUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, PROCEDURES_PATH);
+}
+
+/** The mission's active run. */
+export function activeRunUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, `${RUNS_PATH}/active`);
+}
+
+/** The past runs card's runs: the mission's newest 20. */
+export function pastRunsUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, `${RUNS_PATH}?limit=20`);
+}
+
+/** One run's full record, or `part` of it, such as "/abort". */
+export function runUrl(addresses: MissionAddresses, runId: number, part = ""): string {
+  return opsMissionUrl(addresses, `${RUNS_PATH}/${runId}${part}`);
 }
 
 /** Text to read and do, then sign off. */
@@ -254,30 +267,48 @@ async function changeRun(url: string, body: object, method = "POST"): Promise<Ru
 }
 
 /** Start a run of a Procedure; rejects with the reason when another run is active. */
-export function startRun(procedureId: string): Promise<Run> {
-  return changeRun(`${PROCEDURES_URL}/${encodeURIComponent(procedureId)}/runs`, {});
+export function startRun(addresses: MissionAddresses, procedureId: string): Promise<Run> {
+  return changeRun(
+    opsMissionUrl(addresses, `${PROCEDURES_PATH}/${encodeURIComponent(procedureId)}/runs`),
+    {},
+  );
 }
 
 /** Sign off the run's step `index`; `fail` fails a Telemetry check with no fresh value. */
-export function signOffStep(run: Run, index: number, fail = false): Promise<Run> {
-  return changeRun(`${RUNS_URL}/${run.id}/steps/${index}/sign-off`, { fail });
+export function signOffStep(
+  addresses: MissionAddresses,
+  run: Run,
+  index: number,
+  fail = false,
+): Promise<Run> {
+  return changeRun(runUrl(addresses, run.id, `/steps/${index}/sign-off`), { fail });
 }
 
 /** Record the Command a Command step sent, by its Yamcs id, as soon as it is sent. */
-export function recordStepCommand(run: Run, index: number, commandId: string): Promise<Run> {
+export function recordStepCommand(
+  addresses: MissionAddresses,
+  run: Run,
+  index: number,
+  commandId: string,
+): Promise<Run> {
   return changeRun(
-    `${RUNS_URL}/${run.id}/steps/${index}/command`,
+    runUrl(addresses, run.id, `/steps/${index}/command`),
     { command_id: commandId },
     "PUT",
   );
 }
 
 /** Skip the run's step `index`, saying why. */
-export function skipStep(run: Run, index: number, reason: string): Promise<Run> {
-  return changeRun(`${RUNS_URL}/${run.id}/steps/${index}/skip`, { reason });
+export function skipStep(
+  addresses: MissionAddresses,
+  run: Run,
+  index: number,
+  reason: string,
+): Promise<Run> {
+  return changeRun(runUrl(addresses, run.id, `/steps/${index}/skip`), { reason });
 }
 
 /** End the run ABORTED, saying why. */
-export function abortRun(run: Run, reason: string): Promise<Run> {
-  return changeRun(`${RUNS_URL}/${run.id}/abort`, { reason });
+export function abortRun(addresses: MissionAddresses, run: Run, reason: string): Promise<Run> {
+  return changeRun(runUrl(addresses, run.id, "/abort"), { reason });
 }

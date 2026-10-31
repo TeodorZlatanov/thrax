@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES, scenarioAddresses } from "../mission/missionAddresses";
 import { type LogbookEntry, logbookDayUrl, parseLogbook } from "./logbookApi";
 import { correctionStart, emptyDayText, entryRows, utcDay } from "./logbookView";
 
@@ -33,9 +34,11 @@ describe("the Logbook answer", () => {
   });
 
   it("asks for a day and its kinds", () => {
-    expect(logbookDayUrl("2026-10-30", [])).toBe("/api/ops/logbook?day=2026-10-30");
-    expect(logbookDayUrl("2026-10-30", ["note", "pass"])).toBe(
-      "/api/ops/logbook?day=2026-10-30&kind=note&kind=pass",
+    expect(logbookDayUrl(LIVE_ADDRESSES, "2026-10-30", [])).toBe(
+      "/api/ops/logbook?day=2026-10-30&mission=live",
+    );
+    expect(logbookDayUrl(scenarioAddresses(7), "2026-10-30", ["note", "pass"])).toBe(
+      "/api/ops/logbook?day=2026-10-30&kind=note&kind=pass&mission=7",
     );
   });
 });

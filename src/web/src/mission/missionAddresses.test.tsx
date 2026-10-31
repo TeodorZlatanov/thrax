@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import { LIVE_ADDRESSES, scenarioAddresses } from "./missionAddresses";
+import { LIVE_ADDRESSES, opsMissionUrl, scenarioAddresses } from "./missionAddresses";
 import { MissionAddressesProvider } from "./MissionAddressesProvider";
 import { useMissionAddresses } from "./useMissionAddresses";
 
@@ -37,5 +37,19 @@ describe("the mission's addresses", () => {
       <MissionAddressesProvider addresses={run}>{children}</MissionAddressesProvider>
     );
     expect(renderHook(() => useMissionAddresses(), { wrapper }).result.current).toBe(run);
+  });
+});
+
+describe("an ops address for the mission", () => {
+  it("tags a bare address with the mission", () => {
+    expect(opsMissionUrl(LIVE_ADDRESSES, "/api/ops/anomalies")).toBe(
+      "/api/ops/anomalies?mission=live",
+    );
+  });
+
+  it("adds the mission after a query the address already has", () => {
+    expect(opsMissionUrl(scenarioAddresses(7), "/api/ops/logbook?limit=3")).toBe(
+      "/api/ops/logbook?limit=3&mission=7",
+    );
   });
 });

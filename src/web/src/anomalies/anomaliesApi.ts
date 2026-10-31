@@ -1,5 +1,11 @@
-/** The ops service's Anomalies. */
-export const ANOMALIES_URL = "/api/ops/anomalies";
+import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+
+const ANOMALIES_PATH = "/api/ops/anomalies";
+
+/** The mission's Anomalies. */
+export function anomaliesUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, ANOMALIES_PATH);
+}
 
 /** Where an Anomaly stands. */
 export type AnomalyState = "OPEN" | "INVESTIGATING" | "CLOSED";
@@ -130,9 +136,9 @@ export function parseAnomaly(body: unknown): Anomaly {
   return body;
 }
 
-/** One Anomaly's address. */
-export function anomalyUrl(number: number): string {
-  return `${ANOMALIES_URL}/${number}`;
+/** One of the mission's Anomalies, or `part` of it, such as "/state". */
+export function anomalyUrl(addresses: MissionAddresses, number: number, part = ""): string {
+  return opsMissionUrl(addresses, `${ANOMALIES_PATH}/${number}${part}`);
 }
 
 async function send(url: string, method: string, body: object): Promise<Anomaly> {
@@ -157,34 +163,49 @@ async function send(url: string, method: string, body: object): Promise<Anomaly>
 
 /** Open an Anomaly, with the first links and views it comes with from S9 or S11. */
 export function openAnomaly(
+  addresses: MissionAddresses,
   title: string,
   description = "",
   links: readonly NewLink[] = [],
   views: readonly NewView[] = [],
 ): Promise<Anomaly> {
-  return send(ANOMALIES_URL, "POST", { title, description, links, views });
+  return send(anomaliesUrl(addresses), "POST", { title, description, links, views });
 }
 
 /** Change the title or description. */
-export function editAnomaly(number: number, title: string, description: string): Promise<Anomaly> {
-  return send(anomalyUrl(number), "PATCH", { title, description });
+export function editAnomaly(
+  addresses: MissionAddresses,
+  number: number,
+  title: string,
+  description: string,
+): Promise<Anomaly> {
+  return send(anomalyUrl(addresses, number), "PATCH", { title, description });
 }
 
 /** Start investigating, close with a resolution, or reopen. */
 export function changeAnomalyState(
+  addresses: MissionAddresses,
   number: number,
   state: AnomalyState,
   resolution: string | null = null,
 ): Promise<Anomaly> {
-  return send(`${anomalyUrl(number)}/state`, "POST", { state, resolution });
+  return send(anomalyUrl(addresses, number, "/state"), "POST", { state, resolution });
 }
 
 /** Save a Telemetry view. */
-export function addView(number: number, view: NewView): Promise<Anomaly> {
-  return send(`${anomalyUrl(number)}/views`, "POST", view);
+export function addView(
+  addresses: MissionAddresses,
+  number: number,
+  view: NewView,
+): Promise<Anomaly> {
+  return send(anomalyUrl(addresses, number, "/views"), "POST", view);
 }
 
 /** Link an alarm, a Logbook entry or a run. */
-export function addLink(number: number, link: NewLink): Promise<Anomaly> {
-  return send(`${anomalyUrl(number)}/links`, "POST", link);
+export function addLink(
+  addresses: MissionAddresses,
+  number: number,
+  link: NewLink,
+): Promise<Anomaly> {
+  return send(anomalyUrl(addresses, number, "/links"), "POST", link);
 }

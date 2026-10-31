@@ -66,7 +66,7 @@ export function CommandStepSend({
         id = await issueCommand(addresses, command, values);
         await releaseCommand(addresses, id, "accept");
       }
-      onChanged(await recordStepCommand(run, index, id));
+      onChanged(await recordStepCommand(addresses, run, index, id));
       setUnrecorded(null);
     } catch (error) {
       setUnrecorded(id);

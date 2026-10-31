@@ -1,5 +1,15 @@
-/** The ops service's Logbook. */
-export const LOGBOOK_URL = "/api/ops/logbook";
+import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+
+const LOGBOOK_PATH = "/api/ops/logbook";
+
+/** The mission's Logbook, read with `query` (such as `limit`, `since` or `kind`). */
+export function logbookUrl(
+  addresses: MissionAddresses,
+  query: URLSearchParams | Record<string, string> = {},
+): string {
+  const text = new URLSearchParams(query).toString();
+  return opsMissionUrl(addresses, text ? `${LOGBOOK_PATH}?${text}` : LOGBOOK_PATH);
+}
 
 /** What a Logbook entry records. */
 export type EntryKind =
@@ -56,15 +66,23 @@ export function parseLogbook(body: unknown): LogbookEntry[] {
 }
 
 /** A UTC day's entries, `YYYY-MM-DD`, of the chosen kinds; every kind when none is chosen. */
-export function logbookDayUrl(day: string, kinds: readonly EntryKind[]): string {
+export function logbookDayUrl(
+  addresses: MissionAddresses,
+  day: string,
+  kinds: readonly EntryKind[],
+): string {
   const query = new URLSearchParams({ day });
   for (const kind of kinds) query.append("kind", kind);
-  return `${LOGBOOK_URL}?${query.toString()}`;
+  return logbookUrl(addresses, query);
 }
 
 /** Save a note; `corrects` is the id of the note it puts right. Rejects with the service's reason. */
-export async function addNote(text: string, corrects: number | null): Promise<LogbookEntry> {
-  const response = await fetch(`${LOGBOOK_URL}/notes`, {
+export async function addNote(
+  addresses: MissionAddresses,
+  text: string,
+  corrects: number | null,
+): Promise<LogbookEntry> {
+  const response = await fetch(opsMissionUrl(addresses, `${LOGBOOK_PATH}/notes`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, corrects }),
