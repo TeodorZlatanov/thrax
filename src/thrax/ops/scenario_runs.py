@@ -54,9 +54,17 @@ class RunFault(BaseModel):
     source: FaultSource
     cleared_at: datetime | None
     known_in_advance: bool
+    detect_after_s: float | None = None
+    """The debrief's measured times, in Scenario seconds from the onset; None until measured, or
+    never reached."""
+    diagnose_after_s: float | None = None
+    recover_after_s: float | None = None
 
 
-_FAULT_COLUMNS = "id, fault, recovered_when, onset_at, source, cleared_at, known_in_advance"
+_FAULT_COLUMNS = (
+    "id, fault, recovered_when, onset_at, source, cleared_at, known_in_advance, "
+    "detect_after_s, diagnose_after_s, recover_after_s"
+)
 
 
 class RunInProgress(Exception):
@@ -92,6 +100,23 @@ class ScenarioRuns:
     def active(self) -> ScenarioRun | None:
         """Return the run in progress, if there is one."""
         return self._one(f"SELECT {_COLUMNS} FROM scenario_run WHERE ended_at IS NULL", ())
+
+    def every(self, scenario_id: str | None = None) -> list[ScenarioRun]:
+        """Return every run, newest first; only `scenario_id`'s when given."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(ScenarioRun)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT {_COLUMNS} FROM scenario_run "
+                "WHERE %s::text IS NULL OR scenario_id = %s ORDER BY id DESC",
+                (scenario_id, scenario_id),
+            )
+            return cursor.fetchall()
+
+    def get(self, run_id: int) -> ScenarioRun | None:
+        """Return run `run_id`, if there is one."""
+        return self._one(f"SELECT {_COLUMNS} FROM scenario_run WHERE id = %s", (run_id,))
 
     def newest(self) -> ScenarioRun | None:
         """Return the run that started last, ended or not."""

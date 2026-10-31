@@ -15,8 +15,9 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   logbook: [],
   // Anomalies are a record of an investigation; no formula comes with them.
   anomalies: [],
-  // The Instructor screen steers a run; it teaches no formula.
+  // The Instructor screen steers a run and S14 reviews it; neither teaches a formula.
   instructor: [],
+  debriefs: [],
   alarms: [{ id: "time-to-limit", plannedTitle: "Time to a limit" }],
   // No formula comes with Procedures; their Command steps are the Commands this note encodes.
   procedures: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],

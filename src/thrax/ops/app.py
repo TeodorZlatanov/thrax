@@ -31,6 +31,7 @@ from thrax.ops.anomalies import (
 from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
+from thrax.ops.debriefs import Debrief, DebriefRun, debrief_faults, listed
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
@@ -507,6 +508,30 @@ def create_app(
             raise HTTPException(409, str(in_progress)) from None
         except ServicesDown as down:
             raise HTTPException(503, str(down)) from None
+
+    @app.get("/debriefs")
+    def list_debriefs(scenario: str | None = None) -> list[DebriefRun]:
+        """Return every run, newest first, as S14 lists it; only `scenario`'s when given."""
+        return [listed(run, signed=False) for run in scenario_runs.every(scenario)]
+
+    @app.get(
+        "/debriefs/{run_id}",
+        responses={
+            404: {"description": "No such run"},
+            409: {"description": "The run is still going: its truth stays hidden"},
+        },
+    )
+    def read_debrief(run_id: int) -> Debrief:
+        """Return an ended run's debrief: the run and every one of its Faults."""
+        run = scenario_runs.get(run_id)
+        if run is None:
+            raise HTTPException(404, f"There is no run {run_id}")
+        if run.ended_at is None:
+            raise HTTPException(409, "The run is still going. Its debrief opens when it ends.")
+        return Debrief(
+            run=listed(run, signed=False),
+            faults=debrief_faults(run, scenario_runs.faults(run.id)),
+        )
 
     @app.get("/scenario-runs/live-start")
     def read_live_start() -> LiveStart:

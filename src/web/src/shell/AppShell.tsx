@@ -9,7 +9,9 @@ import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
+import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
 import { Instructor } from "../instructor/Instructor";
+import { useRunEnding } from "../mission/useRunEnding";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
@@ -168,6 +170,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
     name: "Anomalies",
     icon: <SearchCheckIcon />,
   },
+  {
+    screen: "debriefs",
+    name: "Debriefs",
+    icon: <GraduationCapIcon />,
+  },
 ];
 
 /** The rail and top bar around every screen. */
@@ -215,6 +222,15 @@ export function AppShell() {
   const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
   // The Anomaly S12 was asked to open on, from a Logbook entry or Open Anomaly; null is the newest.
   const [anomalyWanted, setAnomalyWanted] = useState<number | null>(null);
+  const [debriefWanted, setDebriefWanted] = useState<number | null>(null);
+  const openDebrief = useCallback(
+    (runId: number) => {
+      setDebriefWanted(runId);
+      openScreen("debriefs");
+    },
+    [openScreen],
+  );
+  useRunEnding(openDebrief);
   // The handover S11 was asked to open, from S8's handover card; null opens none.
   const [handoverWanted, setHandoverWanted] = useState<number | null>(null);
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
@@ -317,6 +333,7 @@ export function AppShell() {
                 if (entry.screen === "procedures") setProcedureRunWanted(null);
                 if (entry.screen === "telemetry") setPlotRangeWanted(null);
                 if (entry.screen === "anomalies") setAnomalyWanted(null);
+                if (entry.screen === "debriefs") setDebriefWanted(null);
                 openScreen(entry.screen);
               }}
             >
@@ -459,7 +476,10 @@ export function AppShell() {
               }}
             />
           )}
-          {screen === "instructor" && <Instructor />}
+          {screen === "instructor" && <Instructor onEnded={openDebrief} />}
+          {screen === "debriefs" && (
+            <Debriefs key={debriefWanted ?? "newest"} initialRunId={debriefWanted} />
+          )}
           {screen === "procedures" && (
             <Procedures
               key={procedureRunWanted ?? "active"}

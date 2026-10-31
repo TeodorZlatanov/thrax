@@ -1,14 +1,13 @@
 """Scenario Faults: injected and cleared by the Instructor, recorded with their actions."""
 
 import random
-import shutil
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from thrax.ops.app import SCENARIOS_DIRECTORY, create_app
+from thrax.ops.app import create_app
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeScenarioServices, FakeYamcs, NoStations
 
 NOW = datetime(2026, 10, 31, 11, 0, tzinfo=UTC)
@@ -143,40 +142,7 @@ def test_the_database_keeps_a_fault_as_recorded(database_url, services):
         connection.execute("UPDATE scenario_fault SET onset_at = now()")
 
 
-COLD = """\
-id: cold
-title: Cold
-version: 1
-purpose: A heater that sticks, and one Fault of two.
-start:
-  epoch: 2026-10-29T23:40:00Z
-  element_set: balkan-2-2026-10-29.json
-  state_of_charge_pct: 70
-  mode: NOMINAL
-  adcs_mode: NADIR
-  heater: AUTO
-length_hours: 12
-faults:
-  - kind: heater_stuck
-    state: "OFF"
-    window: [1, 6]
-    recovered_when: { parameter: BAT_T, min: 0 }
-  - one_of:
-      - { kind: battery_cell_degraded, recovered_when: { parameter: BAT_SOC, min: 40 } }
-      - { kind: array_string_lost, recovered_when: { parameter: BAT_SOC, min: 40 } }
-    window: [2, 8]
-"""
 EPOCH = datetime(2026, 10, 29, 23, 40, tzinfo=UTC)
-
-
-@pytest.fixture
-def cold_directory(tmp_path):
-    (tmp_path / "element-sets").mkdir()
-    shutil.copy(
-        SCENARIOS_DIRECTORY / "element-sets" / "balkan-2-2026-10-29.json", tmp_path / "element-sets"
-    )
-    (tmp_path / "cold.yaml").write_text(COLD)
-    return tmp_path
 
 
 def cold_ops(database_url, services, directory, seed: int) -> TestClient:

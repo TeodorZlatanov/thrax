@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+
+import { parseDebrief, parseDebriefRuns } from "./debriefsApi";
+import { duration, faultLine, runLine, scenarioChoices } from "./debriefsView";
+
+const RUN = {
+  id: 12,
+  scenario_id: "cold-night",
+  title: "Cold night",
+  version: 1,
+  started_at: "2026-10-31T12:05:00Z",
+  ended_at: "2026-10-31T13:10:00Z",
+  clock_start: "2026-10-29T23:40:00Z",
+  clock_end: "2026-10-30T11:40:00Z",
+  ended_by: "plan",
+  signed: false,
+};
+
+describe("S14's runs", () => {
+  const [run] = parseDebriefRuns([RUN]);
+
+  it("says when a run ran, its Scenario time and how it ended", () => {
+    expect(runLine(run)).toBe(
+      "Ran 31 Oct 12:05 UTC · Scenario time 29 Oct 23:40 UTC to 30 Oct 11:40 UTC · Planned end",
+    );
+    expect(runLine({ ...run, ended_by: "restart" })).toContain("Lost to a restart");
+  });
+
+  it("offers each Scenario once, by title", () => {
+    expect(
+      scenarioChoices([run, { ...run, id: 11 }, { ...run, scenario_id: "a", title: "Anything" }]),
+    ).toEqual([
+      { id: "a", title: "Anything" },
+      { id: "cold-night", title: "Cold night" },
+    ]);
+  });
+});
+
+describe("a debrief's Faults", () => {
+  const debrief = parseDebrief({
+    run: RUN,
+    faults: [
+      {
+        id: 3,
+        fault: { kind: "heater_stuck", state: "OFF" },
+        recovered_when: null,
+        onset_at: "2026-10-30T02:07:19Z",
+        source: "drawn",
+        cleared_at: null,
+        known_in_advance: false,
+        came: true,
+        detect_after_s: 2530,
+        diagnose_after_s: null,
+        recover_after_s: null,
+      },
+    ],
+  });
+
+  it("says what each Fault was and when it came, or that the run ended first", () => {
+    const [fault] = debrief.faults;
+    expect(faultLine(fault)).toBe("Heater stuck OFF · came 30 Oct 02:07 UTC");
+    expect(faultLine({ ...fault, came: false })).toBe("Heater stuck OFF · The run ended before it");
+  });
+
+  it("gives a measured time as hours, minutes and seconds, or Not reached", () => {
+    expect(duration(2530)).toBe("0:42:10");
+    expect(duration(36_000.4)).toBe("10:00:00");
+    expect(duration(null)).toBe("Not reached");
+  });
+
+  it("refuses an answer that isn't a debrief", () => {
+    expect(() => parseDebrief({ run: RUN })).toThrow("Not a debrief");
+  });
+});

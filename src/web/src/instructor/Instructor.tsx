@@ -316,7 +316,7 @@ function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
 }
 
 /** The Instructor screen (S13): the Scenarios between runs, and the run card during one. */
-export function Instructor() {
+export function Instructor({ onEnded }: { onEnded: (runId: number) => void }) {
   const scenarios = usePoll(SCENARIOS_URL, SCENARIOS_POLL_MS, parseScenarios);
   const active = usePoll(ACTIVE_RUN_URL, RUN_POLL_MS, parseRunOrNone);
   const newest = usePoll(NEWEST_RUN_URL, RUN_POLL_MS, parseRunOrNone);
@@ -359,7 +359,15 @@ export function Instructor() {
         )}
         {run ? (
           <>
-            <RunCard key={run.id} run={run} lost={lost} onEnded={setJustNow} />
+            <RunCard
+              key={run.id}
+              run={run}
+              lost={lost}
+              onEnded={(ended) => {
+                setJustNow(ended);
+                onEnded(ended.id);
+              }}
+            />
             <FaultsCard key={`faults-${run.id}`} disabled={lost} nowMs={scenarioNowMs} />
           </>
         ) : (
