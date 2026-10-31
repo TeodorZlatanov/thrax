@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 
+import type { Alarm } from "../alarms/alarmsApi";
 import { isLost, usePoll } from "../polling/usePoll";
+import type { PlotRange } from "../telemetry/plotRange";
 import {
   ANOMALIES_URL,
   type Anomaly,
@@ -16,9 +18,11 @@ import {
   anomalyRows,
   headerLine,
   historyLines,
+  type LinkOpens,
   STATE_TONES,
   stateActions,
 } from "./anomaliesView";
+import { Evidence } from "./Evidence";
 import "./Anomalies.css";
 
 // Anomalies change only when the Operator changes them; a change of ours asks again at once.
@@ -121,7 +125,15 @@ function TextForm({
   );
 }
 
-type AnomalyCardProps = {
+/** What the evidence needs from the rest of the console. */
+type EvidenceLinks = {
+  /** S9's open alarms, for the Link picker. */
+  openAlarms: readonly Alarm[];
+  onOpenTelemetry: (parameter: string, range: PlotRange) => void;
+  onOpenLink: (opens: LinkOpens) => void;
+};
+
+type AnomalyCardProps = EvidenceLinks & {
   number: number;
   nowMs: number;
   refreshKey: string;
@@ -130,7 +142,16 @@ type AnomalyCardProps = {
 };
 
 /** The chosen Anomaly: its state, description, history, and the changes its state allows. */
-function AnomalyCard({ number, nowMs, refreshKey, lost, onChanged }: AnomalyCardProps) {
+function AnomalyCard({
+  number,
+  nowMs,
+  refreshKey,
+  lost,
+  onChanged,
+  openAlarms,
+  onOpenTelemetry,
+  onOpenLink,
+}: AnomalyCardProps) {
   const poll = usePoll(anomalyUrl(number), ANOMALIES_POLL_MS, parseAnomaly, { refreshKey });
   const [form, setForm] = useState<"close" | "edit" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -260,6 +281,15 @@ function AnomalyCard({ number, nowMs, refreshKey, lost, onChanged }: AnomalyCard
           {problem}
         </p>
       )}
+      <Evidence
+        anomaly={anomaly}
+        nowMs={nowMs}
+        openAlarms={openAlarms}
+        disabled={greyed}
+        onChanged={onChanged}
+        onOpenTelemetry={onOpenTelemetry}
+        onOpenLink={onOpenLink}
+      />
       <h4 className="anomaly-section">History</h4>
       <ol className="anomaly-history">
         {historyLines(anomaly, nowMs).map((line, index) => (
@@ -272,14 +302,20 @@ function AnomalyCard({ number, nowMs, refreshKey, lost, onChanged }: AnomalyCard
   );
 }
 
-type AnomaliesProps = {
+type AnomaliesProps = EvidenceLinks & {
   nowMs: number;
   /** The Anomaly to open on, as a Logbook entry or Open Anomaly asks; null opens the newest. */
   initialNumber: number | null;
 };
 
 /** S12: the Anomalies, OPEN and INVESTIGATING first, and the chosen one's card. */
-export function Anomalies({ nowMs, initialNumber }: AnomaliesProps) {
+export function Anomalies({
+  nowMs,
+  initialNumber,
+  openAlarms,
+  onOpenTelemetry,
+  onOpenLink,
+}: AnomaliesProps) {
   const [changes, setChanges] = useState(0);
   const list = usePoll(ANOMALIES_URL, ANOMALIES_POLL_MS, parseAnomalies, {
     refreshKey: String(changes),
@@ -384,6 +420,9 @@ export function Anomalies({ nowMs, initialNumber }: AnomaliesProps) {
             refreshKey={String(changes)}
             lost={lost}
             onChanged={onChanged}
+            openAlarms={openAlarms}
+            onOpenTelemetry={onOpenTelemetry}
+            onOpenLink={onOpenLink}
           />
         ) : (
           rows !== null && (

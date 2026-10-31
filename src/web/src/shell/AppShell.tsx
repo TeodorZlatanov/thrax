@@ -413,6 +413,13 @@ export function AppShell() {
               key={anomalyWanted ?? "newest"}
               nowMs={nowMs}
               initialNumber={anomalyWanted}
+              openAlarms={activeAlarms.alarms ?? []}
+              onOpenTelemetry={openTelemetry}
+              onOpenLink={(opens) => {
+                if (opens.screen === "logbook") setLogbookDayWanted(opens.day);
+                if (opens.screen === "procedures") setProcedureRunWanted(opens.runId);
+                openScreen(opens.screen);
+              }}
             />
           )}
           {screen === "procedures" && (

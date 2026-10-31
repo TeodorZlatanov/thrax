@@ -44,14 +44,14 @@ export const RECORDED_ANOMALIES = {
     links: [
       {
         kind: "alarm",
-        target: "realtime:/BALKAN2/BAT_T:2026-10-31T03:40:02Z:41",
+        target: "/BALKAN2/BAT_T@2026-10-31T03:40:02Z",
         label: "WARN · BAT_T -2.0 °C · 03:40:02",
         id: 1,
         added_at: "2026-10-31T09:20:00Z",
       },
       {
         kind: "entry",
-        target: "812",
+        target: "2026-10-31/812",
         label: "HEATER OFF · COMPLETED · 03:12:40",
         id: 2,
         added_at: "2026-10-31T09:20:00Z",
