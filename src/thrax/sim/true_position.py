@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timedelta
+from typing import Protocol
 
 from thrax.astro.propagation import Orbit
 from thrax.element_sets.store import ElementSetStore
@@ -9,6 +10,26 @@ from thrax.element_sets.store import ElementSetStore
 RECHECK_EVERY = timedelta(minutes=1)
 
 logger = logging.getLogger(__name__)
+
+
+class OrbitSource(Protocol):
+    """Where the physics gets the orbit it flies at a Sim Clock time."""
+
+    def orbit(self, now: datetime) -> Orbit | None:
+        """Return the orbit to fly at `now`, or None when there is none."""
+        ...
+
+
+class RecordedOrbit:
+    """One recorded element set, flown for a whole Scenario run, whatever the store holds."""
+
+    def __init__(self, element_set: dict) -> None:
+        """Fly `element_set`, an OMM element set as Flight Dynamics stores it."""
+        self._orbit = Orbit(element_set)
+
+    def orbit(self, now: datetime) -> Orbit:
+        """Return the run's orbit, at any time."""
+        return self._orbit
 
 
 class TruePosition:

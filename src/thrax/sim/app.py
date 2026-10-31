@@ -16,16 +16,15 @@ from pydantic import BaseModel
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.links.udp import UdpFrameLink
-from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
+from thrax.sim.attitude import tumbling
 from thrax.sim.catch_up import catch_up
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink
-from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, ThermostatFigures
+from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
-from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.thermal import Temperatures, ThermalFigures
+from thrax.sim.thermal import Temperatures
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import SpacecraftModel, load_spacecraft_model
 
@@ -59,11 +58,14 @@ class NoOrbitData(BaseModel):
     utc: datetime
 
 
-class _CommandReceiver(asyncio.DatagramProtocol):
+class CommandReceiver(asyncio.DatagramProtocol):
+    """Hands each UDP datagram, one Command Frame, to `receive`."""
+
     def __init__(self, receive: Callable[[bytes], object]) -> None:
         self._receive = receive
 
     def datagram_received(self, data: bytes, addr: tuple[str | object, int]) -> None:
+        """Hand the Frame on; where it came from doesn't matter."""
         self._receive(data)
 
 
@@ -93,17 +95,15 @@ def create_app(
     model = spacecraft_model or load_spacecraft_model()
     figures = PowerFigures.from_model(model.power)
     first_rate = math.radians(model.attitude.first_start_rate_deg_per_s.value)
-    spacecraft = Spacecraft(
+    spacecraft = spacecraft_from(
         onboard_store.load_or_start_full(
             clock.now(),
             full_energy_wh=figures.battery_capacity_wh,
             first_attitude=tumbling(first_rate),
             first_temperatures=Temperatures.all_at(model.thermal.starting_temperature_c.value),
         ),
-        figures=figures,
-        attitude=AttitudeFigures.from_model(model.attitude),
-        thermal=ThermalFigures.from_model(model.thermal),
-        true_position=TruePosition(ElementSetStore(orbit_data_folder)),
+        model,
+        TruePosition(ElementSetStore(orbit_data_folder)),
     )
 
     @asynccontextmanager
@@ -113,20 +113,10 @@ def create_app(
         logger.info("Live Mission resumes; the clock was last saved %s ago", now - saved.saved_at)
         state = replace(saved, saved_at=now)
         store.save(state)
-        onboard_software = OnboardSoftware(
+        onboard_software = onboard_software_from(
+            spacecraft.state,
+            model,
             live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
-            transmit_power_dbm=model.radio.transmit_power_dbm.value,
-            safe_mode=SafeModeFigures(
-                low_state_of_charge_pct=model.safe_mode.low_state_of_charge_pct.value,
-                watchdog=timedelta(hours=model.safe_mode.watchdog_hours.value),
-            ),
-            clock_drift_s_per_day=model.onboard_clock.drift_s_per_day.value,
-            adcs=adcs_figures(model.attitude),
-            thermostat=ThermostatFigures(
-                on_below_c=model.thermal.heater_on_below_c.value,
-                off_above_c=model.thermal.heater_off_above_c.value,
-            ),
-            state=spacecraft.state.software,
         )
 
         def save_onboard_state() -> None:
@@ -168,9 +158,7 @@ def create_app(
         uplink = None
         if commands_port is not None:
             uplink, _receiver = await asyncio.get_running_loop().create_datagram_endpoint(
-                lambda: _CommandReceiver(
-                    lambda frame: onboard_software.receive(frame, clock.now())
-                ),
+                lambda: CommandReceiver(lambda frame: onboard_software.receive(frame, clock.now())),
                 local_addr=("0.0.0.0", commands_port),
             )
         tasks = [

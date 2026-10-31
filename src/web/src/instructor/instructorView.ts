@@ -1,4 +1,4 @@
-import type { ListedScenario } from "./instructorApi";
+import type { ListedScenario, ScenarioRun } from "./instructorApi";
 
 /** "2026-10-29 23:40 UTC", to the minute. */
 export function minuteText(iso: string): string {
@@ -21,4 +21,24 @@ export function scenarioLine(scenario: ListedScenario): string {
       : `Last run ended ${minuteText(scenario.last_run_ended_at)}`,
   ];
   return parts.filter((part) => part !== null).join(" · ");
+}
+
+/** The time left of a run's planned length, at Scenario time `nowMs`: "23 h 12 min left". */
+export function timeLeftText(run: ScenarioRun, nowMs: number): string {
+  const endMs = Date.parse(run.clock_start) + run.scenario.length_hours * 3_600_000;
+  const minutes = Math.max(0, Math.ceil((endMs - nowMs) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours > 0 ? `${hours} h ${minutes % 60} min left` : `${minutes} min left`;
+}
+
+/** The line S13 shows once a run has ended: "Quiet day v1 ended at 2026-10-30 23:40 Scenario time." */
+export function endedLine(run: ScenarioRun): string | null {
+  if (run.clock_end === null || run.ended_by === null) return null;
+  const at = new Date(run.clock_end).toISOString().slice(0, 16).replace("T", " ");
+  const why = {
+    plan: "",
+    instructor: "",
+    restart: " The Scenario Simulator restarted, which lost the run.",
+  }[run.ended_by];
+  return `${run.scenario.title} v${run.scenario_version} ended at ${at} Scenario time.${why}`;
 }

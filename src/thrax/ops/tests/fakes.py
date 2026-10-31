@@ -1,9 +1,11 @@
 """Stand-ins for what the ops service watches, set up by each test."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from thrax.ops.flight_dynamics_client import ElementSetAge
+from thrax.ops.scenario_services import ScenarioServiceError, SimulatorClock
 from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.yamcs_client import (
     OPS_EVENTS,
@@ -110,3 +112,45 @@ class FakeYamcs:
             )
         self.raised[event_type] = level
         return True
+
+
+class FakeScenarioServices:
+    """Scenario services that record each call and keep a run's clock a test moves by hand."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.down = False
+        self.clock_now: SimulatorClock | None = None
+
+    def _call(self, *call: object) -> None:
+        if self.down:
+            raise ScenarioServiceError("down")
+        self.calls.append(call)
+
+    def clear_archive(self) -> None:
+        self._call("clear_archive")
+
+    def load(self, start: dict) -> None:
+        self._call("load", start["epoch"], start["mode"])
+        epoch = datetime.fromisoformat(start["epoch"])
+        self.clock_now = SimulatorClock(epoch, speed=1, speed_in_force=1, paused=False, held=False)
+
+    def set_yamcs_time(self, scenario_time: datetime, speed: int) -> None:
+        self._call("set_yamcs_time", scenario_time.isoformat(), speed)
+
+    def set_clock(self, *, speed: int, paused: bool) -> None:
+        self._call("set_clock", speed, paused)
+
+    def clock(self) -> SimulatorClock | None:
+        if self.down:
+            raise ScenarioServiceError("down")
+        return self.clock_now
+
+    def end(self) -> None:
+        self._call("end")
+        self.clock_now = None
+
+    def advance(self, by: timedelta) -> None:
+        """Move the run's clock on, as the Simulator would."""
+        assert self.clock_now is not None
+        self.clock_now = replace(self.clock_now, utc=self.clock_now.utc + by)

@@ -80,6 +80,17 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # A Scenario run's Simulator: the same code in its Scenario form, idle until ops loads a run. It
+  # keeps nothing on disk, and it never reloads on a code change: a reload would lose the run.
+  scenario-sim:
+    <<: *app
+    command: ["python", "-m", "thrax.sim"]
+    environment:
+      THRAX_SCENARIO: "1"
+      THRAX_FRAMES_HOST: scenario-stations
+      THRAX_FRAMES_PORT: "10016"
+      THRAX_COMMANDS_PORT: "10020"
+
   # Every element set ever fetched lives in its own volume; nothing in it is ever deleted.
   flight_dynamics:
     <<: *app
@@ -120,6 +131,22 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # A Scenario run's Ground Station Emulator: the same code, between scenario-sim and Yamcs's
+  # thrax-scenario instance on its own UDP ports. It keeps nothing on disk between runs.
+  scenario-stations:
+    <<: *app
+    command: ["python", "-m", "thrax.stations"]
+    environment:
+      THRAX_SCENARIO: "1"
+      THRAX_STATIONS_STATE: /tmp
+      THRAX_SIM_POSITION_URL: http://scenario-sim:8001/position
+      THRAX_YAMCS_HOST: yamcs
+      THRAX_YAMCS_FRAMES_PORT: "10025"
+      THRAX_FRAMES_PORT: "10016"
+      THRAX_COMMANDS_PORT: "10018"
+      THRAX_SIM_HOST: scenario-sim
+      THRAX_SIM_COMMANDS_PORT: "10020"
+
   # The ops service: writes the Logbook from Yamcs, the Ground Station Emulator and Flight
   # Dynamics, whether or not a browser is open, and keeps it in PostgreSQL.
   ops:
@@ -131,6 +158,7 @@ services:
       THRAX_STATIONS_URL: http://stations:8003
       THRAX_FLIGHT_DYNAMICS_URL: http://flight_dynamics:8002
       THRAX_YAMCS_URL: http://yamcs:8090/yamcs
+      THRAX_SCENARIO_SIM_URL: http://scenario-sim:8001
     depends_on:
       deps: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -189,10 +217,11 @@ services:
       timeout: 5s
       retries: 60
       start_period: 30s
-    # Yamcs looks the Ground Station Emulator's address up once, when it starts, to send it Commands.
-    # So it starts after it, and restarts whenever compose restarts it.
+    # Yamcs looks each Ground Station Emulator's address up once, when it starts, to send it
+    # Commands, and won't start without both. So it starts after them, and restarts with them.
     depends_on:
       stations: { condition: service_started, restart: true }
+      scenario-stations: { condition: service_started, restart: true }
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true

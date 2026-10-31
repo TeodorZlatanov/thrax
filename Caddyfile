@@ -4,6 +4,13 @@
 }
 
 :8080 {
+	# A Scenario service's /instructor/ paths are for ops alone, inside the Docker network: the
+	# browser never reaches the Instructor channel. Caddy runs respond before reverse_proxy.
+	handle_path /api/scenario/sim/* {
+		@instructor path /instructor /instructor/*
+		respond @instructor 404
+		reverse_proxy scenario-sim:8001
+	}
 	handle_path /api/sim/* {
 		reverse_proxy sim:8001
 	}

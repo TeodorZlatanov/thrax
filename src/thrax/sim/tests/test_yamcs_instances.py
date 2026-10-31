@@ -53,6 +53,30 @@ def test_the_simulation_time_test_instance_is_the_test_instance_on_simulation_ti
     assert scenario_test == test
 
 
+def test_the_scenario_instance_is_the_apps_on_simulation_time_with_its_own_links():
+    app = instance("thrax")
+    scenario = instance("thrax-scenario")
+    scenario_test = instance("thrax-scenario-test")
+
+    # Frames come in on a port of their own; Commands go to the Scenario's own emulator.
+    assert link(scenario, "UDP_FRAME_IN")["port"] != link(app, "UDP_FRAME_IN")["port"]
+    assert link(scenario, "UDP_FRAME_OUT")["host"] == "scenario-stations"
+    assert scenario["timeService"] == scenario_test["timeService"]
+    for name in LINKS:
+        link(scenario, name).update(
+            {key: value for key, value in link(app, name).items() if key in ("host", "port")}
+        )
+    scenario.pop("timeService")
+    [realtime] = [
+        service["args"]
+        for service in scenario["services"]
+        if service.get("args", {}).get("name") == "realtime"
+    ]
+    assert realtime["type"] == "scenario-realtime"
+    realtime["type"] = "realtime"
+    assert scenario == app
+
+
 def test_a_scenario_realtime_processor_is_realtime_without_persisted_values():
     processors = yaml.safe_load((YAMCS_ETC / "processor.yaml").read_text())
     realtime = processors["realtime"]
@@ -64,4 +88,4 @@ def test_a_scenario_realtime_processor_is_realtime_without_persisted_values():
 def test_the_server_runs_every_instance():
     server = yaml.safe_load((YAMCS_ETC / "yamcs.yaml").read_text())
 
-    assert server["instances"] == ["thrax", "thrax-test", "thrax-scenario-test"]
+    assert server["instances"] == ["thrax", "thrax-scenario", "thrax-test", "thrax-scenario-test"]

@@ -39,7 +39,7 @@ from thrax.sim.rotation import (
     unit,
 )
 from thrax.sim.thermal import Heating, Surroundings, Temperatures, ThermalFigures, step
-from thrax.sim.true_position import TruePosition
+from thrax.sim.true_position import OrbitSource
 
 NANOTESLA = 1e-9
 EARTH_RADIUS_KM = 6378.137
@@ -114,7 +114,7 @@ class Spacecraft:
         figures: PowerFigures,
         attitude: AttitudeFigures,
         thermal: ThermalFigures,
-        true_position: TruePosition,
+        true_position: OrbitSource,
     ) -> None:
         """Start from `state`, as loaded from disk or fresh."""
         self._state = state

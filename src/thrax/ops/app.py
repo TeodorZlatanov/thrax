@@ -57,6 +57,14 @@ from thrax.ops.runs import (
     StepRecord,
     current_step,
 )
+from thrax.ops.scenario_runner import NoRun, NoScenarioServices, ScenarioRunner, ServicesDown
+from thrax.ops.scenario_runs import RunInProgress, ScenarioRun, ScenarioRuns
+from thrax.ops.scenario_services import (
+    ScenarioServices,
+    ScenarioServiceSet,
+    ScenarioSimulator,
+    ScenarioYamcs,
+)
 from thrax.ops.scenarios import load_scenarios
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
@@ -71,6 +79,8 @@ ELEMENT_SET_EVERY_S = 300.0
 COMMAND_LOOK_BACK = timedelta(minutes=1)
 RUNS_AT_MOST = 100
 HANDOVERS_AT_MOST = 100
+# Often enough that a run ends within a second of its planned length, even at 60x.
+SCENARIO_EVERY_S = 1.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -90,6 +100,12 @@ class NewNote(BaseModel):
 
 
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class NewScenarioRun(BaseModel):
+    """Which Scenario to start."""
+
+    scenario_id: str
 
 
 class ListedScenario(BaseModel):
@@ -194,6 +210,8 @@ def create_app(
     modes_every_s: float = MODES_EVERY_S,
     alarms_every_s: float = ALARMS_EVERY_S,
     element_set_every_s: float = ELEMENT_SET_EVERY_S,
+    scenario_services: ScenarioServices | None = None,
+    scenario_every_s: float = SCENARIO_EVERY_S,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
     spacecraft_database: Path = SPACECRAFT_DATABASE,
@@ -209,6 +227,10 @@ def create_app(
     the element set stale from `flight_dynamics`, every `element_set_every_s`. `now` times the
     Operator's notes and Procedure runs. The Live Mission's Sim Clock runs at real time, so the
     service's own UTC clock is the Sim Clock's.
+
+    It runs Scenarios on `scenario_services` (none: every start fails as if they were down), and
+    looks at the active run's clock every `scenario_every_s`, ending it at its planned length or
+    when its Simulator was restarted.
 
     It reads the Procedure files in `procedures_directory` and the Scenario files in
     `scenarios_directory` once, checking their Commands, parameters and settings against the XTCE
@@ -229,6 +251,8 @@ def create_app(
         procedure.id: procedure for procedure in load_procedures(procedures_directory, names)
     }
     scenarios = {scenario.id: scenario for scenario in load_scenarios(scenarios_directory, names)}
+    scenario_runs = ScenarioRuns(pool)
+    runner = ScenarioRunner(scenario_runs, scenario_services or NoScenarioServices())
 
     def checked_view(view: NewView) -> NewView:
         """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
@@ -251,6 +275,7 @@ def create_app(
             asyncio.create_task(_every(contact_every_s, events.check_stations)),
             asyncio.create_task(_every(commands_every_s, events.check_commands)),
             asyncio.create_task(_every(element_set_every_s, events.check_element_set)),
+            asyncio.create_task(_every(scenario_every_s, runner.watch)),
         ]
         try:
             yield
@@ -308,6 +333,7 @@ def create_app(
     @app.get("/scenarios")
     def list_scenarios() -> list[ListedScenario]:
         """Return every Scenario file by title, or its problem if it can't be run."""
+        last_ends = scenario_runs.last_ends()
         return [
             ListedScenario(
                 id=scenario.id,
@@ -318,10 +344,51 @@ def create_app(
                 faults=scenario.faults,
                 starts_at=scenario.start.epoch if scenario.start else None,
                 problem=scenario.problem,
-                last_run_ended_at=None,
+                last_run_ended_at=last_ends.get(scenario.id),
             )
             for scenario in scenarios.values()
         ]
+
+    @app.post(
+        "/scenario-runs",
+        status_code=201,
+        responses={
+            404: {"description": "No such Scenario"},
+            409: {"description": "A run is in progress, or the Scenario can't be run"},
+            503: {"description": "A Scenario service didn't answer; nothing started"},
+        },
+    )
+    def start_scenario_run(request: NewScenarioRun) -> ScenarioRun:
+        """Start a run of a Scenario from its file's start."""
+        scenario = scenarios.get(request.scenario_id)
+        if scenario is None:
+            raise HTTPException(404, f"There is no Scenario {request.scenario_id}")
+        if scenario.problem is not None:
+            raise HTTPException(409, f"Can't be run: {scenario.problem}")
+        try:
+            return runner.start(scenario, "file")
+        except RunInProgress as in_progress:
+            raise HTTPException(409, str(in_progress)) from None
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
+
+    @app.get("/scenario-runs/active")
+    def read_active_scenario_run() -> ScenarioRun | None:
+        """Return the run in progress, or null between runs."""
+        return scenario_runs.active()
+
+    @app.get("/scenario-runs/newest")
+    def read_newest_scenario_run() -> ScenarioRun | None:
+        """Return the run that started last, ended or not, or null before the first."""
+        return scenario_runs.newest()
+
+    @app.post("/scenario-runs/active/end", responses={404: {"description": "No run is active"}})
+    def end_scenario_run() -> ScenarioRun:
+        """End the run in progress, at the Instructor's word."""
+        try:
+            return runner.end("instructor")
+        except NoRun:
+            raise HTTPException(404, "No run is active") from None
 
     @app.get("/procedures")
     def list_procedures() -> list[ListedProcedure]:
@@ -607,4 +674,10 @@ app = create_app(
         os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
     ),
     yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+    scenario_services=ScenarioServiceSet(
+        simulator=ScenarioSimulator(
+            os.environ.get("THRAX_SCENARIO_SIM_URL", "http://scenario-sim:8001")
+        ),
+        yamcs=ScenarioYamcs(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+    ),
 )

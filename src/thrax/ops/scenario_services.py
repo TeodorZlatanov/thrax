@@ -1,7 +1,10 @@
 """The Scenario services that `ops` drives during a run: their clients, and the error they share."""
 
 import logging
+import time
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 
 import httpx2
 
@@ -10,7 +13,8 @@ logger = logging.getLogger(__name__)
 SCENARIO_YAMCS_INSTANCE = "thrax-scenario"
 
 # The tables a run fills: Telemetry, its values, Commands, alarms, events and Frames. The others
-# (activities, the audit log) aren't the run's.
+# (activities, the audit log) aren't the run's. There is no param_persistence: the Scenario
+# instances' realtime processor doesn't persist values.
 _RUN_TABLES = (
     "tm",
     "pp",
@@ -20,7 +24,6 @@ _RUN_TABLES = (
     "events",
     "good_frames",
     "bad_frames",
-    "param_persistence",
 )
 
 
@@ -96,4 +99,139 @@ class ScenarioYamcs:
             )
         self._post(f"archive/{self._instance}/parameterArchive:purge")
         self._post(f"instances/{self._instance}:restart")
+        self._wait_until_running()
         logger.info("Cleared Yamcs's %s for a new run", self._instance)
+
+    def _wait_until_running(self, wait_s: float = 30) -> None:
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            try:
+                response = httpx2.get(
+                    f"{self._base_url}/api/instances/{self._instance}", timeout=self._timeout_s
+                )
+                if response.is_success and response.json().get("state") == "RUNNING":
+                    return
+            except httpx2.HTTPError, ValueError:
+                pass
+            time.sleep(0.5)
+        raise ScenarioServiceError(f"Yamcs's {self._instance} didn't come back after a restart")
+
+
+@dataclass(frozen=True)
+class SimulatorClock:
+    """The run's Sim Clock as its Simulator reads it."""
+
+    utc: datetime
+    speed: int
+    speed_in_force: int
+    paused: bool
+    held: bool
+
+
+class ScenarioSimulator:
+    """The Scenario Simulator's clock and its Instructor channel, which only `ops` calls."""
+
+    def __init__(self, base_url: str, *, timeout_s: float = 5.0) -> None:
+        """Drive the Scenario Simulator at `base_url`, such as `http://scenario-sim:8001`."""
+        self._base_url = base_url.rstrip("/")
+        self._timeout_s = timeout_s
+
+    def _send(self, method: str, path: str, body: object = None) -> None:
+        try:
+            response = httpx2.request(
+                method, f"{self._base_url}{path}", json=body, timeout=self._timeout_s
+            )
+            response.raise_for_status()
+        except httpx2.HTTPError as error:
+            raise ScenarioServiceError(f"The Scenario Simulator didn't answer ({error})") from error
+
+    def load(self, start: dict) -> None:
+        """Replace whatever it flies with a fresh run from `start`."""
+        self._send("POST", "/instructor/load", start)
+
+    def set_clock(self, *, speed: int, paused: bool) -> None:
+        """Pause, resume or change the run's speed."""
+        self._send("PUT", "/instructor/clock", {"speed": speed, "paused": paused})
+
+    def end(self) -> None:
+        """Make it idle."""
+        self._send("POST", "/instructor/end")
+
+    def clock(self) -> SimulatorClock | None:
+        """Return the run's clock, or None when the Simulator is idle."""
+        try:
+            response = httpx2.get(f"{self._base_url}/clock", timeout=self._timeout_s)
+            response.raise_for_status()
+            body = response.json()
+            if body["mode"] == "idle":
+                return None
+            return SimulatorClock(
+                utc=datetime.fromisoformat(body["utc"]),
+                speed=body["speed"],
+                speed_in_force=body["speed_in_force"],
+                paused=body["paused"],
+                held=body["held"],
+            )
+        except (httpx2.HTTPError, ValueError, KeyError) as error:
+            raise ScenarioServiceError(f"The Scenario Simulator didn't answer ({error})") from error
+
+
+class ScenarioServices(Protocol):
+    """Every Scenario service a run needs, as `ops` drives them; each call raises on failure."""
+
+    def clear_archive(self) -> None:
+        """Empty the Scenario's Yamcs instance for a new run."""
+        ...
+
+    def load(self, start: dict) -> None:
+        """Load the run's start into the Scenario services."""
+        ...
+
+    def set_yamcs_time(self, scenario_time: datetime, speed: int) -> None:
+        """Run the Yamcs instance's clock from `scenario_time` at `speed`."""
+        ...
+
+    def set_clock(self, *, speed: int, paused: bool) -> None:
+        """Set the run's clock in its Simulator."""
+        ...
+
+    def clock(self) -> SimulatorClock | None:
+        """Return the run's clock, or None when the Simulator is idle."""
+        ...
+
+    def end(self) -> None:
+        """Make the Scenario services idle."""
+        ...
+
+
+class ScenarioServiceSet:
+    """The real Scenario services: the Simulator and the Yamcs instance."""
+
+    def __init__(self, *, simulator: ScenarioSimulator, yamcs: ScenarioYamcs) -> None:
+        """Drive `simulator` and `yamcs`."""
+        self._simulator = simulator
+        self._yamcs = yamcs
+
+    def clear_archive(self) -> None:
+        """Empty the Scenario's Yamcs instance for a new run."""
+        self._yamcs.clear()
+
+    def load(self, start: dict) -> None:
+        """Load the run's start into the Scenario Simulator."""
+        self._simulator.load(start)
+
+    def set_yamcs_time(self, scenario_time: datetime, speed: int) -> None:
+        """Run the Yamcs instance's clock from `scenario_time` at `speed`."""
+        self._yamcs.set_time(scenario_time, speed)
+
+    def set_clock(self, *, speed: int, paused: bool) -> None:
+        """Set the run's clock in its Simulator."""
+        self._simulator.set_clock(speed=speed, paused=paused)
+
+    def clock(self) -> SimulatorClock | None:
+        """Return the run's clock, or None when the Simulator is idle."""
+        return self._simulator.clock()
+
+    def end(self) -> None:
+        """Make the Scenario Simulator idle."""
+        self._simulator.end()
