@@ -2,41 +2,17 @@ import { useId, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { isLost, usePoll } from "../polling/usePoll";
+import { clearFault, FAULTS_URL, injectFault, parseFaults, revealFaults } from "./instructorApi";
 import {
-  clearFault,
-  FAULTS_URL,
-  type FaultSettings,
-  injectFault,
-  parseFaults,
-  revealFaults,
-} from "./instructorApi";
-import { drawnOnset, FAULT_CHOICES, faultText, faultTimes } from "./instructorView";
+  drawnOnset,
+  FAULT_CHOICES,
+  faultText,
+  faultTimes,
+  numberSetting,
+  withNumber,
+} from "./instructorView";
 
 const FAULTS_POLL_MS = 3_000;
-
-/** The chosen Fault with the percentage typed for its setting, if it takes one. */
-function withPercent(fault: FaultSettings, percent: number): FaultSettings {
-  switch (fault.kind) {
-    case "battery_cell_degraded":
-      return { ...fault, capacity_lost: percent / 100 };
-    case "array_string_lost":
-      return { ...fault, output_lost: percent / 100 };
-    default:
-      return fault;
-  }
-}
-
-/** The default percentage of a Fault's setting, or null for one without. */
-function defaultPercent(fault: FaultSettings): number | null {
-  switch (fault.kind) {
-    case "battery_cell_degraded":
-      return Math.round(fault.capacity_lost * 100);
-    case "array_string_lost":
-      return Math.round(fault.output_lost * 100);
-    default:
-      return null;
-  }
-}
 
 /** Lucide eye. */
 function EyeIcon() {
@@ -73,11 +49,19 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
   // A change refreshes the list at once rather than at the next poll.
   const faults = usePoll(FAULTS_URL, FAULTS_POLL_MS, parseFaults, { refreshKey: String(changes) });
   const [choice, setChoice] = useState(0);
-  const [percent, setPercent] = useState<number | null>(defaultPercent(FAULT_CHOICES[0].fault));
+  const [typed, setTyped] = useState<number | null>(
+    numberSetting(FAULT_CHOICES[0].fault)?.value ?? null,
+  );
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const chosen = FAULT_CHOICES[choice].fault;
-  const percentValid = percent === null || (percent >= 0 && percent <= 100);
+  const setting = numberSetting(chosen);
+  const typedValid =
+    setting === null ||
+    (typed !== null &&
+      typed >= setting.min &&
+      typed <= setting.max &&
+      !(chosen.kind === "clock_jump" && typed === 0));
   const [confirming, setConfirming] = useState(false);
   const all = faults.latest?.faults ?? [];
   const injected = all.filter((fault) => fault.source === "injected");
@@ -102,8 +86,8 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
         className="inject-fault"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!percentValid) return;
-          send(() => injectFault(percent === null ? chosen : withPercent(chosen, percent)));
+          if (!typedValid) return;
+          send(() => injectFault(typed === null ? chosen : withNumber(chosen, typed)));
         }}
       >
         <label className="field-label" htmlFor={kindId}>
@@ -116,7 +100,7 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
           onChange={(event) => {
             const next = Number(event.target.value);
             setChoice(next);
-            setPercent(defaultPercent(FAULT_CHOICES[next].fault));
+            setTyped(numberSetting(FAULT_CHOICES[next].fault)?.value ?? null);
           }}
         >
           {FAULT_CHOICES.map((each, index) => (
@@ -125,20 +109,20 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
             </option>
           ))}
         </select>
-        {percent !== null && (
+        {setting !== null && (
           <>
             <label className="field-label" htmlFor={settingId}>
-              {chosen.kind === "battery_cell_degraded" ? "Capacity lost, %" : "Output lost, %"}
+              {setting.label}
             </label>
             <input
               id={settingId}
               className="field-input"
               type="number"
-              min={0}
-              max={100}
-              value={percent}
-              aria-invalid={!percentValid}
-              onChange={(event) => setPercent(Number(event.target.value))}
+              min={setting.min}
+              max={setting.max}
+              value={typed ?? ""}
+              aria-invalid={!typedValid}
+              onChange={(event) => setTyped(Number(event.target.value))}
             />
           </>
         )}
@@ -146,11 +130,16 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
           <button
             type="submit"
             className="button primary"
-            disabled={disabled || sending || !percentValid}
+            disabled={disabled || sending || !typedValid}
           >
             Inject now
           </button>
-          {!percentValid && <span className="muted">Between 0 and 100</span>}
+          {setting !== null && !typedValid && (
+            <span className="muted">
+              Between {setting.min} and {setting.max}
+              {chosen.kind === "clock_jump" ? ", not 0" : ""}
+            </span>
+          )}
         </div>
       </form>
       {injected.length > 0 && (

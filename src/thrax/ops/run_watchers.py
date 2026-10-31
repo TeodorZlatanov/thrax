@@ -14,6 +14,7 @@ from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource
 from thrax.ops.logbook import Logbook
 from thrax.ops.mode_entries import ModeWatcher
+from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.stations_client import StationsSource
 from thrax.ops.yamcs_client import YamcsSource
@@ -47,6 +48,7 @@ class RunWatchers:
             events.check_stations,
             events.check_commands,
             events.check_element_set,
+            OffsetWatcher(yamcs).check,
         ]
 
     def check(self) -> None:

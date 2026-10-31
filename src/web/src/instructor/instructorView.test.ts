@@ -8,8 +8,10 @@ import {
   faultText,
   faultTimes,
   liveValueLine,
+  numberSetting,
   scenarioLine,
   timeLeftText,
+  withNumber,
 } from "./instructorView";
 import { RECORDED_SCENARIOS } from "./recordedScenarios";
 
@@ -150,7 +152,26 @@ describe("the run's Faults", () => {
       "Heater stuck OFF",
       "Transmitter failed",
       "Receiver failed",
+      "Onboard clock jump · +10 min",
     ]);
+  });
+
+  it("asks each Fault's number setting and sets it from what is typed", () => {
+    expect(numberSetting({ kind: "array_string_lost", output_lost: 1 / 3 })).toEqual({
+      label: "Output lost, %",
+      value: 33,
+      min: 0,
+      max: 100,
+    });
+    expect(withNumber({ kind: "battery_cell_degraded", capacity_lost: 0.25 }, 40)).toEqual({
+      kind: "battery_cell_degraded",
+      capacity_lost: 0.4,
+    });
+    expect(withNumber({ kind: "clock_jump", minutes: 10 }, -30)).toEqual({
+      kind: "clock_jump",
+      minutes: -30,
+    });
+    expect(numberSetting({ kind: "receiver_failed" })).toBeNull();
   });
 
   it("refuses a Fault it doesn't know", () => {

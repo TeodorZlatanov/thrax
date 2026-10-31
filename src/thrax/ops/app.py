@@ -45,6 +45,7 @@ from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
+from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
 from thrax.ops.run_watchers import RunWatchers
@@ -97,6 +98,8 @@ HANDOVERS_AT_MOST = 100
 SCENARIO_EVERY_S = 1.0
 # A Pass holds the run's clock at 1x, so its AOS entry is as prompt as the Live Mission's.
 RUN_CHECKS_EVERY_S = 2.0
+# Housekeeping comes down once a second in a Pass; a look this often keeps ONBOARD_OFFSET fresh.
+OFFSET_EVERY_S = 5.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -274,6 +277,7 @@ def create_app(
     scenario_flight_dynamics: FlightDynamicsSource | None = None,
     run_checks_every_s: float = RUN_CHECKS_EVERY_S,
     scenario_every_s: float = SCENARIO_EVERY_S,
+    offset_every_s: float = OFFSET_EVERY_S,
     draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
@@ -296,6 +300,8 @@ def create_app(
     run is active, its own watchers write its entries from `scenario_stations`,
     `scenario_flight_dynamics` and `scenario_yamcs` every `run_checks_every_s` (no stations: none).
 
+    It sets ONBOARD_OFFSET in `yamcs` from each new Housekeeping packet every `offset_every_s`.
+
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
     drawing their Faults with `draws` (none: seeded from the system), and
     looks at the active run's clock every `scenario_every_s`, ending it at its planned length or
@@ -313,6 +319,7 @@ def create_app(
     modes = ModeWatcher(yamcs, logbook, now)
     alarms = AlarmWatcher(yamcs, logbook, now)
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
+    offsets = OffsetWatcher(yamcs)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -395,6 +402,7 @@ def create_app(
             asyncio.create_task(_every(commands_every_s, events.check_commands)),
             asyncio.create_task(_every(element_set_every_s, events.check_element_set)),
             asyncio.create_task(_every(scenario_every_s, runner.watch)),
+            asyncio.create_task(_every(offset_every_s, offsets.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
         try:

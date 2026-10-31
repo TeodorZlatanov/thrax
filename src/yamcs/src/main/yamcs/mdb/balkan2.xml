@@ -347,6 +347,11 @@
           </Dimension>
         </DimensionList>
       </ArrayParameterType>
+      <!-- The onboard clock's offset from the Sim Clock, which ops works out from each live
+           Housekeeping packet and sets: it never comes down in a packet, so it has no encoding. -->
+      <FloatParameterType name="onboard_offset" sizeInBits="64">
+        <UnitSet><Unit>s</Unit></UnitSet>
+      </FloatParameterType>
     </ParameterTypeSet>
 
     <ParameterSet>
@@ -420,6 +425,10 @@
       <!-- PUS 11: the Onboard Schedule's summary report. -->
       <Parameter name="SCHEDULE_COUNT" parameterTypeRef="uint8" shortDescription="Onboard Schedule entries" />
       <Parameter name="SCHEDULE_ENTRIES" parameterTypeRef="schedule_entries" shortDescription="Onboard Schedule entries, soonest first" />
+      <Parameter name="ONBOARD_OFFSET" parameterTypeRef="onboard_offset"
+                 shortDescription="How far the onboard clock is ahead of the Sim Clock">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
     </ParameterSet>
 
     <ContainerSet>

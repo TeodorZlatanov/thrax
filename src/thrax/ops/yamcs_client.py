@@ -58,6 +58,25 @@ class ReceivedValue(BaseModel):
     received_at: datetime
 
 
+class MeasuredOffset(BaseModel):
+    """The onboard clock's offset, and when the packet it was measured from was received."""
+
+    seconds: float
+    """Ahead of the Sim Clock when positive."""
+    received_at: datetime
+
+
+def onboard_offset_of(value: dict) -> MeasuredOffset:
+    """Measure the offset from a realtime Housekeeping value: its onboard time less its receipt.
+
+    The realtime processor holds the last live packet's: dumped packets never reach it, and a
+    packet stamped before SET_ONBOARD_TIME stops counting as soon as the next one arrives.
+    """
+    generated = datetime.fromisoformat(value["generationTime"])
+    received = datetime.fromisoformat(value["acquisitionTime"])
+    return MeasuredOffset(seconds=(generated - received).total_seconds(), received_at=received)
+
+
 OPS_EVENTS = "/yamcs/event/ops"
 """Where Yamcs files the alarms the ops service's events raise; each is named by its type."""
 
@@ -110,6 +129,14 @@ class YamcsSource(Protocol):
 
     def received_value(self, parameter: str) -> ReceivedValue | None:
         """Return `parameter`'s newest realtime value; None if it has none or can't be read."""
+        ...
+
+    def onboard_offset(self) -> MeasuredOffset | None:
+        """Return the onboard clock's offset from the newest live Housekeeping; None if none."""
+        ...
+
+    def set_onboard_offset(self, seconds: float) -> bool:
+        """Set ONBOARD_OFFSET in the realtime processor; return whether Yamcs took it."""
         ...
 
 
@@ -356,6 +383,37 @@ class YamcsClient:
             httpx2.post(url, json=body, timeout=self._timeout_s).raise_for_status()
         except httpx2.HTTPError as error:
             logger.warning("Yamcs refused the %s event %s (%s)", severity, event_type, error)
+            return False
+        return True
+
+    def onboard_offset(self) -> MeasuredOffset | None:
+        """Return the onboard clock's offset from the newest live Housekeeping; None if none."""
+        url = (
+            f"{self._base_url}/api/processors/{self._instance}/realtime/parameters/BALKAN2/HK_COUNT"
+        )
+        try:
+            response = httpx2.get(url, timeout=self._timeout_s)
+            response.raise_for_status()
+            value = response.json()
+            if "generationTime" not in value:
+                return None
+            return onboard_offset_of(value)
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's newest Housekeeping can't be read (%s)", error)
+            return None
+
+    def set_onboard_offset(self, seconds: float) -> bool:
+        """Set ONBOARD_OFFSET in the realtime processor; return whether Yamcs took it."""
+        url = (
+            f"{self._base_url}/api/processors/{self._instance}/realtime/parameters"
+            "/BALKAN2/ONBOARD_OFFSET"
+        )
+        try:
+            httpx2.put(
+                url, json={"type": "DOUBLE", "doubleValue": seconds}, timeout=self._timeout_s
+            ).raise_for_status()
+        except httpx2.HTTPError as error:
+            logger.warning("Yamcs didn't take ONBOARD_OFFSET (%s)", error)
             return False
         return True
 

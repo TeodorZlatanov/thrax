@@ -24,7 +24,7 @@ from thrax.sim.app import TRANSMIT_EVERY, CommandReceiver, NoOrbitData, Position
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.clock_state import LIVE_MISSION_START
 from thrax.sim.downlink import Downlink, FrameLink
-from thrax.sim.faults import FaultEffects, FaultSettings, ScheduledFault, in_force
+from thrax.sim.faults import ClockJump, FaultEffects, FaultSettings, ScheduledFault, in_force
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import HeaterMode, OnboardMode, SafeReason
 from thrax.sim.onboard.adcs import AdcsMode
@@ -97,11 +97,14 @@ class ScenarioClockReading(BaseModel):
 class RunFaults:
     """A run's Fault schedule, brought into its physics at each onset and clearing, exactly."""
 
-    def __init__(self, spacecraft: Spacecraft) -> None:
-        """Change `spacecraft`'s physics as the schedule says."""
+    def __init__(self, spacecraft: Spacecraft, onboard_software: OnboardSoftware) -> None:
+        """Change `spacecraft`'s physics, and the onboard clock, as the schedule says."""
         self._spacecraft = spacecraft
+        self._onboard_software = onboard_software
         self._faults: dict[int, ScheduledFault] = {}
         self._applied = FaultEffects()
+        self._jumped: set[int] = set()
+        """The clock jumps already made: each happens once, at its onset."""
 
     def schedule(self, faults: list[ScheduledFault]) -> None:
         """Replace the schedule; what is already in force is worked out again at the next tick."""
@@ -143,6 +146,14 @@ class RunFaults:
                 self._spacecraft.advance_to(at)
                 self._spacecraft.take_faults(physics)
                 self._applied = physics
+            for fault_id, each in self._faults.items():
+                if (
+                    isinstance(each.fault, ClockJump)
+                    and fault_id not in self._jumped
+                    and each.onset <= at
+                ):
+                    self._onboard_software.jump_clock(at, each.fault.minutes * 60)
+                    self._jumped.add(fault_id)
 
 
 @dataclass
@@ -309,7 +320,7 @@ def create_scenario_app(
             model,
             live_mission_start=datetime.combine(LIVE_MISSION_START, datetime.min.time(), UTC),
         )
-        faults = RunFaults(spacecraft)
+        faults = RunFaults(spacecraft, onboard_software)
 
         def send(frame: bytes) -> object:
             # A failed transmitter drops what the Onboard Software sends, counted as sent.

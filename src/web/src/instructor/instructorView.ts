@@ -66,6 +66,7 @@ export const FAULT_CHOICES: readonly { label: string; fault: FaultSettings }[] =
   { label: "Heater stuck OFF", fault: { kind: "heater_stuck", state: "OFF" } },
   { label: "Transmitter failed", fault: { kind: "transmitter_failed" } },
   { label: "Receiver failed", fault: { kind: "receiver_failed" } },
+  { label: "Onboard clock jump", fault: { kind: "clock_jump", minutes: 10 } },
 ];
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
@@ -83,6 +84,8 @@ export function faultText(fault: FaultSettings): string {
       return "Transmitter failed";
     case "receiver_failed":
       return "Receiver failed";
+    case "clock_jump":
+      return `Onboard clock jump · ${fault.minutes > 0 ? "+" : "−"}${Math.abs(fault.minutes)} min`;
   }
 }
 
@@ -99,4 +102,45 @@ export function drawnOnset(fault: RunFault, nowMs: number): { at: string; yet: b
     at: new Date(fault.onset_at).toISOString().slice(0, 19).replace("T", " "),
     yet: Date.parse(fault.onset_at) > nowMs,
   };
+}
+
+/** A Fault's one number setting as Inject Fault asks for it, or null for a Fault without one. */
+export type NumberSetting = { label: string; value: number; min: number; max: number };
+
+/** The number setting `fault` takes, at its value; fractions are asked as percentages. */
+export function numberSetting(fault: FaultSettings): NumberSetting | null {
+  switch (fault.kind) {
+    case "battery_cell_degraded":
+      return {
+        label: "Capacity lost, %",
+        value: Math.round(fault.capacity_lost * 100),
+        min: 0,
+        max: 100,
+      };
+    case "array_string_lost":
+      return {
+        label: "Output lost, %",
+        value: Math.round(fault.output_lost * 100),
+        min: 0,
+        max: 100,
+      };
+    case "clock_jump":
+      return { label: "Jump, minutes", value: fault.minutes, min: -1440, max: 1440 };
+    default:
+      return null;
+  }
+}
+
+/** `fault` with its number setting set to `value`, as typed. */
+export function withNumber(fault: FaultSettings, value: number): FaultSettings {
+  switch (fault.kind) {
+    case "battery_cell_degraded":
+      return { ...fault, capacity_lost: value / 100 };
+    case "array_string_lost":
+      return { ...fault, output_lost: value / 100 };
+    case "clock_jump":
+      return { ...fault, minutes: Math.round(value) };
+    default:
+      return fault;
+  }
 }

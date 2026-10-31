@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from thrax.sim.power import Loads, PowerFigures
 
@@ -51,8 +51,27 @@ class ReceiverFailed(BaseModel):
     kind: Literal["receiver_failed"] = "receiver_failed"
 
 
+class ClockJump(BaseModel):
+    """The onboard clock jumps by `minutes` at the onset, once; clearing doesn't undo it."""
+
+    kind: Literal["clock_jump"] = "clock_jump"
+    minutes: Annotated[int, Field(ge=-1440, le=1440)] = 10
+
+    @field_validator("minutes")
+    @classmethod
+    def _jumps(cls, minutes: int) -> int:
+        if minutes == 0:
+            raise ValueError("a jump of 0 minutes isn't one")
+        return minutes
+
+
 type FaultSettings = Annotated[
-    BatteryCellDegraded | ArrayStringLost | HeaterStuck | TransmitterFailed | ReceiverFailed,
+    BatteryCellDegraded
+    | ArrayStringLost
+    | HeaterStuck
+    | TransmitterFailed
+    | ReceiverFailed
+    | ClockJump,
     Field(discriminator="kind"),
 ]
 

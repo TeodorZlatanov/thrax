@@ -19,6 +19,7 @@ import pytest
 
 from thrax.ops.scenario_services import ScenarioYamcs
 from thrax.ops.tests.recorded_frames import HOUSEKEEPING_FRAME
+from thrax.ops.yamcs_client import YamcsClient
 
 pytestmark = pytest.mark.yamcs
 
@@ -165,3 +166,17 @@ def test_clearing_the_archive_leaves_nothing_of_the_last_run(yamcs, uplink):
         timeout=10,
     ).json()
     assert archived.get("parameter", []) == []
+
+
+def test_onboard_offset_is_a_local_parameter_ops_can_set():
+    client = YamcsClient(YAMCS_URL, instance=INSTANCE)
+
+    def value() -> float | None:
+        # The instance may still be coming back from the last test's clear, so set it again.
+        client.set_onboard_offset(-598.75)
+        answer = httpx2.get(
+            api(f"processors/{INSTANCE}/realtime/parameters/BALKAN2/ONBOARD_OFFSET"), timeout=10
+        ).json()
+        return answer.get("engValue", {}).get("doubleValue")
+
+    assert wait_for(value) == -598.75

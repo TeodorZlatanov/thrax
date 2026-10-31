@@ -244,3 +244,14 @@ def test_the_catch_up_runs_an_entry_when_the_onboard_clock_reached_its_time(tmp_
     assert software.schedule == ()
     completion = next(report for report in software.held_reports if report.subtype == 7)
     assert completion.onboard_time == pytest.approx(release, abs=timedelta(milliseconds=1))
+
+
+def test_a_clock_jump_moves_the_offset_by_its_minutes_and_set_onboard_time_rights_it():
+    software = drifting(offset_s=0.5)
+    software.jump_clock(A_DAY_LATER, -10 * 60)
+
+    assert software.clock_offset_s(A_DAY_LATER) == pytest.approx(1.5 - 600)
+    assert software.clock_offset_s(A_DAY_LATER + timedelta(days=1)) == pytest.approx(2.5 - 600)
+
+    software.receive(SET_ONBOARD_TIME, A_DAY_LATER + timedelta(days=1))
+    assert software.clock_offset_s(A_DAY_LATER + timedelta(days=1)) == 0.0

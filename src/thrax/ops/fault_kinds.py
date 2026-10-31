@@ -6,7 +6,7 @@ settings, their defaults and their ranges. The Simulator checks them again on ar
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 type Fraction = Annotated[float, Field(ge=0, le=1)]
 
@@ -48,8 +48,27 @@ class ReceiverFailed(_Fault):
     kind: Literal["receiver_failed"] = "receiver_failed"
 
 
+class ClockJump(_Fault):
+    """The onboard clock jumps by `minutes` at the onset, once; clearing doesn't undo it."""
+
+    kind: Literal["clock_jump"] = "clock_jump"
+    minutes: Annotated[int, Field(ge=-1440, le=1440)] = 10
+
+    @field_validator("minutes")
+    @classmethod
+    def _jumps(cls, minutes: int) -> int:
+        if minutes == 0:
+            raise ValueError("a jump of 0 minutes isn't one")
+        return minutes
+
+
 type FaultSettings = Annotated[
-    BatteryCellDegraded | ArrayStringLost | HeaterStuck | TransmitterFailed | ReceiverFailed,
+    BatteryCellDegraded
+    | ArrayStringLost
+    | HeaterStuck
+    | TransmitterFailed
+    | ReceiverFailed
+    | ClockJump,
     Field(discriminator="kind"),
 ]
 """One Fault and its settings, told apart by `kind`."""
@@ -60,5 +79,6 @@ FAULT_KINDS = (
     "heater_stuck",
     "transmitter_failed",
     "receiver_failed",
+    "clock_jump",
 )
 """The kinds this stage can run; Stage 22 adds the rest of F37's."""

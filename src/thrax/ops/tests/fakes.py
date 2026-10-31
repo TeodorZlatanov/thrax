@@ -13,6 +13,7 @@ from thrax.ops.yamcs_client import (
     AlarmRecord,
     CommandRecord,
     EventSeverity,
+    MeasuredOffset,
     ReceivedValue,
     ValueRange,
 )
@@ -67,6 +68,8 @@ class FakeYamcs:
         self.ranges: dict[str, list[ValueRange]] | None = {}
         self.alarms: list[AlarmRecord] | None = []
         self.received: dict[str, ReceivedValue] = {}
+        self.offset: MeasuredOffset | None = None
+        self.offsets_set: list[float] = []
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -88,6 +91,13 @@ class FakeYamcs:
 
     def received_value(self, parameter: str) -> ReceivedValue | None:
         return self.received.get(parameter)
+
+    def onboard_offset(self) -> MeasuredOffset | None:
+        return self.offset
+
+    def set_onboard_offset(self, seconds: float) -> bool:
+        self.offsets_set.append(seconds)
+        return True
 
     def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
         return None if self.raised is None else dict(self.raised)

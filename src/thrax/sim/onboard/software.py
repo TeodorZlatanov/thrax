@@ -423,6 +423,14 @@ class OnboardSoftware:
         days = (utc - state.clock_set_at).total_seconds() / 86_400
         return state.clock_offset_s + days * self._clock_drift_s_per_day
 
+    def jump_clock(self, utc: datetime, seconds: float) -> None:
+        """Jump the onboard clock by `seconds` at `utc`, as a hardware fault does; it drifts on."""
+        self._state = replace(
+            self._state,
+            clock_set_at=utc,
+            clock_offset_s=self.clock_offset_s(utc) + seconds,
+        )
+
     def tick(self, utc: datetime, readings: Readings) -> None:
         """Take the sensors' readings at `utc`, once a second, and sample Housekeeping when due.
 
