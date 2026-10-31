@@ -51,7 +51,7 @@ def test_an_injected_fault_acts_now_is_known_and_is_recorded(database_url, servi
         run_id = start(client)
         services.advance(timedelta(minutes=30))
         injected = client.post("/scenario-runs/active/faults", json=STUCK_OFF)
-        listed = client.get("/scenario-runs/active/faults").json()
+        listed = client.get("/scenario-runs/active/faults").json()["faults"]
 
     assert injected.status_code == 201
     fault = injected.json()
@@ -105,7 +105,7 @@ def test_nothing_is_recorded_when_the_simulator_doesnt_take_the_fault(database_u
         services.down = True
         answer = client.post("/scenario-runs/active/faults", json=STUCK_OFF)
         services.down = False
-        listed = client.get("/scenario-runs/active/faults").json()
+        listed = client.get("/scenario-runs/active/faults").json()["faults"]
 
     assert answer.status_code == 503
     assert listed == []
@@ -117,7 +117,7 @@ def test_without_a_run_there_is_nothing_to_inject_into(database_url, services):
         answer = client.post("/scenario-runs/active/faults", json=STUCK_OFF)
         listed = client.get("/scenario-runs/active/faults").json()
 
-    assert (answer.status_code, listed) == (404, [])
+    assert (answer.status_code, listed) == (404, {"revealed": False, "faults": []})
 
 
 def test_the_database_keeps_a_fault_as_recorded(database_url, services):
@@ -200,7 +200,7 @@ def test_the_draws_fall_in_their_windows_and_go_to_the_simulator_alone(
     with cold_ops(database_url, services, cold_directory, seed=7) as client:
         listed = client.get("/scenarios").json()
         run = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()
-        faults = client.get("/scenario-runs/active/faults").json()
+        faults = client.get("/scenario-runs/active/faults").json()["faults"]
         active = client.get("/scenario-runs/active").json()
 
     assert listed[0]["faults"] == [
@@ -250,3 +250,37 @@ def test_nothing_starts_when_the_simulator_doesnt_take_the_schedule(database_url
 
     assert answer.status_code == 503
     assert active is None
+
+
+def test_reveal_shows_the_draws_once_and_marks_them_known(database_url, services, cold_directory):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        run_id = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()["id"]
+        services.advance(timedelta(hours=2))
+        client.post(
+            "/scenario-runs/active/faults", json={"fault": {"kind": "heater_stuck", "state": "ON"}}
+        )
+        hidden = client.get("/scenario-runs/active/faults").json()
+        revealed = client.post("/scenario-runs/active/reveal").json()
+        listed = client.get("/scenario-runs/active/faults").json()
+        again = client.post("/scenario-runs/active/reveal")
+
+    assert hidden["revealed"] is False
+    assert [each["source"] for each in hidden["faults"]] == ["injected"]
+    assert revealed == listed
+    assert sorted(each["source"] for each in listed["faults"]) == ["drawn", "drawn", "injected"]
+    assert all(each["known_in_advance"] for each in listed["faults"])
+    assert again.status_code == 409
+    assert actions(database_url, run_id)[-1] == ("reveal", "2026-10-30T01:40:00+00:00")
+
+
+def test_an_ended_run_carries_its_faults_and_unrevealed_ones_stay_unknown(
+    database_url, services, cold_directory
+):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        client.post("/scenario-runs", json={"scenario_id": "cold"})
+        ended = client.post("/scenario-runs/active/end").json()
+        newest = client.get("/scenario-runs/newest").json()
+
+    assert ended["faults"][0]["fault"]["kind"] == "heater_stuck"
+    assert [each["known_in_advance"] for each in ended["faults"]] == [False, False]
+    assert newest == ended

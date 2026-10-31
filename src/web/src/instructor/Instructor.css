@@ -174,3 +174,29 @@
   font-weight: 700;
   letter-spacing: 0.08em;
 }
+
+.reveal {
+  margin-top: var(--space-4);
+}
+
+.reveal-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reveal-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chip.revealed-early {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 193, 85, 0.45);
+  border-radius: var(--radius-tag);
+  background: rgba(255, 193, 85, 0.14);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}

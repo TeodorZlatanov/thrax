@@ -250,3 +250,20 @@ class ScenarioRuns:
                 (at, fault_id, run_id),
             )
             return cursor.fetchone()
+
+    def revealed(self, run_id: int) -> bool:
+        """Return whether the Instructor has revealed run `run_id`'s truth."""
+        with self._pool.connection() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM scenario_action WHERE run_id = %s AND action = 'reveal'", (run_id,)
+            ).fetchone()
+        return row is not None
+
+    def mark_drawn_known(self, run_id: int) -> None:
+        """Mark run `run_id`'s drawn Faults known in advance: they were revealed before its end."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "UPDATE scenario_fault SET known_in_advance = true "
+                "WHERE run_id = %s AND source = 'drawn'",
+                (run_id,),
+            )

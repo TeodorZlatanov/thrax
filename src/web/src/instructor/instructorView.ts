@@ -86,3 +86,11 @@ export function faultTimes(fault: RunFault): string {
   const from = `from ${time(fault.onset_at)}`;
   return fault.cleared_at === null ? from : `${from} · cleared ${time(fault.cleared_at)}`;
 }
+
+/** A drawn Fault's onset as Reveal lists it: "2026-10-30 01:12:05", and whether it is yet to come. */
+export function drawnOnset(fault: RunFault, nowMs: number): { at: string; yet: boolean } {
+  return {
+    at: new Date(fault.onset_at).toISOString().slice(0, 19).replace("T", " "),
+    yet: Date.parse(fault.onset_at) > nowMs,
+  };
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseFaults, parseLiveStart, parseRunOrNone, parseScenarios } from "./instructorApi";
 import {
+  drawnOnset,
   endedLine,
   FAULT_CHOICES,
   faultText,
@@ -94,26 +95,31 @@ describe("the Live Mission's start", () => {
 });
 
 describe("the run's Faults", () => {
-  const [stuck, degraded] = parseFaults([
-    {
-      id: 3,
-      fault: { kind: "heater_stuck", state: "OFF" },
-      recovered_when: null,
-      onset_at: "2026-10-30T00:10:00Z",
-      source: "injected",
-      cleared_at: null,
-      known_in_advance: true,
-    },
-    {
-      id: 4,
-      fault: { kind: "battery_cell_degraded", capacity_lost: 0.25 },
-      recovered_when: null,
-      onset_at: "2026-10-30T00:12:00Z",
-      source: "injected",
-      cleared_at: "2026-10-30T00:15:30Z",
-      known_in_advance: true,
-    },
-  ]);
+  const {
+    faults: [stuck, degraded],
+  } = parseFaults({
+    revealed: false,
+    faults: [
+      {
+        id: 3,
+        fault: { kind: "heater_stuck", state: "OFF" },
+        recovered_when: null,
+        onset_at: "2026-10-30T00:10:00Z",
+        source: "injected",
+        cleared_at: null,
+        known_in_advance: true,
+      },
+      {
+        id: 4,
+        fault: { kind: "battery_cell_degraded", capacity_lost: 0.25 },
+        recovered_when: null,
+        onset_at: "2026-10-30T00:12:00Z",
+        source: "injected",
+        cleared_at: "2026-10-30T00:15:30Z",
+        known_in_advance: true,
+      },
+    ],
+  });
 
   it("says each Fault and its settings in words", () => {
     expect(faultText(stuck.fault)).toBe("Heater stuck OFF");
@@ -128,6 +134,14 @@ describe("the run's Faults", () => {
     expect(faultTimes(degraded)).toBe("from 00:12:00 · cleared 00:15:30");
   });
 
+  it("says a drawn Fault's onset, and whether it is yet to come", () => {
+    expect(drawnOnset(stuck, Date.parse("2026-10-30T00:05:00Z"))).toEqual({
+      at: "2026-10-30 00:10:00",
+      yet: true,
+    });
+    expect(drawnOnset(stuck, Date.parse("2026-10-30T00:10:00Z")).yet).toBe(false);
+  });
+
   it("offers the four Faults with their defaults", () => {
     expect(FAULT_CHOICES.map((choice) => faultText(choice.fault))).toEqual([
       "Battery cell degraded · 25% of capacity lost",
@@ -139,7 +153,8 @@ describe("the run's Faults", () => {
 
   it("refuses a Fault it doesn't know", () => {
     expect(() =>
-      parseFaults([{ ...{ id: 1, fault: { kind: "wheel_seized" } }, onset_at: "x" }]),
+      parseFaults({ revealed: true, faults: [{ id: 1, fault: { kind: "wheel_seized" } }] }),
     ).toThrow("Not Faults");
+    expect(() => parseFaults([])).toThrow("Not Faults");
   });
 });

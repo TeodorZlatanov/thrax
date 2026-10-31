@@ -37,6 +37,10 @@ class NoRun(Exception):
     """No run is active."""
 
 
+class AlreadyRevealed(Exception):
+    """The run's truth was revealed already."""
+
+
 class NotInjected(Exception):
     """The Fault isn't one the Instructor injected, or the run has no such Fault."""
 
@@ -303,6 +307,21 @@ class ScenarioRunner:
         if cleared is None:
             raise NotInjected
         return cleared
+
+    def reveal(self) -> list[RunFault]:
+        """Show the active run's drawn Faults, recording when; they count as known in advance.
+
+        Raises NoRun, AlreadyRevealed, or ServicesDown when the run's clock can't be read.
+        """
+        run = self._runs.active()
+        if run is None:
+            raise NoRun
+        if self._runs.revealed(run.id):
+            raise AlreadyRevealed
+        at = self.scenario_now()
+        self._runs.record_action(run.id, "reveal", at=self._real_now(), scenario_at=at, detail={})
+        self._runs.mark_drawn_known(run.id)
+        return self._runs.faults(run.id)
 
     def scenario_now(self) -> datetime:
         """Return the active run's Scenario time; raises ServicesDown if its clock can't be read."""

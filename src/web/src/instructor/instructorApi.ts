@@ -257,10 +257,20 @@ function isRunFault(value: unknown): value is RunFault {
   );
 }
 
+/** The run's Faults as S13 may see them: the drawn ones only once revealed. */
+export type RunFaults = { revealed: boolean; faults: RunFault[] };
+
 /** Check the run's Faults. */
-export function parseFaults(body: unknown): RunFault[] {
-  if (!Array.isArray(body) || !body.every(isRunFault)) throw new Error("Not Faults");
-  return body;
+export function parseFaults(body: unknown): RunFaults {
+  if (
+    !isRecord(body) ||
+    typeof body.revealed !== "boolean" ||
+    !Array.isArray(body.faults) ||
+    !body.faults.every(isRunFault)
+  ) {
+    throw new Error("Not Faults");
+  }
+  return { revealed: body.revealed, faults: body.faults };
 }
 
 async function sendFault(url: string, body: object | null): Promise<RunFault> {
@@ -291,4 +301,20 @@ export function injectFault(fault: FaultSettings): Promise<RunFault> {
 /** End an injected Fault now. */
 export function clearFault(faultId: number): Promise<RunFault> {
   return sendFault(`${FAULTS_URL}/${faultId}/clear`, null);
+}
+
+/** Reveal the run's drawn Faults; the Reveal is recorded in the debrief. */
+export async function revealFaults(): Promise<RunFaults> {
+  let response: Response;
+  try {
+    response = await fetch(`${ACTIVE_RUN_URL}/reveal`, { method: "POST" });
+  } catch {
+    throw new Error("Couldn't reach the ops service. Try again.");
+  }
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = (answer as { detail?: unknown } | null)?.detail;
+    throw new Error(isText(detail) ? detail : "Couldn't reach the ops service. Try again.");
+  }
+  return parseFaults(answer);
 }

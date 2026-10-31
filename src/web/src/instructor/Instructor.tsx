@@ -328,6 +328,13 @@ export function Instructor() {
     justNow && justNow.ended_at === null && (polledRun === null || polledRun.id === justNow.id)
       ? justNow
       : polledRun;
+  const runClock = usePoll(
+    run ? `${scenarioAddresses(run.id).sim}/clock` : null,
+    CLOCK_POLL_MS,
+    parseScenarioClock,
+  );
+  const scenarioUtc = runClock.latest?.clock?.utc;
+  const scenarioNowMs = scenarioUtc ? Date.parse(scenarioUtc) : null;
   const lastEnded = justNow?.ended_at ? justNow : (newest.latest?.run ?? null);
   const ended = run === null && lastEnded ? endedLine(lastEnded) : null;
   return (
@@ -353,7 +360,7 @@ export function Instructor() {
         {run ? (
           <>
             <RunCard key={run.id} run={run} lost={lost} onEnded={setJustNow} />
-            <FaultsCard key={`faults-${run.id}`} disabled={lost} />
+            <FaultsCard key={`faults-${run.id}`} disabled={lost} nowMs={scenarioNowMs} />
           </>
         ) : (
           <ScenarioList

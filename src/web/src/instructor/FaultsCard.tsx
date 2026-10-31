@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
   clearFault,
@@ -7,8 +8,9 @@ import {
   type FaultSettings,
   injectFault,
   parseFaults,
+  revealFaults,
 } from "./instructorApi";
-import { FAULT_CHOICES, faultText, faultTimes } from "./instructorView";
+import { drawnOnset, FAULT_CHOICES, faultText, faultTimes } from "./instructorView";
 
 const FAULTS_POLL_MS = 3_000;
 
@@ -36,8 +38,35 @@ function defaultPercent(fault: FaultSettings): number | null {
   }
 }
 
-/** S13's Faults card: Inject Fault, and the injected Faults, each KNOWN, with Clear. */
-export function FaultsCard({ disabled }: { disabled: boolean }) {
+/** Lucide eye. */
+function EyeIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+type FaultsCardProps = {
+  disabled: boolean;
+  /** The Scenario clock now, to tell a drawn Fault still to come; null until it is read. */
+  nowMs: number | null;
+};
+
+/**
+ * S13's Faults card: Inject Fault, the injected Faults, each KNOWN, with Clear, and the drawn
+ * Faults behind Reveal.
+ */
+export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
   const kindId = useId();
   const settingId = useId();
   const [changes, setChanges] = useState(0);
@@ -49,7 +78,10 @@ export function FaultsCard({ disabled }: { disabled: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const chosen = FAULT_CHOICES[choice].fault;
   const percentValid = percent === null || (percent >= 0 && percent <= 100);
-  const injected = (faults.latest ?? []).filter((fault) => fault.source === "injected");
+  const [confirming, setConfirming] = useState(false);
+  const all = faults.latest?.faults ?? [];
+  const injected = all.filter((fault) => fault.source === "injected");
+  const drawn = all.filter((fault) => fault.source === "drawn");
   const send = (action: () => Promise<unknown>) => {
     setSending(true);
     setProblem(null);
@@ -150,10 +182,60 @@ export function FaultsCard({ disabled }: { disabled: boolean }) {
           </tbody>
         </table>
       )}
+      <div className="reveal">
+        {faults.latest?.revealed ? (
+          drawn.length === 0 ? (
+            <p className="muted">The Scenario draws no Fault.</p>
+          ) : (
+            <table className="fault-rows">
+              <tbody>
+                {drawn.map((fault) => {
+                  const onset = drawnOnset(fault, nowMs ?? 0);
+                  return (
+                    <tr key={fault.id}>
+                      <td>
+                        {faultText(fault.fault)}
+                        <span className="muted mono"> · {onset.at}</span>
+                        {onset.yet && <span className="muted"> · not yet</span>}
+                      </td>
+                      <td>
+                        <span className="chip revealed-early">REVEALED EARLY</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )
+        ) : (
+          <button
+            type="button"
+            className="button reveal-button"
+            disabled={disabled || sending || faults.latest === null}
+            onClick={() => setConfirming(true)}
+          >
+            <EyeIcon />
+            Reveal
+          </button>
+        )}
+      </div>
       {problem && (
         <p className="instructor-problem" role="alert">
           {problem}
         </p>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title="Reveal the drawn Faults?"
+          confirm="Reveal"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            send(revealFaults);
+          }}
+        >
+          Revealing now is recorded in the debrief.
+        </ConfirmDialog>
       )}
     </section>
   );

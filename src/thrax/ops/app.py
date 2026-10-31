@@ -63,6 +63,7 @@ from thrax.ops.runs import (
     current_step,
 )
 from thrax.ops.scenario_runner import (
+    AlreadyRevealed,
     NoRun,
     NoScenarioServices,
     NotInjected,
@@ -130,6 +131,19 @@ class MissionRecords:
     anomalies: Anomalies
     yamcs: YamcsSource
     now: Callable[[], datetime]
+
+
+class RunFaults(BaseModel):
+    """A run's Faults as S13 may see them: the drawn ones only once revealed."""
+
+    revealed: bool
+    faults: list[RunFault]
+
+
+class EndedRun(ScenarioRun):
+    """A run with its Faults, the truth, once it has ended."""
+
+    faults: list[RunFault]
 
 
 class NewFault(BaseModel):
@@ -332,6 +346,12 @@ def create_app(
             )
         run_watchers.check()
 
+    def with_truth[Run: ScenarioRun | None](run: Run) -> Run | EndedRun:
+        """Add an ended run's Faults; a run still going keeps its truth to itself."""
+        if run is None or run.ended_at is None:
+            return run
+        return EndedRun(**run.model_dump(), faults=scenario_runs.faults(run.id))
+
     def scenario_now() -> datetime:
         try:
             return runner.scenario_now()
@@ -491,9 +511,9 @@ def create_app(
         return scenario_runs.active()
 
     @app.get("/scenario-runs/newest")
-    def read_newest_scenario_run() -> ScenarioRun | None:
-        """Return the run that started last, ended or not, or null before the first."""
-        return scenario_runs.newest()
+    def read_newest_scenario_run() -> ScenarioRun | EndedRun | None:
+        """Return the run that started last, with its Faults once it has ended; null before any."""
+        return with_truth(scenario_runs.newest())
 
     @app.put(
         "/scenario-runs/active/clock",
@@ -548,18 +568,42 @@ def create_app(
             raise HTTPException(503, str(down)) from None
 
     @app.get("/scenario-runs/active/faults")
-    def list_faults() -> list[RunFault]:
-        """Return the run's injected Faults, by onset; none between runs."""
+    def list_faults() -> RunFaults:
+        """Return the run's injected Faults, and its drawn ones once revealed; none between runs."""
         active = scenario_runs.active()
         if active is None:
-            return []
-        return [each for each in scenario_runs.faults(active.id) if each.source == "injected"]
+            return RunFaults(revealed=False, faults=[])
+        revealed = scenario_runs.revealed(active.id)
+        faults = scenario_runs.faults(active.id)
+        return RunFaults(
+            revealed=revealed,
+            faults=[each for each in faults if revealed or each.source == "injected"],
+        )
+
+    @app.post(
+        "/scenario-runs/active/reveal",
+        responses={
+            404: {"description": "No run is active"},
+            409: {"description": "Revealed already"},
+            503: {"description": "The run's clock can't be read; nothing is recorded"},
+        },
+    )
+    def reveal() -> RunFaults:
+        """Show the run's drawn Faults; the Reveal is recorded and they count as known."""
+        try:
+            return RunFaults(revealed=True, faults=runner.reveal())
+        except NoRun:
+            raise HTTPException(404, "No run is active") from None
+        except AlreadyRevealed:
+            raise HTTPException(409, "The run's Faults are revealed already") from None
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
 
     @app.post("/scenario-runs/active/end", responses={404: {"description": "No run is active"}})
-    def end_scenario_run() -> ScenarioRun:
-        """End the run in progress, at the Instructor's word."""
+    def end_scenario_run() -> ScenarioRun | EndedRun:
+        """End the run in progress, at the Instructor's word; the answer carries its Faults."""
         try:
-            return runner.end("instructor")
+            return with_truth(runner.end("instructor"))
         except NoRun:
             raise HTTPException(404, "No run is active") from None
 
