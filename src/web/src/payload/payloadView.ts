@@ -1,8 +1,8 @@
-import type { Image } from "./payloadApi";
+import type { Image, PayloadStore } from "./payloadApi";
 
-/** "25 MB", "200 MB", "1.2 GB": sizes in decimal units, as the spacecraft model gives them. */
+/** "25 MB", "200 MB", "1.3 GB", "128 GB": decimal units, as the spacecraft model gives them. */
 export function sizeText(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e9) return `${Number((bytes / 1e9).toFixed(1))} GB`;
   return `${Math.round(bytes / 1e6)} MB`;
 }
 
@@ -27,4 +27,41 @@ export function footprintText(image: Image): string {
 /** The state chip's words. */
 export function stateText(image: Image): string {
   return image.state === "onboard" ? "Onboard" : "Deleted";
+}
+
+/** How many Images were captured on the UTC day of `nowMs`. */
+export function imagesToday(images: readonly Image[], nowMs: number): number {
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+  return images.filter((image) => image.captured_at.slice(0, 10) === today).length;
+}
+
+/** The fill of the Payload Store as a whole percent, the way S8 and S15 show it. */
+export function fillPercent(fillPct: number): string {
+  return fillPct > 0 && fillPct < 1 ? "<1" : String(Math.round(fillPct));
+}
+
+/** The Payload Store's size in MB, which its Progress bar spans. */
+export const PAYLOAD_STORE_MB = 128_000;
+
+/** The Payload Store card's figures; null values before any Housekeeping came down. */
+export type StoreView = {
+  used: string | null;
+  /** The Progress bar's fill from 0 to 1, and its tone past the WARN and ALARM limits. */
+  fraction: number | null;
+  tone: "" | "warning" | "alarm";
+  files: string | null;
+};
+
+/** What the Payload Store card shows. */
+export function storeView(store: PayloadStore): StoreView {
+  const fill = store.fill_pct;
+  return {
+    used:
+      store.used_mb === null
+        ? null
+        : `${sizeText(store.used_mb * 1e6)} of ${sizeText(PAYLOAD_STORE_MB * 1e6)}`,
+    fraction: fill === null ? null : Math.min(Math.max(fill / 100, 0), 1),
+    tone: fill === null || fill <= 80 ? "" : fill <= 95 ? "warning" : "alarm",
+    files: store.files === null ? null : store.files.toLocaleString("en"),
+  };
 }

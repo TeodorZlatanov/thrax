@@ -1,11 +1,12 @@
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import { isLost, usePoll } from "../polling/usePoll";
-import { imagesUrl, parseImages } from "./payloadApi";
-import { capturedText, footprintText, sizeText, stateText } from "./payloadView";
+import { imagesUrl, parseImages, parsePayloadStore, payloadStoreUrl } from "./payloadApi";
+import { capturedText, footprintText, sizeText, stateText, storeView } from "./payloadView";
 import "./Payload.css";
 
 const IMAGES_POLL_MS = 10_000;
+const STORE_POLL_MS = 5000;
 
 /** Lucide aperture, for the rail. */
 export function ApertureIcon() {
@@ -94,6 +95,58 @@ function ImagesCard() {
   );
 }
 
+/** The Payload Store card: its used space, its Images, and how fresh the file list is. */
+function PayloadStoreCard() {
+  const addresses = useMissionAddresses();
+  const poll = usePoll(payloadStoreUrl(addresses), STORE_POLL_MS, parsePayloadStore, {
+    refreshKey: addresses.mission,
+  });
+  const view = poll.latest === null ? null : storeView(poll.latest);
+  return (
+    <section
+      className={`glass card payload-store${isLost(poll) ? " greyed" : ""}`}
+      aria-labelledby="payload-store-title"
+    >
+      <div className="card-head">
+        <h3 id="payload-store-title">Payload Store</h3>
+      </div>
+      {view === null ? (
+        isLost(poll) ? (
+          <p className="muted" role="status">
+            The ops service isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <Skeleton rows={2} />
+        )
+      ) : (
+        <>
+          <p className="store-used mono">{view.used ?? "No Housekeeping yet"}</p>
+          <span
+            className={`progress-bar store-bar ${view.tone}`}
+            role="meter"
+            aria-label="Payload Store fill"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={view.fraction === null ? undefined : Math.round(view.fraction * 100)}
+          >
+            {view.fraction !== null && <i style={{ width: `${view.fraction * 100}%` }} />}
+          </span>
+          <dl className="store-values">
+            <span>
+              <dt>Images onboard</dt>
+              <dd className="mono">{view.files ?? "No data"}</dd>
+            </span>
+            <span>
+              <dt>File list</dt>
+              <dd>No file list yet</dd>
+            </span>
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** S15, Payload: the Images onboard and on the ground, and the Payload Store. */
 export function Payload() {
   return (
@@ -109,6 +162,7 @@ export function Payload() {
       </header>
       <div className="payload-layout">
         <ImagesCard />
+        <PayloadStoreCard />
       </div>
     </section>
   );

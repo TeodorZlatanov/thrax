@@ -27,6 +27,7 @@ class Loads:
     platform_safe: bool
     transmitter_on: bool
     heater_on: bool = False
+    imager_capturing: bool = False
     wheel_speed_rad_s: Vec3 = ZERO
     dipole_am2: Vec3 = ZERO
 
@@ -45,6 +46,8 @@ class SubsystemLoads:
     heater_w: float
     rest_of_platform_w: float
     """The EPS, the idle payload and the other electronics: what safe mode sheds."""
+    imager_w: float = 0.0
+    """The imager's draw while capturing, above its idle draw."""
 
     @property
     def bus_load_w(self) -> float:
@@ -55,6 +58,7 @@ class SubsystemLoads:
             + self.uhf_radio_w
             + self.heater_w
             + self.rest_of_platform_w
+            + self.imager_w
         )
 
 
@@ -74,6 +78,7 @@ class PowerFigures:
     heater_draw_w: float
     rest_of_platform_draw_w: float
     rest_of_platform_draw_safe_mode_w: float
+    imager_capturing_draw_w: float
     battery_capacity_wh: float
     cell_voltage_by_state_of_charge: tuple[float, ...]
     """Rested cell voltage at 0%, 10%, ... 100% State of charge."""
@@ -101,6 +106,7 @@ class PowerFigures:
             rest_of_platform_w=self.rest_of_platform_draw_safe_mode_w
             if loads.platform_safe
             else self.rest_of_platform_draw_w,
+            imager_w=self.imager_capturing_draw_w if loads.imager_capturing else 0.0,
         )
 
     def load_w(self, loads: Loads) -> float:
@@ -121,6 +127,7 @@ class PowerFigures:
             heater_draw_w=model.heater_draw.watts,
             rest_of_platform_draw_w=model.rest_of_platform_draw.watts,
             rest_of_platform_draw_safe_mode_w=model.rest_of_platform_draw_safe_mode.watts,
+            imager_capturing_draw_w=model.imager_capturing_draw.watts,
             battery_capacity_wh=model.battery.capacity_wh,
             cell_voltage_by_state_of_charge=model.cell_voltage.volts_by_state_of_charge,
             cells_in_series=model.battery.cells_in_series,

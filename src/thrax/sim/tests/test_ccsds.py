@@ -62,7 +62,7 @@ A_SAMPLE = Housekeeping(
     heater_mode=HeaterMode.AUTO,
     heater=HeaterState.ON,
 )
-LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB"
+LAYOUT = ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH"
 AT = datetime(2026, 10, 28, 7, 21, 6, 500_000, tzinfo=UTC)
 
 
@@ -138,7 +138,7 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
     packet = housekeeping_packet(A_SAMPLE, sequence_count=1, utc=AT)
 
     values = struct.unpack(LAYOUT, packet[19:-2])
-    assert len(packet) == 98
+    assert len(packet) == 107
     assert values == (
         1,
         8725,
@@ -180,6 +180,10 @@ def test_the_housekeeping_values_go_down_as_raw_integers():
         407,
         1,
         1,
+        0,
+        0,
+        0,
+        0,
     )
 
 

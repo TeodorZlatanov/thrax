@@ -12,6 +12,8 @@ import { telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
 import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import { HandoverCard } from "../handover/HandoverCard";
+import { imagesUrl, parseImages } from "../payload/payloadApi";
+import { fillPercent, imagesToday } from "../payload/payloadView";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
 import {
@@ -34,11 +36,13 @@ const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
 // Safe mode entries are rare, and the count only needs to be right within the minute.
 const SAFE_MODE_POLL_MS = 60_000;
+const IMAGES_POLL_MS = 30_000;
 
 /** Where a card leads: S3, plotting a parameter when one is named, or Commanding (S5). */
 export type OverviewTarget =
   | { screen: "telemetry"; plot: string | null }
-  | { screen: "commanding" };
+  | { screen: "commanding" }
+  | { screen: "payload" };
 
 const AGE_TONES: Record<"nominal" | "warning" | "alarm", string> = {
   nominal: "",
@@ -210,6 +214,16 @@ export function MissionOverview({
   );
   const battery = batteryView(snapshot);
   const onboard = onboardView(snapshot, offsetPoll.latest);
+  const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
+    refreshKey: addresses.mission,
+  });
+  const fill =
+    typeof snapshot.PAYLOAD_FILL_PCT?.value === "number" ? snapshot.PAYLOAD_FILL_PCT.value : null;
+  const imager = snapshot.IMAGER_STATE?.value;
+  const today =
+    imagesPoll.latest === null
+      ? "Images today unknown"
+      : `${imagesToday(imagesPoll.latest, nowMs)} Images today`;
   const telemetryLine = (line: string) =>
     noTelemetry ? "No Telemetry yet" : yamcsTrouble ? "Yamcs isn't responding. Retrying." : line;
 
@@ -316,6 +330,30 @@ export function MissionOverview({
             line={telemetryLine(onboard.line)}
             greyed={greyed}
             onOpen={() => onOpen({ screen: "commanding" })}
+          />
+        )}
+      </div>
+      <div className="overview-kpis">
+        {telemetry.kind === "loading" ? (
+          <SkeletonKpi />
+        ) : (
+          <KpiCard
+            label="Payload"
+            opens="Payload"
+            chip={imager === undefined ? undefined : <span className="chip">{String(imager)}</span>}
+            value={
+              fill === null ? (
+                "—"
+              ) : (
+                <>
+                  {fillPercent(fill)}
+                  <small>% Payload Store</small>
+                </>
+              )
+            }
+            line={telemetryLine(today)}
+            greyed={greyed}
+            onOpen={() => onOpen({ screen: "payload" })}
           />
         )}
       </div>

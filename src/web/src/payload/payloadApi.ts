@@ -56,3 +56,35 @@ export function parseImages(body: unknown): Image[] {
   if (!Array.isArray(body) || !body.every(isImage)) throw new Error("Not an Image catalogue");
   return body;
 }
+
+/** The Payload Store as the newest live Housekeeping gives it; null before any came down. */
+export type PayloadStore = {
+  used_mb: number | null;
+  fill_pct: number | null;
+  files: number | null;
+  received_at: string | null;
+};
+
+/** The mission's Payload Store, from the ops service. */
+export function payloadStoreUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, "/api/ops/payload-store");
+}
+
+/** Check the ops service's answer for the Payload Store. */
+export function parsePayloadStore(body: unknown): PayloadStore {
+  if (
+    !isRecord(body) ||
+    !isNumberOrNull(body.used_mb) ||
+    !isNumberOrNull(body.fill_pct) ||
+    !isNumberOrNull(body.files) ||
+    !isTextOrNull(body.received_at)
+  ) {
+    throw new Error("Not a Payload Store");
+  }
+  return {
+    used_mb: body.used_mb as number | null,
+    fill_pct: body.fill_pct as number | null,
+    files: body.files as number | null,
+    received_at: body.received_at as string | null,
+  };
+}

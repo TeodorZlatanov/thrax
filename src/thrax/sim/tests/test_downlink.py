@@ -156,12 +156,14 @@ def test_reports_that_dont_fit_wait_for_the_next_frame(tmp_path):
 
     downlink.transmit(NOW + timedelta(seconds=1))
     downlink.transmit(NOW + timedelta(seconds=2))
+    downlink.transmit(NOW + timedelta(seconds=3))
 
-    first, second = (packets_in(frame) for frame in link.frames)
-    # 248 octets, less Housekeeping's 80 and 7 for the idle packet, hold six 25-octet reports.
-    assert len(first) == 1 + 6
-    assert len(second) == 1 + 6
-    assert [packet[0] for packet in first + second] == list(range(42, 42 + 14))
+    first, second, third = (packets_in(frame) for frame in link.frames)
+    # 248 octets, less Housekeeping's 107 and 7 for the idle packet, hold five 25-octet reports.
+    assert len(first) == 1 + 5
+    assert len(second) == 1 + 5
+    assert len(third) == 1 + 2
+    assert [packet[0] for packet in first + second + third] == list(range(42, 42 + 15))
 
 
 def test_the_running_simulator_answers_a_command_frame_in_its_next_frames(tmp_path):

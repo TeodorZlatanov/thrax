@@ -56,6 +56,8 @@ class PowerModel(_Strict):
     heater_draw: Watts
     rest_of_platform_draw: Watts
     rest_of_platform_draw_safe_mode: Watts
+    imager_capturing_draw: Watts
+    """On top of the imager's idle draw, which is inside the rest of the platform."""
     battery: Battery
     cell_voltage: CellVoltage
 
@@ -194,9 +196,6 @@ class ImagerModel(_Strict):
     pixels_across: Figure
     """Across track: the swath is this many pixels' footprints wide."""
     bands: Figure
-    idle_draw: Watts
-    """Already inside the rest of the platform's draw."""
-    imaging_draw: Watts
     image_mb_per_band: Figure
     """One square scene of one band; an Image of every band is this times the bands."""
     payload_store_gb: Figure

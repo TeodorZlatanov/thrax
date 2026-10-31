@@ -1,14 +1,30 @@
 import json
 import struct
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.sim.downlink import loads_of
+from thrax.sim.housekeeping import ImagerState
 from thrax.sim.onboard.adcs import AdcsMode
-from thrax.sim.onboard.payload import CAPTURE_REPORT, PAYLOAD_SERVICE, Bands, file_name
-from thrax.sim.onboard.software import FailureReason, OnboardSoftware
+from thrax.sim.onboard.payload import (
+    CAPTURE_REPORT,
+    PAYLOAD_SERVICE,
+    Bands,
+    ImageRecord,
+    file_name,
+)
+from thrax.sim.onboard.software import (
+    FailureReason,
+    HousekeepingDue,
+    OnboardSoftware,
+    SoftwareState,
+)
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
+from thrax.sim.power import Loads, PowerFigures
 from thrax.sim.tests.onboard import COLD, TUMBLING, Charged, onboard_software
+from thrax.sim.tests.recorded_commands import SET_MODE_SAFE
 from thrax.sim.tests.recorded_payload import (
     IMG_CAPTURE_ALL,
     IMG_CAPTURE_PAN,
@@ -16,6 +32,7 @@ from thrax.sim.tests.recorded_payload import (
     TIME_TAGGED_IMG_CAPTURE_PAN_AT,
 )
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, with_packet
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
 AT = datetime(2026, 10, 31, 14, 2, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
@@ -172,3 +189,79 @@ def test_a_state_file_from_before_the_payload_loads_with_no_images(tmp_path):
     ).software
 
     assert (loaded.payload_store, loaded.next_image_number) == ((), 1)
+
+
+def refusal(software: OnboardSoftware) -> int | None:
+    failures = [
+        report.source_data[-1] for report in software.take_reports(10_000) if report.subtype == 2
+    ]
+    return failures[0] if failures else None
+
+
+def test_img_capture_is_refused_in_safe_mode():
+    software = onboard_software()
+    software.receive(SET_MODE_SAFE, AT)
+    software.take_reports(10_000)
+
+    software.receive(IMG_CAPTURE_PAN, AT + SECOND)
+
+    assert refusal(software) == FailureReason.NOT_ALLOWED_IN_SAFE_MODE
+
+
+def test_a_second_capture_is_refused_while_the_imager_is_busy():
+    software = onboard_software()
+    software.receive(IMG_CAPTURE_PAN, AT)
+    captured(software, AT + SECOND, seconds=1)
+    software.take_reports(10_000)
+
+    software.receive(IMG_CAPTURE_ALL, AT + 2 * SECOND)
+
+    assert refusal(software) == FailureReason.IMAGER_BUSY
+
+
+def test_an_image_that_wont_fit_is_refused_but_a_smaller_one_still_fits():
+    image = ImageRecord(
+        number=1,
+        taken_at=AT,
+        bands=Bands.ALL,
+        size_bytes=200_000_000,
+        sight=None,
+        body_rate_deg_s=0.0,
+        pointing_error_deg=0.0,
+        adcs_mode=AdcsMode.NADIR,
+    )
+    # 639 Images of every band and one of PAN leave 175 MB of the 128 GB: room for PAN alone.
+    store = (image,) * 639 + (replace(image, bands=Bands.PAN, size_bytes=25_000_000),)
+    software = onboard_software(SoftwareState(payload_store=store, next_image_number=641))
+
+    software.receive(IMG_CAPTURE_ALL, AT)
+    assert refusal(software) == FailureReason.PAYLOAD_STORE_FULL
+    software.receive(IMG_CAPTURE_PAN, AT + SECOND)
+    assert refusal(software) is None
+
+
+def test_capturing_draws_its_power_for_the_scene_and_housekeeping_shows_it():
+    software = onboard_software()
+    software.receive(IMG_CAPTURE_PAN, AT)
+
+    software.tick(AT + SECOND, LookingDown())
+    during = (software.imager_capturing, loads_of(software).imager_capturing)
+    captured(software, AT + 2 * SECOND, seconds=3)
+    sample = software.take_packets(10_000)[0]
+
+    assert during == (True, True)
+    assert (software.imager_capturing, loads_of(software).imager_capturing) == (False, False)
+    assert isinstance(sample, HousekeepingDue)
+    housekeeping = sample.sample
+    assert (housekeeping.imager, housekeeping.payload_files) == (ImagerState.IDLE, 1)
+    assert housekeeping.payload_used_mb == 25
+    assert housekeeping.payload_fill_pct == pytest.approx(25 / 128_000 * 100)
+
+
+def test_while_capturing_the_bus_load_is_3_75_w_higher():
+    figures = PowerFigures.from_model(load_spacecraft_model().power)
+    idle = Loads(platform_safe=False, transmitter_on=False)
+
+    rise = figures.load_w(replace(idle, imager_capturing=True)) - figures.load_w(idle)
+
+    assert rise == pytest.approx(3.75)

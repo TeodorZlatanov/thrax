@@ -15,7 +15,7 @@ from thrax.ops.tests.fakes import (
     FakeYamcs,
     NoStations,
 )
-from thrax.ops.yamcs_client import ArchivedPacket
+from thrax.ops.yamcs_client import ArchivedPacket, ReceivedValue
 
 NOW = datetime(2026, 10, 31, 14, 30, tzinfo=UTC)
 SCENARIO_NOW = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
@@ -162,3 +162,25 @@ def test_a_runs_images_are_its_own(database_url, yamcs, run_yamcs):
 
     assert [image["file_name"] for image in run] == ["IMG-000001-ALL"]
     assert [image["file_name"] for image in live] == ["IMG-000001-PAN"]
+
+
+def test_the_payload_store_is_the_newest_live_housekeepings(database_url, yamcs):
+    received = NOW - timedelta(seconds=2)
+    yamcs.received = {
+        "PAYLOAD_USED_MB": ReceivedValue(value=3_225, received_at=received),
+        "PAYLOAD_FILL_PCT": ReceivedValue(value=2.52, received_at=received),
+        "PAYLOAD_FILES": ReceivedValue(value=40, received_at=received),
+    }
+
+    with ops(database_url, yamcs) as client:
+        store = client.get("/payload-store").json()
+        yamcs.received = {}
+        none_yet = client.get("/payload-store").json()
+
+    assert store == {
+        "used_mb": 3_225,
+        "fill_pct": 2.52,
+        "files": 40,
+        "received_at": "2026-10-31T14:29:58Z",
+    }
+    assert none_yet == {"used_mb": None, "fill_pct": None, "files": None, "received_at": None}

@@ -19,6 +19,7 @@ from thrax.sim.housekeeping import (
     HeaterMode,
     HeaterState,
     Housekeeping,
+    ImagerState,
     OnboardMode,
     SafeReason,
     ScheduleState,
@@ -69,6 +70,10 @@ SAMPLE = Housekeeping(
     structure_temperature_c=4.07,
     heater_mode=HeaterMode.AUTO,
     heater=HeaterState.ON,
+    imager=ImagerState.CAPTURING,
+    payload_used_mb=3_225,
+    payload_fill_pct=2.52,
+    payload_files=40,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -109,6 +114,10 @@ EXPECTED = {
     "STRUCT_T": 4.07,
     "HEATER_MODE": "AUTO",
     "HEATER_STATE": "ON",
+    "IMAGER_STATE": "CAPTURING",
+    "PAYLOAD_USED_MB": 3_225,
+    "PAYLOAD_FILL_PCT": 2.52,
+    "PAYLOAD_FILES": 40,
 }
 
 
@@ -275,6 +284,21 @@ def test_a_small_pointing_error_in_sun_is_in_limits(moment):
     sample = archived("POINT_ERR", utc)
     assert sample is not None
     assert sample.get("monitoringResult") == "IN_LIMITS"
+
+
+@pytest.mark.parametrize(
+    ("offset_s", "fill", "limit_state"),
+    [(81, 50.0, "IN_LIMITS"), (83, 85.0, "WARNING"), (85, 97.5, "CRITICAL")],
+)
+def test_the_payload_store_fill_warns_above_80_and_alarms_above_95(
+    moment, offset_s, fill, limit_state
+):
+    utc = moment + timedelta(seconds=offset_s)
+    send(frame_of(replace(SAMPLE, payload_fill_pct=fill), utc))
+
+    sample = archived("PAYLOAD_FILL_PCT", utc)
+    assert sample is not None
+    assert sample.get("monitoringResult", "IN_LIMITS") == limit_state
 
 
 def test_a_frame_with_a_bad_crc_is_not_archived(moment):

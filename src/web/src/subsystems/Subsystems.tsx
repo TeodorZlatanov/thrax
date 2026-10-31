@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
+import { ApertureIcon } from "../payload/Payload";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
@@ -46,7 +47,7 @@ const CHIP_CLASS: Record<SubsystemChip, string> = {
   ALARM: "alarm",
 };
 
-// The design brief's icons: Lucide battery, orbit, cpu, radio and thermometer.
+// The design brief's icons: Lucide battery, orbit, cpu, radio, thermometer and aperture.
 const ICONS: Record<SubsystemId, React.ReactNode> = {
   EPS: (
     <>
@@ -74,6 +75,13 @@ const ICONS: Record<SubsystemId, React.ReactNode> = {
     </>
   ),
   TCS: <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />,
+  PAYLOAD: <ApertureIcon />,
+};
+
+const OPENS: Record<CardTarget["screen"], string> = {
+  telemetry: "Telemetry",
+  "ground-stations": "Ground Stations",
+  payload: "Payload",
 };
 
 /** Lucide cpu: the OBC card's icon, and the rail's for this screen. */
@@ -104,7 +112,7 @@ type CardProps = {
 
 function Card({ card, greyed, spark, onOpen }: CardProps) {
   const tone = card.chip && !greyed ? CHIP_CLASS[card.chip] : "inactive";
-  const opens = card.target.screen === "telemetry" ? "Telemetry" : "Ground Stations";
+  const opens = OPENS[card.target.screen];
   return (
     <button
       type="button"

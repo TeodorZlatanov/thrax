@@ -14,6 +14,7 @@ from thrax.sim.housekeeping import (
     HeaterMode,
     HeaterState,
     Housekeeping,
+    ImagerState,
     OnboardMode,
     SafeReason,
     ScheduleState,
@@ -228,6 +229,8 @@ class FailureReason(IntEnum):
     TIME_TAGGED_AGAIN = 9
     SPAN_REVERSED = 10
     NOTHING_RECORDED = 11
+    IMAGER_BUSY = 12
+    PAYLOAD_STORE_FULL = 13
 
 
 class CommandRefused(Exception):
@@ -420,6 +423,16 @@ class OnboardSoftware:
     def heater_on(self) -> bool:
         """Whether the battery heater is on."""
         return self._state.heater_on
+
+    @property
+    def payload_used_bytes(self) -> int:
+        """The Payload Store's used space."""
+        return sum(image.size_bytes for image in self._state.payload_store)
+
+    @property
+    def imager_capturing(self) -> bool:
+        """Whether the imager is taking a scene, and drawing its imaging power."""
+        return self._capturing is not None
 
     @property
     def transmitter_on(self) -> bool:
@@ -621,6 +634,10 @@ class OnboardSoftware:
                 structure_temperature_c=readings.structure_temperature_c,
                 heater_mode=state.heater_mode,
                 heater=HeaterState.ON if state.heater_on else HeaterState.OFF,
+                imager=ImagerState.CAPTURING if self._capturing else ImagerState.IDLE,
+                payload_used_mb=self.payload_used_bytes // 1_000_000,
+                payload_fill_pct=100 * self.payload_used_bytes / self._imager.store_bytes,
+                payload_files=len(state.payload_store),
             ),
             self.onboard_time(utc),
         )
@@ -952,10 +969,18 @@ class OnboardSoftware:
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
 
     def _accept_capture(self, arguments: bytes) -> Callable[[datetime], None]:
-        """Check IMG_CAPTURE; the scene starts at the next tick, which has the readings."""
+        """Check IMG_CAPTURE; the scene starts at the next tick, which has the readings.
+
+        Safe mode keeps the imager off. One scene at a time, and only one that fits.
+        """
         if len(arguments) != 1 or arguments[0] not in iter(Bands):
             raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
         bands = Bands(arguments[0])
+        self._refuse_in_safe_mode()
+        if self._capturing is not None or self._capture_wanted is not None:
+            raise CommandRefused(FailureReason.IMAGER_BUSY)
+        if self.payload_used_bytes + self._imager.image_bytes(bands) > self._imager.store_bytes:
+            raise CommandRefused(FailureReason.PAYLOAD_STORE_FULL)
 
         def want(_: datetime) -> None:
             # A time-tagged capture runs between Passes: its report waits for the ground.

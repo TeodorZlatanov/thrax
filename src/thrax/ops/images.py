@@ -8,7 +8,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
 from thrax.ops.logbook import LIVE
-from thrax.ops.yamcs_client import ArchivedPacket, YamcsSource
+from thrax.ops.yamcs_client import ArchivedPacket, ReceivedValue, YamcsSource
 
 CAPTURE_REPORT = "/BALKAN2/capture_report"
 
@@ -77,6 +77,34 @@ _COLUMNS = (
     " slant_range_km, heading_deg, body_rate_deg_s, pointing_error_deg, adcs_mode, state,"
     " deleted_at"
 )
+
+
+class PayloadStore(BaseModel):
+    """The Payload Store as the newest live Housekeeping gives it; None before any has come."""
+
+    used_mb: int | None
+    fill_pct: float | None
+    files: int | None
+    received_at: datetime | None
+    """When that Housekeeping reached the ground."""
+
+
+def payload_store(yamcs: YamcsSource) -> PayloadStore:
+    """Read the Payload Store's figures from `yamcs`'s newest live Housekeeping."""
+    used = yamcs.received_value("PAYLOAD_USED_MB")
+    fill = yamcs.received_value("PAYLOAD_FILL_PCT")
+    files = yamcs.received_value("PAYLOAD_FILES")
+
+    def number(value: ReceivedValue | None) -> float | None:
+        return value.value if value is not None and not isinstance(value.value, str) else None
+
+    used_mb, fill_pct, file_count = number(used), number(fill), number(files)
+    return PayloadStore(
+        used_mb=None if used_mb is None else int(used_mb),
+        fill_pct=fill_pct,
+        files=None if file_count is None else int(file_count),
+        received_at=None if used is None else used.received_at,
+    )
 
 
 class Images:

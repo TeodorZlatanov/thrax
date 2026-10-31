@@ -42,6 +42,12 @@ power:
     watts: 7.9
     source:
       name: "Thrax assumption: the EPS, the idle payload and the other electronics"
+  # The imager draws 3.25 W idle, inside the rest of the platform, and 7.0 W imaging.
+  imager_capturing_draw:
+    watts: 3.75
+    source:
+      name: "Simera Sense MultiScape100 CIS: 7.0 W imaging, less the 3.25 W idle in the rest of the platform"
+      url: https://simera-sense.com/products/multiscape100/
   rest_of_platform_draw_safe_mode:
     watts: 3.9
     source:
@@ -259,16 +265,6 @@ imager:
     value: 8
     source:
       name: "Simera Sense MultiScape100 CIS: one panchromatic and seven bands between 450 and 900 nm"
-      url: https://simera-sense.com/products/multiscape100/
-  idle_draw:
-    watts: 3.25
-    source:
-      name: "Simera Sense MultiScape100 CIS: 3.25 W idle, inside the rest of the platform's draw"
-      url: https://simera-sense.com/products/multiscape100/
-  imaging_draw:
-    watts: 7.0
-    source:
-      name: "Simera Sense MultiScape100 CIS: 7.0 W imaging"
       url: https://simera-sense.com/products/multiscape100/
   image_mb_per_band:
     value: 25

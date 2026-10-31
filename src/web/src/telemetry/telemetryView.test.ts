@@ -405,7 +405,7 @@ describe("the ADCS group", () => {
     const groups = [...new Set(PARAMETERS.map((parameter) => parameter.group))];
     const adcs = PARAMETERS.filter((parameter) => parameter.group === "ADCS");
 
-    expect(groups).toEqual(["Power", "Platform", "ADCS", "Thermal", "Link"]);
+    expect(groups).toEqual(["Power", "Platform", "ADCS", "Thermal", "Payload", "Link"]);
     expect(adcs.map((parameter) => parameter.name)).toEqual([
       "ADCS_MODE",
       "POINT_ERR",

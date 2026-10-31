@@ -320,6 +320,8 @@
           <Enumeration value="9" label="already time-tagged" />
           <Enumeration value="10" label="the span ends before it starts" />
           <Enumeration value="11" label="nothing recorded in that span" />
+          <Enumeration value="12" label="the imager is busy" />
+          <Enumeration value="13" label="the Payload Store is full" />
         </EnumerationList>
       </EnumeratedParameterType>
 
@@ -351,6 +353,33 @@
            Housekeeping packet and sets: it never comes down in a packet, so it has no encoding. -->
       <FloatParameterType name="onboard_offset" sizeInBits="64">
         <UnitSet><Unit>s</Unit></UnitSet>
+      </FloatParameterType>
+
+      <!-- The payload in Housekeeping. The fill: WARN above 80%, ALARM above 95% (Thrax assumption). -->
+      <EnumeratedParameterType name="imager_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="IDLE" />
+          <Enumeration value="1" label="CAPTURING" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="payload_used" signed="false">
+        <UnitSet><Unit>MB</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <FloatParameterType name="payload_fill" sizeInBits="64">
+        <UnitSet><Unit>%</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange maxInclusive="80" />
+            <CriticalRange maxInclusive="95" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
       </FloatParameterType>
 
       <!-- The payload's capture report: IEEE 754 single floats, as the Onboard Software packs them. -->
@@ -444,6 +473,10 @@
       <Parameter name="STRUCT_T" parameterTypeRef="structure_temperature" shortDescription="Structure temperature" />
       <Parameter name="HEATER_MODE" parameterTypeRef="heater_mode" shortDescription="Battery heater setting" />
       <Parameter name="HEATER_STATE" parameterTypeRef="heater_state" shortDescription="Battery heater" />
+      <Parameter name="IMAGER_STATE" parameterTypeRef="imager_state" shortDescription="Imager" />
+      <Parameter name="PAYLOAD_USED_MB" parameterTypeRef="payload_used" shortDescription="Payload Store used" />
+      <Parameter name="PAYLOAD_FILL_PCT" parameterTypeRef="payload_fill" shortDescription="Payload Store fill" />
+      <Parameter name="PAYLOAD_FILES" parameterTypeRef="uint16" shortDescription="Images in the Payload Store" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -562,6 +595,10 @@
           <ParameterRefEntry parameterRef="STRUCT_T" />
           <ParameterRefEntry parameterRef="HEATER_MODE" />
           <ParameterRefEntry parameterRef="HEATER_STATE" />
+          <ParameterRefEntry parameterRef="IMAGER_STATE" />
+          <ParameterRefEntry parameterRef="PAYLOAD_USED_MB" />
+          <ParameterRefEntry parameterRef="PAYLOAD_FILL_PCT" />
+          <ParameterRefEntry parameterRef="PAYLOAD_FILES" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>

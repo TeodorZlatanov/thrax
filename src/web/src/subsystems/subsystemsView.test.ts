@@ -93,6 +93,7 @@ describe("the subsystem cards", () => {
       "OBC",
       "COMMS",
       "TCS",
+      "PAYLOAD",
     ]);
   });
 
@@ -212,13 +213,39 @@ describe("the subsystem cards", () => {
     expect(eps.progress).toBeNull();
   });
 
-  it("open S3 plotting the main parameter, or S4 for the radio", () => {
+  it("give PAYLOAD the imager, the Payload Store's fill as its bar, and the last capture", () => {
+    const payload = subsystemCards(
+      {
+        ...SNAPSHOT,
+        IMAGER_STATE: value("IDLE", "none"),
+        PAYLOAD_USED_MB: value(3_225),
+        PAYLOAD_FILL_PCT: value(85.5, "warn"),
+        PAYLOAD_FILES: value(40),
+        IMAGE_NUMBER: { ...value(40, "none"), generationMs: Date.parse("2026-10-31T14:02:07Z") },
+      },
+      null,
+      null,
+      null,
+    ).find((c) => c.id === "PAYLOAD");
+
+    expect(payload?.rows).toEqual([
+      { label: "Imager", value: "IDLE" },
+      { label: "Payload Store", value: "3.2 GB of 128 GB" },
+      { label: "Images onboard", value: "40" },
+      { label: "Last capture", value: "31 Oct 14:02:07 UTC" },
+    ]);
+    expect(payload?.chip).toBe("WARN");
+    expect(payload?.progress).toBeCloseTo(0.855);
+  });
+
+  it("open S3 plotting the main parameter, S4 for the radio, or S15 for the imager", () => {
     expect(subsystemCards(SNAPSHOT, null, null, null).map((c) => c.target)).toEqual([
       { screen: "telemetry", plot: "BAT_SOC" },
       { screen: "telemetry", plot: "POINT_ERR" },
       { screen: "telemetry", plot: "STORE_COUNT" },
       { screen: "ground-stations" },
       { screen: "telemetry", plot: "BAT_T" },
+      { screen: "payload" },
     ]);
   });
 });

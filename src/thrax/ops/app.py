@@ -53,7 +53,7 @@ from thrax.ops.handovers import (
     HandoverReport,
     Handovers,
 )
-from thrax.ops.images import Image, Images, ImageWatcher
+from thrax.ops.images import Image, Images, ImageWatcher, PayloadStore, payload_store
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
@@ -944,6 +944,11 @@ def create_app(
     def list_images(mission: Mission = LIVE) -> list[Image]:
         """Return the mission's Image catalogue, newest first."""
         return Images(pool, mission).all()
+
+    @app.get("/payload-store")
+    def read_payload_store(mission: Mission = LIVE) -> PayloadStore:
+        """Return the mission's Payload Store, as its newest live Housekeeping gives it."""
+        return payload_store(of(mission).yamcs)
 
     @app.get("/anomalies")
     def list_anomalies(mission: Mission = LIVE) -> list[AnomalySummary]:

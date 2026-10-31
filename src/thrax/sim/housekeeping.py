@@ -59,6 +59,13 @@ class HeaterState(IntEnum):
     ON = 1
 
 
+class ImagerState(IntEnum):
+    """Whether the imager is taking a scene."""
+
+    IDLE = 0
+    CAPTURING = 1
+
+
 class TransmitterState(IntEnum):
     """Whether the UHF transmitter is on."""
 
@@ -111,10 +118,15 @@ class Housekeeping:
     heater_mode: HeaterMode | None = None
     """None only in a sample recorded before thermal, whose raw value is 0."""
     heater: HeaterState = HeaterState.OFF
+    imager: ImagerState = ImagerState.IDLE
+    payload_used_mb: int = 0
+    payload_fill_pct: float = 0.0
+    payload_files: int = 0
+    """Images in the Payload Store."""
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB")
+_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH")
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
@@ -126,10 +138,14 @@ SOURCE_DATA_LENGTH_BEFORE_LOADS = 59
 SOURCE_DATA_LENGTH_BEFORE_THERMAL = 67
 """The source data before thermal, up to the heater's load: an 88-octet packet."""
 
+SOURCE_DATA_LENGTH_BEFORE_PAYLOAD = 77
+"""The source data before the payload, up to the heater: a 98-octet packet."""
+
 EARLIER_SOURCE_DATA_LENGTHS = (
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     SOURCE_DATA_LENGTH_BEFORE_LOADS,
     SOURCE_DATA_LENGTH_BEFORE_THERMAL,
+    SOURCE_DATA_LENGTH_BEFORE_PAYLOAD,
 )
 """The layouts an Onboard store saved before the current one may still hold."""
 
@@ -176,6 +192,10 @@ def source_data(sample: Housekeeping) -> bytes:
         _raw(sample.structure_temperature_c, 0.01),
         sample.heater_mode or 0,
         sample.heater,
+        sample.imager,
+        sample.payload_used_mb,
+        _raw(sample.payload_fill_pct, 0.01),
+        sample.payload_files,
     )
 
 
@@ -227,6 +247,10 @@ def from_source_data(data: bytes) -> Housekeeping:
         structure_temperature,
         heater_mode,
         heater,
+        imager,
+        payload_used_mb,
+        payload_fill,
+        payload_files,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -266,6 +290,10 @@ def from_source_data(data: bytes) -> Housekeeping:
         structure_temperature_c=structure_temperature * 0.01,
         heater_mode=HeaterMode(heater_mode) if heater_mode else None,
         heater=HeaterState(heater),
+        imager=ImagerState(imager),
+        payload_used_mb=payload_used_mb,
+        payload_fill_pct=payload_fill * 0.01,
+        payload_files=payload_files,
     )
 
 

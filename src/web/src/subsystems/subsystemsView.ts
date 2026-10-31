@@ -1,3 +1,4 @@
+import { capturedText, PAYLOAD_STORE_MB, sizeText } from "../payload/payloadView";
 import type { LoggedPass } from "../stations/passLogApi";
 import { type Contact, primeStationName } from "../telemetry/contactApi";
 import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
@@ -5,13 +6,16 @@ import { formatUptime, heaterView, storeFill } from "../telemetry/telemetryView"
 import type { LimitState, TelemetrySnapshot, TelemetryValue } from "../telemetry/yamcsApi";
 
 /** The subsystems S7 has cards for, in the grid's order. */
-export type SubsystemId = "EPS" | "ADCS" | "OBC" | "COMMS" | "TCS";
+export type SubsystemId = "EPS" | "ADCS" | "OBC" | "COMMS" | "TCS" | "PAYLOAD";
 
 /** A card's status chip: the worst limit state among its values; null before any value. */
 export type SubsystemChip = "NOMINAL" | "WARN" | "ALARM";
 
-/** Where clicking a card leads: S3 plotting a parameter, or S4 for the radio. */
-export type CardTarget = { screen: "telemetry"; plot: string } | { screen: "ground-stations" };
+/** Where clicking a card leads: S3 plotting a parameter, S4 for the radio, S15 for the imager. */
+export type CardTarget =
+  | { screen: "telemetry"; plot: string }
+  | { screen: "ground-stations" }
+  | { screen: "payload" };
 
 /** One row of a card's key-value list; `value` is null for "No data". */
 export type CardRow = { label: string; value: string | null };
@@ -108,7 +112,7 @@ function linkMarginRow(
 }
 
 /**
- * The five cards from the newest values, the onboard time offset, the stations' contact and the
+ * The six cards from the newest values, the onboard time offset, the stations' contact and the
  * last logged Pass.
  */
 export function subsystemCards(
@@ -127,6 +131,10 @@ export function subsystemCards(
   const link = linkMarginRow(contact, lastPass);
   const battery = number(snapshot, "BAT_T");
   const heater = heaterView(snapshot);
+  const used = number(snapshot, "PAYLOAD_USED_MB");
+  const fill = number(snapshot, "PAYLOAD_FILL_PCT");
+  const files = number(snapshot, "PAYLOAD_FILES");
+  const lastCapture = snapshot.IMAGE_NUMBER?.generationMs;
   const chipOf = (names: string[]) => worstLimit(names.map((name) => snapshot[name]));
   return [
     {
@@ -228,6 +236,30 @@ export function subsystemCards(
           : clamp((battery - BATTERY_RANGE_C.low) / (BATTERY_RANGE_C.high - BATTERY_RANGE_C.low)),
       sparkline: "BAT_T",
       target: { screen: "telemetry", plot: "BAT_T" },
+    },
+    {
+      id: "PAYLOAD",
+      what: "Multispectral Imager",
+      chip: chipOf(["IMAGER_STATE", "PAYLOAD_USED_MB", "PAYLOAD_FILL_PCT", "PAYLOAD_FILES"]),
+      rows: [
+        { label: "Imager", value: text(snapshot, "IMAGER_STATE") },
+        {
+          label: "Payload Store",
+          value:
+            used === null ? null : `${sizeText(used * 1e6)} of ${sizeText(PAYLOAD_STORE_MB * 1e6)}`,
+        },
+        { label: "Images onboard", value: files === null ? null : files.toLocaleString("en") },
+        {
+          label: "Last capture",
+          value:
+            lastCapture === undefined
+              ? "None yet"
+              : capturedText(new Date(lastCapture).toISOString()),
+        },
+      ],
+      progress: fill === null ? null : clamp(fill / 100),
+      sparkline: "PAYLOAD_FILL_PCT",
+      target: { screen: "payload" },
     },
   ];
 }

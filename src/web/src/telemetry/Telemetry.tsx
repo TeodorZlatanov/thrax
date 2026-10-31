@@ -39,7 +39,14 @@ import "./Telemetry.css";
 
 const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
-const GROUPS: readonly ParameterGroup[] = ["Power", "Platform", "ADCS", "Thermal", "Link"];
+const GROUPS: readonly ParameterGroup[] = [
+  "Power",
+  "Platform",
+  "ADCS",
+  "Thermal",
+  "Payload",
+  "Link",
+];
 
 type TelemetryProps = {
   passes: PassesAnswer | null;
