@@ -17,7 +17,7 @@ from thrax.sim.attitude import (
     AttitudeState,
     propagate,
 )
-from thrax.sim.faults import PhysicsFaults
+from thrax.sim.faults import FaultEffects
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import (
     NOMINAL,
@@ -124,7 +124,7 @@ class Spacecraft:
         self._thermal = thermal
         self._true_position = true_position
         self._loads = NOMINAL
-        self._faults = PhysicsFaults()
+        self._faults = FaultEffects()
         self._actuators = AT_REST
 
     def switch(self, loads: Loads) -> None:
@@ -134,7 +134,7 @@ class Spacecraft:
         """
         self._loads = loads
 
-    def take_faults(self, faults: PhysicsFaults) -> None:
+    def take_faults(self, faults: FaultEffects) -> None:
         """Change the physics as Faults do, from the last `advance_to` on; only a run does this.
 
         A cell lost takes its share of the stored energy with it, so State of charge holds. A

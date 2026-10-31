@@ -1,8 +1,9 @@
 """Faults in a Scenario run's physics: what each one changes, and which are in force at a time.
 
 Only the Scenario Simulator schedules Faults. They reach the physics through
-`Spacecraft.take_faults`, which the Live Simulator never calls, and the Onboard Software never
-learns of them: it reports what it switched, while the physics does what the Fault makes it do.
+`Spacecraft.take_faults`, and the radio through the Scenario Simulator's own links, neither of
+which the Live Simulator uses. The Onboard Software never learns of them: it reports what it
+switched, while the physics and the radio do what the Fault makes them do.
 """
 
 from collections.abc import Iterable
@@ -38,8 +39,21 @@ class HeaterStuck(BaseModel):
     state: Literal["ON", "OFF"]
 
 
+class TransmitterFailed(BaseModel):
+    """The transmitter sends nothing, whatever the Onboard Software switches."""
+
+    kind: Literal["transmitter_failed"] = "transmitter_failed"
+
+
+class ReceiverFailed(BaseModel):
+    """The receiver hears nothing: no Command reaches the Onboard Software."""
+
+    kind: Literal["receiver_failed"] = "receiver_failed"
+
+
 type FaultSettings = Annotated[
-    BatteryCellDegraded | ArrayStringLost | HeaterStuck, Field(discriminator="kind")
+    BatteryCellDegraded | ArrayStringLost | HeaterStuck | TransmitterFailed | ReceiverFailed,
+    Field(discriminator="kind"),
 ]
 
 
@@ -53,12 +67,14 @@ class ScheduledFault(BaseModel):
 
 
 @dataclass(frozen=True)
-class PhysicsFaults:
-    """What the Faults in force change in the physics; the default changes nothing."""
+class FaultEffects:
+    """What the Faults in force change in the physics and the radio; the default changes nothing."""
 
     capacity_scale: float = 1.0
     output_scale: float = 1.0
     heater_stuck_on: bool | None = None
+    transmitter_failed: bool = False
+    receiver_failed: bool = False
 
     def figures(self, figures: PowerFigures) -> PowerFigures:
         """Return `figures` with the battery and the array as the Faults leave them."""
@@ -77,7 +93,7 @@ class PhysicsFaults:
         return replace(loads, heater_on=self.heater_stuck_on)
 
 
-def in_force(faults: Iterable[ScheduledFault], at: datetime) -> PhysicsFaults:
+def in_force(faults: Iterable[ScheduledFault], at: datetime) -> FaultEffects:
     """Return the physics' changes at `at`: a later onset of a kind replaces an earlier one."""
     active = sorted(
         (
@@ -87,7 +103,7 @@ def in_force(faults: Iterable[ScheduledFault], at: datetime) -> PhysicsFaults:
         ),
         key=lambda each: each.onset,
     )
-    changes = PhysicsFaults()
+    changes = FaultEffects()
     for each in active:
         match each.fault:
             case BatteryCellDegraded(capacity_lost=lost):
@@ -96,4 +112,8 @@ def in_force(faults: Iterable[ScheduledFault], at: datetime) -> PhysicsFaults:
                 changes = replace(changes, output_scale=1 - lost)
             case HeaterStuck(state=state):
                 changes = replace(changes, heater_stuck_on=state == "ON")
+            case TransmitterFailed():
+                changes = replace(changes, transmitter_failed=True)
+            case ReceiverFailed():
+                changes = replace(changes, receiver_failed=True)
     return changes

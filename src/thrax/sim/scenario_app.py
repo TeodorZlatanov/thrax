@@ -24,7 +24,7 @@ from thrax.sim.app import TRANSMIT_EVERY, CommandReceiver, NoOrbitData, Position
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.clock_state import LIVE_MISSION_START
 from thrax.sim.downlink import Downlink, FrameLink
-from thrax.sim.faults import FaultSettings, PhysicsFaults, ScheduledFault, in_force
+from thrax.sim.faults import FaultEffects, FaultSettings, ScheduledFault, in_force
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import HeaterMode, OnboardMode, SafeReason
 from thrax.sim.onboard.adcs import AdcsMode
@@ -101,7 +101,7 @@ class RunFaults:
         """Change `spacecraft`'s physics as the schedule says."""
         self._spacecraft = spacecraft
         self._faults: dict[int, ScheduledFault] = {}
-        self._applied = PhysicsFaults()
+        self._applied = FaultEffects()
 
     def schedule(self, faults: list[ScheduledFault]) -> None:
         """Replace the schedule; what is already in force is worked out again at the next tick."""
@@ -116,6 +116,11 @@ class RunFaults:
         cleared = self._faults[fault_id].model_copy(update={"cleared_at": at})
         self._faults[fault_id] = cleared
         return cleared
+
+    @property
+    def effects(self) -> FaultEffects:
+        """What the Faults in force change, as of the last tick."""
+        return self._applied
 
     def listed(self) -> list[ScheduledFault]:
         """Return every Fault of the run, by onset."""
@@ -228,7 +233,7 @@ def create_scenario_app(
             run = None
 
     def receive(frame: bytes) -> None:
-        if run is not None:
+        if run is not None and not run.faults.effects.receiver_failed:
             run.onboard_software.receive(frame, run.clock.now())
 
     @asynccontextmanager
@@ -304,10 +309,15 @@ def create_scenario_app(
             model,
             live_mission_start=datetime.combine(LIVE_MISSION_START, datetime.min.time(), UTC),
         )
-        downlink = Downlink(
-            spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None
-        )
         faults = RunFaults(spacecraft)
+
+        def send(frame: bytes) -> object:
+            # A failed transmitter drops what the Onboard Software sends, counted as sent.
+            if frame_link is None or faults.effects.transmitter_failed:
+                return None
+            return frame_link.send(frame)
+
+        downlink = Downlink(spacecraft, onboard_software, send)
         run = _Run(
             clock=clock,
             spacecraft=spacecraft,

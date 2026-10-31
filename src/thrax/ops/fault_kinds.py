@@ -36,10 +36,29 @@ class HeaterStuck(_Fault):
     state: Literal["ON", "OFF"]
 
 
+class TransmitterFailed(_Fault):
+    """The transmitter sends nothing, whatever the Onboard Software switches."""
+
+    kind: Literal["transmitter_failed"] = "transmitter_failed"
+
+
+class ReceiverFailed(_Fault):
+    """The receiver hears nothing: no Command reaches the Onboard Software."""
+
+    kind: Literal["receiver_failed"] = "receiver_failed"
+
+
 type FaultSettings = Annotated[
-    BatteryCellDegraded | ArrayStringLost | HeaterStuck, Field(discriminator="kind")
+    BatteryCellDegraded | ArrayStringLost | HeaterStuck | TransmitterFailed | ReceiverFailed,
+    Field(discriminator="kind"),
 ]
 """One Fault and its settings, told apart by `kind`."""
 
-FAULT_KINDS = ("battery_cell_degraded", "array_string_lost", "heater_stuck")
+FAULT_KINDS = (
+    "battery_cell_degraded",
+    "array_string_lost",
+    "heater_stuck",
+    "transmitter_failed",
+    "receiver_failed",
+)
 """The kinds this stage can run; Stage 22 adds the rest of F37's."""

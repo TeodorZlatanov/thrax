@@ -21,7 +21,7 @@ function withPercent(fault: FaultSettings, percent: number): FaultSettings {
       return { ...fault, capacity_lost: percent / 100 };
     case "array_string_lost":
       return { ...fault, output_lost: percent / 100 };
-    case "heater_stuck":
+    default:
       return fault;
   }
 }
@@ -33,7 +33,7 @@ function defaultPercent(fault: FaultSettings): number | null {
       return Math.round(fault.capacity_lost * 100);
     case "array_string_lost":
       return Math.round(fault.output_lost * 100);
-    case "heater_stuck":
+    default:
       return null;
   }
 }

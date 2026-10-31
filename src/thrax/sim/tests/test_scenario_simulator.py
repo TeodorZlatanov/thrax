@@ -1,5 +1,6 @@
 """The Scenario Simulator: idle until `ops` loads a run, then flying it on the run's own clock."""
 
+import socket
 import struct
 import time
 from datetime import UTC, datetime, timedelta
@@ -10,7 +11,8 @@ from fastapi.testclient import TestClient
 from thrax.sim.app import create_app
 from thrax.sim.scenario_app import create_scenario_app
 from thrax.sim.tests.recorded_orbit import RECORDED_ELEMENT_SET, RECORDED_EPOCH
-from thrax.sim.tests.test_downlink import FakeFrameLink, housekeeping_of
+from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME
+from thrax.sim.tests.test_downlink import FakeFrameLink, housekeeping_of, packets_in
 
 EPOCH = RECORDED_EPOCH.replace(microsecond=0) + timedelta(hours=1)
 START = {
@@ -229,3 +231,55 @@ def test_a_fault_with_a_setting_out_of_range_is_refused():
         )
 
     assert answer.status_code == 422
+
+
+def test_a_failed_transmitter_sends_nothing_from_its_next_tick():
+    link = FakeFrameLink()
+    with scenario(link) as client:
+        client.post("/instructor/load", json=START)
+        frames_once(link, 1)
+        client.post("/instructor/faults", json={"id": 1, "fault": {"kind": "transmitter_failed"}})
+        time.sleep(1.2)
+        sent = len(link.frames)
+        time.sleep(2.1)
+        silent = len(link.frames) - sent
+        client.delete("/instructor/faults/1")
+        frames_once(link, sent + 1)
+
+    assert silent == 0
+    assert len(link.frames) > sent
+
+
+def pinged(link: FakeFrameLink) -> bool:
+    return any(packet[1:] == (17, 2) for frame in link.frames for packet in packets_in(frame))
+
+
+def test_a_failed_receiver_hears_no_command_until_it_is_cleared():
+    link = FakeFrameLink()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    app = create_scenario_app(
+        now=lambda: datetime.now(UTC),
+        frame_link=link,
+        commands_port=port,
+        transmit_every=timedelta(seconds=1),
+    )
+    with TestClient(app) as client:
+        client.post("/instructor/load", json=START)
+        client.post("/instructor/faults", json={"id": 1, "fault": {"kind": "receiver_failed"}})
+        frames_once(link, 2)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ground_station:
+            ground_station.sendto(RECORDED_PING_FRAME, ("127.0.0.1", port))
+        time.sleep(2.2)
+        deaf = pinged(link)
+        client.delete("/instructor/faults/1")
+        time.sleep(1.2)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ground_station:
+            ground_station.sendto(RECORDED_PING_FRAME, ("127.0.0.1", port))
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not pinged(link):
+            time.sleep(0.05)
+
+    assert not deaf
+    assert pinged(link)

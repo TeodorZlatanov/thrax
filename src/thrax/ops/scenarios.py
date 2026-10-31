@@ -162,8 +162,6 @@ def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioSt
 
 _LATER_KINDS = (
     "wheel_seized",
-    "transmitter_failed",
-    "receiver_failed",
     "clock_jump",
     "station_outage",
 )

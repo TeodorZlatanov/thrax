@@ -219,7 +219,9 @@ export const FAULTS_URL = `${ACTIVE_RUN_URL}/faults`;
 export type FaultSettings =
   | { kind: "battery_cell_degraded"; capacity_lost: number }
   | { kind: "array_string_lost"; output_lost: number }
-  | { kind: "heater_stuck"; state: "ON" | "OFF" };
+  | { kind: "heater_stuck"; state: "ON" | "OFF" }
+  | { kind: "transmitter_failed" }
+  | { kind: "receiver_failed" };
 
 /** One Fault of the run; times are on the Scenario clock. */
 export type RunFault = {
@@ -240,6 +242,9 @@ function isFault(value: unknown): value is FaultSettings {
       return typeof value.output_lost === "number";
     case "heater_stuck":
       return value.state === "ON" || value.state === "OFF";
+    case "transmitter_failed":
+    case "receiver_failed":
+      return true;
     default:
       return false;
   }

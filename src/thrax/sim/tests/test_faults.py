@@ -8,8 +8,8 @@ import pytest
 from thrax.sim.faults import (
     ArrayStringLost,
     BatteryCellDegraded,
+    FaultEffects,
     HeaterStuck,
-    PhysicsFaults,
     ScheduledFault,
     in_force,
 )
@@ -20,7 +20,7 @@ from thrax.sim.tests.flight import NOW, Flight, pointed
 from thrax.sim.tests.onboard import COLD
 
 
-def stuck(state: Literal["ON", "OFF"]) -> PhysicsFaults:
+def stuck(state: Literal["ON", "OFF"]) -> FaultEffects:
     return in_force([ScheduledFault(id=1, fault=HeaterStuck(state=state), onset=NOW)], NOW)
 
 
@@ -57,7 +57,7 @@ def test_clearing_a_stuck_heater_gives_the_switch_back_to_the_software(tmp_path)
     flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState(), temperatures=COLD)
     flight.spacecraft.take_faults(stuck("OFF"))
     flight.fly(5)
-    flight.spacecraft.take_faults(PhysicsFaults())
+    flight.spacecraft.take_faults(FaultEffects())
     flight.fly(1)
 
     assert flight.spacecraft.power_readings().heater_load_w == pytest.approx(1.0)
@@ -77,9 +77,9 @@ def test_faults_in_force_follow_their_onsets_and_clearings_and_a_later_one_repla
         ScheduledFault(id=4, fault=ArrayStringLost(output_lost=0.5), onset=later),
     ]
 
-    assert in_force(faults, NOW - timedelta(seconds=1)) == PhysicsFaults()
-    assert in_force(faults, NOW) == PhysicsFaults(capacity_scale=0.75, heater_stuck_on=False)
-    assert in_force(faults, later) == PhysicsFaults(output_scale=0.5, heater_stuck_on=True)
+    assert in_force(faults, NOW - timedelta(seconds=1)) == FaultEffects()
+    assert in_force(faults, NOW) == FaultEffects(capacity_scale=0.75, heater_stuck_on=False)
+    assert in_force(faults, later) == FaultEffects(output_scale=0.5, heater_stuck_on=True)
 
 
 def soc(flight: Flight) -> float:
@@ -90,7 +90,7 @@ def test_a_degraded_cell_keeps_state_of_charge_at_its_onset_and_it_falls_faster(
     clean = Flight(tmp_path / "clean", pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
     faulted = Flight(tmp_path / "faulted", pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
     before = soc(faulted)
-    faulted.spacecraft.take_faults(PhysicsFaults(capacity_scale=0.75))
+    faulted.spacecraft.take_faults(FaultEffects(capacity_scale=0.75))
 
     assert soc(faulted) == pytest.approx(before)
     assert faulted.spacecraft.state.energy_wh == pytest.approx(30.0)
@@ -108,8 +108,8 @@ def test_a_degraded_cell_keeps_state_of_charge_at_its_onset_and_it_falls_faster(
 
 def test_clearing_a_degraded_cell_gives_back_capacity_but_not_energy(tmp_path):
     flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
-    flight.spacecraft.take_faults(PhysicsFaults(capacity_scale=0.75))
-    flight.spacecraft.take_faults(PhysicsFaults())
+    flight.spacecraft.take_faults(FaultEffects(capacity_scale=0.75))
+    flight.spacecraft.take_faults(FaultEffects())
 
     assert flight.spacecraft.state.energy_wh == pytest.approx(30.0)
 
@@ -117,7 +117,7 @@ def test_clearing_a_degraded_cell_gives_back_capacity_but_not_energy(tmp_path):
 def test_a_lost_string_takes_its_share_of_solar_input_at_the_same_sun_angle(tmp_path):
     clean = Flight(tmp_path / "clean", pointed(AdcsMode.SUN), SoftwareState())
     faulted = Flight(tmp_path / "faulted", pointed(AdcsMode.SUN), SoftwareState())
-    faulted.spacecraft.take_faults(PhysicsFaults(output_scale=2 / 3))
+    faulted.spacecraft.take_faults(FaultEffects(output_scale=2 / 3))
 
     clean.fly_until(
         lambda flight: flight.spacecraft.power_readings().solar_input_w > 10, at_most=6000

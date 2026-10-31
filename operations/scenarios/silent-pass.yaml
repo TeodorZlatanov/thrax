@@ -1,0 +1,19 @@
+# One radio fails: tell a transmitter that sends nothing from a receiver that hears nothing.
+id: silent-pass
+title: Silent pass
+version: 1
+purpose: Tell a failed transmitter from a failed receiver by what the next Pass shows.
+start:
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 85
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 8
+faults:
+  - one_of:
+      # Neither radio can be worked around: recovered means BALKAN-2-SIM stayed out of safe mode.
+      - { kind: transmitter_failed, recovered_when: { parameter: OBC_MODE, labels: [NOMINAL] } }
+      - { kind: receiver_failed, recovered_when: { parameter: OBC_MODE, labels: [NOMINAL] } }
+    window: [0, 3]

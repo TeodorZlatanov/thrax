@@ -142,12 +142,14 @@ describe("the run's Faults", () => {
     expect(drawnOnset(stuck, Date.parse("2026-10-30T00:10:00Z")).yet).toBe(false);
   });
 
-  it("offers the four Faults with their defaults", () => {
+  it("offers the Faults with their defaults", () => {
     expect(FAULT_CHOICES.map((choice) => faultText(choice.fault))).toEqual([
       "Battery cell degraded · 25% of capacity lost",
       "Array string lost · 33% of output lost",
       "Heater stuck ON",
       "Heater stuck OFF",
+      "Transmitter failed",
+      "Receiver failed",
     ]);
   });
 

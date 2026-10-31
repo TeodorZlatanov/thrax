@@ -64,6 +64,8 @@ export const FAULT_CHOICES: readonly { label: string; fault: FaultSettings }[] =
   { label: "Array string lost", fault: { kind: "array_string_lost", output_lost: 1 / 3 } },
   { label: "Heater stuck ON", fault: { kind: "heater_stuck", state: "ON" } },
   { label: "Heater stuck OFF", fault: { kind: "heater_stuck", state: "OFF" } },
+  { label: "Transmitter failed", fault: { kind: "transmitter_failed" } },
+  { label: "Receiver failed", fault: { kind: "receiver_failed" } },
 ];
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
@@ -77,6 +79,10 @@ export function faultText(fault: FaultSettings): string {
       return `Array string lost · ${percent(fault.output_lost)} of output lost`;
     case "heater_stuck":
       return `Heater stuck ${fault.state}`;
+    case "transmitter_failed":
+      return "Transmitter failed";
+    case "receiver_failed":
+      return "Receiver failed";
   }
 }
 
