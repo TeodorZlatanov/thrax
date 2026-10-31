@@ -33,6 +33,7 @@ import { useArchivedValues } from "./useArchivedValues";
 import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
 import { parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
+import type { PlotRange } from "./plotRange";
 import "./Telemetry.css";
 
 const VALUES_POLL_MS = 1000;
@@ -48,6 +49,8 @@ type TelemetryProps = {
   contact: Poll<Contact>;
   nowMs: number;
   onOpenCommanding: () => void;
+  /** A saved Telemetry view's range to open the plot on; null opens the last 24 hours. */
+  initialRange: PlotRange | null;
 };
 
 function headlineFor(view: TelemetryView): string {
@@ -195,6 +198,7 @@ export function Telemetry({
   contact,
   nowMs,
   onOpenCommanding,
+  initialRange,
 }: TelemetryProps) {
   const yamcs = usePoll(
     "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
@@ -225,12 +229,14 @@ export function Telemetry({
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
   const [plotted, setPlotted] = useState(readPlotParameter);
   const [archiveAttempt, setArchiveAttempt] = useState(0);
+  const [range, setRange] = useState(initialRange);
   const history = usePlotHistory(
     plotted,
     archiveAttempt,
     rereadKey(contact.latest !== null && primeStationName(contact.latest) !== null, nowMs),
     yamcs.latest?.[plotted],
     nowMs,
+    range,
   );
   const limits = useParameterLimits(plotted, archiveAttempt);
   const eclipses = useMemo(
@@ -325,6 +331,8 @@ export function Telemetry({
           noTelemetry={view.kind === "no-telemetry" ? { nextAos: view.nextAos } : null}
           onRetry={() => setArchiveAttempt((attempt) => attempt + 1)}
           nowMs={nowMs}
+          range={range}
+          onBackToLive={() => setRange(null)}
         />
         <LatestValues view={view} offset={offsetPoll.latest} plotted={plotted} onPlot={plot} />
       </div>

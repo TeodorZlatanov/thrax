@@ -9,6 +9,7 @@ import {
   splitIntoRuns,
   stepSample,
   timeTicksMs,
+  timeTickStepMs,
   valueDomain,
   WINDOW_MS,
 } from "./plotModel";
@@ -426,5 +427,49 @@ describe("the plot's keyboard", () => {
 
   it("goes nowhere with no samples", () => {
     expect(stepSample(-1, "End", 0)).toBe(-1);
+  });
+});
+
+describe("the plot over a chosen window", () => {
+  const start = Date.parse("2026-10-30T03:10:00Z");
+  const end = Date.parse("2026-10-30T04:10:00Z");
+
+  it("spans the window from its left edge to its right", () => {
+    const samples = [start - 60_000, start, start + 30 * 60_000, end, end + 60_000].map(
+      (timeMs) => ({ timeMs, value: 50 }),
+    );
+    const model = plotModel({ samples, startMs: start, endMs: end, ...SIZE });
+
+    expect([model.startMs, model.endMs]).toEqual([start, end]);
+    expect(model.samples.map((sample) => sample.timeMs)).toEqual([start, start + 30 * 60_000, end]);
+    expect(model.samples[0].x).toBeCloseTo(model.area.left);
+    expect(model.samples[1].x).toBeCloseTo((model.area.left + model.area.right) / 2);
+    expect(model.samples[2].x).toBeCloseTo(model.area.right);
+  });
+
+  it("ticks an hour every 10 minutes, and a day every 3 hours", () => {
+    const model = plotModel({ samples: [], startMs: start, endMs: end, ...SIZE });
+
+    expect(model.timeTicks.map((tick) => tick.label)).toEqual([
+      "03:10",
+      "03:20",
+      "03:30",
+      "03:40",
+      "03:50",
+      "04:00",
+      "04:10",
+    ]);
+    expect(timeTickStepMs(NOW - WINDOW_MS, NOW)).toBe(3 * 3600 * 1000);
+  });
+
+  it("clips the eclipse bands to the window", () => {
+    const eclipses = [{ entryMs: start - 10 * 60_000, exitMs: start + 20 * 60_000 }];
+    const model = plotModel({ samples: [], startMs: start, endMs: end, eclipses, ...SIZE });
+
+    expect(model.bands).toHaveLength(1);
+    expect(model.bands[0].left).toBeCloseTo(model.area.left);
+    expect(model.bands[0].right).toBeCloseTo(
+      model.area.left + (model.area.right - model.area.left) / 3,
+    );
   });
 });

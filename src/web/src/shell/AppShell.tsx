@@ -12,6 +12,7 @@ import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
 import { MissionOverview } from "../overview/MissionOverview";
 import { savePlotParameter } from "../telemetry/plotParameter";
+import type { PlotRange } from "../telemetry/plotRange";
 import { PassNotices } from "../passes/PassNotices";
 import type { PassNotice } from "../passes/passStatus";
 import { passStatus } from "../passes/passStatus";
@@ -192,6 +193,8 @@ export function AppShell() {
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
   // The run whose record S10 was asked to open on, from a Logbook entry; null is the active run.
   const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
+  // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
+  const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
   const activeAlarms = useAlarms();
   const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
@@ -219,6 +222,15 @@ export function AppShell() {
     (stationId: string) => {
       setGlobeStationWanted(stationId);
       openScreen("orbit-tracking");
+    },
+    [openScreen],
+  );
+  // S3 opens on a parameter over the last 24 hours, or over a saved Telemetry view's range.
+  const openTelemetry = useCallback(
+    (parameter: string, range: PlotRange | null = null) => {
+      savePlotParameter(parameter);
+      setPlotRangeWanted(range);
+      openScreen("telemetry");
     },
     [openScreen],
   );
@@ -268,6 +280,7 @@ export function AppShell() {
                 // The rail opens the Logbook on today, whatever day an event log entry chose.
                 if (entry.screen === "logbook") setLogbookDayWanted(null);
                 if (entry.screen === "procedures") setProcedureRunWanted(null);
+                if (entry.screen === "telemetry") setPlotRangeWanted(null);
                 openScreen(entry.screen);
               }}
             >
@@ -300,8 +313,8 @@ export function AppShell() {
                 openScreen("logbook");
               }}
               onOpen={(target) => {
-                if (target.screen === "telemetry" && target.plot) savePlotParameter(target.plot);
-                openScreen(target.screen);
+                if (target.screen === "telemetry" && target.plot) openTelemetry(target.plot);
+                else openScreen(target.screen);
               }}
             />
           )}
@@ -319,6 +332,8 @@ export function AppShell() {
           )}
           {screen === "telemetry" && (
             <Telemetry
+              key={plotRangeWanted ? `${plotRangeWanted.startMs}-${plotRangeWanted.endMs}` : "live"}
+              initialRange={plotRangeWanted}
               passes={passes.latest}
               pastEclipses={pastEclipses.latest}
               stations={stationsLoad.stations}
@@ -368,10 +383,8 @@ export function AppShell() {
                 else if (target.screen === "procedures") {
                   setProcedureRunWanted(target.runId);
                   openScreen("procedures");
-                } else {
-                  if (target.screen === "telemetry") savePlotParameter(target.plot);
-                  openScreen(target.screen);
-                }
+                } else if (target.screen === "telemetry") openTelemetry(target.plot);
+                else openScreen(target.screen);
               }}
             />
           )}
@@ -380,10 +393,7 @@ export function AppShell() {
               active={activeAlarms}
               passes={passes.latest}
               nowMs={nowMs}
-              onOpenParameter={(parameter) => {
-                savePlotParameter(parameter);
-                openScreen("telemetry");
-              }}
+              onOpenParameter={(parameter) => openTelemetry(parameter)}
             />
           )}
           {screen === "procedures" && (

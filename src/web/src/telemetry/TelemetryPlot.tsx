@@ -18,6 +18,7 @@ import {
 import { formatUtcTime, formatValue } from "./telemetryView";
 import type { PlotHistory } from "./usePlotHistory";
 import { useWidth } from "./useWidth";
+import { type PlotRange, rangeLabel } from "./plotRange";
 
 /** The plot's height inside its card, from the design brief. */
 const PLOT_HEIGHT_PX = 240;
@@ -43,6 +44,9 @@ type TelemetryPlotProps = {
   noTelemetry: { nextAos: string | null } | null;
   onRetry: () => void;
   nowMs: number;
+  /** A saved Telemetry view's range, plotted instead of the last 24 hours; null for live. */
+  range: PlotRange | null;
+  onBackToLive: () => void;
 };
 
 function cardLabel(parameter: ParameterInfo): string {
@@ -220,9 +224,12 @@ function PlotDrawing({
   model,
   parameter,
   width,
+  span,
 }: {
   model: PlotModel;
   parameter: ParameterInfo;
+  /** "the last 24 hours", or the chosen range in words. */
+  span: string;
   width: number;
 }) {
   const hintId = useId();
@@ -251,7 +258,7 @@ function PlotDrawing({
       className="plot-frame"
       role="group"
       tabIndex={0}
-      aria-label={`${cardLabel(parameter)} over the last 24 hours`}
+      aria-label={`${cardLabel(parameter)} over ${span}`}
       aria-describedby={hintId}
       onKeyDown={onKeyDown}
       onBlur={() => setPlace((current) => (current?.kind === "keyboard" ? null : current))}
@@ -286,7 +293,7 @@ function PlotDrawing({
   );
 }
 
-function PlotFailed({ onRetry }: { onRetry: () => void }) {
+function PlotFailed({ onRetry, span }: { onRetry: () => void; span: string }) {
   return (
     <div className="plot-message plot-error" role="alert">
       <svg className="plot-error-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -294,7 +301,7 @@ function PlotFailed({ onRetry }: { onRetry: () => void }) {
         <path d="M12 8v4" />
         <path d="M12 16h.01" />
       </svg>
-      <span>Couldn&apos;t load the last 24 hours from Yamcs.</span>
+      <span>Couldn&apos;t load {span} from Yamcs.</span>
       <button type="button" className="button small" onClick={onRetry}>
         Retry
       </button>
@@ -303,8 +310,8 @@ function PlotFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 /**
- * The plot card on Telemetry (S3): one Telemetry parameter over the last 24 hours, a gap wherever
- * no packet arrived for more than 5 s, which is between passes.
+ * The plot card on Telemetry (S3): one Telemetry parameter over the last 24 hours, or over a saved
+ * view's range, a gap wherever no packet arrived for more than 5 s, which is between passes.
  */
 export function TelemetryPlot({
   parameter,
@@ -315,8 +322,11 @@ export function TelemetryPlot({
   noTelemetry,
   onRetry,
   nowMs,
+  range,
+  onBackToLive,
 }: TelemetryPlotProps) {
   const [areaRef, width] = useWidth<HTMLDivElement>();
+  const span = range ? rangeLabel(range) : "the last 24 hours";
   const model =
     history.kind === "loaded" && width > 0
       ? plotModel({
@@ -325,14 +335,14 @@ export function TelemetryPlot({
           eclipses,
           limits,
           unit: parameter.unit,
-          endMs: nowMs,
+          ...(range ? { startMs: range.startMs, endMs: range.endMs } : { endMs: nowMs }),
           width,
           height: PLOT_HEIGHT_PX,
         })
       : null;
 
   let body: React.ReactNode;
-  if (noTelemetry !== null) {
+  if (noTelemetry !== null && range === null) {
     body = (
       <p className="plot-message">
         No telemetry yet. The first frames arrive at the next AOS
@@ -340,17 +350,24 @@ export function TelemetryPlot({
       </p>
     );
   } else if (history.kind === "failed") {
-    body = <PlotFailed onRetry={onRetry} />;
+    body = <PlotFailed onRetry={onRetry} span={span} />;
   } else if (history.kind === "loading") {
-    body = <div className="plot-skeleton" aria-label="Loading the last 24 hours" role="status" />;
+    body = <div className="plot-skeleton" aria-label={`Loading ${span}`} role="status" />;
   } else if (model !== null) {
-    body = <PlotDrawing model={model} parameter={parameter} width={width} />;
+    body = <PlotDrawing model={model} parameter={parameter} width={width} span={span} />;
   }
 
   return (
     <section className="glass card telemetry-plot" aria-labelledby="telemetry-plot-title">
       <div className="card-head">
-        <h3 id="telemetry-plot-title">{cardLabel(parameter)} · last 24 hours</h3>
+        <h3 id="telemetry-plot-title">
+          {cardLabel(parameter)} · {range ? rangeLabel(range) : "last 24 hours"}
+        </h3>
+        {range && (
+          <button type="button" className="button small plot-back" onClick={onBackToLive}>
+            Back to the last 24 hours
+          </button>
+        )}
         <Select
           label="Parameter"
           value={parameter.name}

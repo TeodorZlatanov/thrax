@@ -7,11 +7,12 @@ import {
   mergeReread,
 } from "./archivedSeries";
 import { WINDOW_MS } from "./plotModel";
+import type { PlotRange } from "./plotRange";
 import type { TelemetryValue } from "./yamcsApi";
 
 const ARCHIVE_PAGE_TIMEOUT_MS = 10_000;
 
-/** The plotted parameter's last 24 hours, as far as they have been read. */
+/** The plotted parameter's window, as far as it has been read. */
 export type PlotHistory =
   | { kind: "loading" }
   | { kind: "failed" }
@@ -35,6 +36,9 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
  *
  * A new `rereadKey` reads the archive again behind the plot, for dumped values, which never reach
  * the realtime poll: the plot keeps its series until the new read answers, and keeps it on failure.
+ *
+ * With a `range`, it reads that range once instead, and adds no live values: a past range is
+ * complete as the archive holds it.
  */
 export function usePlotHistory(
   name: string,
@@ -42,8 +46,15 @@ export function usePlotHistory(
   rereadKey: string,
   live: TelemetryValue | undefined,
   nowMs: number,
+  range: PlotRange | null = null,
 ): PlotHistory {
-  const request = `${name}#${attempt}`;
+  const request = range
+    ? `${name}#${attempt}#${range.startMs}-${range.endMs}`
+    : `${name}#${attempt}`;
+  const rangeStartMs = range?.startMs ?? null;
+  const rangeEndMs = range?.endMs ?? null;
+  // A range is read once: rereading brings dumped values to the live window only.
+  const reread = range ? "" : rereadKey;
   const [answered, setAnswered] = useState<Answered | null>(null);
   // Read when a fetch starts, so the Sim Clock's tick doesn't refetch the archive.
   const nowRef = useRef(nowMs);
@@ -66,21 +77,23 @@ export function usePlotHistory(
         };
       });
     };
-    fetchArchivedSeries(name, stopMs - WINDOW_MS, stopMs, (url) => getJson(url, unmounted.signal))
+    const startMs = rangeStartMs ?? stopMs - WINDOW_MS;
+    const endMs = rangeEndMs ?? stopMs;
+    fetchArchivedSeries(name, startMs, endMs, (url) => getJson(url, unmounted.signal))
       .then((series) => answer({ kind: "loaded", series }))
       .catch(() => answer({ kind: "failed" }));
     return () => unmounted.abort();
-  }, [name, request, rereadKey]);
+  }, [name, request, reread, rangeStartMs, rangeEndMs]);
 
   useEffect(() => {
-    if (live === undefined) return;
+    if (live === undefined || rangeStartMs !== null) return;
     setAnswered((previous) => {
       if (previous === null || previous.history.kind !== "loaded") return previous;
       const series = appendLiveValue(previous.history.series, live, nowRef.current);
       if (series === previous.history.series) return previous;
       return { request: previous.request, history: { kind: "loaded", series } };
     });
-  }, [live]);
+  }, [live, rangeStartMs]);
 
   return answered?.request === request ? answered.history : { kind: "loading" };
 }

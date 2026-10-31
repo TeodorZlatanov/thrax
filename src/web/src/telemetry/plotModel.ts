@@ -72,6 +72,8 @@ export type PlotModel = {
 /** What the plot model needs. */
 export type PlotInputs = {
   samples: readonly PlotSample[];
+  /** The left edge of the window; the 24 hours before `endMs` when not given. */
+  startMs?: number;
   /** The right edge of the window, normally now on the Sim Clock. */
   endMs: number;
   width: number;
@@ -85,12 +87,16 @@ export type PlotInputs = {
   unit?: string;
 };
 
-/** The plot covers the 24 hours before now. */
+/** The live plot covers the 24 hours before now. */
 export const WINDOW_MS = 24 * 3600 * 1000;
 /** Samples further apart than this are on either side of a gap, and the line breaks there. */
 export const GAP_MS = 5000;
-/** Time ticks fall on the UTC hours divisible by 3. */
-export const TIME_TICK_MS = 3 * 3600 * 1000;
+const MINUTE_MS = 60_000;
+/** The tick steps a window can take, the smallest that keeps it to `MAX_TIME_TICKS` ticks. */
+const TIME_TICK_STEPS_MS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map(
+  (minutes) => minutes * MINUTE_MS,
+);
+const MAX_TIME_TICKS = 8;
 
 const LABEL_CHAR_PX = 7;
 const LABEL_GAP_PX = 8;
@@ -155,14 +161,20 @@ export function valueDomain(values: readonly number[]): ValueDomain {
   return { low: middle - padded / 2, high: middle + padded / 2 };
 }
 
-/** The UTC hours divisible by 3 inside the window, from the left. */
+/** The step between time ticks: 3 hours over a day, 10 minutes over an hour. */
+export function timeTickStepMs(startMs: number, endMs: number): number {
+  const span = endMs - startMs;
+  return (
+    TIME_TICK_STEPS_MS.find((step) => span / step <= MAX_TIME_TICKS) ??
+    TIME_TICK_STEPS_MS[TIME_TICK_STEPS_MS.length - 1]
+  );
+}
+
+/** Round UTC times inside the window, from the left, a tick step apart. */
 export function timeTicksMs(startMs: number, endMs: number): number[] {
+  const step = timeTickStepMs(startMs, endMs);
   const ticks: number[] = [];
-  for (
-    let tick = Math.ceil(startMs / TIME_TICK_MS) * TIME_TICK_MS;
-    tick <= endMs;
-    tick += TIME_TICK_MS
-  ) {
+  for (let tick = Math.ceil(startMs / step) * step; tick <= endMs; tick += step) {
     ticks.push(tick);
   }
   return ticks;
@@ -249,10 +261,11 @@ export function limitLabel(limit: PlotLimit, unit: string): string {
   return unit ? `${level} ${value} ${unit}` : `${level} ${value}`;
 }
 
-/** Lay out the last 24 hours of one parameter in a `width` by `height` SVG. */
+/** Lay out one parameter over its window, by default the last 24 hours, in a `width` × `height` SVG. */
 export function plotModel({
   samples,
   endMs,
+  startMs = endMs - WINDOW_MS,
   width,
   height,
   states,
@@ -260,7 +273,6 @@ export function plotModel({
   limits = [],
   unit = "",
 }: PlotInputs): PlotModel {
-  const startMs = endMs - WINDOW_MS;
   const shown = samples.filter((sample) => sample.timeMs >= startMs && sample.timeMs <= endMs);
   const enumerated = states !== undefined && states.size > 0;
   const drawnLimits = enumerated ? [] : limits;
@@ -275,7 +287,7 @@ export function plotModel({
   };
 
   const x = (timeMs: number) =>
-    area.left + ((timeMs - startMs) / WINDOW_MS) * (area.right - area.left);
+    area.left + ((timeMs - startMs) / (endMs - startMs)) * (area.right - area.left);
   // A single state has no span; it sits mid-height.
   const span = domain.high - domain.low;
   const y = (value: number) =>
