@@ -266,3 +266,9 @@
 .view-form {
   margin-top: var(--space-3);
 }
+
+.open-anomaly-problem {
+  margin-left: var(--space-2);
+  color: var(--alarm);
+  font-size: 12px;
+}

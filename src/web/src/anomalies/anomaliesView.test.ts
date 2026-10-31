@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { parseAnomalies, parseAnomaly } from "./anomaliesApi";
 import {
   alarmChoices,
+  anomalyFromAlarm,
+  anomalyFromEntry,
   anomalyName,
   anomalyRows,
   entryChoices,
@@ -206,6 +208,79 @@ describe("an Anomaly's evidence", () => {
     expect(runChoices([run], SAME_DAY)[0]).toMatchObject({
       target: "4",
       label: "Safe mode recovery v1 · ACTIVE · 09:12:40",
+    });
+  });
+});
+
+describe("Open Anomaly", () => {
+  const lowCharge = {
+    kind: "parameter" as const,
+    name: "/BALKAN2/BAT_SOC",
+    level: "ALARM" as const,
+    value: 18.2,
+    triggeredAt: "2026-10-31T08:00:00.000Z",
+    limit: { side: "below" as const, bound: 20 },
+  };
+
+  it("titles a parameter alarm by its limit, links it, and saves the hour around it", () => {
+    expect(anomalyFromAlarm(lowCharge, SAME_DAY)).toEqual({
+      title: "BAT_SOC below 20 %",
+      links: [
+        {
+          kind: "alarm",
+          target: "/BALKAN2/BAT_SOC@2026-10-31T08:00:00.000Z",
+          label: "ALARM · BAT_SOC 18.2 · 08:00:00",
+        },
+      ],
+      views: [
+        {
+          parameter: "BAT_SOC",
+          start: "2026-10-31T07:30:00.000Z",
+          end: "2026-10-31T08:30:00.000Z",
+        },
+      ],
+    });
+  });
+
+  it("titles an alarm with no limit, such as safe mode, by its value", () => {
+    const safe = { ...lowCharge, name: "/BALKAN2/OBC_MODE", value: "SAFE", limit: null };
+
+    expect(anomalyFromAlarm(safe, SAME_DAY).title).toBe("OBC_MODE SAFE");
+  });
+
+  it("titles an event alarm by its message, and saves no view", () => {
+    const failed = {
+      kind: "event" as const,
+      name: "/yamcs/event/ops/command-failed-41",
+      level: "WARN" as const,
+      value: "Command failed: TX_OFF · TIMED OUT",
+      triggeredAt: "2026-10-30T14:15:49.000Z",
+    };
+
+    const start = anomalyFromAlarm(failed, SAME_DAY);
+
+    expect(start.title).toBe("Command failed: TX_OFF · TIMED OUT");
+    expect(start.views).toEqual([]);
+    expect(start.links).toHaveLength(1);
+  });
+
+  it("titles an Anomaly from an entry with its line, and links the entry", () => {
+    const entry = {
+      id: 812,
+      at: "2026-10-31T03:12:40Z",
+      kind: "command" as const,
+      text: "HEATER OFF · COMPLETED",
+      subject_kind: "command",
+      subject_id: "1",
+      corrects_entry_id: null,
+    };
+
+    expect(anomalyFromEntry(entry, SAME_DAY)).toEqual({
+      title: "HEATER OFF · COMPLETED",
+      links: [
+        { kind: "entry", target: "2026-10-31/812", label: "HEATER OFF · COMPLETED · 03:12:40" },
+      ],
+      views: [],
     });
   });
 });

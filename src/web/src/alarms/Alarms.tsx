@@ -1,5 +1,7 @@
 import { Fragment, useState } from "react";
 
+import { anomalyFromAlarm } from "../anomalies/anomaliesView";
+import { OpenAnomalyButton } from "../anomalies/OpenAnomalyButton";
 import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, usePoll } from "../polling/usePoll";
@@ -55,6 +57,8 @@ type OpenAlarmProps = {
   panel: RowPanel;
   onPanel: (panel: RowPanel) => void;
   onOpenParameter: (parameter: string) => void;
+  onOpenAnomaly: (number: number) => void;
+  nowMs: number;
 };
 
 function OpenAlarm({
@@ -65,6 +69,8 @@ function OpenAlarm({
   panel,
   onPanel,
   onOpenParameter,
+  onOpenAnomaly,
+  nowMs,
 }: OpenAlarmProps) {
   const tone = LEVEL_TONE[row.level];
   const [problem, setProblem] = useState<string | null>(null);
@@ -148,6 +154,12 @@ function OpenAlarm({
               Shelve
             </button>
           )}
+          <OpenAnomalyButton
+            start={() => anomalyFromAlarm(alarm, nowMs)}
+            subject={row.subject}
+            disabled={active.lost}
+            onOpened={onOpenAnomaly}
+          />
         </td>
       </tr>
       {opened === "acknowledge" && (
@@ -204,9 +216,16 @@ function OpenAlarm({
   );
 }
 
-function History({ nowMs }: { nowMs: number }) {
+function History({
+  nowMs,
+  onOpenAnomaly,
+}: {
+  nowMs: number;
+  onOpenAnomaly: (number: number) => void;
+}) {
   const poll = usePoll(pastAlarmsUrl(nowMs), HISTORY_POLL_MS, parsePastAlarms);
-  const rows = poll.latest && pastAlarmRows(poll.latest, nowMs);
+  const past = poll.latest;
+  const rows = past && pastAlarmRows(past, nowMs);
   return (
     <section className="glass card past-alarms" aria-labelledby="past-alarms-title">
       <div className="card-head">
@@ -232,10 +251,13 @@ function History({ nowMs }: { nowMs: number }) {
               <th scope="col">Acknowledged</th>
               <th scope="col">Cleared</th>
               <th scope="col">Comment</th>
+              <th scope="col">
+                <span className="visually-hidden">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row, index) => (
               <tr key={row.key}>
                 <td>
                   <span className={`chip ${LEVEL_TONE[row.level]}`}>{row.level}</span>
@@ -249,6 +271,16 @@ function History({ nowMs }: { nowMs: number }) {
                 <td className="mono time">{row.acknowledged ?? "Not acknowledged"}</td>
                 <td className="mono time">{row.cleared}</td>
                 <td className="muted">{row.comment}</td>
+                <td className="row-actions">
+                  {past?.[index] && (
+                    <OpenAnomalyButton
+                      start={() => anomalyFromAlarm(past[index], nowMs)}
+                      subject={row.subject}
+                      disabled={isLost(poll)}
+                      onOpened={onOpenAnomaly}
+                    />
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -263,10 +295,11 @@ type AlarmsProps = {
   passes: PassesAnswer | null;
   nowMs: number;
   onOpenParameter: (parameter: string) => void;
+  onOpenAnomaly: (number: number) => void;
 };
 
 /** S9: the alarms that still need the Operator, and the ones that ended this week. */
-export function Alarms({ active, passes, nowMs, onOpenParameter }: AlarmsProps) {
+export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }: AlarmsProps) {
   const rows = active.alarms && alarmRows(active.alarms, nowMs);
   const byKey = new Map(active.alarms?.map((alarm) => [alarmKey(alarm), alarm]));
   const [panel, setPanel] = useState<RowPanel>(null);
@@ -330,6 +363,8 @@ export function Alarms({ active, passes, nowMs, onOpenParameter }: AlarmsProps) 
                       panel={panel}
                       onPanel={setPanel}
                       onOpenParameter={onOpenParameter}
+                      onOpenAnomaly={onOpenAnomaly}
+                      nowMs={nowMs}
                     />
                   )
                 );
@@ -338,7 +373,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter }: AlarmsProps) 
           </table>
         )}
       </section>
-      <History nowMs={nowMs} />
+      <History nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
     </section>
   );
 }

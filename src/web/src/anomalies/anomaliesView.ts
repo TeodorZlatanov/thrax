@@ -1,4 +1,5 @@
-import type { Alarm, PastAlarm } from "../alarms/alarmsApi";
+import type { Alarm, CrossedLimit, PastAlarm } from "../alarms/alarmsApi";
+import { limitText } from "../alarms/alarmsView";
 import { parseTimeText } from "../clock/timeText";
 import type { LogbookEntry } from "../logbook/logbookApi";
 import type { RunSummary } from "../procedures/proceduresApi";
@@ -9,6 +10,7 @@ import type {
   AnomalyState,
   AnomalySummary,
   NewLink,
+  NewView,
   TelemetryView,
 } from "./anomaliesApi";
 
@@ -191,4 +193,49 @@ export function runChoices(runs: readonly RunSummary[], nowMs: number): LinkChoi
     label: `${run.title} v${run.version} · ${run.outcome} · ${dayTime(run.started_at, nowMs)}`,
     atMs: Date.parse(run.started_at),
   }));
+}
+
+/** What Open Anomaly starts an Anomaly with: a title, and the alarm or entry it came from. */
+export type AnomalyStart = { title: string; links: NewLink[]; views: NewView[] };
+
+// A view opened from an alarm shows the half hour either side of it.
+const AROUND_ALARM_MS = 30 * 60_000;
+
+type LinkableAlarm = Pick<Alarm, "kind" | "name" | "level" | "value" | "triggeredAt"> & {
+  limit?: CrossedLimit | null;
+};
+
+/**
+ * An Anomaly opened from an alarm: titled from it ("BAT_SOC below 20 %", or an event's message),
+ * the alarm linked, and for a parameter, a view from 30 minutes before the sample to 30 after.
+ */
+export function anomalyFromAlarm(alarm: LinkableAlarm, nowMs: number): AnomalyStart {
+  const [choice] = alarmChoices([alarm], nowMs);
+  const link = { kind: choice.kind, target: choice.target, label: choice.label };
+  if (alarm.kind === "event") return { title: String(alarm.value), links: [link], views: [] };
+  const parameter = alarm.name.split("/").at(-1) ?? alarm.name;
+  const atMs = Date.parse(alarm.triggeredAt);
+  return {
+    title: alarm.limit
+      ? `${parameter} ${limitText(alarm.limit, parameter)}`
+      : `${parameter} ${alarm.value}`,
+    links: [link],
+    views: [
+      {
+        parameter,
+        start: new Date(atMs - AROUND_ALARM_MS).toISOString(),
+        end: new Date(atMs + AROUND_ALARM_MS).toISOString(),
+      },
+    ],
+  };
+}
+
+/** An Anomaly opened from a Logbook entry: titled with its line, and the entry linked. */
+export function anomalyFromEntry(entry: LogbookEntry, nowMs: number): AnomalyStart {
+  const [choice] = entryChoices([entry], nowMs);
+  return {
+    title: entry.text,
+    links: [{ kind: choice.kind, target: choice.target, label: choice.label }],
+    views: [],
+  };
 }

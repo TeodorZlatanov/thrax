@@ -242,6 +242,14 @@ export function AppShell() {
     },
     [openScreen],
   );
+  // S12 opens on an Anomaly just opened from S9 or S11.
+  const openAnomalyScreen = useCallback(
+    (number: number) => {
+      setAnomalyWanted(number);
+      openScreen("anomalies");
+    },
+    [openScreen],
+  );
   const groundStationsCardShown = useCallback(() => setGroundStationsCardWanted(null), []);
   const globeStationShown = useCallback(() => setGlobeStationWanted(null), []);
   const openPassCard = useCallback(() => {
@@ -398,6 +406,7 @@ export function AppShell() {
                 } else if (target.screen === "telemetry") openTelemetry(target.plot);
                 else openScreen(target.screen);
               }}
+              onOpenAnomaly={openAnomalyScreen}
             />
           )}
           {screen === "alarms" && (
@@ -406,6 +415,7 @@ export function AppShell() {
               passes={passes.latest}
               nowMs={nowMs}
               onOpenParameter={(parameter) => openTelemetry(parameter)}
+              onOpenAnomaly={openAnomalyScreen}
             />
           )}
           {screen === "anomalies" && (

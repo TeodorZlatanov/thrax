@@ -2,6 +2,8 @@ import { useId, useState } from "react";
 
 import { SirenIcon } from "../alarms/Alarms";
 import { SearchCheckIcon } from "../anomalies/Anomalies";
+import { anomalyFromEntry } from "../anomalies/anomaliesView";
+import { OpenAnomalyButton } from "../anomalies/OpenAnomalyButton";
 import { ListChecksIcon } from "../procedures/Procedures";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
@@ -89,6 +91,8 @@ type LogbookProps = {
   initialDay: string | null;
   /** Open the screen an entry is about. */
   onOpen: (target: NonNullable<EntryTarget>) => void;
+  /** Open S12 on an Anomaly just opened from an entry. */
+  onOpenAnomaly: (number: number) => void;
 };
 
 const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
@@ -104,7 +108,7 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
  * The Logbook screen (S11): the mission's record, newest first, for one UTC day. Notes are written
  * here and never changed; a mistake is put right by a correction note.
  */
-export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
+export function Logbook({ nowMs, initialDay, onOpen, onOpenAnomaly }: LogbookProps) {
   const composerId = useId();
   const today = utcDay(nowMs);
   const [chosenDay, setChosenDay] = useState<string | null>(initialDay);
@@ -257,6 +261,15 @@ export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
                     >
                       {OPENS[row.target.screen]}
                     </button>
+                  )}
+                  {/* A note is the Operator's own words, and an Anomaly entry is one already. */}
+                  {row.kind !== "note" && row.kind !== "anomaly" && entry && (
+                    <OpenAnomalyButton
+                      start={() => anomalyFromEntry(entry, nowMs)}
+                      subject={row.text}
+                      disabled={lost}
+                      onOpened={onOpenAnomaly}
+                    />
                   )}
                   {row.kind === "note" && entry && (
                     <button
