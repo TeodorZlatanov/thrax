@@ -16,11 +16,12 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
   - `sim`: the Simulator, which owns the true position and the Sim Clock, and runs the Onboard Software (`sim.onboard`), kept from the physics by an import rule
   - `flight_dynamics`: pass and eclipse prediction
   - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs
+  - a Scenario run (from milestone 6) flies on a second set of the same three services, `scenario-sim`, `scenario-fd` and `scenario-stations` (`THRAX_SCENARIO=1`), and Yamcs's `thrax-scenario` instance; `ops` drives them through their `/instructor/` endpoints, which Caddy never routes. `scenario-sim` doesn't reload on a code change, since that would lose the run: restart it by hand
   - `links`: shared, the UDP link Frames travel on
-  - `ops`: the Logbook, the Procedure runs, the Anomalies and the signed handovers (from milestone 5), in PostgreSQL, its schema migrated by Alembic; it reads the Procedure files at start, checked against the spacecraft database, and posts the Yamcs events that raise alarms Yamcs can't raise itself
+  - `ops`: the Logbook, the Procedure runs, the Anomalies and the signed handovers (from milestone 5), in PostgreSQL, its schema migrated by Alembic; it reads the Procedure files at start, checked against the spacecraft database, and posts the Yamcs events that raise alarms Yamcs can't raise itself; from milestone 6 it runs Scenarios, and keeps every record by mission (`live` or a run's id)
 - Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
 - `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
-- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
+- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), Scenarios in `operations/scenarios/` with their recorded element sets, read the same way, and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
 
 ## Agent skills
 
