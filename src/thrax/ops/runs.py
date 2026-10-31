@@ -67,6 +67,19 @@ class Run(BaseModel):
         return self.step_records[-1] if self.outcome == "ACTIVE" else None
 
 
+class RunSummary(BaseModel):
+    """A run as the past runs card and the Procedure list show it."""
+
+    id: int
+    procedure_id: str
+    version: int
+    title: str
+    started_at: datetime
+    ended_at: datetime | None
+    outcome: RunOutcome
+    reason: str | None
+
+
 class RunActive(Exception):
     """Another run is active; only one may be."""
 
@@ -107,6 +120,7 @@ class _RunRow(BaseModel):
     reason: str | None
 
 
+_SUMMARY_COLUMNS = "id, procedure_id, version, title, started_at, ended_at, outcome, reason"
 _RUN_COLUMNS = "id, procedure_id, version, title, steps, started_at, ended_at, outcome, reason"
 _STEP_COLUMNS = "index, opened_at, done_at, outcome, reason, value, command_id, command_outcome"
 
@@ -178,6 +192,31 @@ class Runs:
         """Return one run; raises RunNotFound."""
         with self._pool.connection() as connection:
             return self._read(connection, run_id)
+
+    def newest(self, limit: int) -> list[RunSummary]:
+        """Return the newest `limit` runs, newest first, the active one among them."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunSummary)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT {_SUMMARY_COLUMNS} FROM procedure_run "
+                "ORDER BY started_at DESC, id DESC LIMIT %s",
+                (limit,),
+            )
+            return cursor.fetchall()
+
+    def last_runs(self) -> dict[str, RunSummary]:
+        """Return each Procedure's newest run, by the Procedure's id."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunSummary)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT DISTINCT ON (procedure_id) {_SUMMARY_COLUMNS} FROM procedure_run "
+                "ORDER BY procedure_id, started_at DESC, id DESC"
+            )
+            return {run.procedure_id: run for run in cursor.fetchall()}
 
     def finish_step(
         self,

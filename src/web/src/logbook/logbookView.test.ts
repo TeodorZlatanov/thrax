@@ -118,6 +118,18 @@ describe("the Logbook's rows", () => {
     ]);
   });
 
+  it("lead a Procedure entry to its run's record on S10", () => {
+    const aborted: LogbookEntry = {
+      ...NOTE,
+      kind: "procedure",
+      text: "Procedure ABORTED · Checklist v2 · at step 2: No Pass long enough",
+      subject_kind: "run",
+      subject_id: "12",
+    };
+    expect(entryRows([aborted])[0]?.target).toEqual({ screen: "procedures", runId: 12 });
+    expect(entryRows([{ ...aborted, subject_id: "twelve" }])[0]?.target).toBeNull();
+  });
+
   it("start a correction with the note's time", () => {
     expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
   });

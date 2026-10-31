@@ -22,10 +22,14 @@ import { CommandStepSend, CommandStepVerification } from "./CommandStepSend";
 import {
   abortRun,
   ACTIVE_RUN_URL,
+  PAST_RUNS_URL,
   parseActiveRun,
   parseProcedures,
+  parseRun,
+  parseRunSummaries,
   PROCEDURES_URL,
   type Run,
+  runUrl,
   signOffStep,
   skipStep,
   startRun,
@@ -34,6 +38,8 @@ import {
   checkView,
   commandStepView,
   headerLine,
+  lastRunText,
+  pastRunRows,
   startProblem,
   type StepRow,
   stepRows,
@@ -260,9 +266,145 @@ function DoneStep({ row }: { row: StepRow }) {
         {row.outcome && <span className={`chip ${row.tone}`}>{row.outcome}</span>}
         {row.doneAt && <span className="mono muted">{row.doneAt}</span>}
         {row.value !== null && <span className="mono">{row.value}</span>}
+        {row.verification && <span className="muted">Verification {row.verification}</span>}
         {row.reason && <span className="muted">{row.reason}</span>}
       </p>
     </div>
+  );
+}
+
+// A finished run never changes, so its record is read once and then rarely.
+const RECORD_POLL_MS = 60_000;
+// The past runs change as runs start and end; a change of ours asks again at once.
+const PAST_RUNS_POLL_MS = 15_000;
+
+/** A past run's record, in the run card's place: every step's outcome, time, reason and value. */
+function RunRecord({ runId, nowMs, onBack }: { runId: number; nowMs: number; onBack: () => void }) {
+  const record = usePoll(runUrl(runId), RECORD_POLL_MS, parseRun);
+  const run = record.latest;
+  const summary = run && pastRunRows([run], nowMs)[0];
+  return (
+    <section className="glass card run-card run-record" aria-labelledby="run-record-title">
+      <div className="card-head">
+        <h3 id="run-record-title">{run ? `${run.title} v${run.version}` : "Run record"}</h3>
+        <button type="button" className="button small" onClick={onBack}>
+          Back
+        </button>
+      </div>
+      {run === null || summary === null ? (
+        isLost(record) ? (
+          <p className="run-retrying" role="status">
+            The ops service isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <div className="procedures-skeleton" aria-busy="true">
+            {[0, 1, 2].map((row) => (
+              <span key={row} className="skeleton" />
+            ))}
+          </div>
+        )
+      ) : (
+        <>
+          <p className="step-record run-record-line">
+            <span className={`chip ${summary.tone}`}>{run.outcome}</span>
+            <span className="mono muted">
+              {summary.started} to {summary.ended}
+            </span>
+            {run.reason && <span className="muted">{run.reason}</span>}
+          </p>
+          <ol className="run-steps">
+            {stepRows(run).map((row) => (
+              <li
+                key={row.index}
+                className={`run-step ${row.state === "done" ? "done" : "later"}${row.tone ? ` ${row.tone}` : ""}`}
+              >
+                <span className="step-number" aria-hidden="true">
+                  {row.number}
+                </span>
+                <span className="visually-hidden">Step {row.number}</span>
+                {row.state === "done" ? (
+                  <DoneStep row={row} />
+                ) : (
+                  <div className="done-step">
+                    <p className="step-text">{row.text}</p>
+                    <p className="step-record muted">
+                      {row.state === "current" ? "Current step" : "Not done"}
+                    </p>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+type PastRunsProps = {
+  nowMs: number;
+  /** Changes when a run of ours starts or ends, so the card asks again at once. */
+  refreshKey: string;
+  shownRunId: number | null;
+  /** Open a run's record; null for the active run, which the run card already works. */
+  onOpen: (runId: number | null) => void;
+};
+
+/** The last 20 runs, newest first, each opening its record; the active one opens the run card. */
+function PastRuns({ nowMs, refreshKey, shownRunId, onOpen }: PastRunsProps) {
+  const runs = usePoll(PAST_RUNS_URL, PAST_RUNS_POLL_MS, parseRunSummaries, { refreshKey });
+  const rows = runs.latest && pastRunRows(runs.latest, nowMs);
+  return (
+    <section
+      className={`glass card past-runs${isLost(runs) ? " greyed" : ""}`}
+      aria-labelledby="past-runs-title"
+    >
+      <div className="card-head">
+        <h3 id="past-runs-title">Past runs</h3>
+        <span className="muted past-runs-span">Last 20</span>
+      </div>
+      {rows === null ? (
+        <div className="procedures-skeleton" aria-busy="true">
+          {[0, 1].map((row) => (
+            <span key={row} className="skeleton" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="empty-state">No runs yet.</p>
+      ) : (
+        <table className="past-runs-table">
+          <thead>
+            <tr>
+              <th scope="col">Procedure</th>
+              <th scope="col">Started (UTC)</th>
+              <th scope="col">Ended (UTC)</th>
+              <th scope="col">Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className={row.id === shownRunId ? "shown" : undefined}>
+                <td>
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Open the record of ${row.procedure}, started ${row.started}`}
+                    onClick={() => onOpen(row.outcome === "ACTIVE" ? null : row.id)}
+                  >
+                    {row.procedure}
+                  </button>
+                </td>
+                <td className="mono">{row.started}</td>
+                <td className="mono">{row.ended}</td>
+                <td>
+                  <span className={`chip ${row.tone}`}>{row.outcome}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 
@@ -343,10 +485,12 @@ type ProceduresProps = {
   /** The Ground Station Emulator's `/contact` poll, which says whether a Command can go up. */
   contact: Poll<Contact>;
   nowMs: number;
+  /** A run whose record to open first, as a Logbook entry asks; null opens the active run. */
+  initialRunId: number | null;
 };
 
 /** S10: the Procedures, the active run worked one step at a time, and the runs before it. */
-export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps) {
+export function Procedures({ passes, stations, contact, nowMs, initialRunId }: ProceduresProps) {
   const procedures = usePoll(PROCEDURES_URL, PROCEDURES_POLL_MS, parseProcedures);
   const [changes, setChanges] = useState(0);
   const active = usePoll(ACTIVE_RUN_URL, ACTIVE_RUN_POLL_MS, parseActive, {
@@ -357,6 +501,7 @@ export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps
   const [changed, setChanged] = useState<{ run: Run; before: unknown } | null>(null);
   if (changed && active.latest !== changed.before) setChanged(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [shownRunId, setShownRunId] = useState<number | null>(initialRunId);
   const lost = isLost(active) || isLost(procedures);
   const run = changed ? changed.run : (active.latest?.run ?? null);
   const activeRun = run?.outcome === "ACTIVE" ? run : null;
@@ -389,6 +534,7 @@ export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps
   const onChanged = (next: Run) => {
     setChanged({ run: next, before: active.latest });
     setChanges((count) => count + 1);
+    setShownRunId(null);
   };
 
   return (
@@ -435,7 +581,9 @@ export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps
                       )}
                       {procedure.purpose && <p className="muted">{procedure.purpose}</p>}
                       {procedure.problem === null ? (
-                        <p className="muted procedure-steps">{procedure.steps.length} steps</p>
+                        <p className="muted procedure-steps">
+                          {procedure.steps.length} steps · {lastRunText(procedure, nowMs)}
+                        </p>
                       ) : (
                         <p className="procedure-problem">Can&apos;t be run: {procedure.problem}</p>
                       )}
@@ -470,27 +618,42 @@ export function Procedures({ passes, stations, contact, nowMs }: ProceduresProps
             </p>
           )}
         </section>
-        {active.latest === null ? (
-          <section className="glass card run-card" aria-busy="true">
-            <div className="procedures-skeleton">
-              {[0, 1, 2].map((row) => (
-                <span key={row} className="skeleton" />
-              ))}
-            </div>
-          </section>
-        ) : activeRun ? (
-          <RunCard
-            key={activeRun.id}
-            run={activeRun}
-            lost={lost}
-            commanding={commanding}
-            onChanged={onChanged}
+        <div className="procedures-runs">
+          {shownRunId !== null ? (
+            <RunRecord
+              key={shownRunId}
+              runId={shownRunId}
+              nowMs={nowMs}
+              onBack={() => setShownRunId(null)}
+            />
+          ) : active.latest === null ? (
+            <section className="glass card run-card" aria-busy="true">
+              <div className="procedures-skeleton">
+                {[0, 1, 2].map((row) => (
+                  <span key={row} className="skeleton" />
+                ))}
+              </div>
+            </section>
+          ) : activeRun ? (
+            <RunCard
+              key={activeRun.id}
+              run={activeRun}
+              lost={lost}
+              commanding={commanding}
+              onChanged={onChanged}
+            />
+          ) : (
+            <section className="glass card run-card" aria-label="Run">
+              <p className="empty-state">No run active. Start a Procedure to work it here.</p>
+            </section>
+          )}
+          <PastRuns
+            nowMs={nowMs}
+            refreshKey={`${changes}:${activeRun?.id ?? "none"}`}
+            shownRunId={shownRunId}
+            onOpen={setShownRunId}
           />
-        ) : (
-          <section className="glass card run-card" aria-label="Run">
-            <p className="empty-state">No run active. Start a Procedure to work it here.</p>
-          </section>
-        )}
+        </div>
       </div>
     </section>
   );

@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { parseActiveRun, parseProcedures, parseRun, type TelemetryCheck } from "./proceduresApi";
+import {
+  parseActiveRun,
+  parseProcedures,
+  parseRun,
+  parseRunSummaries,
+  type TelemetryCheck,
+} from "./proceduresApi";
 import type { HistoryRow } from "../commanding/commandingView";
 import {
   checkView,
   commandStepView,
   headerLine,
+  lastRunText,
+  pastRunRows,
   rangeText,
   startProblem,
   stepRows,
@@ -211,5 +219,47 @@ describe("a Command step", () => {
     ).toEqual({
       mode: "NOMINAL",
     });
+  });
+});
+
+describe("the past runs", () => {
+  const runs = parseRunSummaries(RECORDED_RUNS.pastRuns);
+  const sameDay = Date.parse("2026-10-30T18:00:00Z");
+
+  it("lists each run with its Procedure, times and outcome", () => {
+    expect(pastRunRows(runs, sameDay)).toEqual([
+      {
+        id: runs[0].id,
+        procedure: "Dump the Onboard store v1",
+        started: "14:02:11",
+        ended: "14:04:56",
+        outcome: "ABORTED",
+        tone: "warning",
+      },
+    ]);
+  });
+
+  it("names the day of a run from another day, and an active run as running", () => {
+    const active = { ...runs[0], ended_at: null, outcome: "ACTIVE" as const };
+
+    expect(pastRunRows([active], Date.parse("2026-10-31T08:00:00Z"))[0]).toMatchObject({
+      started: "2026-10-30 14:02:11",
+      ended: "Running",
+      tone: "info",
+    });
+  });
+
+  it("says when each Procedure last ran", () => {
+    expect(procedures.map((procedure) => lastRunText(procedure, sameDay))).toEqual([
+      "Never run",
+      "Last run 14:02:11 · ABORTED",
+    ]);
+  });
+
+  it("refuses a run of the wrong shape", () => {
+    expect(() => parseRunSummaries([{ ...runs[0], outcome: "PAUSED" }])).toThrow();
+    expect(() =>
+      parseProcedures([{ ...RECORDED_RUNS.procedures[1], last_run: { id: "one" } }]),
+    ).toThrow();
   });
 });

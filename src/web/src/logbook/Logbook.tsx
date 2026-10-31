@@ -94,6 +94,7 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
   commanding: "Open in Commanding",
   telemetry: "Plot in Telemetry",
   alarms: "Open in Alarms",
+  procedures: "Open in Procedures",
 };
 
 /**
@@ -144,7 +145,9 @@ export function Logbook({ nowMs, initialDay, onOpen }: LogbookProps) {
       <header className="screen-head">
         <div>
           <h1 id="logbook-title">Logbook</h1>
-          <p className="screen-line">Every Pass, Command, alarm and mode change, and your notes</p>
+          <p className="screen-line">
+            Every Pass, Command, alarm, mode change and Procedure run, and your notes
+          </p>
         </div>
       </header>
 

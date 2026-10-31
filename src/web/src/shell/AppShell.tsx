@@ -190,6 +190,8 @@ export function AppShell() {
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
   // The day the Logbook was asked to open on, from S8's event log; null is today.
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
+  // The run whose record S10 was asked to open on, from a Logbook entry; null is the active run.
+  const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
   const activeAlarms = useAlarms();
   const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
@@ -265,6 +267,7 @@ export function AppShell() {
                 event.preventDefault();
                 // The rail opens the Logbook on today, whatever day an event log entry chose.
                 if (entry.screen === "logbook") setLogbookDayWanted(null);
+                if (entry.screen === "procedures") setProcedureRunWanted(null);
                 openScreen(entry.screen);
               }}
             >
@@ -362,7 +365,10 @@ export function AppShell() {
               initialDay={logbookDayWanted}
               onOpen={(target) => {
                 if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
-                else {
+                else if (target.screen === "procedures") {
+                  setProcedureRunWanted(target.runId);
+                  openScreen("procedures");
+                } else {
                   if (target.screen === "telemetry") savePlotParameter(target.plot);
                   openScreen(target.screen);
                 }
@@ -382,6 +388,8 @@ export function AppShell() {
           )}
           {screen === "procedures" && (
             <Procedures
+              key={procedureRunWanted ?? "active"}
+              initialRunId={procedureRunWanted}
               passes={passes.latest}
               stations={stationsLoad.stations}
               contact={contact}

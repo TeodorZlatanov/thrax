@@ -430,3 +430,56 @@ def test_a_command_step_waits_while_yamcs_cant_be_read(database_url, procedures)
         refused = client.post(f"/runs/{run_id}/steps/0/sign-off", json={})
 
     assert refused.status_code == 409
+
+
+def test_the_newest_runs_come_first_and_each_procedure_shows_its_last(database_url, procedures):
+    clock = Clock(START)
+    with ops(database_url, procedures, clock) as client:
+        first = client.post("/procedures/checklist/runs").json()["id"]
+        client.post(f"/runs/{first}/abort", json={"reason": "Practice"})
+        clock.advance(60)
+        second = client.post("/procedures/other/runs").json()["id"]
+        clock.advance(60)
+        client.post(f"/runs/{second}/abort", json={"reason": "Again"})
+        clock.advance(60)
+        third = client.post("/procedures/checklist/runs").json()["id"]
+        newest = client.get("/runs", params={"limit": 2}).json()
+        listed = {each["id"]: each["last_run"] for each in client.get("/procedures").json()}
+
+    assert [(run["id"], run["outcome"]) for run in newest] == [
+        (third, "ACTIVE"),
+        (second, "ABORTED"),
+    ]
+    assert newest[1] == {
+        "id": second,
+        "procedure_id": "other",
+        "version": 2,
+        "title": "Other",
+        "started_at": "2026-10-30T14:03:11Z",
+        "ended_at": "2026-10-30T14:04:11Z",
+        "outcome": "ABORTED",
+        "reason": "Again",
+    }
+    assert listed["checklist"]["id"] == third
+    assert listed["other"]["id"] == second
+    assert listed["checks"] is None
+
+
+def test_a_finished_run_reads_the_same_after_its_file_changes(database_url, procedures):
+    with ops(database_url, procedures, Clock(START)) as client:
+        run_id = client.post("/procedures/checklist/runs").json()["id"]
+        before = client.post(f"/runs/{run_id}/abort", json={"reason": "Practice"}).json()
+
+    (procedures / "checklist.yaml").write_text(
+        CHECKLIST.replace("version: 2", "version: 3").replace("Write a note.", "Write two notes."),
+        encoding="utf-8",
+    )
+    with ops(database_url, procedures, Clock(START + timedelta(days=1))) as client:
+        after = client.get(f"/runs/{run_id}").json()
+        listed = next(
+            each for each in client.get("/procedures").json() if each["id"] == "checklist"
+        )
+
+    assert after == before
+    assert (after["version"], after["steps"][2]["text"]) == (2, "Write a note.")
+    assert (listed["version"], listed["steps"][2]["text"]) == (3, "Write two notes.")

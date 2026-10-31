@@ -34,6 +34,7 @@ from thrax.ops.runs import (
     RunActive,
     RunNotFound,
     Runs,
+    RunSummary,
     StepOutcome,
     StepRecord,
     current_step,
@@ -49,6 +50,7 @@ ALARMS_EVERY_S = 5.0
 ELEMENT_SET_EVERY_S = 300.0
 
 COMMAND_LOOK_BACK = timedelta(minutes=1)
+RUNS_AT_MOST = 100
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -67,6 +69,12 @@ class NewNote(BaseModel):
 
 
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ListedProcedure(Procedure):
+    """A Procedure as S10 lists it, with its newest run, if it has one."""
+
+    last_run: RunSummary | None
 
 
 class SignOff(BaseModel):
@@ -206,9 +214,13 @@ def create_app(
         return run.model_copy(update={"reading": read_check(step, newest, current.opened_at)})
 
     @app.get("/procedures")
-    def list_procedures() -> list[Procedure]:
-        """Return every Procedure file by title, each one that can't be run with its problem."""
-        return list(procedures.values())
+    def list_procedures() -> list[ListedProcedure]:
+        """Return every Procedure file by title, with its newest run, or its problem if broken."""
+        last = runs.last_runs()
+        return [
+            ListedProcedure(**procedure.model_dump(), last_run=last.get(procedure.id))
+            for procedure in procedures.values()
+        ]
 
     @app.post(
         "/procedures/{procedure_id}/runs",
@@ -236,6 +248,11 @@ def create_app(
         """Return the active run on its current step, or null."""
         run = runs.active()
         return None if run is None else with_reading(run)
+
+    @app.get("/runs")
+    def list_runs(limit: Annotated[int, Query(ge=1, le=RUNS_AT_MOST)] = 20) -> list[RunSummary]:
+        """Return the newest runs, newest first."""
+        return runs.newest(limit)
 
     @app.get("/runs/{run_id}", responses={404: {"description": "No such run"}})
     def read_run(run_id: int) -> Run:

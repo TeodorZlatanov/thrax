@@ -5,6 +5,8 @@ import type {
   CommandStep,
   Procedure,
   Run,
+  RunOutcome,
+  RunSummary,
   Step,
   StepOutcome,
   TelemetryCheck,
@@ -31,6 +33,8 @@ export type StepRow = {
   doneAt: string | null;
   reason: string | null;
   value: string | null;
+  /** How a Command step's Command's verification ended, once it is signed off. */
+  verification: string | null;
 };
 
 const OUTCOME_TONES: Record<StepOutcome, OutcomeTone> = {
@@ -104,6 +108,7 @@ export function stepRows(run: Run): StepRow[] {
       tone: outcome && OUTCOME_TONES[outcome],
       doneAt: record?.done_at ? utcTime(record.done_at) : null,
       reason: record?.reason ?? null,
+      verification: record?.command_outcome ?? null,
       value: record?.value
         ? valueText(record.value, step.kind === "check" ? step.parameter : "")
         : null,
@@ -165,6 +170,52 @@ export function commandStepView(
 /** The Command form's values as the step gives them; an open argument starts empty. */
 export function stepValues(step: CommandStep): Record<string, string> {
   return Object.fromEntries(Object.entries(step.args).map(([name, value]) => [name, value ?? ""]));
+}
+
+const RUN_TONES: Record<RunOutcome, "info" | "nominal" | "warning"> = {
+  ACTIVE: "info",
+  COMPLETED: "nominal",
+  ABORTED: "warning",
+};
+
+/** A UTC time, "14:02:11", with its day before it when it isn't `nowMs`'s UTC day. */
+export function dayTime(iso: string, nowMs: number): string {
+  const at = new Date(iso).toISOString();
+  const time = at.slice(11, 19);
+  return at.slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)
+    ? time
+    : `${at.slice(0, 10)} ${time}`;
+}
+
+/** One row of the past runs card. */
+export type PastRunRow = {
+  id: number;
+  /** "Checklist v2". */
+  procedure: string;
+  started: string;
+  /** When it ended, or "Running" while it is active. */
+  ended: string;
+  outcome: RunOutcome;
+  tone: "info" | "nominal" | "warning";
+};
+
+/** The past runs card's rows, as the ops service lists them, newest first. */
+export function pastRunRows(runs: readonly RunSummary[], nowMs: number): PastRunRow[] {
+  return runs.map((run) => ({
+    id: run.id,
+    procedure: `${run.title} v${run.version}`,
+    started: dayTime(run.started_at, nowMs),
+    ended: run.ended_at ? dayTime(run.ended_at, nowMs) : "Running",
+    outcome: run.outcome,
+    tone: RUN_TONES[run.outcome],
+  }));
+}
+
+/** When a Procedure last ran and how that run ended: "Last run 14:02:11 · COMPLETED". */
+export function lastRunText(procedure: Procedure, nowMs: number): string {
+  const run = procedure.last_run;
+  if (!run) return "Never run";
+  return `Last run ${dayTime(run.started_at, nowMs)} · ${run.outcome}`;
 }
 
 /** S10's header line: "Running: Safe mode recovery v1 · step 3 of 7", or that none is. */

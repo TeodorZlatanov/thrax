@@ -6,17 +6,19 @@ export const KIND_FILTERS: readonly { kind: EntryKind; label: string }[] = [
   { kind: "command", label: "Commands" },
   { kind: "alarm", label: "Alarms" },
   { kind: "mode", label: "Modes" },
+  { kind: "procedure", label: "Procedures" },
   { kind: "note", label: "Notes" },
 ];
 
 /**
- * Where an entry leads: a station's card on S4, S5 for a Command, S3 plotting a mode, or S9 for
- * an alarm; null for a note.
+ * Where an entry leads: a station's card on S4, S5 for a Command, S3 plotting a mode, S9 for an
+ * alarm, or a run's record on S10; null for a note.
  */
 export type EntryTarget =
   | { screen: "ground-stations"; stationId: string }
   | { screen: "commanding" }
   | { screen: "alarms" }
+  | { screen: "procedures"; runId: number }
   | { screen: "telemetry"; plot: string }
   | null;
 
@@ -42,6 +44,10 @@ function targetOf(entry: LogbookEntry): EntryTarget {
   }
   if (entry.subject_kind === "command") return { screen: "commanding" };
   if (entry.subject_kind === "alarm") return { screen: "alarms" };
+  if (entry.subject_kind === "run" && entry.subject_id !== null) {
+    const runId = Number(entry.subject_id);
+    if (Number.isInteger(runId)) return { screen: "procedures", runId };
+  }
   if (entry.subject_kind === "parameter" && entry.subject_id !== null) {
     return { screen: "telemetry", plot: entry.subject_id };
   }

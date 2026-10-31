@@ -250,3 +250,66 @@
 .verification-step .mono {
   font-family: var(--font-mono);
 }
+
+.procedures-runs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.run-record-line {
+  margin: 0 0 var(--space-3);
+}
+
+.past-runs-span {
+  font-size: 12px;
+}
+
+.past-runs-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.past-runs-table th {
+  padding: 0 10px var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.past-runs-table td {
+  height: 40px;
+  padding: 0 10px;
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+}
+
+.past-runs-table .mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.past-runs-table .text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.past-runs-table tr.shown td {
+  background: rgba(108, 196, 255, 0.08);
+}
+
+.past-runs.greyed td,
+.past-runs.greyed .chip {
+  color: var(--muted);
+}

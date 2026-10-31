@@ -3,68 +3,6 @@
 // a 3-hour-old value; the run at step 5, with a fresh value for its check; then aborted there.
 // The broken file has a step with no kind.
 export const RECORDED_RUNS = {
-  procedures: [
-    {
-      id: "broken",
-      title: "Broken Onboard store",
-      version: 1,
-      purpose: "Bring down what the Onboard store recorded, then clear it.",
-      steps: [],
-      problem: "step 4 has no kind",
-    },
-    {
-      id: "dump-the-onboard-store",
-      title: "Dump the Onboard store",
-      version: 1,
-      purpose: "Bring down what the Onboard store recorded, then clear it.",
-      steps: [
-        {
-          kind: "check",
-          parameter: "STORE_COUNT",
-          min: 1.0,
-          max: null,
-          labels: null,
-          note: null,
-        },
-        {
-          kind: "instruction",
-          text: "Find the LOS of the last Pass on Ground Stations.",
-          note: "The dump starts there.",
-        },
-        {
-          kind: "command",
-          name: "DUMP",
-          args: {
-            from: null,
-            to: null,
-          },
-          note: null,
-        },
-        {
-          kind: "instruction",
-          text: "Confirm the dumped samples on Telemetry.",
-          note: null,
-        },
-        {
-          kind: "check",
-          parameter: "BAT_SOC",
-          min: 30.0,
-          max: 100.0,
-          labels: null,
-          note: null,
-        },
-        {
-          kind: "check",
-          parameter: "OBC_MODE",
-          min: null,
-          max: null,
-          labels: ["NOMINAL"],
-          note: null,
-        },
-      ],
-      problem: null,
-    },
-  ],
   noRun: null,
   waitingRun: {
     id: 1,
@@ -358,4 +296,89 @@ export const RECORDED_RUNS = {
     ],
     reading: null,
   },
+  procedures: [
+    {
+      id: "broken",
+      title: "Broken Onboard store",
+      version: 1,
+      purpose: "Bring down what the Onboard store recorded, then clear it.",
+      steps: [],
+      problem: "step 4 has no kind",
+      last_run: null,
+    },
+    {
+      id: "dump-the-onboard-store",
+      title: "Dump the Onboard store",
+      version: 1,
+      purpose: "Bring down what the Onboard store recorded, then clear it.",
+      steps: [
+        {
+          kind: "check",
+          parameter: "STORE_COUNT",
+          min: 1.0,
+          max: null,
+          labels: null,
+          note: null,
+        },
+        {
+          kind: "instruction",
+          text: "Find the LOS of the last Pass on Ground Stations.",
+          note: "The dump starts there.",
+        },
+        {
+          kind: "command",
+          name: "DUMP",
+          args: {
+            from: null,
+            to: null,
+          },
+          note: null,
+        },
+        {
+          kind: "instruction",
+          text: "Confirm the dumped samples on Telemetry.",
+          note: null,
+        },
+        {
+          kind: "check",
+          parameter: "BAT_SOC",
+          min: 30.0,
+          max: 100.0,
+          labels: null,
+          note: null,
+        },
+        {
+          kind: "check",
+          parameter: "OBC_MODE",
+          min: null,
+          max: null,
+          labels: ["NOMINAL"],
+          note: null,
+        },
+      ],
+      problem: null,
+      last_run: {
+        id: 1,
+        procedure_id: "dump-the-onboard-store",
+        version: 1,
+        title: "Dump the Onboard store",
+        started_at: "2026-10-30T14:02:11Z",
+        ended_at: "2026-10-30T14:04:56Z",
+        outcome: "ABORTED",
+        reason: "Pass ended",
+      },
+    },
+  ],
+  pastRuns: [
+    {
+      id: 1,
+      procedure_id: "dump-the-onboard-store",
+      version: 1,
+      title: "Dump the Onboard store",
+      started_at: "2026-10-30T14:02:11Z",
+      ended_at: "2026-10-30T14:04:56Z",
+      outcome: "ABORTED",
+      reason: "Pass ended",
+    },
+  ],
 };

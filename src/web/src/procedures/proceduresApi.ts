@@ -2,6 +2,13 @@
 export const PROCEDURES_URL = "/api/ops/procedures";
 export const ACTIVE_RUN_URL = "/api/ops/runs/active";
 const RUNS_URL = "/api/ops/runs";
+/** The past runs card's runs: the newest 20. */
+export const PAST_RUNS_URL = `${RUNS_URL}?limit=20`;
+
+/** One run's full record. */
+export function runUrl(runId: number): string {
+  return `${RUNS_URL}/${runId}`;
+}
 
 /** Text to read and do, then sign off. */
 export type Instruction = { kind: "instruction"; text: string; note: string | null };
@@ -27,6 +34,21 @@ export type TelemetryCheck = {
 /** One step of a Procedure. */
 export type Step = Instruction | CommandStep | TelemetryCheck;
 
+/** How a run stands. */
+export type RunOutcome = "ACTIVE" | "COMPLETED" | "ABORTED";
+
+/** A run as the past runs card and the Procedure list show it. */
+export type RunSummary = {
+  id: number;
+  procedure_id: string;
+  version: number;
+  title: string;
+  started_at: string;
+  ended_at: string | null;
+  outcome: RunOutcome;
+  reason: string | null;
+};
+
 /** One Procedure file; `problem` says why it can't be run, and it then has no steps. */
 export type Procedure = {
   id: string;
@@ -35,6 +57,8 @@ export type Procedure = {
   purpose: string | null;
   steps: Step[];
   problem: string | null;
+  /** Its newest run, if it has run. */
+  last_run: RunSummary | null;
 };
 
 /** How a step ended. */
@@ -58,9 +82,6 @@ export type CheckReading = {
   received_at: string | null;
   outcome: "PASS" | "FAIL" | null;
 };
-
-/** How a run stands. */
-export type RunOutcome = "ACTIVE" | "COMPLETED" | "ABORTED";
 
 /** One run, with a copy of its Procedure's steps as they were when it started. */
 export type Run = {
@@ -113,6 +134,21 @@ function isStep(value: unknown): value is Step {
   }
 }
 
+function isRunSummary(value: unknown): value is RunSummary {
+  const run = value as Record<string, unknown> | null;
+  return (
+    !!run &&
+    typeof run.id === "number" &&
+    isText(run.procedure_id) &&
+    typeof run.version === "number" &&
+    isText(run.title) &&
+    isTime(run.started_at) &&
+    isTimeOrNull(run.ended_at) &&
+    RUN_OUTCOMES.includes(run.outcome as string) &&
+    isTextOrNull(run.reason)
+  );
+}
+
 function isProcedure(value: unknown): value is Procedure {
   const procedure = value as Record<string, unknown> | null;
   return (
@@ -123,7 +159,8 @@ function isProcedure(value: unknown): value is Procedure {
     isTextOrNull(procedure.purpose) &&
     Array.isArray(procedure.steps) &&
     procedure.steps.every(isStep) &&
-    isTextOrNull(procedure.problem)
+    isTextOrNull(procedure.problem) &&
+    (procedure.last_run === null || isRunSummary(procedure.last_run))
   );
 }
 
@@ -176,6 +213,12 @@ function isRun(value: unknown): value is Run {
 /** Check the ops service's list of Procedures. */
 export function parseProcedures(body: unknown): Procedure[] {
   if (!Array.isArray(body) || !body.every(isProcedure)) throw new Error("Not a Procedures answer");
+  return body;
+}
+
+/** Check the newest runs. */
+export function parseRunSummaries(body: unknown): RunSummary[] {
+  if (!Array.isArray(body) || !body.every(isRunSummary)) throw new Error("Not a list of runs");
   return body;
 }
 
