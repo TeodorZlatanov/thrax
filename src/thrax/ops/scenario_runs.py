@@ -59,11 +59,13 @@ class RunFault(BaseModel):
     never reached."""
     diagnose_after_s: float | None = None
     recover_after_s: float | None = None
+    measured_at: datetime | None = None
+    """When the times were measured, in real UTC; None until then."""
 
 
 _FAULT_COLUMNS = (
     "id, fault, recovered_when, onset_at, source, cleared_at, known_in_advance, "
-    "detect_after_s, diagnose_after_s, recover_after_s"
+    "detect_after_s, diagnose_after_s, recover_after_s, measured_at"
 )
 
 
@@ -291,4 +293,21 @@ class ScenarioRuns:
                 "UPDATE scenario_fault SET known_in_advance = true "
                 "WHERE run_id = %s AND source = 'drawn'",
                 (run_id,),
+            )
+
+    def record_times(
+        self,
+        fault_id: int,
+        *,
+        detect_s: float | None,
+        diagnose_s: float | None,
+        recover_s: float | None,
+        at: datetime,
+    ) -> None:
+        """Keep Fault `fault_id`'s measured times, measured at real UTC `at`."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "UPDATE scenario_fault SET detect_after_s = %s, diagnose_after_s = %s, "
+                "recover_after_s = %s, measured_at = %s WHERE id = %s",
+                (detect_s, diagnose_s, recover_s, at, fault_id),
             )

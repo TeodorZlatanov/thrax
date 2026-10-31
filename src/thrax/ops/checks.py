@@ -29,6 +29,15 @@ def value_text(value: float | int | str) -> str:
     return str(value)
 
 
+def passes(check: TelemetryCheck, value: float | int | str) -> bool:
+    """Whether `value` passes `check`: one of its labels, or between its min and max."""
+    if check.labels is not None:
+        return isinstance(value, str) and value in check.labels
+    if isinstance(value, str):
+        return False
+    return (check.min is None or value >= check.min) and (check.max is None or value <= check.max)
+
+
 def read_check(
     check: TelemetryCheck, newest: ReceivedValue | None, opened_at: datetime
 ) -> CheckReading:
@@ -36,14 +45,7 @@ def read_check(
     if newest is None or newest.received_at <= opened_at:
         return CheckReading(value=None, received_at=None, outcome=None)
     value = newest.value
-    if check.labels is not None:
-        passed = isinstance(value, str) and value in check.labels
-    elif isinstance(value, str):
-        passed = False
-    else:
-        passed = (check.min is None or value >= check.min) and (
-            check.max is None or value <= check.max
-        )
+    passed = passes(check, value)
     return CheckReading(
         value=value_text(value),
         received_at=newest.received_at,

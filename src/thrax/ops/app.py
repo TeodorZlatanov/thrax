@@ -31,7 +31,7 @@ from thrax.ops.anomalies import (
 from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
-from thrax.ops.debriefs import Debrief, DebriefRun, debrief_faults, listed
+from thrax.ops.debriefs import Debrief, DebriefRun, debrief_faults, listed, measured
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
@@ -330,7 +330,35 @@ def create_app(
     }
     scenarios = {scenario.id: scenario for scenario in load_scenarios(scenarios_directory, names)}
     scenario_runs = ScenarioRuns(pool)
-    runner = ScenarioRunner(scenario_runs, scenario_services or NoScenarioServices(), draws=draws)
+
+    def measure_run(run: ScenarioRun) -> None:
+        """Measure ended `run`'s Faults from its Yamcs archive and records, and keep the times."""
+        results = measured(
+            run,
+            scenario_runs.faults(run.id),
+            yamcs=run_yamcs,
+            anomalies=Anomalies(pool, str(run.id)),
+            logbook=Logbook(pool, str(run.id)),
+        )
+        if results is None:
+            logger.warning("Run %s's Yamcs archive can't be read; it is measured later", run.id)
+            return
+        at = datetime.now(UTC)
+        for fault_id, times in results:
+            scenario_runs.record_times(
+                fault_id,
+                detect_s=times.detect_s,
+                diagnose_s=times.diagnose_s,
+                recover_s=times.recover_s,
+                at=at,
+            )
+
+    runner = ScenarioRunner(
+        scenario_runs,
+        scenario_services or NoScenarioServices(),
+        draws=draws,
+        on_end=measure_run,
+    )
     live = MissionRecords(logbook=logbook, runs=runs, anomalies=anomalies, yamcs=yamcs, now=now)
 
     run_watchers: RunWatchers | None = None
@@ -528,6 +556,14 @@ def create_app(
             raise HTTPException(404, f"There is no run {run_id}")
         if run.ended_at is None:
             raise HTTPException(409, "The run is still going. Its debrief opens when it ends.")
+        unmeasured = any(
+            fault.measured_at is None and run.clock_end and fault.onset_at <= run.clock_end
+            for fault in scenario_runs.faults(run.id)
+        )
+        # The Scenario's archive is the run's until the next run starts and clears it.
+        newest = scenario_runs.newest()
+        if unmeasured and newest is not None and newest.id == run.id:
+            measure_run(run)
         return Debrief(
             run=listed(run, signed=False),
             faults=debrief_faults(run, scenario_runs.faults(run.id)),

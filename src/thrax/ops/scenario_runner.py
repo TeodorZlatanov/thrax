@@ -6,6 +6,7 @@ flies in the Scenario Simulator, which goes on if `ops` restarts, so the run car
 
 import logging
 import random
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Literal, NoReturn
@@ -134,13 +135,15 @@ class ScenarioRunner:
         *,
         real_now=lambda: datetime.now(UTC),
         draws: random.Random | None = None,
+        on_end: Callable[[ScenarioRun], None] = lambda _: None,
     ) -> None:
         """Record runs in `runs`, drive `services`, and time actions by `real_now`'s real UTC.
 
         `draws` picks each run's Faults and onsets; tests seed it, production seeds from the
-        system.
+        system. `on_end` is told of each run that ends, however it ended.
         """
         self._draws = draws or random.Random()
+        self._on_end = on_end
         self._runs = runs
         self._services = services
         self._real_now = real_now
@@ -230,6 +233,11 @@ class ScenarioRunner:
         if ended is None:
             raise NoRun
         logger.info("Run %s ended by %s at %s", run.id, ended_by, clock_end.isoformat())
+        try:
+            self._on_end(ended)
+        except Exception:
+            # The run has ended all the same; its debrief measures again when it is read.
+            logger.exception("Run %s couldn't be measured at its end", run.id)
         return ended
 
     def set_clock(self, *, speed: int, paused: bool) -> ScenarioRun:

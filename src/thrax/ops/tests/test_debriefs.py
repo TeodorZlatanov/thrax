@@ -1,12 +1,15 @@
 """Debriefs: every run listed on S14, and an ended run's Faults with the truth of their onsets."""
 
-from datetime import timedelta
+import random
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from thrax.ops.tests.fakes import FakeScenarioServices
+from thrax.ops.app import create_app
+from thrax.ops.tests.fakes import FakeFlightDynamics, FakeScenarioServices, FakeYamcs, NoStations
 from thrax.ops.tests.test_scenario_faults import cold_ops
+from thrax.ops.yamcs_client import AlarmRecord, ValueRange
 
 
 @pytest.fixture
@@ -59,3 +62,59 @@ def test_a_run_still_going_keeps_its_truth(database_url, services, cold_director
 
     assert going.status_code == 409
     assert missing.status_code == 404
+
+
+def test_the_end_measures_each_faults_times_from_the_runs_records(
+    database_url, services, cold_directory
+):
+    run_yamcs = FakeYamcs()
+    with TestClient(
+        create_app(
+            database_url=database_url,
+            stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
+            yamcs=FakeYamcs(),
+            scenario_services=services,
+            scenario_yamcs=run_yamcs,
+            scenario_every_s=3600,
+            scenarios_directory=cold_directory,
+            draws=random.Random(7),
+        )
+    ) as client:
+        run_id = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()["id"]
+        onset = datetime.fromisoformat(services.scheduled[0]["onset"])
+        run_yamcs.alarms = [
+            AlarmRecord(
+                name="/BALKAN2/BAT_T",
+                seq_num=1,
+                level="WARN",
+                triggered_at=onset + timedelta(minutes=10),
+                label="BAT_T",
+                value="-0.4",
+                dumped=False,
+                acknowledged_at=onset + timedelta(minutes=20),
+                comment=None,
+            )
+        ]
+        run_yamcs.ranges = {
+            "BAT_T": [ValueRange(start=onset + timedelta(hours=2), value="0.5", samples=3)],
+            "BAT_SOC": [],
+        }
+        services.advance(onset + timedelta(minutes=35) - services.clock_now.utc)
+        client.post(
+            "/anomalies",
+            params={"mission": str(run_id)},
+            json={"title": "Battery cold", "description": ""},
+        )
+        services.advance(timedelta(hours=12))
+        client.post("/scenario-runs/active/end")
+        debrief = client.get(f"/debriefs/{run_id}").json()
+
+    stuck = debrief["faults"][0]
+    assert stuck["fault"]["kind"] == "heater_stuck"
+    assert (stuck["detect_after_s"], stuck["diagnose_after_s"], stuck["recover_after_s"]) == (
+        20 * 60,
+        None,
+        2 * 3600,
+    )
+    assert stuck["measured_at"] is not None
