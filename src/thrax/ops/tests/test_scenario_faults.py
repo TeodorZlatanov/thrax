@@ -78,7 +78,7 @@ def test_settings_take_their_defaults_and_out_of_range_ones_are_refused(database
             json={"fault": {"kind": "array_string_lost", "output_lost": 1.5}},
         )
         unknown = client.post(
-            "/scenario-runs/active/faults", json={"fault": {"kind": "wheel_seized"}}
+            "/scenario-runs/active/faults", json={"fault": {"kind": "wheel_melted"}}
         )
 
     assert degraded["fault"] == {"kind": "battery_cell_degraded", "capacity_lost": 0.25}

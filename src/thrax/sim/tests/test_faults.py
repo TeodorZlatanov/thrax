@@ -1,5 +1,6 @@
 """Faults in the physics: each shows only through what the physics reports."""
 
+import math
 from datetime import timedelta
 from typing import Literal
 
@@ -18,6 +19,7 @@ from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.tests.flight import NOW, Flight, pointed
 from thrax.sim.tests.onboard import COLD
+from thrax.sim.tests.recorded_adcs import ADCS_MODE_SUN
 
 
 def stuck(state: Literal["ON", "OFF"]) -> FaultEffects:
@@ -127,3 +129,60 @@ def test_a_lost_string_takes_its_share_of_solar_input_at_the_same_sun_angle(tmp_
     clean_input = clean.spacecraft.power_readings().solar_input_w
     assert clean_input > 10
     assert faulted.spacecraft.power_readings().solar_input_w == pytest.approx(clean_input * 2 / 3)
+
+
+def momentum(flight: Flight) -> list[float]:
+    """The body's and the wheels' angular momentum together, in the body frame."""
+    attitude = flight.spacecraft.state.attitude
+    figures = flight.spacecraft.attitude_figures
+    return [
+        figures.inertia_kg_m2[axis] * attitude.body_rate_rad_s[axis]
+        + figures.wheel_inertia_kg_m2 * attitude.wheel_speed_rad_s[axis]
+        for axis in range(3)
+    ]
+
+
+def test_a_seized_wheel_hands_its_momentum_to_the_body_and_stays_stopped(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR))
+    flight.fly(120)
+    before = momentum(flight)
+    flight.spacecraft.take_faults(FaultEffects(seized_wheel=1))
+
+    assert momentum(flight) == pytest.approx(before, abs=1e-12)
+    assert flight.spacecraft.state.attitude.wheel_speed_rad_s[1] == 0.0
+    flight.fly(30)
+    assert flight.spacecraft.state.attitude.wheel_speed_rad_s[1] == 0.0
+
+
+def test_nadir_cant_hold_once_wheel_y_seizes_and_sun_holds_on_the_magnetorquers(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR))
+    flight.fly(60)
+    flight.spacecraft.take_faults(FaultEffects(seized_wheel=1))
+
+    lost = flight.fly_until(lambda each: math.degrees(each.pointing_error()) > 5, at_most=1800)
+    flight.software.receive(ADCS_MODE_SUN, NOW + timedelta(seconds=flight.seconds))
+    # Measured: SUN settles within 20 minutes from a NADIR lost, steering Y with the magnetorquers.
+    flight.fly(1800)
+    errors = []
+    for _ in range(60):
+        flight.fly(60)
+        errors.append(math.degrees(flight.pointing_error()))
+
+    assert lost < 600
+    assert flight.mode is AdcsMode.SUN
+    assert max(errors) < 5
+    assert flight.software.state.wheel_unanswered_s[1] >= 10
+
+
+def test_nadir_isnt_held_on_the_magnetorquers(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR))
+    flight.fly(60)
+    flight.spacecraft.take_faults(FaultEffects(seized_wheel=1))
+    errors = []
+    for _ in range(30):
+        flight.fly(60)
+        errors.append(math.degrees(flight.pointing_error()))
+
+    # It swings as it drifts, so look at the worst minute, not the last.
+    assert flight.mode is AdcsMode.NADIR
+    assert max(errors) > 5

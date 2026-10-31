@@ -60,6 +60,9 @@ export function liveValueLine(value: LiveValue): string {
 
 /** The Faults Inject Fault offers, in the order S13 lists them, each with its file default. */
 export const FAULT_CHOICES: readonly { label: string; fault: FaultSettings }[] = [
+  { label: "Reaction wheel X seized", fault: { kind: "wheel_seized", wheel: "X" } },
+  { label: "Reaction wheel Y seized", fault: { kind: "wheel_seized", wheel: "Y" } },
+  { label: "Reaction wheel Z seized", fault: { kind: "wheel_seized", wheel: "Z" } },
   { label: "Battery cell degraded", fault: { kind: "battery_cell_degraded", capacity_lost: 0.25 } },
   { label: "Array string lost", fault: { kind: "array_string_lost", output_lost: 1 / 3 } },
   { label: "Heater stuck ON", fault: { kind: "heater_stuck", state: "ON" } },
@@ -89,6 +92,8 @@ export function faultText(fault: FaultSettings): string {
       return `Onboard clock jump · ${fault.minutes > 0 ? "+" : "−"}${Math.abs(fault.minutes)} min`;
     case "station_outage":
       return `Ground station outage · ${fault.station.toUpperCase()} for ${fault.hours} h`;
+    case "wheel_seized":
+      return `Reaction wheel ${fault.wheel} seized`;
   }
 }
 

@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
+from thrax.sim.attitude import Actuators
 from thrax.sim.power import Loads, PowerFigures
 
 type Fraction = Annotated[float, Field(ge=0, le=1)]
@@ -65,13 +66,21 @@ class ClockJump(BaseModel):
         return minutes
 
 
+class WheelSeized(BaseModel):
+    """A reaction wheel seizes: its momentum passes into the body, and it stays stopped."""
+
+    kind: Literal["wheel_seized"] = "wheel_seized"
+    wheel: Literal["X", "Y", "Z"] = "Y"
+
+
 type FaultSettings = Annotated[
     BatteryCellDegraded
     | ArrayStringLost
     | HeaterStuck
     | TransmitterFailed
     | ReceiverFailed
-    | ClockJump,
+    | ClockJump
+    | WheelSeized,
     Field(discriminator="kind"),
 ]
 
@@ -94,6 +103,8 @@ class FaultEffects:
     heater_stuck_on: bool | None = None
     transmitter_failed: bool = False
     receiver_failed: bool = False
+    seized_wheel: int | None = None
+    """The axis, 0 for X to 2 for Z, of the reaction wheel that is seized, if one is."""
 
     def figures(self, figures: PowerFigures) -> PowerFigures:
         """Return `figures` with the battery and the array as the Faults leave them."""
@@ -104,6 +115,14 @@ class FaultEffects:
             battery_capacity_wh=figures.battery_capacity_wh * self.capacity_scale,
             solar_generation_w=figures.solar_generation_w * self.output_scale,
         )
+
+    def actuators(self, actuators: Actuators) -> Actuators:
+        """Return the actuators as the physics follows them: a seized wheel turns nothing."""
+        if self.seized_wheel is None:
+            return actuators
+        torque = list(actuators.wheel_torque_nm)
+        torque[self.seized_wheel] = 0.0
+        return replace(actuators, wheel_torque_nm=(torque[0], torque[1], torque[2]))
 
     def loads(self, loads: Loads) -> Loads:
         """Return the switches as the physics follows them: a stuck heater overrides its own."""
@@ -135,4 +154,6 @@ def in_force(faults: Iterable[ScheduledFault], at: datetime) -> FaultEffects:
                 changes = replace(changes, transmitter_failed=True)
             case ReceiverFailed():
                 changes = replace(changes, receiver_failed=True)
+            case WheelSeized(wheel=wheel):
+                changes = replace(changes, seized_wheel="XYZ".index(wheel))
     return changes

@@ -143,6 +143,11 @@ class Spacecraft:
         lost = faults.capacity_scale / self._faults.capacity_scale
         if lost < 1:
             self._state = replace(self._state, energy_wh=self._state.energy_wh * lost)
+        if faults.seized_wheel is not None and faults.seized_wheel != self._faults.seized_wheel:
+            self._state = replace(
+                self._state,
+                attitude=_seized(self._state.attitude, self._attitude, faults.seized_wheel),
+            )
         self._faults = faults
 
     def actuate(self, actuators: Actuators) -> None:
@@ -294,7 +299,7 @@ class Spacecraft:
         return propagate(
             self._state.attitude,
             self._attitude,
-            self._actuators,
+            self._faults.actuators(self._actuators),
             field_t=field,
             seconds=(end - start).total_seconds(),
         )
@@ -369,6 +374,24 @@ class Spacecraft:
             dump_frames_sent=self._state.dump_frames_sent + int(dumped),
             packets_sent=self._state.packets_sent + packets,
         )
+
+
+def _seized(attitude: AttitudeState, figures: AttitudeFigures, axis: int) -> AttitudeState:
+    """Return the attitude just after wheel `axis` seizes: its momentum is now the body's.
+
+    The wheel stops against the body at once, so the angular momentum it held, J·ω, turns the
+    body about that axis by J·ω / I.
+    """
+    wheel_momentum = figures.wheel_inertia_kg_m2 * attitude.wheel_speed_rad_s[axis]
+    rate = list(attitude.body_rate_rad_s)
+    rate[axis] += wheel_momentum / figures.inertia_kg_m2[axis]
+    wheels = list(attitude.wheel_speed_rad_s)
+    wheels[axis] = 0.0
+    return replace(
+        attitude,
+        body_rate_rad_s=(rate[0], rate[1], rate[2]),
+        wheel_speed_rad_s=(wheels[0], wheels[1], wheels[2]),
+    )
 
 
 def _sun_angle_rad(attitude: AttitudeState, utc: datetime) -> float:

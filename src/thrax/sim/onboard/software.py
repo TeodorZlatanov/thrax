@@ -320,6 +320,8 @@ class SoftwareState:
     adcs_mode: AdcsMode = AdcsMode.SUN
     momentum_dumping: bool = False
     """Whether the magnetorquers are dumping the wheels' momentum."""
+    wheel_unanswered_s: tuple[int, int, int] = (0, 0, 0)
+    """Seconds each wheel has been commanded to turn but stayed stopped."""
     heater_mode: HeaterMode = HeaterMode.AUTO
     heater_on: bool = False
 
@@ -471,7 +473,27 @@ class OnboardSoftware:
 
     def _control_attitude(self, utc: datetime, readings: Readings) -> None:
         state = self._state
-        decision = decide(state.adcs_mode, state.momentum_dumping, readings, self._adcs)
+        commanded = self._adcs_command.wheel_torque_nm
+        below = self._adcs.unresponsive_below_rad_s
+        # A second counts against a wheel only if its command alone should have carried it out of
+        # the stopped band within that second: a working wheel near stopped under a fine-control
+        # torque can stay in the band for a while.
+        strong_enough = below * self._adcs.wheel_inertia_kg_m2
+        unanswered = tuple(
+            count + 1 if abs(torque) > strong_enough and abs(speed) < below else 0
+            for count, torque, speed in zip(
+                state.wheel_unanswered_s, commanded, readings.wheel_speed_rad_s, strict=True
+            )
+        )
+        unresponsive = tuple(count >= self._adcs.unresponsive_after_s for count in unanswered)
+        decision = decide(
+            state.adcs_mode,
+            state.momentum_dumping,
+            readings,
+            self._adcs,
+            (unresponsive[0], unresponsive[1], unresponsive[2]),
+        )
+        state = replace(state, wheel_unanswered_s=(unanswered[0], unanswered[1], unanswered[2]))
         if decision.mode is not state.adcs_mode:
             logger.info(
                 "The ADCS went from %s to %s at %s",

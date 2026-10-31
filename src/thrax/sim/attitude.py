@@ -79,6 +79,8 @@ def adcs_figures(model: AttitudeModel) -> AdcsFigures:
         detumble_until_rad_s=math.radians(model.detumble_until_deg_per_s.value),
         dump_above=model.dump_above_pct.value / 100,
         dump_until=model.dump_until_pct.value / 100,
+        unresponsive_below_rad_s=model.unresponsive_wheel_below_rpm.value * 2 * math.pi / 60,
+        unresponsive_after_s=round(model.unresponsive_wheel_after_s.value),
     )
 
 

@@ -146,6 +146,9 @@ describe("the run's Faults", () => {
 
   it("offers the Faults with their defaults", () => {
     expect(FAULT_CHOICES.map((choice) => faultText(choice.fault))).toEqual([
+      "Reaction wheel X seized",
+      "Reaction wheel Y seized",
+      "Reaction wheel Z seized",
       "Battery cell degraded · 25% of capacity lost",
       "Array string lost · 33% of output lost",
       "Heater stuck ON",

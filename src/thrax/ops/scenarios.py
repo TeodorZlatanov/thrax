@@ -160,7 +160,6 @@ def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioSt
     )
 
 
-_LATER_KINDS = ("wheel_seized",)
 _FAULT_ADAPTER: TypeAdapter[FaultSettings] = TypeAdapter(FaultSettings)
 
 
@@ -170,8 +169,6 @@ def _fault_choice(where: str, raw: object, names: MdbNames) -> FaultChoice:
     fields = dict(raw)
     recovered_when = fields.pop("recovered_when", None)
     kind = fields.get("kind")
-    if kind in _LATER_KINDS:
-        raise _Unrunnable(f"{where}: {kind} comes in Stage 22")
     if kind not in FAULT_KINDS:
         raise _Unrunnable(f"{where}: {kind} isn't a Fault")
     for name, value in fields.items():

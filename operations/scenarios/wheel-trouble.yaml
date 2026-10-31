@@ -1,0 +1,20 @@
+# Reaction wheel Y seizes: NADIR can't hold on two wheels, and SUN, held on the magnetorquers,
+# is the way back to a safe, powered spacecraft.
+id: wheel-trouble
+title: Wheel trouble
+version: 1
+purpose: Recognise a seized reaction wheel, and recover pointing in SUN.
+start:
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 85
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 12
+faults:
+  - kind: wheel_seized
+    wheel: "Y"
+    window: [1, 4]
+    # Back within POINT_ERR's 5° WARN limit, in whatever ADCS mode the Operator chose.
+    recovered_when: { parameter: POINT_ERR, max: 5 }

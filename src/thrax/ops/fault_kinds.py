@@ -86,6 +86,13 @@ class StationOutage(_Fault):
         return station
 
 
+class WheelSeized(_Fault):
+    """A reaction wheel seizes: its momentum passes into the body, and it stays stopped."""
+
+    kind: Literal["wheel_seized"] = "wheel_seized"
+    wheel: Literal["X", "Y", "Z"] = "Y"
+
+
 type FaultSettings = Annotated[
     BatteryCellDegraded
     | ArrayStringLost
@@ -93,7 +100,8 @@ type FaultSettings = Annotated[
     | TransmitterFailed
     | ReceiverFailed
     | ClockJump
-    | StationOutage,
+    | StationOutage
+    | WheelSeized,
     Field(discriminator="kind"),
 ]
 """One Fault and its settings, told apart by `kind`."""
@@ -106,8 +114,9 @@ FAULT_KINDS = (
     "receiver_failed",
     "clock_jump",
     "station_outage",
+    "wheel_seized",
 )
 
 GROUND_KINDS = frozenset({"station_outage"})
 """The kinds the Scenario's Ground Station Emulator takes; the Simulator takes the rest."""
-"""The kinds this stage can run; Stage 22 adds the rest of F37's."""
+"""Every kind of F37's eight, as a Scenario file names them."""

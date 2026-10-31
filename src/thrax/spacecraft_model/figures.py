@@ -150,6 +150,8 @@ class AttitudeModel(_Strict):
     first_start_rate_deg_per_s: Figure
     dump_above_pct: Figure
     dump_until_pct: Figure
+    unresponsive_wheel_below_rpm: Figure
+    unresponsive_wheel_after_s: Figure
 
 
 class ThermalNode(_Strict):

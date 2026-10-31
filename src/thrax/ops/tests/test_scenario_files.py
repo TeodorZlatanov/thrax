@@ -142,7 +142,7 @@ def test_faults_are_read_with_their_defaults_and_described_without_their_draws(d
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        (("kind: heater_stuck", "kind: wheel_seized"), "fault 1: wheel_seized comes in Stage 22"),
+        (("kind: heater_stuck", "kind: wheel_stuck"), "fault 1: wheel_stuck isn't a Fault"),
         (("kind: heater_stuck", "kind: heater_melted"), "fault 1: heater_melted isn't a Fault"),
         (('state: "OFF"', "state: OFF"), "fault 1: put state's value in quotes"),
         (('state: "OFF"', 'state: "WARM"'), "fault 1 state:"),
@@ -194,6 +194,7 @@ def test_the_shipped_scenarios_can_all_be_run(tmp_path):
         ("power-crunch", None),
         ("quiet-day", None),
         ("silent-pass", None),
+        ("wheel-trouble", None),
     ]
 
 

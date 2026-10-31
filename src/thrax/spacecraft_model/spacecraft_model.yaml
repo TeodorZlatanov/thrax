@@ -172,6 +172,14 @@ attitude:
     value: 20
     source:
       name: "Thrax assumption: a dump runs until every wheel is below 20%"
+  unresponsive_wheel_below_rpm:
+    value: 1.0
+    source:
+      name: "Thrax assumption: a wheel commanded to turn but held within 1 rpm of stopped isn't answering"
+  unresponsive_wheel_after_s:
+    value: 10
+    source:
+      name: "Thrax assumption: 10 s of not answering before the ADCS steers that axis with the magnetorquers"
 
 # Four lumped thermal nodes (tech.md). The array and the structure face space; the battery and the
 # onboard computer sit inside and conduct to the structure.

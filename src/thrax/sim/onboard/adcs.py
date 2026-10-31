@@ -107,6 +107,10 @@ class AdcsFigures:
     """The share of a wheel's momentum above which a dump starts."""
     dump_until: float
     """The share every wheel must be below for a dump to end."""
+    unresponsive_below_rad_s: float
+    """A wheel commanded to turn but held below this speed isn't answering."""
+    unresponsive_after_s: int
+    """How long a wheel must not answer before the magnetorquers steer its axis instead."""
 
 
 @dataclass(frozen=True)
@@ -127,12 +131,18 @@ class AdcsDecision:
 
 
 def decide(
-    mode: AdcsMode, dumping: bool, readings: AttitudeReadings, figures: AdcsFigures
+    mode: AdcsMode,
+    dumping: bool,
+    readings: AttitudeReadings,
+    figures: AdcsFigures,
+    unresponsive: tuple[bool, bool, bool] = (False, False, False),
 ) -> AdcsDecision:
     """Decide this second's mode and actuator commands from the sensors.
 
     Above the detumble rate, from any mode, it enters DETUMBLE; in DETUMBLE below the hand-over
-    rate, it goes to SUN.
+    rate, it goes to SUN. In SUN, on the axis of a wheel marked `unresponsive`, the magnetorquers
+    steer as well, as far as the field allows. The wheel is still commanded, so one that answers
+    again is seen to, and the fallback ends.
     """
     rate = norm(readings.body_rate_rad_s)
     if rate > figures.detumble_above_rad_s:
@@ -145,7 +155,38 @@ def decide(
     share = fullest / figures.wheel_momentum_nms
     dumping = share > figures.dump_above or (dumping and share >= figures.dump_until)
     dipole = _dump(readings, figures) if dumping else ZERO
-    return AdcsDecision(mode, dumping, AdcsCommand(_point(mode, readings, figures, dipole), dipole))
+    torque = _point(mode, readings, figures, dipole)
+    # SUN is the safe pointing: only it is held on fewer than three wheels. NADIR needs all three.
+    if mode is AdcsMode.SUN and any(unresponsive):
+        dipole = _steer_with_magnetorquers(torque, unresponsive, dipole, readings, figures)
+        torque = _point(mode, readings, figures, dipole)
+    return AdcsDecision(mode, dumping, AdcsCommand((torque[0], torque[1], torque[2]), dipole))
+
+
+def _steer_with_magnetorquers(
+    wheel_torque: Vec3,
+    unresponsive: tuple[bool, bool, bool],
+    dipole: Vec3,
+    readings: AttitudeReadings,
+    figures: AdcsFigures,
+) -> Vec3:
+    """Return a dipole whose torque, m x B, gives the body what the unresponsive wheels would.
+
+    A wheel's torque T turns the body by -T. The dipole (B x τ) / |B|² gives the part of τ across
+    the field; along the field nothing can, and the working wheels take up the rest next second.
+    It adds to any dump's dipole, scaled down as a whole to the magnetorquers' limit.
+    """
+    field = readings.magnetic_field_t
+    strength_squared = dot(field, field)
+    if strength_squared == 0:
+        return dipole
+    wanted = tuple(
+        -torque if out else 0.0 for torque, out in zip(wheel_torque, unresponsive, strict=True)
+    )
+    steering = scale(cross(field, (wanted[0], wanted[1], wanted[2])), 1 / strength_squared)
+    total = add(dipole, steering)
+    largest = max(abs(component) for component in total)
+    return total if largest <= figures.dipole_am2 else scale(total, figures.dipole_am2 / largest)
 
 
 def target_axes(
