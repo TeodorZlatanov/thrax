@@ -1,5 +1,5 @@
 import { faultText } from "../instructor/instructorView";
-import type { DebriefFault, DebriefRun, EndedBy } from "./debriefsApi";
+import type { Attempt, DebriefFault, DebriefRun, EndedBy } from "./debriefsApi";
 
 const ENDED: Record<EndedBy, string> = {
   plan: "Planned end",
@@ -63,4 +63,25 @@ export function rowTime(at: string, startIso: string): string {
   return time.slice(0, 10) === new Date(startIso).toISOString().slice(0, 10)
     ? time.slice(11, 19)
     : `${dayText(at)} ${time.slice(11, 19)}`;
+}
+
+/** One row of Compare: the attempt, and each Fault's three times or "different Fault". */
+export type CompareRow = { attempt: string; cells: string[] };
+
+/** Compare's header, one group of three per Fault, from the debrief's own run. */
+export function compareHeads(attempts: readonly Attempt[]): string[] {
+  return attempts[0]?.faults.map((fault) => fault.label) ?? [];
+}
+
+/** Compare's rows: this attempt first, then the earlier ones, each Fault's times in turn. */
+export function compareRows(attempts: readonly Attempt[]): CompareRow[] {
+  const places = attempts[0]?.faults.length ?? 0;
+  return attempts.map((attempt, index) => ({
+    attempt: index === 0 ? "This attempt" : `Ran ${dayMinute(attempt.started_at)}`,
+    cells: Array.from({ length: places }, (_, place) => {
+      const fault = attempt.faults[place];
+      if (!fault || !fault.same) return ["different Fault", "", ""];
+      return [fault.detect_after_s, fault.diagnose_after_s, fault.recover_after_s].map(duration);
+    }).flat(),
+  }));
 }

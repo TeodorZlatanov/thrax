@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { parseDebrief, parseDebriefRuns } from "./debriefsApi";
-import { duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
+import {
+  compareHeads,
+  compareRows,
+  duration,
+  faultLine,
+  rowTime,
+  runLine,
+  scenarioChoices,
+} from "./debriefsView";
 
 const RUN = {
   id: 12,
@@ -64,6 +72,7 @@ describe("a debrief's Faults", () => {
       },
     ],
     reflection: null,
+    comparison: [],
   });
 
   it("says what each Fault was and when it came, or that the run ended first", () => {
@@ -95,5 +104,45 @@ describe("a debrief's Faults", () => {
     });
     expect(signed.reflection?.went_well).toBe("Found it in one Pass");
     expect(() => parseDebrief({ run: RUN })).toThrow("Not a debrief");
+  });
+});
+
+describe("Compare", () => {
+  const times = (detect: number | null, diagnose: number | null, recover: number | null) => ({
+    detect_after_s: detect,
+    diagnose_after_s: diagnose,
+    recover_after_s: recover,
+  });
+  const attempts = [
+    {
+      run_id: 14,
+      started_at: "2026-10-31T15:00:00Z",
+      faults: [
+        { label: "heater stuck OFF", same: true, ...times(600, 1800, null) },
+        { label: "array string lost", same: true, ...times(null, null, 7200) },
+      ],
+    },
+    {
+      run_id: 12,
+      started_at: "2026-10-31T12:05:00Z",
+      faults: [
+        { label: "heater stuck OFF", same: true, ...times(2530, null, 9000) },
+        { label: "different Fault", same: false, ...times(null, null, null) },
+      ],
+    },
+  ];
+
+  it("heads each Fault from this run, and gives each attempt's times beside them", () => {
+    expect(compareHeads(attempts)).toEqual(["heater stuck OFF", "array string lost"]);
+    expect(compareRows(attempts)).toEqual([
+      {
+        attempt: "This attempt",
+        cells: ["0:10:00", "0:30:00", "Not reached", "Not reached", "Not reached", "2:00:00"],
+      },
+      {
+        attempt: "Ran 31 Oct 12:05 UTC",
+        cells: ["0:42:10", "Not reached", "2:30:00", "different Fault", "", ""],
+      },
+    ]);
   });
 });

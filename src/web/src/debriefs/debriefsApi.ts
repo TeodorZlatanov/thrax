@@ -54,13 +54,45 @@ export type TimelineRow = {
 /** The Operator's signed reflection; it never changes once signed. */
 export type Reflection = { went_well: string; do_differently: string; signed_at: string };
 
+/** One Fault's place in a compared attempt: its times, or a different Fault drawn there. */
+export type ComparedFault = {
+  label: string;
+  same: boolean;
+  detect_after_s: number | null;
+  diagnose_after_s: number | null;
+  recover_after_s: number | null;
+};
+
+/** One attempt at the Scenario, for Compare. */
+export type Attempt = { run_id: number; started_at: string; faults: ComparedFault[] };
+
 /** One run's debrief. */
 export type Debrief = {
   run: DebriefRun;
   faults: DebriefFault[];
   timeline: TimelineRow[];
   reflection: Reflection | null;
+  /** This run, then the Scenario's earlier signed runs; empty with none to compare. */
+  comparison: Attempt[];
 };
+
+function isAttempt(value: unknown): value is Attempt {
+  return (
+    isRecord(value) &&
+    typeof value.run_id === "number" &&
+    isText(value.started_at) &&
+    Array.isArray(value.faults) &&
+    value.faults.every(
+      (fault) =>
+        isRecord(fault) &&
+        isText(fault.label) &&
+        typeof fault.same === "boolean" &&
+        isNumberOrNull(fault.detect_after_s) &&
+        isNumberOrNull(fault.diagnose_after_s) &&
+        isNumberOrNull(fault.recover_after_s),
+    )
+  );
+}
 
 function isReflection(value: unknown): value is Reflection {
   return (
@@ -139,7 +171,9 @@ export function parseDebrief(body: unknown): Debrief {
     !body.faults.every(isFault) ||
     !Array.isArray(body.timeline) ||
     !body.timeline.every(isRow) ||
-    !(body.reflection === null || isReflection(body.reflection))
+    !(body.reflection === null || isReflection(body.reflection)) ||
+    !Array.isArray(body.comparison) ||
+    !body.comparison.every(isAttempt)
   ) {
     throw new Error("Not a debrief");
   }

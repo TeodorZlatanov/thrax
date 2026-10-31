@@ -202,3 +202,24 @@ def test_a_run_still_going_cant_be_signed(database_url, services, cold_directory
         answer = client.post(f"/debriefs/{run_id}/sign", json=REFLECTION)
 
     assert answer.status_code == 409
+
+
+def test_compare_puts_this_attempt_beside_the_earlier_signed_ones_by_fault_kind(
+    database_url, services, cold_directory
+):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        first = run_cold(client, services, 12)
+        client.post(f"/debriefs/{first}/sign", json=REFLECTION)
+        unsigned = run_cold(client, services, 12)
+        latest = run_cold(client, services, 12)
+        compared = client.get(f"/debriefs/{latest}").json()["comparison"]
+        alone = client.get(f"/debriefs/{first}").json()["comparison"]
+
+    assert [attempt["run_id"] for attempt in compared] == [latest, first]
+    assert unsigned not in [attempt["run_id"] for attempt in compared]
+    assert compared[0]["faults"][0]["label"] == "heater stuck OFF"
+    assert compared[1]["faults"][0]["same"] is True
+    # The second Fault is one of two: the attempts may have drawn different ones.
+    second = [attempt["faults"][1] for attempt in compared]
+    assert all(place["label"] == "different Fault" or place["same"] for place in second)
+    assert alone == []

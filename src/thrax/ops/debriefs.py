@@ -65,6 +65,25 @@ class Reflection(BaseModel):
     signed_at: datetime
 
 
+class ComparedFault(BaseModel):
+    """One Fault's place in a compared attempt: its times, or a different Fault drawn there."""
+
+    label: str
+    same: bool
+    """Whether this attempt drew the same kind of Fault as the debrief's run, at this place."""
+    detect_after_s: float | None
+    diagnose_after_s: float | None
+    recover_after_s: float | None
+
+
+class Attempt(BaseModel):
+    """One attempt at the Scenario, for Compare."""
+
+    run_id: int
+    started_at: datetime
+    faults: list[ComparedFault]
+
+
 class Debrief(BaseModel):
     """One run's debrief."""
 
@@ -72,6 +91,8 @@ class Debrief(BaseModel):
     faults: list[DebriefFault]
     timeline: list[TimelineRow]
     reflection: Reflection | None
+    comparison: list[Attempt]
+    """This run, then the same Scenario's earlier signed runs, newest first; empty with none."""
 
 
 class AlreadySigned(Exception):
@@ -274,3 +295,41 @@ def timeline(
         or (entry.kind == "alarm" and " acknowledged · " in entry.text)
     ]
     return sorted(rows, key=lambda row: (row.at, row.side != "truth"))
+
+
+def comparison(
+    run: ScenarioRun, earlier: list[tuple[ScenarioRun, list[RunFault]]], faults: list[RunFault]
+) -> list[Attempt]:
+    """Return this run beside the same Scenario's `earlier` signed runs, matched by Fault kind.
+
+    Drawn Faults compare place by place, in the order the Scenario file lists them, which is the
+    order they were drawn in: an attempt that drew a different kind there, from a choice, shows
+    "different Fault" instead of times. Injected Faults were the Instructor's, not the
+    Scenario's, so they don't compare. With no earlier signed run, there is nothing to compare.
+    """
+    if not earlier:
+        return []
+
+    def drawn(its_faults: list[RunFault]) -> list[RunFault]:
+        return sorted(
+            (fault for fault in its_faults if fault.source == "drawn"), key=lambda each: each.id
+        )
+
+    kinds = [fault.fault["kind"] for fault in drawn(faults)]
+
+    def attempt(each: ScenarioRun, its_faults: list[RunFault]) -> Attempt:
+        compared = []
+        for place, fault in enumerate(drawn(its_faults)):
+            same = place < len(kinds) and fault.fault["kind"] == kinds[place]
+            compared.append(
+                ComparedFault(
+                    label=fault_words(fault.fault) if same else "different Fault",
+                    same=same,
+                    detect_after_s=fault.detect_after_s if same else None,
+                    diagnose_after_s=fault.diagnose_after_s if same else None,
+                    recover_after_s=fault.recover_after_s if same else None,
+                )
+            )
+        return Attempt(run_id=each.id, started_at=each.started_at, faults=compared)
+
+    return [attempt(run, faults)] + [attempt(each, its) for each, its in earlier]

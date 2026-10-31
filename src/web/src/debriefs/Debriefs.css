@@ -208,3 +208,46 @@
 .reflection-signed dd {
   margin: 4px 0 0;
 }
+
+.compare-scroll {
+  overflow-x: auto;
+}
+
+.compare {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.compare th,
+.compare td {
+  padding: 6px 10px;
+  border-top: 1px solid var(--divider);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.compare th[scope="row"],
+.compare th:first-child {
+  text-align: left;
+}
+
+.compare td.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row that opens its record reads as a link, not a button. */
+.debrief-timeline button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.debrief-timeline button:hover,
+.debrief-timeline button:focus-visible {
+  text-decoration: underline;
+}

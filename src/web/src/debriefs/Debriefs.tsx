@@ -9,7 +9,16 @@ import {
   parseDebriefRuns,
   signDebrief,
 } from "./debriefsApi";
-import { dayMinute, duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
+import {
+  compareHeads,
+  compareRows,
+  dayMinute,
+  duration,
+  faultLine,
+  rowTime,
+  runLine,
+  scenarioChoices,
+} from "./debriefsView";
 import "./Debriefs.css";
 
 const RUNS_POLL_MS = 10_000;
@@ -189,11 +198,7 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
             <span className="mono muted">{rowTime(row.at, run.clock_start)}</span>
             {row.side === "truth" && <FlagIcon />}
             {row.opens ? (
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => row.opens && onOpen(run.id, row.opens)}
-              >
+              <button type="button" onClick={() => row.opens && onOpen(run.id, row.opens)}>
                 {row.text}
               </button>
             ) : (
@@ -202,6 +207,47 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
           </li>
         ))}
       </ol>
+      {debrief.comparison.length > 0 && (
+        <>
+          <h3 className="debrief-subhead">Compare</h3>
+          <div className="compare-scroll">
+            <table className="compare">
+              <thead>
+                <tr>
+                  <th scope="col">Attempt</th>
+                  {compareHeads(debrief.comparison).map((head, place) => (
+                    <th key={place} scope="colgroup" colSpan={3}>
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  <th />
+                  {compareHeads(debrief.comparison).flatMap((_, place) =>
+                    ["To detect", "To diagnose", "To recover"].map((label) => (
+                      <th key={`${place}-${label}`} scope="col" className="muted">
+                        {label}
+                      </th>
+                    )),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {compareRows(debrief.comparison).map((row) => (
+                  <tr key={row.attempt}>
+                    <th scope="row">{row.attempt}</th>
+                    {row.cells.map((cell, index) => (
+                      <td key={index} className="mono">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       <h3 className="debrief-subhead">Reflection</h3>
       {debrief.reflection ? (
         <dl className="reflection-signed">

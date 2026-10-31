@@ -37,6 +37,7 @@ from thrax.ops.debriefs import (
     DebriefRun,
     Reflection,
     Reflections,
+    comparison,
     debrief_faults,
     listed,
     measured,
@@ -584,8 +585,15 @@ def create_app(
         if unmeasured and newest is not None and newest.id == run.id:
             measure_run(run)
         faults = scenario_runs.faults(run.id)
-        reflection = reflections.signed().get(run.id)
+        signed = reflections.signed()
+        reflection = signed.get(run.id)
+        earlier = [
+            (each, scenario_runs.faults(each.id))
+            for each in scenario_runs.every(run.scenario_id)
+            if each.id < run.id and each.id in signed
+        ]
         return Debrief(
+            comparison=comparison(run, earlier, faults),
             run=listed(run, signed=reflection is not None),
             reflection=reflection,
             faults=debrief_faults(run, faults),
