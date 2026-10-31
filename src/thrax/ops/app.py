@@ -5,9 +5,10 @@ import logging
 import os
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from xml.etree import ElementTree
 
 from fastapi import FastAPI, HTTPException, Query
@@ -38,11 +39,13 @@ from thrax.ops.handovers import (
     HandoverReport,
     Handovers,
 )
-from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
+from thrax.ops.live_start import LiveStart, live_start
+from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
+from thrax.ops.run_watchers import RunWatchers
 from thrax.ops.runs import (
     CantBeRun,
     CommandAlreadySent,
@@ -60,6 +63,7 @@ from thrax.ops.runs import (
 from thrax.ops.scenario_runner import NoRun, NoScenarioServices, ScenarioRunner, ServicesDown
 from thrax.ops.scenario_runs import RunInProgress, ScenarioRun, ScenarioRuns
 from thrax.ops.scenario_services import (
+    SCENARIO_YAMCS_INSTANCE,
     ScenarioGround,
     ScenarioServices,
     ScenarioServiceSet,
@@ -82,6 +86,8 @@ RUNS_AT_MOST = 100
 HANDOVERS_AT_MOST = 100
 # Often enough that a run ends within a second of its planned length, even at 60x.
 SCENARIO_EVERY_S = 1.0
+# A Pass holds the run's clock at 1x, so its AOS entry is as prompt as the Live Mission's.
+RUN_CHECKS_EVERY_S = 2.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -103,10 +109,33 @@ class NewNote(BaseModel):
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+type Mission = Annotated[str, Query(pattern=r"^(live|[0-9]+)$")]
+"""Whose records a request reads or writes: `live`, or a Scenario run's id."""
+
+
+@dataclass(frozen=True)
+class MissionRecords:
+    """One mission's records, the Yamcs instance its checks read, and its clock."""
+
+    logbook: Logbook
+    runs: Runs
+    anomalies: Anomalies
+    yamcs: YamcsSource
+    now: Callable[[], datetime]
+
+
+class ClockChange(BaseModel):
+    """The Instructor's clock setting: a speed, and whether the clock is paused."""
+
+    speed: Literal[1, 10, 60]
+    paused: bool
+
+
 class NewScenarioRun(BaseModel):
-    """Which Scenario to start."""
+    """Which Scenario to start, and from where: its file's start, or the Live Mission's state."""
 
     scenario_id: str
+    start: Literal["file", "live"] = "file"
 
 
 class ListedScenario(BaseModel):
@@ -212,6 +241,10 @@ def create_app(
     alarms_every_s: float = ALARMS_EVERY_S,
     element_set_every_s: float = ELEMENT_SET_EVERY_S,
     scenario_services: ScenarioServices | None = None,
+    scenario_yamcs: YamcsSource | None = None,
+    scenario_stations: StationsSource | None = None,
+    scenario_flight_dynamics: FlightDynamicsSource | None = None,
+    run_checks_every_s: float = RUN_CHECKS_EVERY_S,
     scenario_every_s: float = SCENARIO_EVERY_S,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
@@ -229,6 +262,11 @@ def create_app(
     Operator's notes and Procedure runs. The Live Mission's Sim Clock runs at real time, so the
     service's own UTC clock is the Sim Clock's.
 
+    Each request names its mission: `live`, or a Scenario run whose records are kept apart, its
+    checks read from `scenario_yamcs` (none: `yamcs`) and its times from the run's clock. While a
+    run is active, its own watchers write its entries from `scenario_stations`,
+    `scenario_flight_dynamics` and `scenario_yamcs` every `run_checks_every_s` (no stations: none).
+
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down), and
     looks at the active run's clock every `scenario_every_s`, ending it at its planned length or
     when its Simulator was restarted.
@@ -239,6 +277,7 @@ def create_app(
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
+    run_yamcs = scenario_yamcs or yamcs
     passes = PassWatcher(stations, logbook)
     commands = CommandWatcher(yamcs, logbook, now)
     modes = ModeWatcher(yamcs, logbook, now)
@@ -254,6 +293,49 @@ def create_app(
     scenarios = {scenario.id: scenario for scenario in load_scenarios(scenarios_directory, names)}
     scenario_runs = ScenarioRuns(pool)
     runner = ScenarioRunner(scenario_runs, scenario_services or NoScenarioServices())
+    live = MissionRecords(logbook=logbook, runs=runs, anomalies=anomalies, yamcs=yamcs, now=now)
+
+    run_watchers: RunWatchers | None = None
+
+    def watch_the_run() -> None:
+        """Check the active run's services, with watchers made fresh for each run."""
+        nonlocal run_watchers
+        active = scenario_runs.active()
+        if active is None or scenario_stations is None or scenario_flight_dynamics is None:
+            run_watchers = None
+            return
+        if run_watchers is None or run_watchers.mission != str(active.id):
+            mission = str(active.id)
+            run_watchers = RunWatchers(
+                mission,
+                Logbook(pool, mission),
+                stations=scenario_stations,
+                flight_dynamics=scenario_flight_dynamics,
+                yamcs=run_yamcs,
+                now=runner.scenario_now,
+            )
+        run_watchers.check()
+
+    def scenario_now() -> datetime:
+        try:
+            return runner.scenario_now()
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
+
+    def of(mission: str, *, writing: bool = False) -> MissionRecords:
+        """Return `mission`'s records; writing to a run that has ended is refused with 409."""
+        if mission == LIVE:
+            return live
+        active = scenario_runs.active()
+        if writing and (active is None or str(active.id) != mission):
+            raise HTTPException(409, "The run has ended.")
+        return MissionRecords(
+            logbook=Logbook(pool, mission),
+            runs=Runs(pool, mission),
+            anomalies=Anomalies(pool, mission),
+            yamcs=run_yamcs,
+            now=scenario_now,
+        )
 
     def checked_view(view: NewView) -> NewView:
         """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
@@ -277,6 +359,7 @@ def create_app(
             asyncio.create_task(_every(commands_every_s, events.check_commands)),
             asyncio.create_task(_every(element_set_every_s, events.check_element_set)),
             asyncio.create_task(_every(scenario_every_s, runner.watch)),
+            asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
         try:
             yield
@@ -300,14 +383,15 @@ def create_app(
         kind: Annotated[list[EntryKind] | None, Query()] = None,
         limit: Annotated[int | None, Query(ge=1, le=NEWEST_AT_MOST)] = None,
         since: datetime | None = None,
+        mission: Mission = LIVE,
     ) -> list[LogbookEntry]:
         """Return a day's entries or the newest `limit`, newest first; or `since`, oldest first."""
         if day is not None:
-            return logbook.on_day(day, frozenset(kind) if kind else None)
+            return of(mission).logbook.on_day(day, frozenset(kind) if kind else None)
         if since is not None:
-            return logbook.since(since, frozenset(kind) if kind else None)
+            return of(mission).logbook.since(since, frozenset(kind) if kind else None)
         if limit is not None:
-            return logbook.newest(limit)
+            return of(mission).logbook.newest(limit)
         raise HTTPException(422, "Ask for a day, a limit or a start")
 
     @app.post(
@@ -315,20 +399,22 @@ def create_app(
         status_code=201,
         responses={422: {"description": "Empty, or correcting an entry that isn't a note"}},
     )
-    def add_note(note: NewNote) -> LogbookEntry:
+    def add_note(note: NewNote, mission: Mission = LIVE) -> LogbookEntry:
         """Save a note; a saved note is never changed, only followed by a correction."""
         try:
-            return logbook.add_note(note.text, now(), note.corrects)
+            return of(mission, writing=True).logbook.add_note(
+                note.text, of(mission, writing=True).now(), note.corrects
+            )
         except NotANote as error:
             raise HTTPException(422, str(error)) from error
 
-    def with_reading(run: Run) -> Run:
+    def with_reading(mission: str, run: Run) -> Run:
         """Add what the current Telemetry check sees now, read from Yamcs for this answer."""
         current = run.current
         step = run.steps[current.index] if current is not None else None
         if current is None or step is None or step.kind != "check":
             return run
-        newest = yamcs.received_value(step.parameter)
+        newest = of(mission).yamcs.received_value(step.parameter)
         return run.model_copy(update={"reading": read_check(step, newest, current.opened_at)})
 
     @app.get("/scenarios")
@@ -360,18 +446,28 @@ def create_app(
         },
     )
     def start_scenario_run(request: NewScenarioRun) -> ScenarioRun:
-        """Start a run of a Scenario from its file's start."""
+        """Start a run of a Scenario from its file's start, or from the Live Mission's state."""
         scenario = scenarios.get(request.scenario_id)
         if scenario is None:
             raise HTTPException(404, f"There is no Scenario {request.scenario_id}")
         if scenario.problem is not None:
             raise HTTPException(409, f"Can't be run: {scenario.problem}")
+        if request.start == "live":
+            shown, start = live_start(now(), yamcs, flight_dynamics)
+            if start is None:
+                raise HTTPException(409, f"Can't start from the Live Mission: {shown.problem}")
+            scenario = scenario.model_copy(update={"start": start})
         try:
-            return runner.start(scenario, "file")
+            return runner.start(scenario, request.start)
         except RunInProgress as in_progress:
             raise HTTPException(409, str(in_progress)) from None
         except ServicesDown as down:
             raise HTTPException(503, str(down)) from None
+
+    @app.get("/scenario-runs/live-start")
+    def read_live_start() -> LiveStart:
+        """Return what a run from the Live Mission's state would start from, with each time."""
+        return live_start(now(), yamcs, flight_dynamics)[0]
 
     @app.get("/scenario-runs/active")
     def read_active_scenario_run() -> ScenarioRun | None:
@@ -383,6 +479,22 @@ def create_app(
         """Return the run that started last, ended or not, or null before the first."""
         return scenario_runs.newest()
 
+    @app.put(
+        "/scenario-runs/active/clock",
+        responses={
+            404: {"description": "No run is active"},
+            503: {"description": "The run's Simulator or Yamcs didn't answer"},
+        },
+    )
+    def set_scenario_clock(change: ClockChange) -> ScenarioRun:
+        """Pause, resume or change the run's speed; Yamcs's time follows, and it is recorded."""
+        try:
+            return runner.set_clock(speed=change.speed, paused=change.paused)
+        except NoRun:
+            raise HTTPException(404, "No run is active") from None
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
+
     @app.post("/scenario-runs/active/end", responses={404: {"description": "No run is active"}})
     def end_scenario_run() -> ScenarioRun:
         """End the run in progress, at the Instructor's word."""
@@ -392,9 +504,9 @@ def create_app(
             raise HTTPException(404, "No run is active") from None
 
     @app.get("/procedures")
-    def list_procedures() -> list[ListedProcedure]:
+    def list_procedures(mission: Mission = LIVE) -> list[ListedProcedure]:
         """Return every Procedure file by title, with its newest run, or its problem if broken."""
-        last = runs.last_runs()
+        last = of(mission).runs.last_runs()
         return [
             ListedProcedure(**procedure.model_dump(), last_run=last.get(procedure.id))
             for procedure in procedures.values()
@@ -409,34 +521,39 @@ def create_app(
             422: {"description": "The Procedure can't be run"},
         },
     )
-    def start_run(procedure_id: str) -> Run:
+    def start_run(procedure_id: str, mission: Mission = LIVE) -> Run:
         """Start a run on the Procedure's first step; only one run is active at a time."""
         procedure = procedures.get(procedure_id)
         if procedure is None:
             raise HTTPException(404, f"There is no Procedure {procedure_id}")
         try:
-            return with_reading(runs.start(procedure, now()))
+            return with_reading(
+                mission,
+                of(mission, writing=True).runs.start(procedure, of(mission, writing=True).now()),
+            )
         except RunActive as error:
             raise HTTPException(409, str(error)) from error
         except CantBeRun as error:
             raise HTTPException(422, str(error)) from error
 
     @app.get("/runs/active")
-    def active_run() -> Run | None:
+    def active_run(mission: Mission = LIVE) -> Run | None:
         """Return the active run on its current step, or null."""
-        run = runs.active()
-        return None if run is None else with_reading(run)
+        run = of(mission).runs.active()
+        return None if run is None else with_reading(mission, run)
 
     @app.get("/runs")
-    def list_runs(limit: Annotated[int, Query(ge=1, le=RUNS_AT_MOST)] = 20) -> list[RunSummary]:
+    def list_runs(
+        limit: Annotated[int, Query(ge=1, le=RUNS_AT_MOST)] = 20, mission: Mission = LIVE
+    ) -> list[RunSummary]:
         """Return the newest runs, newest first."""
-        return runs.newest(limit)
+        return of(mission).runs.newest(limit)
 
     @app.get("/runs/{run_id}", responses={404: {"description": "No such run"}})
-    def read_run(run_id: int) -> Run:
+    def read_run(run_id: int, mission: Mission = LIVE) -> Run:
         """Return one run's record."""
         try:
-            return with_reading(runs.get(run_id))
+            return with_reading(mission, of(mission).runs.get(run_id))
         except RunNotFound as error:
             raise HTTPException(404, str(error)) from error
 
@@ -447,33 +564,37 @@ def create_app(
             409: {"description": "Not the current step, or it can't be signed off yet"},
         },
     )
-    def sign_off(run_id: int, index: int, request: SignOff) -> Run:
+    def sign_off(run_id: int, index: int, request: SignOff, mission: Mission = LIVE) -> Run:
         """Sign off the current step and open the next; the last one completes the run.
 
         A Telemetry check records PASS or FAIL with the value read now. With no value received
         since it opened, it is refused unless `fail` says to record FAIL.
         """
         with _refusals():
-            run = runs.get(run_id)
+            run = of(mission, writing=True).runs.get(run_id)
             current = current_step(run, index)
             step = run.steps[index]
-            at = now()
+            at = of(mission, writing=True).now()
             if step.kind == "check":
-                reading = read_check(step, yamcs.received_value(step.parameter), current.opened_at)
+                reading = read_check(
+                    step, of(mission).yamcs.received_value(step.parameter), current.opened_at
+                )
                 if reading.outcome is None and not request.fail:
                     opened = current.opened_at.strftime("%H:%M:%S")
                     raise NotReady(f"No value received after {opened} UTC yet")
-                done = runs.finish_step(
+                done = of(mission, writing=True).runs.finish_step(
                     run_id, index, at, reading.outcome or "FAIL", value=reading.value
                 )
             elif step.kind == "command":
-                outcome, verification = command_verdict(current)
-                done = runs.finish_step(run_id, index, at, outcome, command_outcome=verification)
+                outcome, verification = command_verdict(mission, current)
+                done = of(mission, writing=True).runs.finish_step(
+                    run_id, index, at, outcome, command_outcome=verification
+                )
             else:
-                done = runs.finish_step(run_id, index, at, "SIGNED OFF")
-            return with_reading(done)
+                done = of(mission, writing=True).runs.finish_step(run_id, index, at, "SIGNED OFF")
+            return with_reading(mission, done)
 
-    def command_verdict(current: StepRecord) -> tuple[StepOutcome, str]:
+    def command_verdict(mission: str, current: StepRecord) -> tuple[StepOutcome, str]:
         """How a sent Command's verification ended, as Yamcs's command history says now.
 
         Raises NotReady before the Command is sent, while it is on its way, or if Yamcs can't
@@ -482,7 +603,7 @@ def create_app(
         if current.command_id is None:
             raise NotReady("Send the Command first")
         # Yamcs files a Command by when it was issued, just after the step opened.
-        records = yamcs.commands_since(current.opened_at - COMMAND_LOOK_BACK)
+        records = of(mission).yamcs.commands_since(current.opened_at - COMMAND_LOOK_BACK)
         if records is None:
             raise NotReady("Yamcs can't be read, so the Command's verification is unknown")
         record = next((each for each in records if each.id == current.command_id), None)
@@ -497,30 +618,37 @@ def create_app(
             409: {"description": "Not the current Command step, or it sent another Command"},
         },
     )
-    def record_command(run_id: int, index: int, request: SentCommand) -> Run:
+    def record_command(
+        run_id: int, index: int, request: SentCommand, mission: Mission = LIVE
+    ) -> Run:
         """Record the Command the step sent, which the browser sends through Yamcs as on S5."""
         with _refusals():
-            return runs.record_command(run_id, index, request.command_id)
+            return of(mission, writing=True).runs.record_command(run_id, index, request.command_id)
 
     @app.post(
         "/runs/{run_id}/steps/{index}/skip",
         responses={404: {"description": "No such run"}, 409: {"description": "Not current"}},
     )
-    def skip(run_id: int, index: int, request: WithReason) -> Run:
+    def skip(run_id: int, index: int, request: WithReason, mission: Mission = LIVE) -> Run:
         """Skip the current step with a reason and open the next."""
         with _refusals():
             return with_reading(
-                runs.finish_step(run_id, index, now(), "SKIPPED", reason=request.reason)
+                mission,
+                of(mission, writing=True).runs.finish_step(
+                    run_id, index, of(mission, writing=True).now(), "SKIPPED", reason=request.reason
+                ),
             )
 
     @app.post(
         "/runs/{run_id}/abort",
         responses={404: {"description": "No such run"}, 409: {"description": "It has ended"}},
     )
-    def abort(run_id: int, request: WithReason) -> Run:
+    def abort(run_id: int, request: WithReason, mission: Mission = LIVE) -> Run:
         """End the run ABORTED, with a reason."""
         with _refusals():
-            return runs.abort(run_id, now(), request.reason)
+            return of(mission, writing=True).runs.abort(
+                run_id, of(mission, writing=True).now(), request.reason
+            )
 
     @app.get("/handovers/draft-start")
     def handover_draft_start() -> DraftStart:
@@ -575,33 +703,39 @@ def create_app(
             raise HTTPException(404, str(error)) from error
 
     @app.get("/anomalies")
-    def list_anomalies() -> list[AnomalySummary]:
+    def list_anomalies(mission: Mission = LIVE) -> list[AnomalySummary]:
         """Return every Anomaly: OPEN and INVESTIGATING first, then CLOSED."""
-        return anomalies.all()
+        return of(mission).anomalies.all()
 
     @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
-    def open_anomaly(request: NewAnomaly) -> Anomaly:
+    def open_anomaly(request: NewAnomaly, mission: Mission = LIVE) -> Anomaly:
         """Open an Anomaly, OPEN, with any first links and views; the Logbook records it."""
         views = [checked_view(view) for view in request.views]
-        return anomalies.open(
-            request.title, request.description.strip(), now(), request.links, views
+        return of(mission, writing=True).anomalies.open(
+            request.title,
+            request.description.strip(),
+            of(mission, writing=True).now(),
+            request.links,
+            views,
         )
 
     @app.get("/anomalies/{number}", responses={404: {"description": "No such Anomaly"}})
-    def read_anomaly(number: int) -> Anomaly:
+    def read_anomaly(number: int, mission: Mission = LIVE) -> Anomaly:
         """Return one Anomaly with its views, links and history."""
         with _anomaly_refusals():
-            return anomalies.get(number)
+            return of(mission).anomalies.get(number)
 
     @app.patch(
         "/anomalies/{number}",
         responses={404: {"description": "No such Anomaly"}, 409: {"description": "CLOSED"}},
     )
-    def edit_anomaly(number: int, request: AnomalyEdit) -> Anomaly:
+    def edit_anomaly(number: int, request: AnomalyEdit, mission: Mission = LIVE) -> Anomaly:
         """Change the title or description, unless the Anomaly is CLOSED."""
         description = None if request.description is None else request.description.strip()
         with _anomaly_refusals():
-            return anomalies.edit(number, request.title, description, now())
+            return of(mission, writing=True).anomalies.edit(
+                number, request.title, description, of(mission, writing=True).now()
+            )
 
     @app.post(
         "/anomalies/{number}/state",
@@ -611,26 +745,34 @@ def create_app(
             422: {"description": "CLOSED without a resolution"},
         },
     )
-    def change_anomaly_state(number: int, request: StateRequest) -> Anomaly:
+    def change_anomaly_state(
+        number: int, request: StateRequest, mission: Mission = LIVE
+    ) -> Anomaly:
         """Start investigating, close with a resolution, or reopen; the Logbook records it."""
         with _anomaly_refusals():
-            return anomalies.change_state(number, request.state, request.resolution, now())
+            return of(mission, writing=True).anomalies.change_state(
+                number, request.state, request.resolution, of(mission, writing=True).now()
+            )
 
     @app.post(
         "/anomalies/{number}/views",
         responses={404: {"description": "No such Anomaly"}, 422: {"description": "A bad view"}},
     )
-    def add_anomaly_view(number: int, request: NewView) -> Anomaly:
+    def add_anomaly_view(number: int, request: NewView, mission: Mission = LIVE) -> Anomaly:
         """Save a Telemetry view: a parameter over a time range."""
         view = checked_view(request)
         with _anomaly_refusals():
-            return anomalies.add_view(number, view, now())
+            return of(mission, writing=True).anomalies.add_view(
+                number, view, of(mission, writing=True).now()
+            )
 
     @app.post("/anomalies/{number}/links", responses={404: {"description": "No such Anomaly"}})
-    def add_anomaly_link(number: int, request: NewLink) -> Anomaly:
+    def add_anomaly_link(number: int, request: NewLink, mission: Mission = LIVE) -> Anomaly:
         """Link an alarm, a Logbook entry or a run; the same link again changes nothing."""
         with _anomaly_refusals():
-            return anomalies.add_link(number, request, now())
+            return of(mission, writing=True).anomalies.add_link(
+                number, request, of(mission, writing=True).now()
+            )
 
     return app
 
@@ -675,6 +817,16 @@ app = create_app(
         os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
     ),
     yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+    scenario_yamcs=YamcsClient(
+        os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
+        instance=SCENARIO_YAMCS_INSTANCE,
+    ),
+    scenario_stations=StationsClient(
+        os.environ.get("THRAX_SCENARIO_STATIONS_URL", "http://scenario-stations:8003")
+    ),
+    scenario_flight_dynamics=FlightDynamicsClient(
+        os.environ.get("THRAX_SCENARIO_FLIGHT_DYNAMICS_URL", "http://scenario-fd:8002")
+    ),
     scenario_services=ScenarioServiceSet(
         simulator=ScenarioSimulator(
             os.environ.get("THRAX_SCENARIO_SIM_URL", "http://scenario-sim:8001")

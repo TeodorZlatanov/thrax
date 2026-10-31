@@ -153,6 +153,14 @@ class ScenarioSimulator:
         """Pause, resume or change the run's speed."""
         self._send("PUT", "/instructor/clock", {"speed": speed, "paused": paused})
 
+    def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
+        """Hold the run's clock at 1x from each AOS to its LOS."""
+        self._send(
+            "PUT",
+            "/instructor/windows",
+            [{"aos": aos.isoformat(), "los": los.isoformat()} for aos, los in windows],
+        )
+
     def end(self) -> None:
         """Make it idle."""
         self._send("POST", "/instructor/end")
@@ -206,6 +214,23 @@ class ScenarioGround:
             },
         )
 
+    def predicted_windows(self) -> list[tuple[datetime, datetime]] | None:
+        """Return each predicted Pass's AOS and LOS, or None while none is predicted yet."""
+        try:
+            response = httpx2.get(f"{self._flight_dynamics_url}/passes", timeout=self._timeout_s)
+            response.raise_for_status()
+            body = response.json()
+            if body.get("kind") != "passes":
+                return None
+            return [
+                (datetime.fromisoformat(each["aos"]), datetime.fromisoformat(each["los"]))
+                for each in body["passes"]
+            ]
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            raise ScenarioServiceError(
+                f"The Scenario's Flight Dynamics didn't answer ({error})"
+            ) from error
+
 
 class ScenarioServices(Protocol):
     """Every Scenario service a run needs, as `ops` drives them; each call raises on failure."""
@@ -228,6 +253,14 @@ class ScenarioServices(Protocol):
 
     def clock(self) -> SimulatorClock | None:
         """Return the run's clock, or None when the Simulator is idle."""
+        ...
+
+    def predicted_windows(self) -> list[tuple[datetime, datetime]] | None:
+        """Return the run's predicted Passes' AOS and LOS, or None while none is predicted."""
+        ...
+
+    def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
+        """Hold the run's clock at 1x through `windows`."""
         ...
 
     def end(self) -> None:
@@ -270,6 +303,14 @@ class ScenarioServiceSet:
     def clock(self) -> SimulatorClock | None:
         """Return the run's clock, or None when the Simulator is idle."""
         return self._simulator.clock()
+
+    def predicted_windows(self) -> list[tuple[datetime, datetime]] | None:
+        """Return the run's predicted Passes' AOS and LOS, or None while none is predicted."""
+        return self._ground.predicted_windows()
+
+    def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
+        """Hold the run's clock at 1x through `windows`."""
+        self._simulator.set_windows(windows)
 
     def end(self) -> None:
         """Make the Scenario Simulator idle."""

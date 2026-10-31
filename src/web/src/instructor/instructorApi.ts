@@ -112,9 +112,9 @@ async function send(url: string, body: object | null): Promise<ScenarioRun> {
   return answer;
 }
 
-/** Start a run of `scenarioId` from its file's start; rejects with ops's reason. */
-export function startScenarioRun(scenarioId: string): Promise<ScenarioRun> {
-  return send(RUNS_URL, { scenario_id: scenarioId });
+/** Start a run of `scenarioId` from its file's start or the Live Mission's state. */
+export function startScenarioRun(scenarioId: string, start: "file" | "live"): Promise<ScenarioRun> {
+  return send(RUNS_URL, { scenario_id: scenarioId, start });
 }
 
 /** End the run in progress. */
@@ -149,4 +149,65 @@ export function parseScenarioClock(body: unknown): { clock: ScenarioClockReading
     return { clock: { utc, day_of_year, speed, speed_in_force, paused, held } };
   }
   throw new Error("Not a Scenario clock");
+}
+
+/** What a run from the Live Mission's state would start from. */
+export const LIVE_START_URL = `${RUNS_URL}/live-start`;
+
+/** One value the run would start from, and when Yamcs received it; null if never. */
+export type LiveValue = {
+  parameter: string;
+  value: number | string | null;
+  received_at: string | null;
+};
+
+/** The Live Mission's state a run could start from, or why it can't. */
+export type LiveStart = {
+  epoch: string;
+  element_set_epoch: string | null;
+  values: LiveValue[];
+  problem: string | null;
+};
+
+/** Check the Live Mission's start. */
+export function parseLiveStart(body: unknown): LiveStart {
+  if (
+    !isRecord(body) ||
+    !isText(body.epoch) ||
+    !isTextOrNull(body.element_set_epoch) ||
+    !isTextOrNull(body.problem) ||
+    !Array.isArray(body.values) ||
+    !body.values.every(
+      (value) =>
+        isRecord(value) &&
+        isText(value.parameter) &&
+        (value.value === null || isText(value.value) || typeof value.value === "number") &&
+        isTextOrNull(value.received_at),
+    )
+  ) {
+    throw new Error("Not a Live start");
+  }
+  return body as LiveStart;
+}
+
+/** A run's clock as the Instructor sets it. */
+export type ClockSetting = { speed: 1 | 10 | 60; paused: boolean };
+
+/** Pause, resume or change the run's speed; rejects with ops's reason. */
+export async function setScenarioClock(setting: ClockSetting): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${ACTIVE_RUN_URL}/clock`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(setting),
+    });
+  } catch {
+    throw new Error("Couldn't reach the ops service. Try again.");
+  }
+  if (!response.ok) {
+    const answer: unknown = await response.json().catch(() => null);
+    const detail = (answer as { detail?: unknown } | null)?.detail;
+    throw new Error(isText(detail) ? detail : "Couldn't reach the ops service. Try again.");
+  }
 }

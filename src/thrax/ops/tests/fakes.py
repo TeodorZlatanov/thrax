@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from thrax.ops.flight_dynamics_client import ElementSetAge
+from thrax.ops.flight_dynamics_client import ElementSetAge, ElementSetInUse
 from thrax.ops.scenario_services import ScenarioServiceError, SimulatorClock
 from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.yamcs_client import (
@@ -41,9 +41,13 @@ class FakeFlightDynamics:
 
     def __init__(self) -> None:
         self.age: ElementSetAge | None = ElementSetAge(age_hours=20.0, staleness="nominal")
+        self.in_use: ElementSetInUse | None = None
 
     def element_set_age(self) -> ElementSetAge | None:
         return self.age
+
+    def element_set_in_use(self) -> ElementSetInUse | None:
+        return self.in_use
 
 
 class FakeYamcs:
@@ -121,6 +125,7 @@ class FakeScenarioServices:
         self.calls: list[tuple] = []
         self.down = False
         self.clock_now: SimulatorClock | None = None
+        self.windows: list[tuple[datetime, datetime]] | None = None
 
     def _call(self, *call: object) -> None:
         if self.down:
@@ -140,6 +145,26 @@ class FakeScenarioServices:
 
     def set_clock(self, *, speed: int, paused: bool) -> None:
         self._call("set_clock", speed, paused)
+        assert self.clock_now is not None
+        in_force = 0 if paused else 1 if self.clock_now.held else speed
+        self.clock_now = replace(
+            self.clock_now, speed=speed, paused=paused, speed_in_force=in_force
+        )
+
+    def predicted_windows(self) -> list[tuple[datetime, datetime]] | None:
+        if self.down:
+            raise ScenarioServiceError("down")
+        return self.windows
+
+    def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
+        self._call("set_windows", len(windows))
+
+    def hold(self, held: bool) -> None:
+        """Hold the clock at 1x, as a Pass would, or let it go."""
+        assert self.clock_now is not None
+        speed = self.clock_now.speed
+        in_force = 0 if self.clock_now.paused else 1 if held else speed
+        self.clock_now = replace(self.clock_now, held=held, speed_in_force=in_force)
 
     def clock(self) -> SimulatorClock | None:
         if self.down:

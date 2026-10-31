@@ -16,7 +16,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, TypeAdapter
 
 from thrax.ops.checks import CheckReading
-from thrax.ops.logbook import AutomaticEntry, write_automatic
+from thrax.ops.logbook import LIVE, AutomaticEntry, write_automatic
 from thrax.ops.procedures import Procedure, Step
 
 type RunOutcome = Literal["ACTIVE", "COMPLETED", "ABORTED"]
@@ -132,9 +132,10 @@ def _versioned(title: str, version: int) -> str:
 class Runs:
     """The runs in PostgreSQL; a finished run and a done step are never changed."""
 
-    def __init__(self, pool: ConnectionPool) -> None:
-        """Read and write through `pool`, whose database has the schema at head."""
+    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
+        """Read and write `mission`'s runs through `pool`, whose database is at head."""
         self._pool = pool
+        self._mission = mission
 
     def start(self, procedure: Procedure, at: datetime) -> Run:
         """Start a run of `procedure` at `at`, on its first step; raises RunActive or CantBeRun."""
@@ -142,7 +143,8 @@ class Runs:
             raise CantBeRun(f"Can't be run: {procedure.problem}")
         with self._pool.connection() as connection:
             active = connection.execute(
-                "SELECT title FROM procedure_run WHERE outcome = 'ACTIVE'"
+                "SELECT title FROM procedure_run WHERE outcome = 'ACTIVE' AND mission = %s",
+                (self._mission,),
             ).fetchone()
             if active is not None:
                 raise RunActive(active[0])
@@ -150,13 +152,14 @@ class Runs:
             try:
                 row = connection.execute(
                     "INSERT INTO procedure_run (procedure_id, version, title, steps, started_at, "
-                    "outcome) VALUES (%s, %s, %s, %s, %s, 'ACTIVE') RETURNING id",
+                    "outcome, mission) VALUES (%s, %s, %s, %s, %s, 'ACTIVE', %s) RETURNING id",
                     (
                         procedure.id,
                         procedure.version,
                         procedure.title,
                         Json(_STEPS.dump_python(procedure.steps, mode="json")),
                         at,
+                        self._mission,
                     ),
                 ).fetchone()
             except UniqueViolation as error:
@@ -170,6 +173,7 @@ class Runs:
             write_automatic(
                 connection,
                 AutomaticEntry(
+                    mission=self._mission,
                     at=at,
                     kind="procedure",
                     text=f"Procedure started · {_versioned(procedure.title, procedure.version)}",
@@ -184,7 +188,8 @@ class Runs:
         """Return the active run, if there is one."""
         with self._pool.connection() as connection:
             row = connection.execute(
-                "SELECT id FROM procedure_run WHERE outcome = 'ACTIVE'"
+                "SELECT id FROM procedure_run WHERE outcome = 'ACTIVE' AND mission = %s",
+                (self._mission,),
             ).fetchone()
             return None if row is None else self._read(connection, row[0])
 
@@ -200,9 +205,9 @@ class Runs:
             connection.cursor(row_factory=class_row(RunSummary)) as cursor,
         ):
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} FROM procedure_run "
+                f"SELECT {_SUMMARY_COLUMNS} FROM procedure_run WHERE mission = %s "
                 "ORDER BY started_at DESC, id DESC LIMIT %s",
-                (limit,),
+                (self._mission, limit),
             )
             return cursor.fetchall()
 
@@ -214,7 +219,8 @@ class Runs:
         ):
             cursor.execute(
                 f"SELECT DISTINCT ON (procedure_id) {_SUMMARY_COLUMNS} FROM procedure_run "
-                "ORDER BY procedure_id, started_at DESC, id DESC"
+                "WHERE mission = %s ORDER BY procedure_id, started_at DESC, id DESC",
+                (self._mission,),
             )
             return {run.procedure_id: run for run in cursor.fetchall()}
 
@@ -254,6 +260,7 @@ class Runs:
                 write_automatic(
                     connection,
                     AutomaticEntry(
+                        mission=self._mission,
                         at=at,
                         kind="procedure",
                         text=f"Procedure COMPLETED · {_versioned(run.title, run.version)}"
@@ -301,6 +308,7 @@ class Runs:
             write_automatic(
                 connection,
                 AutomaticEntry(
+                    mission=self._mission,
                     at=at,
                     kind="procedure",
                     text=f"Procedure ABORTED · {_versioned(run.title, run.version)}"
@@ -318,7 +326,8 @@ class Runs:
         An `index` of None takes whichever step is current.
         """
         locked = connection.execute(
-            "SELECT id FROM procedure_run WHERE id = %s FOR UPDATE", (run_id,)
+            "SELECT id FROM procedure_run WHERE id = %s AND mission = %s FOR UPDATE",
+            (run_id, self._mission),
         ).fetchone()
         if locked is None:
             raise RunNotFound(f"There is no run {run_id}")
@@ -328,7 +337,10 @@ class Runs:
 
     def _read(self, connection: Connection, run_id: int) -> Run:
         with connection.cursor(row_factory=class_row(_RunRow)) as cursor:
-            cursor.execute(f"SELECT {_RUN_COLUMNS} FROM procedure_run WHERE id = %s", (run_id,))
+            cursor.execute(
+                f"SELECT {_RUN_COLUMNS} FROM procedure_run WHERE id = %s AND mission = %s",
+                (run_id, self._mission),
+            )
             row = cursor.fetchone()
         if row is None:
             raise RunNotFound(f"There is no run {run_id}")

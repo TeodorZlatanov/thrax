@@ -10,10 +10,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from thrax.ops.scenario_runs import EndedBy, RunInProgress, RunScenario, ScenarioRun, ScenarioRuns
-from thrax.ops.scenario_services import ScenarioServiceError, ScenarioServices
+from thrax.ops.scenario_services import ScenarioServiceError, ScenarioServices, SimulatorClock
 from thrax.ops.scenarios import Scenario
 
 SERVICES_DOWN = "The Scenario services aren't responding. Start them with ./manage.py up."
+# Flight Dynamics predicts a day ahead and rechecks every few minutes; a look this often catches a
+# new prediction long before the Pass it adds, even at 60x.
+WINDOWS_EVERY = timedelta(seconds=10)
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +35,8 @@ class NoScenarioServices:
     def _fail(self, *_: object, **__: object) -> None:
         raise ScenarioServiceError("No Scenario services")
 
-    clear_archive = load = set_yamcs_time = set_clock = clock = end = _fail
+    clear_archive = load = set_yamcs_time = set_clock = clock = _fail
+    predicted_windows = set_windows = end = _fail
 
 
 def start_payload(scenario: Scenario) -> dict:
@@ -43,7 +47,7 @@ def start_payload(scenario: Scenario) -> dict:
         "epoch": start.epoch.isoformat(),
         "element_set": start.element_set,
         "element_set_fetched_at": start.element_set_fetched_at.isoformat(),
-        "element_set_source": f"operations/scenarios/element-sets/{start.element_set_file}",
+        "element_set_source": start.element_set_source,
         "state_of_charge_pct": start.state_of_charge_pct,
         "mode": start.mode,
         "adcs_mode": start.adcs_mode,
@@ -66,6 +70,10 @@ class ScenarioRunner:
         self._services = services
         self._real_now = real_now
         self._last_clock: dict[int, datetime] = {}
+        self._yamcs_speed: dict[int, int] = {}
+        """The speed Yamcs's time was last set to, by run: changing it means setting Yamcs again."""
+        self._windows: dict[int, list[tuple[datetime, datetime]]] = {}
+        self._windows_checked_at: dict[int, datetime] = {}
 
     def start(self, scenario: Scenario, started_from: Literal["file", "live"]) -> ScenarioRun:
         """Clear the Scenario's archive, load the run and set Yamcs's time, then record it.
@@ -119,11 +127,48 @@ class ScenarioRunner:
             run.id, "end", at=now, scenario_at=clock_end, detail={"ended_by": ended_by}
         )
         ended = self._runs.end(run.id, at=now, clock_end=clock_end, ended_by=ended_by)
-        self._last_clock.pop(run.id, None)
+        for kept in (self._last_clock, self._yamcs_speed, self._windows, self._windows_checked_at):
+            kept.pop(run.id, None)
         if ended is None:
             raise NoRun
         logger.info("Run %s ended by %s at %s", run.id, ended_by, clock_end.isoformat())
         return ended
+
+    def set_clock(self, *, speed: int, paused: bool) -> ScenarioRun:
+        """Pause, resume or change the active run's speed, keep Yamcs in step, and record it.
+
+        Raises NoRun if none is active, and ServicesDown if its Simulator or Yamcs didn't answer.
+        """
+        run = self._runs.active()
+        if run is None:
+            raise NoRun
+        try:
+            self._services.set_clock(speed=speed, paused=paused)
+            clock = self._services.clock()
+            if clock is None:
+                raise ScenarioServiceError("The Scenario Simulator is idle")
+            self._services.set_yamcs_time(clock.utc, clock.speed_in_force)
+        except ScenarioServiceError as error:
+            raise ServicesDown(SERVICES_DOWN) from error
+        self._yamcs_speed[run.id] = clock.speed_in_force
+        self._runs.record_action(
+            run.id,
+            "clock",
+            at=self._real_now(),
+            scenario_at=clock.utc,
+            detail={"speed": speed, "paused": paused},
+        )
+        return run
+
+    def scenario_now(self) -> datetime:
+        """Return the active run's Scenario time; raises ServicesDown if its clock can't be read."""
+        try:
+            clock = self._services.clock()
+        except ScenarioServiceError as error:
+            raise ServicesDown(SERVICES_DOWN) from error
+        if clock is None:
+            raise ServicesDown(SERVICES_DOWN)
+        return clock.utc
 
     def watch(self) -> None:
         """Look at the active run's clock once: end it at its planned length, or if it was lost."""
@@ -139,6 +184,39 @@ class ScenarioRunner:
             self.end("restart")
             return
         self._last_clock[run.id] = clock.utc
+        self._keep_yamcs_in_step(run.id, clock)
+        self._give_windows(run.id)
         planned_end = run.clock_start + timedelta(hours=run.scenario.length_hours)
         if clock.utc >= planned_end:
             self.end("plan")
+
+    def _keep_yamcs_in_step(self, run_id: int, clock: SimulatorClock) -> None:
+        """Set Yamcs's time again when a Pass, a pause or a speed changed the run's speed."""
+        if self._yamcs_speed.get(run_id, 1) == clock.speed_in_force:
+            return
+        try:
+            self._services.set_yamcs_time(clock.utc, clock.speed_in_force)
+        except ScenarioServiceError as error:
+            logger.warning("Yamcs's time couldn't follow the run: %s", error)
+            return
+        self._yamcs_speed[run_id] = clock.speed_in_force
+
+    def _give_windows(self, run_id: int) -> None:
+        """Give the Simulator the predicted Passes when they change, looking every so often."""
+        now = self._real_now()
+        checked = self._windows_checked_at.get(run_id)
+        if checked is not None and now - checked < WINDOWS_EVERY:
+            return
+        try:
+            windows = self._services.predicted_windows()
+            # Until the first prediction is in, look again at every watch.
+            if windows is None:
+                return
+            self._windows_checked_at[run_id] = now
+            if windows == self._windows.get(run_id):
+                return
+            self._services.set_windows(windows)
+        except ScenarioServiceError as error:
+            logger.warning("The run's Pass windows couldn't be given: %s", error)
+            return
+        self._windows[run_id] = windows

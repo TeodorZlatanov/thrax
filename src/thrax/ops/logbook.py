@@ -33,6 +33,10 @@ class LogbookEntry(BaseModel):
     """For a correction note, the note it corrects."""
 
 
+LIVE = "live"
+"""The Live Mission's records' mission; a Scenario run's are its id as text."""
+
+
 class AutomaticEntry(BaseModel):
     """An entry the ops service writes from what it watches; `source_key` makes it written once."""
 
@@ -42,6 +46,8 @@ class AutomaticEntry(BaseModel):
     subject_kind: str
     subject_id: str
     source_key: str
+    mission: str = LIVE
+    """`live`, or the Scenario run whose watchers wrote it."""
 
 
 class NotANote(Exception):
@@ -52,35 +58,37 @@ _COLUMNS = "id, at, kind, text, subject_kind, subject_id, corrects_entry_id"
 
 
 class Logbook:
-    """The Logbook in PostgreSQL. Entries are only ever added; the database refuses the rest."""
+    """One mission's Logbook in PostgreSQL: entries are only added, the database refuses more."""
 
-    def __init__(self, pool: ConnectionPool) -> None:
-        """Read and write through `pool`, whose database has the schema at head."""
+    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
+        """Read and write `mission`'s entries through `pool`, whose database is at head."""
         self._pool = pool
+        self._mission = mission
 
     def add_note(self, text: str, at: datetime, corrects: int | None = None) -> LogbookEntry:
         """Save the Operator's note at `at`; `corrects` is the id of a note it puts right."""
         with self._pool.connection() as connection:
             if corrects is not None:
                 corrected = connection.execute(
-                    "SELECT kind FROM logbook_entry WHERE id = %s", (corrects,)
+                    "SELECT kind FROM logbook_entry WHERE id = %s AND mission = %s",
+                    (corrects, self._mission),
                 ).fetchone()
                 if corrected is None or corrected[0] != "note":
                     raise NotANote(f"entry {corrects} isn't a note")
             with connection.cursor(row_factory=class_row(LogbookEntry)) as cursor:
                 cursor.execute(
-                    f"INSERT INTO logbook_entry (at, kind, text, corrects_entry_id) "
-                    f"VALUES (%s, 'note', %s, %s) RETURNING {_COLUMNS}",
-                    (at, text, corrects),
+                    f"INSERT INTO logbook_entry (at, kind, text, corrects_entry_id, mission) "
+                    f"VALUES (%s, 'note', %s, %s, %s) RETURNING {_COLUMNS}",
+                    (at, text, corrects, self._mission),
                 )
                 entry = cursor.fetchone()
         assert entry is not None
         return entry
 
     def add_automatic(self, entry: AutomaticEntry) -> bool:
-        """Write `entry` unless one with its source key exists; return whether it was written."""
+        """Write `entry` in this mission unless its source key exists; say if it was written."""
         with self._pool.connection() as connection:
-            return write_automatic(connection, entry)
+            return write_automatic(connection, entry.model_copy(update={"mission": self._mission}))
 
     def on_day(self, day: date, kinds: frozenset[str] | None = None) -> list[LogbookEntry]:
         """Return a UTC day's entries, newest first, only of `kinds` when given."""
@@ -91,9 +99,10 @@ class Logbook:
         ):
             cursor.execute(
                 f"SELECT {_COLUMNS} FROM logbook_entry "
-                "WHERE at >= %s AND at < %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
+                "WHERE mission = %s AND at >= %s AND at < %s "
+                "AND (%s::text[] IS NULL OR kind = ANY(%s)) "
                 "ORDER BY at DESC, id DESC",
-                (start, start + timedelta(days=1), _kinds(kinds), _kinds(kinds)),
+                (self._mission, start, start + timedelta(days=1), _kinds(kinds), _kinds(kinds)),
             )
             return cursor.fetchall()
 
@@ -108,9 +117,9 @@ class Logbook:
         ):
             cursor.execute(
                 f"SELECT {_COLUMNS} FROM logbook_entry "
-                "WHERE at >= %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
+                "WHERE mission = %s AND at >= %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
                 "ORDER BY at, id LIMIT %s",
-                (start, _kinds(kinds), _kinds(kinds), SINCE_AT_MOST),
+                (self._mission, start, _kinds(kinds), _kinds(kinds), SINCE_AT_MOST),
             )
             return cursor.fetchall()
 
@@ -121,24 +130,33 @@ class Logbook:
             connection.cursor(row_factory=class_row(LogbookEntry)) as cursor,
         ):
             cursor.execute(
-                f"SELECT {_COLUMNS} FROM logbook_entry ORDER BY at DESC, id DESC LIMIT %s",
-                (limit,),
+                f"SELECT {_COLUMNS} FROM logbook_entry WHERE mission = %s "
+                "ORDER BY at DESC, id DESC LIMIT %s",
+                (self._mission, limit),
             )
             return cursor.fetchall()
 
 
 def write_automatic(connection: Connection, entry: AutomaticEntry) -> bool:
-    """Write `entry` in `connection`'s transaction unless its source key exists; say if it was."""
+    """Write `entry` in `connection`'s transaction unless its source key exists; say if it was.
+
+    A run's source keys carry its mission, so two runs of one Scenario, whose Passes and Commands
+    fall at the same Scenario times, each get their entries.
+    """
+    source_key = (
+        entry.source_key if entry.mission == LIVE else f"run-{entry.mission}:{entry.source_key}"
+    )
     written = connection.execute(
-        "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key) "
-        "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
+        "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key, mission) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
         (
             entry.at,
             entry.kind,
             entry.text,
             entry.subject_kind,
             entry.subject_id,
-            entry.source_key,
+            source_key,
+            entry.mission,
         ),
     )
     return written.rowcount == 1

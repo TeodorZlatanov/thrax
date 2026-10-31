@@ -91,6 +91,8 @@ class CurrentElementSet(BaseModel):
     kind: Literal["element_set"] = "element_set"
     source: Literal["CelesTrak"] = "CelesTrak"
     catalogue_number: int
+    omm: dict
+    """The element set itself, as CelesTrak gave it; a run from the Live state flies it."""
     epoch: datetime
     fetched_at: datetime
     age_hours: float
@@ -419,6 +421,7 @@ def create_app(
         mean_motion = float(newest.element_set["MEAN_MOTION"])
         return CurrentElementSet(
             catalogue_number=BALKAN_2_CATALOGUE_NUMBER,
+            omm=newest.element_set,
             epoch=newest.epoch,
             fetched_at=newest.fetched_at,
             age_hours=age / timedelta(hours=1),

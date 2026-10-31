@@ -5,17 +5,22 @@ import { scenarioAddresses } from "../mission/missionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
   ACTIVE_RUN_URL,
+  type ClockSetting,
   endScenarioRun,
   type ListedScenario,
+  LIVE_START_URL,
   NEWEST_RUN_URL,
+  parseLiveStart,
   parseRunOrNone,
   parseScenarioClock,
   parseScenarios,
   SCENARIOS_URL,
   type ScenarioRun,
+  type ScenarioClockReading,
+  setScenarioClock,
   startScenarioRun,
 } from "./instructorApi";
-import { endedLine, minuteText, scenarioLine, timeLeftText } from "./instructorView";
+import { endedLine, liveValueLine, minuteText, scenarioLine, timeLeftText } from "./instructorView";
 import "./Instructor.css";
 
 const SCENARIOS_POLL_MS = 10_000;
@@ -24,6 +29,55 @@ const CLOCK_POLL_MS = 1_000;
 
 /** "2026-10-29 23:41:07", a Scenario time to the second. */
 const secondText = (iso: string) => new Date(iso).toISOString().slice(0, 19).replace("T", " ");
+
+const SPEEDS = [1, 10, 60] as const;
+
+type ClockControlProps = {
+  clock: ScenarioClockReading;
+  disabled: boolean;
+  onProblem: (problem: string | null) => void;
+};
+
+/** Pause, 1x, 10x and 60x: the chosen one filled, outlined instead while a Pass holds it at 1x. */
+function ClockControl({ clock, disabled, onProblem }: ClockControlProps) {
+  const [sending, setSending] = useState(false);
+  const speed = SPEEDS.find((each) => each === clock.speed) ?? 1;
+  const set = (setting: ClockSetting) => {
+    setSending(true);
+    onProblem(null);
+    setScenarioClock(setting)
+      .catch((error: unknown) => onProblem((error as Error).message))
+      .finally(() => setSending(false));
+  };
+  return (
+    <div className="clock-control" role="group" aria-label="Scenario clock">
+      <button
+        type="button"
+        className={clock.paused ? "button primary" : "button"}
+        aria-pressed={clock.paused}
+        disabled={disabled || sending}
+        onClick={() => set({ speed, paused: !clock.paused })}
+      >
+        {clock.paused ? "Resume" : "Pause"}
+      </button>
+      {SPEEDS.map((each) => {
+        const chosen = !clock.paused && clock.speed === each;
+        return (
+          <button
+            key={each}
+            type="button"
+            className={chosen ? (clock.held ? "button held" : "button primary") : "button"}
+            aria-pressed={chosen}
+            disabled={disabled || sending}
+            onClick={() => set({ speed: each, paused: false })}
+          >
+            {each}×
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 type RunCardProps = { run: ScenarioRun; lost: boolean; onEnded: (run: ScenarioRun) => void };
 
@@ -56,8 +110,9 @@ function RunCard({ run, lost, onEnded }: RunCardProps) {
           <p className="scenario-clock mono">
             {secondText(clock.utc)} <span className="muted">UTC · DOY {clock.day_of_year}</span>
           </p>
+          <ClockControl clock={clock} disabled={lost} onProblem={setProblem} />
           <p className="muted">
-            {clock.paused ? "Paused" : `${clock.speed}×`} ·{" "}
+            {clock.held && `1× during the Pass, ${clock.speed}× after LOS · `}
             {timeLeftText(run, Date.parse(clock.utc))}
           </p>
         </>
@@ -114,6 +169,8 @@ type ScenarioListProps = {
 /** Every Scenario, each runnable one with Start and the choice of where it starts. */
 function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
   const [choosing, setChoosing] = useState<string | null>(null);
+  const [startFrom, setStartFrom] = useState<"file" | "live">("file");
+  const live = usePoll(choosing === null ? null : LIVE_START_URL, 10_000, parseLiveStart);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   return (
@@ -161,7 +218,7 @@ function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
                       event.preventDefault();
                       setStarting(true);
                       setProblem(null);
-                      startScenarioRun(scenario.id)
+                      startScenarioRun(scenario.id, startFrom)
                         .then((run) => {
                           setChoosing(null);
                           onStarted(run);
@@ -173,15 +230,54 @@ function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
                     <fieldset>
                       <legend className="field-label">Start from</legend>
                       <label>
-                        <input type="radio" name="start-from" value="file" defaultChecked /> The
-                        Scenario&apos;s start
+                        <input
+                          type="radio"
+                          name="start-from"
+                          value="file"
+                          checked={startFrom === "file"}
+                          onChange={() => setStartFrom("file")}
+                        />{" "}
+                        The Scenario&apos;s start
                         {scenario.starts_at && (
                           <span className="muted"> · {minuteText(scenario.starts_at)}</span>
                         )}
                       </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="start-from"
+                          value="live"
+                          checked={startFrom === "live"}
+                          onChange={() => setStartFrom("live")}
+                        />{" "}
+                        The Live Mission&apos;s state
+                      </label>
+                      {startFrom === "live" &&
+                        (live.latest === null ? (
+                          <p className="muted">Reading the Live Mission&apos;s newest values</p>
+                        ) : (
+                          <ul className="live-values muted">
+                            {live.latest.values.map((value) => (
+                              <li key={value.parameter}>{liveValueLine(value)}</li>
+                            ))}
+                            {live.latest.problem && (
+                              <li className="scenario-problem">
+                                Can&apos;t start from it: {live.latest.problem}
+                              </li>
+                            )}
+                          </ul>
+                        ))}
                     </fieldset>
                     <div className="form-buttons">
-                      <button type="submit" className="button primary" disabled={starting}>
+                      <button
+                        type="submit"
+                        className="button primary"
+                        disabled={
+                          starting ||
+                          (startFrom === "live" &&
+                            (live.latest === null || live.latest.problem !== null))
+                        }
+                      >
                         {starting ? "Starting" : "Start run"}
                       </button>
                       <button type="button" className="button" onClick={() => setChoosing(null)}>
@@ -198,6 +294,7 @@ function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
                   disabled={lost}
                   onClick={() => {
                     setProblem(null);
+                    setStartFrom("file");
                     setChoosing(scenario.id);
                   }}
                 >

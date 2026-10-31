@@ -1,0 +1,58 @@
+"""A Scenario run's watchers: the Live Mission's, pointed at the run's services and clock.
+
+They write the run's Pass, Command, Mode and alarm entries in its own Logbook, timed on the
+Scenario clock, and post its events to its own Yamcs instance. The Live watchers never stop.
+"""
+
+import logging
+from collections.abc import Callable
+from datetime import datetime
+
+from thrax.ops.alarm_entries import AlarmWatcher
+from thrax.ops.command_entries import CommandWatcher
+from thrax.ops.event_alarms import EventWatcher
+from thrax.ops.flight_dynamics_client import FlightDynamicsSource
+from thrax.ops.logbook import Logbook
+from thrax.ops.mode_entries import ModeWatcher
+from thrax.ops.pass_entries import PassWatcher
+from thrax.ops.stations_client import StationsSource
+from thrax.ops.yamcs_client import YamcsSource
+
+logger = logging.getLogger(__name__)
+
+
+class RunWatchers:
+    """One run's watchers, made fresh for each run so none carries the last run's state."""
+
+    def __init__(
+        self,
+        mission: str,
+        logbook: Logbook,
+        *,
+        stations: StationsSource,
+        flight_dynamics: FlightDynamicsSource,
+        yamcs: YamcsSource,
+        now: Callable[[], datetime],
+    ) -> None:
+        """Watch run `mission`'s services, writing to its `logbook` at its clock's `now`."""
+        self.mission = mission
+        passes = PassWatcher(stations, logbook)
+        events = EventWatcher(stations, flight_dynamics, yamcs, now)
+        self._checks: list[Callable[[], None]] = [
+            passes.check_contact,
+            passes.check_passes,
+            CommandWatcher(yamcs, logbook, now).check,
+            ModeWatcher(yamcs, logbook, now).check,
+            AlarmWatcher(yamcs, logbook, now).check,
+            events.check_stations,
+            events.check_commands,
+            events.check_element_set,
+        ]
+
+    def check(self) -> None:
+        """Run every check once; one that fails is logged and the rest still run."""
+        for check in self._checks:
+            try:
+                check()
+            except Exception:
+                logger.exception("A check of run %s failed; it runs again next time", self.mission)

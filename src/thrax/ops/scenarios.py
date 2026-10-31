@@ -33,6 +33,8 @@ class ScenarioStart(BaseModel):
     """The OMM element set, as Flight Dynamics stores it under `element_set`."""
     element_set_fetched_at: datetime
     """When it was fetched from CelesTrak, before it was recorded for the Scenario."""
+    element_set_source: str
+    """Where it was taken from: the Scenario's element set file, or the Live Mission."""
     state_of_charge_pct: float
     mode: str
     adcs_mode: str
@@ -123,6 +125,7 @@ def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioSt
         element_set_file=fields.element_set,
         element_set=element_set,
         element_set_fetched_at=fetched_at,
+        element_set_source=f"operations/scenarios/{ELEMENT_SETS}/{fields.element_set}",
         state_of_charge_pct=fields.state_of_charge_pct,
         mode=_setting("mode", fields.mode, names),
         adcs_mode=_setting("adcs_mode", fields.adcs_mode, names),

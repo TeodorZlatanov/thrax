@@ -109,3 +109,26 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+.clock-control {
+  display: flex;
+  gap: 6px;
+  margin: var(--space-2) 0;
+}
+
+.clock-control .button {
+  min-width: 56px;
+  height: 36px;
+}
+
+/* A Pass holds the clock at 1x: the chosen speed waits, outlined, until LOS. */
+.clock-control .button.held {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.live-values {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 12px;
+}

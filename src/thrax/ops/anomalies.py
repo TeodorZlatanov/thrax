@@ -13,7 +13,7 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from thrax.ops.logbook import AutomaticEntry, write_automatic
+from thrax.ops.logbook import LIVE, AutomaticEntry, write_automatic
 
 type AnomalyState = Literal["OPEN", "INVESTIGATING", "CLOSED"]
 type LinkKind = Literal["alarm", "entry", "run"]
@@ -108,9 +108,13 @@ _SUMMARY_COLUMNS = "number, title, state, opened_at, changed_at"
 class Anomalies:
     """The Anomalies in PostgreSQL; the database refuses to delete any of them."""
 
-    def __init__(self, pool: ConnectionPool) -> None:
-        """Read and write through `pool`, whose database has the schema at head."""
+    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
+        """Read and write `mission`'s Anomalies through `pool`, whose database is at head.
+
+        The numbers run on across missions, so an AN- number names one Anomaly anywhere.
+        """
         self._pool = pool
+        self._mission = mission
 
     def open(
         self,
@@ -123,9 +127,9 @@ class Anomalies:
         """Open an Anomaly, OPEN, numbered after the last, with its first links and views."""
         with self._pool.connection() as connection:
             row = connection.execute(
-                "INSERT INTO anomaly (title, description, state, opened_at, changed_at) "
-                "VALUES (%s, %s, 'OPEN', %s, %s) RETURNING number",
-                (title, description, at, at),
+                "INSERT INTO anomaly (title, description, state, opened_at, changed_at, mission) "
+                "VALUES (%s, %s, 'OPEN', %s, %s, %s) RETURNING number",
+                (title, description, at, at, self._mission),
             ).fetchone()
             assert row is not None
             number = row[0]
@@ -143,8 +147,9 @@ class Anomalies:
             connection.cursor(row_factory=class_row(AnomalySummary)) as cursor,
         ):
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly "
-                "ORDER BY state = 'CLOSED', changed_at DESC, number DESC"
+                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly WHERE mission = %s "
+                "ORDER BY state = 'CLOSED', changed_at DESC, number DESC",
+                (self._mission,),
             )
             return cursor.fetchall()
 
@@ -235,6 +240,7 @@ class Anomalies:
         write_automatic(
             connection,
             AutomaticEntry(
+                mission=self._mission,
                 at=at,
                 kind="anomaly",
                 text=f"{anomaly_name(number)} {line}",
@@ -248,7 +254,9 @@ class Anomalies:
         """Lock the Anomaly against a racing change and return it; raises AnomalyNotFound."""
         with connection.cursor(row_factory=class_row(AnomalySummary)) as cursor:
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly WHERE number = %s FOR UPDATE", (number,)
+                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly "
+                "WHERE number = %s AND mission = %s FOR UPDATE",
+                (number, self._mission),
             )
             anomaly = cursor.fetchone()
         if anomaly is None:
@@ -258,8 +266,8 @@ class Anomalies:
     def _read(self, connection: Connection, number: int) -> Anomaly:
         row = connection.execute(
             "SELECT number, title, state, opened_at, changed_at, description, resolution "
-            "FROM anomaly WHERE number = %s",
-            (number,),
+            "FROM anomaly WHERE number = %s AND mission = %s",
+            (number, self._mission),
         ).fetchone()
         if row is None:
             raise AnomalyNotFound(f"There is no {anomaly_name(number)}")

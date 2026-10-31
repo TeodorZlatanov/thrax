@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRunOrNone, parseScenarios } from "./instructorApi";
-import { endedLine, scenarioLine, timeLeftText } from "./instructorView";
+import { parseLiveStart, parseRunOrNone, parseScenarios } from "./instructorApi";
+import { endedLine, liveValueLine, scenarioLine, timeLeftText } from "./instructorView";
 import { RECORDED_SCENARIOS } from "./recordedScenarios";
 
 describe("the Scenario list", () => {
@@ -59,5 +59,28 @@ describe("a run", () => {
   it("takes null between runs and refuses anything else", () => {
     expect(parseRunOrNone(null)).toEqual({ run: null });
     expect(() => parseRunOrNone({ id: 1 })).toThrow("Not a Scenario run");
+  });
+});
+
+describe("the Live Mission's start", () => {
+  const live = parseLiveStart({
+    epoch: "2026-10-31T11:00:00Z",
+    element_set_epoch: "2026-10-30T17:18:09.980640Z",
+    values: [
+      { parameter: "BAT_SOC", value: 78.5, received_at: "2026-10-31T09:20:04Z" },
+      { parameter: "HEATER_MODE", value: null, received_at: null },
+    ],
+    problem: "HEATER_MODE has never been received",
+  });
+
+  it("lists each value with when it was received, or that it never was", () => {
+    expect(live.values.map(liveValueLine)).toEqual([
+      "BAT_SOC 78.5 · as received at 09:20 UTC",
+      "HEATER_MODE · never received",
+    ]);
+  });
+
+  it("refuses an answer that isn't one", () => {
+    expect(() => parseLiveStart({ epoch: "now" })).toThrow("Not a Live start");
   });
 });

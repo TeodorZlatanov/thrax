@@ -1,5 +1,6 @@
 """Scenario runs: one at a time, started on the Scenario services, ended by plan or by hand."""
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import psycopg
@@ -7,7 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
+from thrax.ops.flight_dynamics_client import ElementSetInUse
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeScenarioServices, FakeYamcs, NoStations
+from thrax.ops.yamcs_client import ReceivedValue
 
 NOW = datetime(2026, 10, 31, 11, 0, tzinfo=UTC)
 EPOCH = "2026-10-29T23:40:00+00:00"
@@ -195,3 +198,142 @@ def test_the_database_refuses_to_change_a_finished_run_or_add_a_second_active(
         connection.execute(insert)
         with pytest.raises(psycopg.errors.UniqueViolation):
             connection.execute(insert)
+
+
+def test_a_clock_change_reaches_the_simulator_and_yamcs_and_is_recorded(database_url, services):
+    with ops(database_url, services) as client:
+        start(client)
+        services.advance(timedelta(minutes=10))
+        changed = client.put("/scenario-runs/active/clock", json={"speed": 60, "paused": False})
+        paused = client.put("/scenario-runs/active/clock", json={"speed": 60, "paused": True})
+        refused = client.put("/scenario-runs/active/clock", json={"speed": 5, "paused": False})
+        run_id = changed.json()["id"]
+
+    assert (changed.status_code, paused.status_code, refused.status_code) == (200, 200, 422)
+    assert services.calls[-4:] == [
+        ("set_clock", 60, False),
+        ("set_yamcs_time", "2026-10-29T23:50:00+00:00", 60),
+        ("set_clock", 60, True),
+        ("set_yamcs_time", "2026-10-29T23:50:00+00:00", 0),
+    ]
+    with psycopg.connect(database_url) as connection:
+        actions = connection.execute(
+            "SELECT action, scenario_at, detail::text FROM scenario_action WHERE run_id = %s "
+            "ORDER BY id",
+            (run_id,),
+        ).fetchall()
+    assert [(kind, detail) for kind, _, detail in actions] == [
+        ("clock", '{"speed": 60, "paused": false}'),
+        ("clock", '{"speed": 60, "paused": true}'),
+    ]
+
+
+def test_yamcs_follows_when_a_pass_holds_the_clock_and_lets_it_go(database_url, services):
+    app = create_app(
+        database_url=database_url,
+        stations=NoStations(),
+        flight_dynamics=FakeFlightDynamics(),
+        yamcs=FakeYamcs(lambda: NOW),
+        scenario_services=services,
+        scenario_every_s=0.02,
+    )
+    with TestClient(app) as client:
+        start(client)
+        client.put("/scenario-runs/active/clock", json={"speed": 60, "paused": False})
+        services.hold(True)
+        time.sleep(0.15)
+        services.hold(False)
+        time.sleep(0.15)
+
+    yamcs_speeds = [call[2] for call in services.calls if call[0] == "set_yamcs_time"]
+    assert yamcs_speeds == [1, 60, 1, 60]
+
+
+def test_the_predicted_passes_are_given_to_the_simulator_once_they_are_in(database_url, services):
+    app = create_app(
+        database_url=database_url,
+        stations=NoStations(),
+        flight_dynamics=FakeFlightDynamics(),
+        yamcs=FakeYamcs(lambda: NOW),
+        scenario_services=services,
+        scenario_every_s=0.02,
+    )
+    aos = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
+    with TestClient(app) as client:
+        start(client)
+        time.sleep(0.1)
+        before = [call for call in services.calls if call[0] == "set_windows"]
+        services.windows = [(aos, aos + timedelta(minutes=4))]
+        time.sleep(0.1)
+
+    assert before == []
+    assert ("set_windows", 1) in services.calls
+
+
+def live_ops(database_url, services, yamcs: FakeYamcs, flight_dynamics: FakeFlightDynamics):
+    return TestClient(
+        create_app(
+            database_url=database_url,
+            stations=NoStations(),
+            flight_dynamics=flight_dynamics,
+            yamcs=yamcs,
+            now=lambda: NOW,
+            scenario_services=services,
+            scenario_every_s=3600,
+        )
+    )
+
+
+RECEIVED = datetime(2026, 10, 31, 9, 20, tzinfo=UTC)
+LIVE_VALUES = {"BAT_SOC": 78.5, "OBC_MODE": "SAFE", "ADCS_MODE": "SUN", "HEATER_MODE": "AUTO"}
+
+
+def test_a_run_starts_from_the_live_missions_newest_values_and_element_set(database_url, services):
+    yamcs = FakeYamcs(lambda: NOW)
+    yamcs.received = {
+        name: ReceivedValue(value=value, received_at=RECEIVED)
+        for name, value in LIVE_VALUES.items()
+    }
+    flight_dynamics = FakeFlightDynamics()
+    flight_dynamics.in_use = ElementSetInUse(
+        omm={"OBJECT_NAME": "BALKAN-2", "EPOCH": "2026-10-30T17:18:09.980640"},
+        fetched_at=datetime(2026, 10, 31, 8, 1, tzinfo=UTC),
+    )
+    with live_ops(database_url, services, yamcs, flight_dynamics) as client:
+        shown = client.get("/scenario-runs/live-start").json()
+        started = client.post(
+            "/scenario-runs", json={"scenario_id": "quiet-day", "start": "live"}
+        ).json()
+
+    assert shown["problem"] is None
+    assert shown["epoch"] == "2026-10-31T11:00:00Z"
+    assert [(value["parameter"], value["value"]) for value in shown["values"]] == [
+        ("BAT_SOC", 78.5),
+        ("OBC_MODE", "SAFE"),
+        ("ADCS_MODE", "SUN"),
+        ("HEATER_MODE", "AUTO"),
+    ]
+    assert started["started_from"] == "live"
+    assert started["clock_start"] == "2026-10-31T11:00:00Z"
+    assert started["scenario"]["start"]["state_of_charge_pct"] == 78.5
+    assert services.calls[1] == ("load", "2026-10-31T11:00:00+00:00", "SAFE")
+
+
+def test_a_value_never_received_refuses_a_start_from_the_live_mission(database_url, services):
+    yamcs = FakeYamcs(lambda: NOW)
+    yamcs.received = {
+        name: ReceivedValue(value=value, received_at=RECEIVED)
+        for name, value in LIVE_VALUES.items()
+        if name != "HEATER_MODE"
+    }
+    flight_dynamics = FakeFlightDynamics()
+    flight_dynamics.in_use = ElementSetInUse(
+        omm={"EPOCH": "2026-10-30T17:18:09.980640"}, fetched_at=RECEIVED
+    )
+    with live_ops(database_url, services, yamcs, flight_dynamics) as client:
+        shown = client.get("/scenario-runs/live-start").json()
+        refused = client.post("/scenario-runs", json={"scenario_id": "quiet-day", "start": "live"})
+
+    assert shown["problem"] == "HEATER_MODE has never been received"
+    assert refused.status_code == 409
+    assert services.calls == []

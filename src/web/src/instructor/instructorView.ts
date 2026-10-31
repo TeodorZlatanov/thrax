@@ -1,4 +1,4 @@
-import type { ListedScenario, ScenarioRun } from "./instructorApi";
+import type { ListedScenario, LiveValue, ScenarioRun } from "./instructorApi";
 
 /** "2026-10-29 23:40 UTC", to the minute. */
 export function minuteText(iso: string): string {
@@ -41,4 +41,13 @@ export function endedLine(run: ScenarioRun): string | null {
     restart: " The Scenario Simulator restarted, which lost the run.",
   }[run.ended_by];
   return `${run.scenario.title} v${run.scenario_version} ended at ${at} Scenario time.${why}`;
+}
+
+/** One Live value as the Start choice lists it: "BAT_SOC 78.5 · as received at 09:20 UTC". */
+export function liveValueLine(value: LiveValue): string {
+  if (value.received_at === null || value.value === null) {
+    return `${value.parameter} · never received`;
+  }
+  const at = new Date(value.received_at).toISOString().slice(11, 16);
+  return `${value.parameter} ${value.value} · as received at ${at} UTC`;
 }
