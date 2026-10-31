@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** The screens the rail leads to, in rail order. */
+/** The screens: those the rail leads to, in rail order, then the Instructor screen, off the rail. */
 export type Screen =
   | "mission-overview"
   | "orbit-tracking"
@@ -12,7 +12,8 @@ export type Screen =
   | "procedures"
   | "alarms"
   | "logbook"
-  | "anomalies";
+  | "anomalies"
+  | "instructor";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
 export const SCREEN_PATHS: Record<Screen, string> = {
@@ -27,6 +28,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   alarms: "/alarms",
   logbook: "/logbook",
   anomalies: "/anomalies",
+  instructor: "/instructor",
 };
 
 /** The screen for an address; anything unknown opens Mission Overview, where a shift starts. */

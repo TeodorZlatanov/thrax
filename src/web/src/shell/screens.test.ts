@@ -12,6 +12,7 @@ describe("screen addresses", () => {
     expect(screenForPath(SCREEN_PATHS.commanding)).toBe("commanding");
     expect(screenForPath(SCREEN_PATHS["onboard-schedule"])).toBe("onboard-schedule");
     expect(screenForPath(SCREEN_PATHS.logbook)).toBe("logbook");
+    expect(screenForPath(SCREEN_PATHS.instructor)).toBe("instructor");
   });
 
   it("ignores a trailing slash", () => {

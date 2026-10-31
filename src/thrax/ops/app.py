@@ -57,6 +57,7 @@ from thrax.ops.runs import (
     StepRecord,
     current_step,
 )
+from thrax.ops.scenarios import load_scenarios
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 
@@ -73,6 +74,7 @@ HANDOVERS_AT_MOST = 100
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
+SCENARIOS_DIRECTORY = REPOSITORY / "operations" / "scenarios"
 SPACECRAFT_DATABASE = (
     REPOSITORY / "src" / "yamcs" / "src" / "main" / "yamcs" / "mdb" / "balkan2.xml"
 )
@@ -88,6 +90,20 @@ class NewNote(BaseModel):
 
 
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ListedScenario(BaseModel):
+    """A Scenario as S13 lists it: what it is, where its clock starts, and its last run's end."""
+
+    id: str
+    title: str
+    version: int | None
+    purpose: str | None
+    length_hours: float | None
+    faults: list[str]
+    starts_at: datetime | None
+    problem: str | None
+    last_run_ended_at: datetime | None
 
 
 class ListedProcedure(Procedure):
@@ -179,6 +195,7 @@ def create_app(
     alarms_every_s: float = ALARMS_EVERY_S,
     element_set_every_s: float = ELEMENT_SET_EVERY_S,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
+    scenarios_directory: Path = SCENARIOS_DIRECTORY,
     spacecraft_database: Path = SPACECRAFT_DATABASE,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
@@ -193,8 +210,9 @@ def create_app(
     Operator's notes and Procedure runs. The Live Mission's Sim Clock runs at real time, so the
     service's own UTC clock is the Sim Clock's.
 
-    It reads the Procedure files in `procedures_directory` once, checking their Commands and
-    parameters against the XTCE file at `spacecraft_database`.
+    It reads the Procedure files in `procedures_directory` and the Scenario files in
+    `scenarios_directory` once, checking their Commands, parameters and settings against the XTCE
+    file at `spacecraft_database`.
     """
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
@@ -210,6 +228,7 @@ def create_app(
     procedures = {
         procedure.id: procedure for procedure in load_procedures(procedures_directory, names)
     }
+    scenarios = {scenario.id: scenario for scenario in load_scenarios(scenarios_directory, names)}
 
     def checked_view(view: NewView) -> NewView:
         """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
@@ -285,6 +304,24 @@ def create_app(
             return run
         newest = yamcs.received_value(step.parameter)
         return run.model_copy(update={"reading": read_check(step, newest, current.opened_at)})
+
+    @app.get("/scenarios")
+    def list_scenarios() -> list[ListedScenario]:
+        """Return every Scenario file by title, or its problem if it can't be run."""
+        return [
+            ListedScenario(
+                id=scenario.id,
+                title=scenario.title,
+                version=scenario.version,
+                purpose=scenario.purpose,
+                length_hours=scenario.length_hours,
+                faults=scenario.faults,
+                starts_at=scenario.start.epoch if scenario.start else None,
+                problem=scenario.problem,
+                last_run_ended_at=None,
+            )
+            for scenario in scenarios.values()
+        ]
 
     @app.get("/procedures")
     def list_procedures() -> list[ListedProcedure]:

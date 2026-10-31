@@ -17,6 +17,10 @@
   --warning: #ffc155;
   --alarm: #ff6b7a;
   --inactive: #8094b0;
+  /* Only what says "this is a Scenario, not the Live Mission"; never a status. */
+  --scenario: #b48cff;
+  --scenario-tint: rgba(180, 140, 255, 0.14);
+  --scenario-border: rgba(180, 140, 255, 0.45);
   --rail-top: #1b2535;
   --rail-bottom: #121a26;
 

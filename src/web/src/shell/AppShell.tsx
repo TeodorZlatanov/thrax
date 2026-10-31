@@ -9,6 +9,7 @@ import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
+import { Instructor } from "../instructor/Instructor";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
@@ -33,6 +34,7 @@ import { GroundStations } from "../stations/GroundStations";
 import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
+import { MissionMenu } from "./MissionMenu";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
 
 const HEALTH_POLL_MS = 2000;
@@ -453,6 +455,7 @@ export function AppShell() {
               }}
             />
           )}
+          {screen === "instructor" && <Instructor />}
           {screen === "procedures" && (
             <Procedures
               key={procedureRunWanted ?? "active"}
@@ -513,10 +516,7 @@ export function AppShell() {
             )}
           </PassNotices>
           <header className="topbar">
-            <div className="glass spacecraft">
-              <b>BALKAN-2-SIM</b>
-              <small>6U · NORAD 69024 (shadowed)</small>
-            </div>
+            <MissionMenu onInstructor={() => openScreen("instructor")} />
             <PassStatusPill status={status} onShow={openPassCard} />
             <AlarmCount active={activeAlarms} onOpen={() => openScreen("alarms")} />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">

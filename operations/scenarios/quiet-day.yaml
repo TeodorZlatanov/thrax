@@ -1,0 +1,15 @@
+# A normal day with nothing wrong: practise the routine of Passes, Dumps and the Logbook at speed.
+id: quiet-day
+title: Quiet day
+version: 1
+purpose: Fly a normal day of Passes at speed, with no Fault, to practise the routine.
+start:
+  # Six hours after the element set's epoch, so the predictions start fresh.
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 90
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 24
+faults: []
