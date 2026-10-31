@@ -1,10 +1,5 @@
-import {
-  type CommandArgument,
-  decodeBase64,
-  fail,
-  YAMCS_API,
-  YAMCS_INSTANCE,
-} from "../commanding/commandingApi";
+import { type CommandArgument, decodeBase64, fail, YAMCS_API } from "../commanding/commandingApi";
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** One entry of a list report: when it runs, and the Command it names by APID and sequence count. */
@@ -19,15 +14,16 @@ export type ScheduleReport = {
 };
 
 /** The latest list report Yamcs archived, whenever it came down. */
-export const SCHEDULE_REPORT_URL = `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packets?name=%2FBALKAN2%2Fschedule_report&order=desc&limit=1`;
+export function scheduleReportUrl(addresses: MissionAddresses): string {
+  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/packets?name=%2FBALKAN2%2Fschedule_report&order=desc&limit=1`;
+}
 
 /** The Onboard Schedule's own Commands, which the add entry form doesn't offer. */
 export const SCHEDULE_LIST = { qualifiedName: "/BALKAN2/SCHEDULE_LIST", arguments: [] };
 export const SCHEDULE_ENABLE = { qualifiedName: "/BALKAN2/SCHEDULE_ENABLE", arguments: [] };
 export const SCHEDULE_DISABLE = { qualifiedName: "/BALKAN2/SCHEDULE_DISABLE", arguments: [] };
 
-/** Where the schedule's state and the Mode come from: Housekeeping's latest values in Yamcs. */
-export const STATE_VALUES_URL = `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/parameters:batchGet`;
+/** The batch get of the schedule's state and the Mode: Housekeeping's latest values in Yamcs. */
 export const STATE_VALUES_BODY = JSON.stringify({
   id: [{ name: "/BALKAN2/SCHEDULE_STATE" }, { name: "/BALKAN2/OBC_MODE" }],
   fromCache: true,

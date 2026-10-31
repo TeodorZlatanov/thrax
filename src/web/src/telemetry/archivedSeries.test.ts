@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   appendLiveValue,
   type ArchivedSeries,
@@ -40,7 +41,13 @@ describe("the archive pager", () => {
       { parameter: [sample("2026-10-29T09:00:01Z", 91)] },
     ]);
 
-    const series = await fetchArchivedSeries("BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
+    const series = await fetchArchivedSeries(
+      LIVE_ADDRESSES,
+      "BAT_SOC",
+      NOW - WINDOW_MS,
+      NOW,
+      getJson,
+    );
 
     expect(asked).toHaveLength(2);
     expect(series.samples.map((entry) => entry.value)).toEqual([90, 91]);
@@ -52,7 +59,7 @@ describe("the archive pager", () => {
       { parameter: [] },
     ]);
 
-    await fetchArchivedSeries("BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
+    await fetchArchivedSeries(LIVE_ADDRESSES, "BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
 
     const second = new URL(asked[1] ?? "", "http://thrax");
     expect(second.pathname).toBe("/yamcs/api/archive/thrax/parameters/BALKAN2/BAT_SOC");
@@ -65,7 +72,13 @@ describe("the archive pager", () => {
   it("reads an empty window in one page", async () => {
     const { asked, getJson } = archiveOf([{}]);
 
-    const series = await fetchArchivedSeries("BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
+    const series = await fetchArchivedSeries(
+      LIVE_ADDRESSES,
+      "BAT_SOC",
+      NOW - WINDOW_MS,
+      NOW,
+      getJson,
+    );
 
     expect(asked).toHaveLength(1);
     expect(series.samples).toEqual([]);
@@ -74,7 +87,7 @@ describe("the archive pager", () => {
   it("gives up on an archive that never ends", async () => {
     const getJson = async () => ({ parameter: [], continuationToken: "again" });
 
-    await expect(fetchArchivedSeries("BAT_SOC", 0, NOW, getJson)).rejects.toThrow(
+    await expect(fetchArchivedSeries(LIVE_ADDRESSES, "BAT_SOC", 0, NOW, getJson)).rejects.toThrow(
       `more than ${MAX_ARCHIVE_PAGES} pages`,
     );
   });
@@ -154,7 +167,13 @@ describe("a dumped minute that also came down live", () => {
       },
     ]);
 
-    const series = await fetchArchivedSeries("BAT_SOC", NOW - WINDOW_MS, NOW, getJson);
+    const series = await fetchArchivedSeries(
+      LIVE_ADDRESSES,
+      "BAT_SOC",
+      NOW - WINDOW_MS,
+      NOW,
+      getJson,
+    );
 
     expect(series.samples.map((entry) => entry.value)).toEqual([90, 91]);
   });

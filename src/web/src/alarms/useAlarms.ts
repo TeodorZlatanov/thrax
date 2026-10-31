@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import { type Alarm, alarmsUrl, parseDumpAlarms, parseRealtimeAlarms } from "./alarmsApi";
 
@@ -22,10 +23,13 @@ export function useAlarms(): ActiveAlarms {
   const [changes, setChanges] = useState(0);
   const refresh = useCallback(() => setChanges((count) => count + 1), []);
   const refreshKey = String(changes);
-  const realtime = usePoll(alarmsUrl("realtime"), ALARMS_POLL_MS, parseRealtimeAlarms, {
+  const addresses = useMissionAddresses();
+  const realtime = usePoll(alarmsUrl(addresses, "realtime"), ALARMS_POLL_MS, parseRealtimeAlarms, {
     refreshKey,
   });
-  const dump = usePoll(alarmsUrl("dump"), ALARMS_POLL_MS, parseDumpAlarms, { refreshKey });
+  const dump = usePoll(alarmsUrl(addresses, "dump"), ALARMS_POLL_MS, parseDumpAlarms, {
+    refreshKey,
+  });
   const alarms =
     realtime.latest === null || dump.latest === null ? null : [...realtime.latest, ...dump.latest];
   return { alarms, lost: isLost(realtime) || isLost(dump), refresh };

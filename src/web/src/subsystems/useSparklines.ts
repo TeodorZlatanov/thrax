@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { parseSparkSamples, type SparkSample } from "./subsystemsView";
 
 /** The sparklines' window: the last 2 hours. */
@@ -18,6 +19,7 @@ export function useSparklines(
     endMs: number;
   } | null>(null);
   const key = names.join(",");
+  const { yamcsInstance } = useMissionAddresses();
   // The window's end moves on each refresh, not each second, so the paths stay put between.
   const refresh = Math.floor(nowMs / REFRESH_MS);
 
@@ -33,7 +35,7 @@ export function useSparklines(
       const entries = await Promise.all(
         key.split(",").map(async (name) => {
           const response = await fetch(
-            `/yamcs/api/archive/thrax/parameters/BALKAN2/${name}/samples?${query}`,
+            `/yamcs/api/archive/${yamcsInstance}/parameters/BALKAN2/${name}/samples?${query}`,
             { signal: aborted.signal },
           );
           if (!response.ok) throw new Error(`The archive answered ${response.status}`);
@@ -46,7 +48,7 @@ export function useSparklines(
       // The cards' own poll shows Yamcs as not answering; the last lines stay.
     });
     return () => aborted.abort();
-  }, [key, refresh]);
+  }, [key, refresh, yamcsInstance]);
 
   return loaded;
 }

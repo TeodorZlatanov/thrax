@@ -1,11 +1,13 @@
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "./yamcsApi";
 
 /**
  * The newest Housekeeping packets in Yamcs's archive, each with the onboard time it carries and
  * when Yamcs received it. Live and between passes alike, the newest is the last one heard.
  */
-export const NEWEST_HOUSEKEEPING_URL =
-  "/yamcs/api/archive/thrax/packets?name=%2FBALKAN2%2Fhousekeeping&order=desc&limit=5";
+export function newestHousekeepingUrl(addresses: MissionAddresses): string {
+  return `/yamcs/api/archive/${addresses.yamcsInstance}/packets?name=%2FBALKAN2%2Fhousekeeping&order=desc&limit=5`;
+}
 
 /** The onboard clock's offset from the Sim Clock, as the ground last measured it. */
 export type OnboardOffset = {

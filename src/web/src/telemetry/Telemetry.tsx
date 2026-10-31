@@ -4,13 +4,14 @@ import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { type Contact, primeStationName } from "./contactApi";
 import { Gauge } from "./Gauge";
 import { LimitChip } from "./LimitChip";
 import {
   formatOffset,
-  NEWEST_HOUSEKEEPING_URL,
+  newestHousekeepingUrl,
   type OnboardOffset,
   parseOnboardOffset,
 } from "./onboardTime";
@@ -32,7 +33,7 @@ import {
 import { useArchivedValues } from "./useArchivedValues";
 import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
-import { parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
+import { batchGetUrl, parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
 import type { PlotRange } from "./plotRange";
 import "./Telemetry.css";
 
@@ -200,13 +201,11 @@ export function Telemetry({
   onOpenCommanding,
   initialRange,
 }: TelemetryProps) {
-  const yamcs = usePoll(
-    "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
-    VALUES_POLL_MS,
-    parseBatchGet,
-    { postJson: BATCH_GET_BODY },
-  );
-  const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
+  const addresses = useMissionAddresses();
+  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
+    postJson: BATCH_GET_BODY,
+  });
+  const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;

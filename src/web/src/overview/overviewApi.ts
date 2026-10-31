@@ -1,3 +1,4 @@
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** How far back the Spacecraft card counts safe mode entries. */
@@ -11,11 +12,11 @@ const NEVER_SAFE = Date.parse("1980-01-06T00:00:00Z");
  * changes once a minute, not every second. Each range is a run of one value, so the archive's
  * months of samples come back as a handful of ranges.
  */
-export function safeSinceRangesUrl(nowMs: number): string {
+export function safeSinceRangesUrl(addresses: MissionAddresses, nowMs: number): string {
   const stop = Math.floor(nowMs / 60_000) * 60_000;
   const start = new Date(stop - SAFE_MODE_WINDOW_MS).toISOString();
   return (
-    "/yamcs/api/archive/thrax/parameters/BALKAN2/SAFE_SINCE/ranges" +
+    `/yamcs/api/archive/${addresses.yamcsInstance}/parameters/BALKAN2/SAFE_SINCE/ranges` +
     `?start=${encodeURIComponent(start)}&stop=${encodeURIComponent(new Date(stop).toISOString())}`
   );
 }

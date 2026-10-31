@@ -9,7 +9,7 @@ import {
   withProblem,
 } from "../commanding/commandForm";
 import {
-  COMMAND_LIST_URL,
+  commandListUrl,
   historyUrl,
   inLibrary,
   issueCommand,
@@ -21,6 +21,8 @@ import {
 import { type CommandingContactView, commandingContactView } from "../commanding/commandingView";
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Select } from "../controls/Select";
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -28,13 +30,13 @@ import { parseTimeText } from "../clock/timeText";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
-  NEWEST_HOUSEKEEPING_URL,
+  newestHousekeepingUrl,
   type OnboardOffset,
   onboardFromUtc,
   onboardLine,
   parseOnboardOffset,
 } from "../telemetry/onboardTime";
-import { parseBatchGet } from "../telemetry/yamcsApi";
+import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import {
   deleteValues,
   parseScheduleReport,
@@ -42,9 +44,8 @@ import {
   SCHEDULE_DISABLE,
   SCHEDULE_ENABLE,
   SCHEDULE_LIST,
-  SCHEDULE_REPORT_URL,
+  scheduleReportUrl,
   STATE_VALUES_BODY,
-  STATE_VALUES_URL,
 } from "./scheduleApi";
 import {
   reportLine,
@@ -88,13 +89,14 @@ type OnboardScheduleProps = {
 
 /** Send a Command now during contact, or hold it in the next-pass queue; returns its ID. */
 async function sendOrQueue(
+  addresses: MissionAddresses,
   command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
   values: FormValues,
   sendNow: boolean,
   runAtMs: number | null = null,
 ): Promise<string> {
-  const id = await issueCommand(command, values, runAtMs);
-  if (sendNow) await releaseCommand(id, "accept");
+  const id = await issueCommand(addresses, command, values, runAtMs);
+  if (sendNow) await releaseCommand(addresses, id, "accept");
   return id;
 }
 
@@ -118,6 +120,7 @@ function AddEntry({
   onAdded,
   onClose,
 }: AddEntryProps) {
+  const addresses = useMissionAddresses();
   const timeId = useId();
   const form = useRef<HTMLFormElement>(null);
   const time = useRef<HTMLInputElement>(null);
@@ -139,7 +142,9 @@ function AddEntry({
     setSending(true);
     setRefusal(null);
     try {
-      onAdded(await sendOrQueue(command, values, sendNow, onboardFromUtc(runAtMs, offset)));
+      onAdded(
+        await sendOrQueue(addresses, command, values, sendNow, onboardFromUtc(runAtMs, offset)),
+      );
       onClose();
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
@@ -370,6 +375,7 @@ function AddTransmitWindow({
   onAdded,
   onClose,
 }: AddTransmitWindowProps) {
+  const addresses = useMissionAddresses();
   const form = useRef<HTMLFormElement>(null);
   const [passId, setPassId] = useState(passes[0]?.id ?? "");
   const [before, setBefore] = useState(String(DEFAULT_MARGIN_MINUTES));
@@ -395,8 +401,10 @@ function AddTransmitWindow({
     setSending(true);
     setRefusal(null);
     try {
-      await sendOrQueue(txOn, {}, sendNow, onboardFromUtc(planned.onAtMs, offset));
-      onAdded(await sendOrQueue(txOff, {}, sendNow, onboardFromUtc(planned.offAtMs, offset)));
+      await sendOrQueue(addresses, txOn, {}, sendNow, onboardFromUtc(planned.onAtMs, offset));
+      onAdded(
+        await sendOrQueue(addresses, txOff, {}, sendNow, onboardFromUtc(planned.offAtMs, offset)),
+      );
       onClose();
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
@@ -589,14 +597,15 @@ function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
 
 /** The Onboard Schedule screen (S6): plan Commands that BALKAN-2-SIM runs on time, alone. */
 export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardScheduleProps) {
-  const library = usePoll(COMMAND_LIST_URL, COMMAND_LIST_POLL_MS, parseCommandList);
+  const addresses = useMissionAddresses();
+  const library = usePoll(commandListUrl(addresses), COMMAND_LIST_POLL_MS, parseCommandList);
   const [lastSent, setLastSent] = useState("");
-  const history = usePoll(historyUrl(nowMs), HISTORY_POLL_MS, parseCommandHistory, {
+  const history = usePoll(historyUrl(addresses, nowMs), HISTORY_POLL_MS, parseCommandHistory, {
     refreshKey: lastSent,
   });
-  const report = usePoll(SCHEDULE_REPORT_URL, REPORT_POLL_MS, parseWrappedReport);
-  const offset = usePoll(NEWEST_HOUSEKEEPING_URL, REPORT_POLL_MS, parseOnboardOffset);
-  const values = usePoll(STATE_VALUES_URL, REPORT_POLL_MS, parseBatchGet, {
+  const report = usePoll(scheduleReportUrl(addresses), REPORT_POLL_MS, parseWrappedReport);
+  const offset = usePoll(newestHousekeepingUrl(addresses), REPORT_POLL_MS, parseOnboardOffset);
+  const values = usePoll(batchGetUrl(addresses), REPORT_POLL_MS, parseBatchGet, {
     postJson: STATE_VALUES_BODY,
   });
   const yamcsLost = isLost(history) || isLost(library) || isLost(report);
@@ -633,7 +642,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
   ) => {
     setError(null);
     try {
-      setLastSent(await sendOrQueue(command, values, view.sendBlocked === null));
+      setLastSent(await sendOrQueue(addresses, command, values, view.sendBlocked === null));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Yamcs refused the Command.");
     }

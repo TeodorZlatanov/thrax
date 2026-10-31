@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   parsePowerSamples,
   powerChartModel,
@@ -67,7 +68,7 @@ describe("the power card's samples", () => {
   });
 
   it("asks for 288 buckets over the 24 hours to the Sim Clock's minute", () => {
-    expect(powerSamplesUrl("SA_P", NOW + 42_000)).toBe(
+    expect(powerSamplesUrl(LIVE_ADDRESSES, "SA_P", NOW + 42_000)).toBe(
       "/yamcs/api/archive/thrax/parameters/BALKAN2/SA_P/samples" +
         "?start=2026-10-29T12%3A00%3A00.000Z&stop=2026-10-30T12%3A00%3A00.000Z&count=288",
     );

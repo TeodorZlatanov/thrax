@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { IlluminationBadge } from "../eclipses/IlluminationBadge";
 import { illuminationBadge } from "../eclipses/illumination";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import { PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
@@ -60,14 +61,19 @@ export function OrbitTracking({
   onStationShown,
   onOpenGroundStations,
 }: OrbitTrackingProps) {
+  const { flightDynamics } = useMissionAddresses();
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
-    `/api/fd/spacecraft-state${lookAhead}`,
+    `${flightDynamics}/spacecraft-state${lookAhead}`,
     STATE_POLL_MS,
     parseSpacecraftState,
   );
-  const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
+  const elementSetPoll = usePoll(
+    `${flightDynamics}/element-set`,
+    ELEMENT_SET_POLL_MS,
+    parseElementSet,
+  );
   const [follow, setFollow] = useState(readFollowPreference);
   const { stations, status: stationsStatus } = stationsLoad;
   const [layers, setLayers] = useState(readLayerSettings);
@@ -77,7 +83,7 @@ export function OrbitTracking({
   const state = latest?.kind === "spacecraft_state" ? latest : null;
   const stale = isLost(statePoll);
   // A new element set changes the whole track, so it is fetched again at once.
-  const trackPoll = usePoll(`/api/fd/track${lookAhead}`, TRACK_POLL_MS, parseTrack, {
+  const trackPoll = usePoll(`${flightDynamics}/track${lookAhead}`, TRACK_POLL_MS, parseTrack, {
     refreshKey: state?.element_set_epoch,
   });
   const trackAnswer = trackPoll.latest?.kind === "track" ? trackPoll.latest : null;
@@ -127,7 +133,7 @@ export function OrbitTracking({
   const inContact = passList ? passesInProgress(usablePasses(passList.passes, greying), nowMs) : [];
   // The look angles only matter during a pass, so they are only asked for then.
   const lookAnglesPoll = usePoll(
-    inContact.length > 0 ? "/api/fd/look-angles" : null,
+    inContact.length > 0 ? `${flightDynamics}/look-angles` : null,
     LOOK_ANGLES_POLL_MS,
     parseLookAngles,
   );
@@ -143,7 +149,9 @@ export function OrbitTracking({
       ? chosenPassId
       : null;
   const passDetailPoll = usePoll(
-    selectedPassId === null ? null : `/api/fd/passes/${encodeURIComponent(selectedPassId)}`,
+    selectedPassId === null
+      ? null
+      : `${flightDynamics}/passes/${encodeURIComponent(selectedPassId)}`,
     PASS_DETAIL_POLL_MS,
     parsePassDetail,
   );

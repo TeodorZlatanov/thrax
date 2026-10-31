@@ -11,6 +11,7 @@ import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { MissionOverview } from "../overview/MissionOverview";
 import { savePlotParameter } from "../telemetry/plotParameter";
 import type { PlotRange } from "../telemetry/plotRange";
@@ -27,7 +28,7 @@ import { usePredictionPoll } from "../polling/usePredictionPoll";
 import { type AosNotice, aosNoticeText, nextAosNotice } from "../commanding/aosNotice";
 import { Commanding } from "../commanding/Commanding";
 import { OnboardSchedule } from "../schedule/OnboardSchedule";
-import { parseQueue, QUEUE_URL } from "../commanding/commandingApi";
+import { parseQueue, queueUrl } from "../commanding/commandingApi";
 import { GroundStations } from "../stations/GroundStations";
 import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
@@ -176,18 +177,26 @@ export function AppShell() {
       showPassCard();
     }
   }, [screen]);
+  const addresses = useMissionAddresses();
   const clock = useSimClock();
-  const flightDynamicsHealth = usePoll("/api/fd/health", HEALTH_POLL_MS, parseHealth);
+  const flightDynamicsHealth = usePoll(
+    `${addresses.flightDynamics}/health`,
+    HEALTH_POLL_MS,
+    parseHealth,
+  );
   const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
-  const passes = usePredictionPoll("/api/fd/passes", parsePasses);
-  const eclipses = usePredictionPoll("/api/fd/eclipses", parseEclipses);
-  const pastEclipses = usePredictionPoll("/api/fd/eclipses/last-24-hours", parseEclipses);
+  const passes = usePredictionPoll(`${addresses.flightDynamics}/passes`, parsePasses);
+  const eclipses = usePredictionPoll(`${addresses.flightDynamics}/eclipses`, parseEclipses);
+  const pastEclipses = usePredictionPoll(
+    `${addresses.flightDynamics}/eclipses/last-24-hours`,
+    parseEclipses,
+  );
   // Pass and eclipse times count against the Sim Clock, or browser time while it is connecting or lost.
   const nowMs = clock.status === "connecting" ? passes.checkedAtMs : Date.parse(clock.reading.utc);
   const stationsLoad = useStations();
   // One `/contact` poll for every screen: the globe, the pill and the station cards all show
   // Station status, and Offline must reach them all at the same moment.
-  const contact = usePoll("/api/stations/contact", CONTACT_POLL_MS, parseContact);
+  const contact = usePoll(`${addresses.stations}/contact`, CONTACT_POLL_MS, parseContact);
   const emulatorLost = isLost(contact);
   const greying = useMemo(() => ({ emulatorLost }), [emulatorLost]);
   const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations, greying);
@@ -206,7 +215,7 @@ export function AppShell() {
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
   const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
   const activeAlarms = useAlarms();
-  const heldQueue = usePoll(QUEUE_URL, QUEUE_POLL_MS, parseQueue);
+  const heldQueue = usePoll(queueUrl(addresses), QUEUE_POLL_MS, parseQueue);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
   const held = isLost(heldQueue) ? null : (heldQueue.latest?.length ?? null);
   // Adjusting state during render as the inputs change, as React documents for this case.

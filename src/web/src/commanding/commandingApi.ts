@@ -1,9 +1,9 @@
 import { parseTimeText } from "../clock/timeText";
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 
-/** Where the Commanding screen reads and sends through Yamcs's API, for the app's instance. */
+/** Yamcs's API, shared by every mission; each mission has its own instance in it. */
 export const YAMCS_API = "/yamcs/api";
-export const YAMCS_INSTANCE = "thrax";
 
 /** One argument the Operator gives a Command, with what Yamcs accepts for it. */
 export type CommandArgument =
@@ -226,10 +226,10 @@ export function parseCommandHistory(body: unknown): HistoryEntry[] {
 }
 
 /** The command history's address for the 24 hours before the start of `nowMs`'s minute. */
-export function historyUrl(nowMs: number): string {
+export function historyUrl(addresses: MissionAddresses, nowMs: number): string {
   const minute = Math.floor(nowMs / 60_000) * 60_000;
   const start = new Date(minute - 24 * 60 * 60 * 1000).toISOString();
-  return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/commands?start=${encodeURIComponent(start)}&limit=200`;
+  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/commands?start=${encodeURIComponent(start)}&limit=200`;
 }
 
 /** A PUS 1 report BALKAN-2-SIM sent down, as Yamcs archived it. */
@@ -296,11 +296,11 @@ export function parseVerificationReports(body: unknown): VerificationReport[] {
 }
 
 /** The archived PUS 1 reports' address, for the same 24 hours as the command history. */
-export function reportsUrl(nowMs: number): string {
+export function reportsUrl(addresses: MissionAddresses, nowMs: number): string {
   const minute = Math.floor(nowMs / 60_000) * 60_000;
   const start = new Date(minute - 24 * 60 * 60 * 1000).toISOString();
   const names = REPORT_CONTAINERS.map((name) => `name=%2FBALKAN2%2F${name}`).join("&");
-  return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/packets?${names}&start=${encodeURIComponent(start)}&limit=1000`;
+  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/packets?${names}&start=${encodeURIComponent(start)}&limit=1000`;
 }
 
 /** The Onboard Schedule's own Commands' group: on its screen, not in S5's library. */
@@ -312,10 +312,14 @@ export function inLibrary(command: LibraryCommand): boolean {
 }
 
 /** Yamcs's Command list, for the library. */
-export const COMMAND_LIST_URL = `${YAMCS_API}/mdb/${YAMCS_INSTANCE}/commands?noAbstract=true`;
+export function commandListUrl(addresses: MissionAddresses): string {
+  return `${YAMCS_API}/mdb/${addresses.yamcsInstance}/commands?noAbstract=true`;
+}
 
 /** The Commands held in the next-pass queue, the only Command queue (D13). */
-export const QUEUE_URL = `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/queues/next-pass/commands`;
+export function queueUrl(addresses: MissionAddresses): string {
+  return `${YAMCS_API}/processors/${addresses.yamcsInstance}/realtime/queues/next-pass/commands`;
+}
 
 async function yamcsReason(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);
@@ -328,8 +332,12 @@ async function yamcsReason(response: Response): Promise<string> {
  * Release a held Command (accept) or take it out of the queue (reject); Yamcs records a rejected
  * one as never released. Rejects with Yamcs's reason when it refuses.
  */
-export async function releaseCommand(id: string, action: "accept" | "reject"): Promise<void> {
-  const response = await fetch(`${QUEUE_URL}/${encodeURIComponent(id)}:${action}`, {
+export async function releaseCommand(
+  addresses: MissionAddresses,
+  id: string,
+  action: "accept" | "reject",
+): Promise<void> {
+  const response = await fetch(`${queueUrl(addresses)}/${encodeURIComponent(id)}:${action}`, {
     method: "POST",
   });
   if (!response.ok) throw new Error(await yamcsReason(response));
@@ -340,6 +348,7 @@ export async function releaseCommand(id: string, action: "accept" | "reject"): P
  * resolves with its command id. Rejects with Yamcs's own reason when it refuses the Command.
  */
 export async function issueCommand(
+  addresses: MissionAddresses,
   command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
   values: Readonly<Record<string, string>>,
   runAtMs: number | null = null,
@@ -353,7 +362,7 @@ export async function issueCommand(
     };
   }
   const response = await fetch(
-    `${YAMCS_API}/processors/${YAMCS_INSTANCE}/realtime/commands${command.qualifiedName}`,
+    `${YAMCS_API}/processors/${addresses.yamcsInstance}/realtime/commands${command.qualifiedName}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

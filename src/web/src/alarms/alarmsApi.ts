@@ -1,3 +1,5 @@
+import type { MissionAddresses } from "../mission/missionAddresses";
+
 /** The Yamcs processors that raise alarms: live Telemetry, and the Onboard store's Dumps. */
 export type AlarmProcessor = "realtime" | "dump";
 
@@ -46,8 +48,8 @@ export type PastAlarm = {
 };
 
 /** The processor's active alarms. */
-export function alarmsUrl(processor: AlarmProcessor): string {
-  return `/yamcs/api/processors/thrax/${processor}/alarms`;
+export function alarmsUrl(addresses: MissionAddresses, processor: AlarmProcessor): string {
+  return `/yamcs/api/processors/${addresses.yamcsInstance}/${processor}/alarms`;
 }
 
 type YamcsValue = {
@@ -204,10 +206,10 @@ export function parseDumpAlarms(body: unknown): Alarm[] {
  * The archived alarms raised in the 7 days to `nowMs`, newest first, for S9's history. The start
  * is kept to the minute so the address changes once a minute, not on every poll.
  */
-export function pastAlarmsUrl(nowMs: number): string {
+export function pastAlarmsUrl(addresses: MissionAddresses, nowMs: number): string {
   const start = new Date(Math.floor(nowMs / 60_000) * 60_000 - 7 * 86_400_000).toISOString();
   const query = new URLSearchParams({ start, order: "desc", limit: "200" });
-  return `/yamcs/api/archive/thrax/alarms?${query.toString()}`;
+  return `/yamcs/api/archive/${addresses.yamcsInstance}/alarms?${query.toString()}`;
 }
 
 /** Check the archive's answer, keeping the alarms that are over (Yamcs has cleared them). */
@@ -241,9 +243,14 @@ export function parsePastAlarms(body: unknown): PastAlarm[] {
   });
 }
 
-async function changeAlarm(alarm: Alarm, action: string, body: object): Promise<void> {
+async function changeAlarm(
+  addresses: MissionAddresses,
+  alarm: Alarm,
+  action: string,
+  body: object,
+): Promise<void> {
   const response = await fetch(
-    `${alarmsUrl(alarm.processor)}${alarm.name}/${alarm.seqNum}:${action}`,
+    `${alarmsUrl(addresses, alarm.processor)}${alarm.name}/${alarm.seqNum}:${action}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -254,20 +261,28 @@ async function changeAlarm(alarm: Alarm, action: string, body: object): Promise<
 }
 
 /** Shelve `alarm` for `durationMs`: it raises no notice until then. Rejects as acknowledge does. */
-export function shelveAlarm(alarm: Alarm, durationMs: number): Promise<void> {
-  return changeAlarm(alarm, "shelve", { shelveDuration: Math.round(durationMs) });
+export function shelveAlarm(
+  addresses: MissionAddresses,
+  alarm: Alarm,
+  durationMs: number,
+): Promise<void> {
+  return changeAlarm(addresses, alarm, "shelve", { shelveDuration: Math.round(durationMs) });
 }
 
 /** Take a shelve back before it ends. Rejects as acknowledge does. */
-export function unshelveAlarm(alarm: Alarm): Promise<void> {
-  return changeAlarm(alarm, "unshelve", {});
+export function unshelveAlarm(addresses: MissionAddresses, alarm: Alarm): Promise<void> {
+  return changeAlarm(addresses, alarm, "unshelve", {});
 }
 
 /**
  * Acknowledge `alarm` on the processor that holds it, with the Operator's comment if they gave
  * one. Rejects with the line S9 and the notice show.
  */
-export function acknowledgeAlarm(alarm: Alarm, comment: string): Promise<void> {
+export function acknowledgeAlarm(
+  addresses: MissionAddresses,
+  alarm: Alarm,
+  comment: string,
+): Promise<void> {
   const trimmed = comment.trim();
-  return changeAlarm(alarm, "acknowledge", trimmed ? { comment: trimmed } : {});
+  return changeAlarm(addresses, alarm, "acknowledge", trimmed ? { comment: trimmed } : {});
 }

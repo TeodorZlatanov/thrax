@@ -1,5 +1,6 @@
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
-import { PASS_LOG_URL, parsePassLog } from "../stations/passLogApi";
+import { parsePassLog, passLogUrl } from "../stations/passLogApi";
 import { lastPassRows, type NextPassView, noPassesLoggedText } from "./overviewView";
 
 // A Pass is logged only at its LOS, so a slow poll is enough.
@@ -17,7 +18,11 @@ type LastPassesCardProps = {
 
 /** The last 10 passes from the Ground Station Emulator's pass log, newest first. */
 export function LastPassesCard({ nextPass, nowMs, onOpenStation }: LastPassesCardProps) {
-  const passLog = usePoll(`${PASS_LOG_URL}?limit=${LAST_PASSES}`, PASS_LOG_POLL_MS, parsePassLog);
+  const passLog = usePoll(
+    `${passLogUrl(useMissionAddresses())}?limit=${LAST_PASSES}`,
+    PASS_LOG_POLL_MS,
+    parsePassLog,
+  );
   const stale = isLost(passLog);
   const rows = lastPassRows(passLog.latest ?? [], nowMs);
 

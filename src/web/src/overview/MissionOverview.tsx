@@ -3,13 +3,14 @@ import { type ReactNode, useMemo } from "react";
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { type GroundStation, parseElementSet } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
-import { NEWEST_HOUSEKEEPING_URL, parseOnboardOffset } from "../telemetry/onboardTime";
+import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
 import { BATCH_GET_BODY } from "../telemetry/parameters";
 import { telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
-import { parseBatchGet } from "../telemetry/yamcsApi";
+import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import { HandoverCard } from "../handover/HandoverCard";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
 import {
@@ -159,24 +160,30 @@ export function MissionOverview({
   onOpenLogbook,
   onReadHandover,
 }: MissionOverviewProps) {
-  const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
+  const addresses = useMissionAddresses();
+  const elementSetPoll = usePoll(
+    `${addresses.flightDynamics}/element-set`,
+    ELEMENT_SET_POLL_MS,
+    parseElementSet,
+  );
   const elementSet = elementSetPoll.latest;
   const nextPass = nextPassView(passes.latest, isLost(passes), nowMs, stations, {
     emulatorLost: isLost(contact),
   });
 
   // The newest values as S3 and S7 have them: realtime in a pass, the archive's between passes.
-  const yamcs = usePoll(
-    "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
-    VALUES_POLL_MS,
-    parseBatchGet,
-    { postJson: BATCH_GET_BODY },
-  );
+  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
+    postJson: BATCH_GET_BODY,
+  });
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;
-  const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
-  const safeModePoll = usePoll(safeSinceRangesUrl(nowMs), SAFE_MODE_POLL_MS, parseSafeModeStarts);
+  const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
+  const safeModePoll = usePoll(
+    safeSinceRangesUrl(addresses, nowMs),
+    SAFE_MODE_POLL_MS,
+    parseSafeModeStarts,
+  );
   const stationNames = useMemo(
     () => new Map(stations.map((station) => [station.id, station.name])),
     [stations],

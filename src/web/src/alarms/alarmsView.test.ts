@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import type { PassesAnswer } from "../passes/passesApi";
 import { type Alarm, alarmsUrl, parseAlarms, parsePastAlarms, pastAlarmsUrl } from "./alarmsApi";
 import {
@@ -78,7 +79,7 @@ describe("Yamcs's active alarms", () => {
       value: 30,
       limit: { side: "below", bound: 40 },
     });
-    expect(alarmsUrl("dump")).toBe("/yamcs/api/processors/thrax/dump/alarms");
+    expect(alarmsUrl(LIVE_ADDRESSES, "dump")).toBe("/yamcs/api/processors/thrax/dump/alarms");
   });
 
   it("are none when Yamcs leaves the list out", () => {
@@ -96,7 +97,9 @@ describe("Yamcs's active alarms", () => {
   });
 
   it("are read from the live processor", () => {
-    expect(alarmsUrl("realtime")).toBe("/yamcs/api/processors/thrax/realtime/alarms");
+    expect(alarmsUrl(LIVE_ADDRESSES, "realtime")).toBe(
+      "/yamcs/api/processors/thrax/realtime/alarms",
+    );
   });
 });
 
@@ -277,7 +280,7 @@ describe("the history card", () => {
   });
 
   it("reads the last 7 days, newest first", () => {
-    expect(pastAlarmsUrl(Date.parse("2026-10-30T14:00:42Z"))).toBe(
+    expect(pastAlarmsUrl(LIVE_ADDRESSES, Date.parse("2026-10-30T14:00:42Z"))).toBe(
       "/yamcs/api/archive/thrax/alarms?start=2026-10-23T14%3A00%3A00.000Z&order=desc&limit=200",
     );
   });

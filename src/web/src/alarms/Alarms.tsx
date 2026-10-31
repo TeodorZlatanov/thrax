@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 
 import { anomalyFromAlarm } from "../anomalies/anomaliesView";
 import { OpenAnomalyButton } from "../anomalies/OpenAnomalyButton";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, usePoll } from "../polling/usePoll";
@@ -72,6 +73,7 @@ function OpenAlarm({
   onOpenAnomaly,
   nowMs,
 }: OpenAlarmProps) {
+  const addresses = useMissionAddresses();
   const tone = LEVEL_TONE[row.level];
   const [problem, setProblem] = useState<string | null>(null);
   const opened = panel?.key === row.key ? panel.kind : null;
@@ -138,7 +140,7 @@ function OpenAlarm({
               className="button small"
               disabled={active.lost}
               aria-label={`Unshelve ${row.subject}`}
-              onClick={() => change(unshelveAlarm(alarm))}
+              onClick={() => change(unshelveAlarm(addresses, alarm))}
             >
               Unshelve
             </button>
@@ -190,7 +192,8 @@ function OpenAlarm({
                   disabled={active.lost || choice.durationMs === null}
                   title={choice.durationMs === null ? "No Pass predicted yet" : undefined}
                   onClick={() =>
-                    choice.durationMs !== null && change(shelveAlarm(alarm, choice.durationMs))
+                    choice.durationMs !== null &&
+                    change(shelveAlarm(addresses, alarm, choice.durationMs))
                   }
                 >
                   {choice.label}
@@ -223,7 +226,8 @@ function History({
   nowMs: number;
   onOpenAnomaly: (number: number) => void;
 }) {
-  const poll = usePoll(pastAlarmsUrl(nowMs), HISTORY_POLL_MS, parsePastAlarms);
+  const addresses = useMissionAddresses();
+  const poll = usePoll(pastAlarmsUrl(addresses, nowMs), HISTORY_POLL_MS, parsePastAlarms);
   const past = poll.latest;
   const rows = past && pastAlarmRows(past, nowMs);
   return (

@@ -2,19 +2,15 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Alarm } from "../alarms/alarmsApi";
 import { ANOMALIES_URL, parseAnomalies } from "../anomalies/anomaliesApi";
-import {
-  parseCommandHistory,
-  parseQueue,
-  QUEUE_URL,
-  YAMCS_API,
-  YAMCS_INSTANCE,
-} from "../commanding/commandingApi";
+import { parseCommandHistory, parseQueue, queueUrl, YAMCS_API } from "../commanding/commandingApi";
 import { LOGBOOK_URL, parseLogbook } from "../logbook/logbookApi";
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
-import { parseScheduleReport, SCHEDULE_REPORT_URL } from "../schedule/scheduleApi";
+import { parseScheduleReport, scheduleReportUrl } from "../schedule/scheduleApi";
 import { scheduleRows } from "../schedule/scheduleView";
-import { PASS_LOG_URL, parsePassLog } from "../stations/passLogApi";
-import { NEWEST_HOUSEKEEPING_URL, parseOnboardOffset } from "../telemetry/onboardTime";
+import { parsePassLog, passLogUrl } from "../stations/passLogApi";
+import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
 import {
   DRAFT_START_URL,
   type Handover,
@@ -35,10 +31,10 @@ const DAY_MS = 86_400_000;
 const parseReport = (body: unknown) => ({ latest: parseScheduleReport(body) });
 
 /** Yamcs's command history from `startMs`, the draft's Commands and the schedule's names. */
-function commandsSinceUrl(startMs: number): string {
+function commandsSinceUrl(addresses: MissionAddresses, startMs: number): string {
   const minute = Math.floor(startMs / 60_000) * 60_000;
   const query = new URLSearchParams({ start: new Date(minute).toISOString(), limit: "200" });
-  return `${YAMCS_API}/archive/${YAMCS_INSTANCE}/commands?${query.toString()}`;
+  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/commands?${query.toString()}`;
 }
 
 /** The report's sections, read-only, as a draft or a signed handover shows them. */
@@ -73,21 +69,22 @@ type DraftProps = {
 
 /** The draft since the last handover, rebuilt as it changes, with the summary and Sign handover. */
 function Draft({ nowMs, alarms, onSigned }: DraftProps) {
+  const addresses = useMissionAddresses();
   const summaryId = useId();
   const start = usePoll(DRAFT_START_URL, DRAFT_POLL_MS, parseDraftStart);
   const fromMs = start.latest?.coversFromMs ?? null;
   // The Onboard Schedule names its entries from the history, so it reads a day back at least.
   const historyFromMs = fromMs === null ? null : Math.min(fromMs, nowMs - DAY_MS);
-  const passLog = usePoll(PASS_LOG_URL, DRAFT_POLL_MS, parsePassLog);
+  const passLog = usePoll(passLogUrl(addresses), DRAFT_POLL_MS, parsePassLog);
   const anomalies = usePoll(ANOMALIES_URL, DRAFT_POLL_MS, parseAnomalies);
   const history = usePoll(
-    historyFromMs === null ? null : commandsSinceUrl(historyFromMs),
+    historyFromMs === null ? null : commandsSinceUrl(addresses, historyFromMs),
     DRAFT_POLL_MS,
     parseCommandHistory,
   );
-  const queue = usePoll(QUEUE_URL, DRAFT_POLL_MS, parseQueue);
-  const schedule = usePoll(SCHEDULE_REPORT_URL, DRAFT_POLL_MS, parseReport);
-  const offset = usePoll(NEWEST_HOUSEKEEPING_URL, DRAFT_POLL_MS, parseOnboardOffset);
+  const queue = usePoll(queueUrl(addresses), DRAFT_POLL_MS, parseQueue);
+  const schedule = usePoll(scheduleReportUrl(addresses), DRAFT_POLL_MS, parseReport);
+  const offset = usePoll(newestHousekeepingUrl(addresses), DRAFT_POLL_MS, parseOnboardOffset);
   const notes = usePoll(
     fromMs === null
       ? null

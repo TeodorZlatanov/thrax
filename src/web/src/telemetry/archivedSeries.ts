@@ -1,3 +1,4 @@
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { type PlotSample, WINDOW_MS } from "./plotModel";
 import { isRecord, stateNumber, type TelemetryValue } from "./yamcsApi";
 
@@ -57,6 +58,7 @@ export function parseArchivePage(body: unknown): ArchivePage {
 
 /** The archive URL for one page of `name`'s raw values between two times, oldest first. */
 export function archivePageUrl(
+  addresses: MissionAddresses,
   name: string,
   startMs: number,
   stopMs: number,
@@ -69,7 +71,7 @@ export function archivePageUrl(
     order: "asc",
   });
   if (next !== null) query.set("next", next);
-  return `/yamcs/api/archive/thrax/parameters/BALKAN2/${encodeURIComponent(name)}?${query}`;
+  return `/yamcs/api/archive/${addresses.yamcsInstance}/parameters/BALKAN2/${encodeURIComponent(name)}?${query}`;
 }
 
 /**
@@ -77,6 +79,7 @@ export function archivePageUrl(
  * continuation token, which means the window is covered. `getJson` throws on a failed request.
  */
 export async function fetchArchivedSeries(
+  addresses: MissionAddresses,
   name: string,
   startMs: number,
   stopMs: number,
@@ -86,7 +89,9 @@ export async function fetchArchivedSeries(
   const states = new Map<number, string>();
   let next: string | null = null;
   for (let page = 0; page < MAX_ARCHIVE_PAGES; page++) {
-    const answer = parseArchivePage(await getJson(archivePageUrl(name, startMs, stopMs, next)));
+    const answer = parseArchivePage(
+      await getJson(archivePageUrl(addresses, name, startMs, stopMs, next)),
+    );
     for (const sample of answer.samples) {
       // A recorded minute that also came down live is archived twice, with the same values.
       if (sample.timeMs !== samples.at(-1)?.timeMs) samples.push(sample);

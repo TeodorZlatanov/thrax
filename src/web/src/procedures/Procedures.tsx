@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 
 import {
-  COMMAND_LIST_URL,
+  commandListUrl,
   historyUrl,
   type LibraryCommand,
   parseCommandHistory,
@@ -13,6 +13,7 @@ import {
   type HistoryRow,
   historyRows,
 } from "../commanding/commandingView";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -491,6 +492,7 @@ type ProceduresProps = {
 
 /** S10: the Procedures, the active run worked one step at a time, and the runs before it. */
 export function Procedures({ passes, stations, contact, nowMs, initialRunId }: ProceduresProps) {
+  const addresses = useMissionAddresses();
   const procedures = usePoll(PROCEDURES_URL, PROCEDURES_POLL_MS, parseProcedures);
   const [changes, setChanges] = useState(0);
   const active = usePoll(ACTIVE_RUN_URL, ACTIVE_RUN_POLL_MS, parseActive, {
@@ -509,12 +511,12 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
   const currentStep = activeRun?.steps[activeRun.step_records.at(-1)?.index ?? -1];
   const commandStep = currentStep?.kind === "command";
   const library = usePoll(
-    commandStep ? COMMAND_LIST_URL : null,
+    commandStep ? commandListUrl(addresses) : null,
     COMMAND_LIST_POLL_MS,
     parseCommandList,
   );
   const history = usePoll(
-    commandStep ? historyUrl(nowMs) : null,
+    commandStep ? historyUrl(addresses, nowMs) : null,
     HISTORY_POLL_MS,
     parseCommandHistory,
   );

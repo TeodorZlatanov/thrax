@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import {
   type ArchivedSeries,
   appendLiveValue,
@@ -48,9 +49,10 @@ export function usePlotHistory(
   nowMs: number,
   range: PlotRange | null = null,
 ): PlotHistory {
-  const request = range
-    ? `${name}#${attempt}#${range.startMs}-${range.endMs}`
-    : `${name}#${attempt}`;
+  const addresses = useMissionAddresses();
+  // The instance is part of the request, so another mission's answer shows as loading.
+  const plotted = `${addresses.yamcsInstance}/${name}#${attempt}`;
+  const request = range ? `${plotted}#${range.startMs}-${range.endMs}` : plotted;
   const rangeStartMs = range?.startMs ?? null;
   const rangeEndMs = range?.endMs ?? null;
   // A range is read once: rereading brings dumped values to the live window only.
@@ -79,11 +81,11 @@ export function usePlotHistory(
     };
     const startMs = rangeStartMs ?? stopMs - WINDOW_MS;
     const endMs = rangeEndMs ?? stopMs;
-    fetchArchivedSeries(name, startMs, endMs, (url) => getJson(url, unmounted.signal))
+    fetchArchivedSeries(addresses, name, startMs, endMs, (url) => getJson(url, unmounted.signal))
       .then((series) => answer({ kind: "loaded", series }))
       .catch(() => answer({ kind: "failed" }));
     return () => unmounted.abort();
-  }, [name, request, reread, rangeStartMs, rangeEndMs]);
+  }, [addresses, name, request, reread, rangeStartMs, rangeEndMs]);
 
   useEffect(() => {
     if (live === undefined || rangeStartMs !== null) return;

@@ -4,6 +4,7 @@ import type { Alarm } from "../alarms/alarmsApi";
 import { parsePastAlarms, pastAlarmsUrl } from "../alarms/alarmsApi";
 import { Select } from "../controls/Select";
 import { LOGBOOK_URL, parseLogbook } from "../logbook/logbookApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { usePoll } from "../polling/usePoll";
 import { PAST_RUNS_URL, parseRunSummaries } from "../procedures/proceduresApi";
 import { PARAMETERS } from "../telemetry/parameters";
@@ -142,10 +143,11 @@ type LinkPickerProps = {
 
 /** Link: recent alarms, Logbook entries and runs, each linked with the label it reads as now. */
 function LinkPicker({ anomaly, nowMs, openAlarms, disabled, onLinked, onClose }: LinkPickerProps) {
+  const addresses = useMissionAddresses();
   const [tab, setTab] = useState<LinkKind>("alarm");
   const [problem, setProblem] = useState<string | null>(null);
   const past = usePoll(
-    tab === "alarm" ? pastAlarmsUrl(nowMs) : null,
+    tab === "alarm" ? pastAlarmsUrl(addresses, nowMs) : null,
     PICKER_POLL_MS,
     parsePastAlarms,
   );

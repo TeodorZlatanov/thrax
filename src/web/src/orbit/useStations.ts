@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { type GroundStation, parseStations } from "./flightDynamicsApi";
 
 const RETRY_EVERY_MS = 10_000;
@@ -14,6 +15,7 @@ export type StationsLoad = {
 /** Fetch the stations once; until they arrive, retry every 10 s. They change only on a restart. */
 export function useStations(): StationsLoad {
   const [load, setLoad] = useState<StationsLoad>({ stations: [], status: "loading" });
+  const url = `${useMissionAddresses().flightDynamics}/stations`;
 
   useEffect(() => {
     const unmounted = new AbortController();
@@ -21,8 +23,8 @@ export function useStations(): StationsLoad {
     const attempt = async () => {
       try {
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-        const response = await fetch("/api/fd/stations", { signal });
-        if (!response.ok) throw new Error(`/api/fd/stations answered ${response.status}`);
+        const response = await fetch(url, { signal });
+        if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const stations = parseStations(await response.json());
         setLoad({ stations, status: "loaded" });
       } catch {
@@ -36,7 +38,7 @@ export function useStations(): StationsLoad {
       unmounted.abort();
       clearTimeout(retry);
     };
-  }, []);
+  }, [url]);
 
   return load;
 }

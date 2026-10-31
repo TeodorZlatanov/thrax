@@ -10,6 +10,7 @@ import {
   timeTicksMs,
   WINDOW_MS,
 } from "../telemetry/plotModel";
+import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** Yamcs's buckets over the 24 hours: one every 5 minutes, a few hundred points a series. */
@@ -26,11 +27,11 @@ export const CONSUMED = "BUS_P";
  * Yamcs's samples of one parameter over the 24 hours to `nowMs`, in `POWER_BUCKETS` buckets.
  * Whole minutes, so the address changes once a minute, not every second.
  */
-export function powerSamplesUrl(name: string, nowMs: number): string {
+export function powerSamplesUrl(addresses: MissionAddresses, name: string, nowMs: number): string {
   const stop = Math.floor(nowMs / 60_000) * 60_000;
   const start = new Date(stop - WINDOW_MS).toISOString();
   return (
-    `/yamcs/api/archive/thrax/parameters/BALKAN2/${name}/samples` +
+    `/yamcs/api/archive/${addresses.yamcsInstance}/parameters/BALKAN2/${name}/samples` +
     `?start=${encodeURIComponent(start)}&stop=${encodeURIComponent(new Date(stop).toISOString())}` +
     `&count=${POWER_BUCKETS}`
   );

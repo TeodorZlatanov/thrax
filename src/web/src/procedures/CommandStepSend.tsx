@@ -11,6 +11,7 @@ import {
 import { issueCommand, type LibraryCommand, releaseCommand } from "../commanding/commandingApi";
 import type { HistoryRow } from "../commanding/commandingView";
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { type CommandStep, recordStepCommand, type Run } from "./proceduresApi";
 import { stepValues } from "./proceduresView";
 
@@ -40,6 +41,7 @@ export function CommandStepSend({
   lost,
   onChanged,
 }: CommandStepSendProps) {
+  const addresses = useMissionAddresses();
   const command = library?.find((each) => each.name === step.name) ?? null;
   const [values, setValues] = useState(() => stepValues(step));
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -61,8 +63,8 @@ export function CommandStepSend({
     try {
       if (id === null) {
         // Every Command waits in the next-pass queue first; Send releases its own at once.
-        id = await issueCommand(command, values);
-        await releaseCommand(id, "accept");
+        id = await issueCommand(addresses, command, values);
+        await releaseCommand(addresses, id, "accept");
       }
       onChanged(await recordStepCommand(run, index, id));
       setUnrecorded(null);

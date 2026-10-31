@@ -1,5 +1,9 @@
+import type { MissionAddresses } from "../mission/missionAddresses";
+
 /** The Ground Station Emulator's pass log, the newest Pass first. */
-export const PASS_LOG_URL = "/api/stations/passes";
+export function passLogUrl(addresses: MissionAddresses): string {
+  return `${addresses.stations}/passes`;
+}
 
 /** A finished Pass at one station, from the pass log (D14). */
 export type LoggedPass = {

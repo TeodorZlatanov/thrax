@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -18,7 +20,7 @@ import {
   withProblem,
 } from "./commandForm";
 import {
-  COMMAND_LIST_URL,
+  commandListUrl,
   historyUrl,
   inLibrary,
   parseVerificationReports,
@@ -28,7 +30,7 @@ import {
   parseCommandList,
   issueCommand,
   parseQueue,
-  QUEUE_URL,
+  queueUrl,
   type QueuedCommand,
   releaseCommand,
 } from "./commandingApi";
@@ -136,6 +138,7 @@ function CommandForm({
   yamcsLost,
   onSent,
 }: CommandFormProps) {
+  const addresses = useMissionAddresses();
   const form = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(initialValues);
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -161,8 +164,8 @@ function CommandForm({
     setSending(true);
     setRefusal(null);
     try {
-      const id = await issueCommand(command, values);
-      if (action === "send") await releaseCommand(id, "accept");
+      const id = await issueCommand(addresses, command, values);
+      if (action === "send") await releaseCommand(addresses, id, "accept");
       onSent(id);
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
@@ -348,7 +351,9 @@ type HistoryProps = {
 };
 
 // Yamcs's own command history, which keeps every Command forever.
-const OLDER_COMMANDS_URL = "/yamcs/commanding/history?c=thrax";
+function olderCommandsUrl(addresses: MissionAddresses): string {
+  return `/yamcs/commanding/history?c=${encodeURIComponent(addresses.yamcsInstance)}`;
+}
 
 function HistoryDetails({ row }: { row: HistoryRow }) {
   return (
@@ -389,6 +394,7 @@ function HistoryDetails({ row }: { row: HistoryRow }) {
 }
 
 function History({ rows, greyed, onSendAgain }: HistoryProps) {
+  const addresses = useMissionAddresses();
   const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <section className="glass card command-history" aria-labelledby="command-history-title">
@@ -482,7 +488,7 @@ function History({ rows, greyed, onSendAgain }: HistoryProps) {
       )}
       <a
         className="older-commands"
-        href={OLDER_COMMANDS_URL}
+        href={olderCommandsUrl(addresses)}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -519,13 +525,14 @@ export function Commanding({
   focusQueue,
   onQueueFocused,
 }: CommandingProps) {
-  const library = usePoll(COMMAND_LIST_URL, COMMAND_LIST_POLL_MS, parseCommandList);
+  const addresses = useMissionAddresses();
+  const library = usePoll(commandListUrl(addresses), COMMAND_LIST_POLL_MS, parseCommandList);
   const [lastSent, setLastSent] = useState("");
-  const history = usePoll(historyUrl(nowMs), HISTORY_POLL_MS, parseCommandHistory, {
+  const history = usePoll(historyUrl(addresses, nowMs), HISTORY_POLL_MS, parseCommandHistory, {
     refreshKey: lastSent,
   });
-  const queue = usePoll(QUEUE_URL, HISTORY_POLL_MS, parseQueue, { refreshKey: lastSent });
-  const reports = usePoll(reportsUrl(nowMs), HISTORY_POLL_MS, parseVerificationReports);
+  const queue = usePoll(queueUrl(addresses), HISTORY_POLL_MS, parseQueue, { refreshKey: lastSent });
+  const reports = usePoll(reportsUrl(addresses, nowMs), HISTORY_POLL_MS, parseVerificationReports);
   const yamcsLost = isLost(history) || isLost(library) || isLost(queue);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
   const [initialValues, setInitialValues] = useState<FormValues>({});
@@ -569,7 +576,7 @@ export function Commanding({
     setReleasing(true);
     setQueueError(null);
     try {
-      for (const command of queued) await releaseCommand(command.id, "accept");
+      for (const command of queued) await releaseCommand(addresses, command.id, "accept");
     } catch (error) {
       setQueueError(error instanceof Error ? error.message : "Yamcs refused the release.");
     } finally {
@@ -580,7 +587,7 @@ export function Commanding({
   const remove = async (id: string) => {
     setQueueError(null);
     try {
-      await releaseCommand(id, "reject");
+      await releaseCommand(addresses, id, "reject");
     } catch (error) {
       setQueueError(error instanceof Error ? error.message : "Yamcs refused to remove it.");
     } finally {

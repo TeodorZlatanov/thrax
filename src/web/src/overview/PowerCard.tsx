@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import { useWidth } from "../telemetry/useWidth";
 import {
@@ -30,13 +31,14 @@ type PowerCardProps = {
  * a stretch with nothing archived is left as a gap.
  */
 export function PowerCard({ pastEclipses, nowMs }: PowerCardProps) {
+  const addresses = useMissionAddresses();
   const generatedPoll = usePoll(
-    powerSamplesUrl(GENERATED, nowMs),
+    powerSamplesUrl(addresses, GENERATED, nowMs),
     SAMPLES_POLL_MS,
     parsePowerSamples,
   );
   const consumedPoll = usePoll(
-    powerSamplesUrl(CONSUMED, nowMs),
+    powerSamplesUrl(addresses, CONSUMED, nowMs),
     SAMPLES_POLL_MS,
     parsePowerSamples,
   );

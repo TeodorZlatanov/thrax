@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   parseSafeModeStarts,
   SAFE_MODE_WINDOW_MS,
@@ -79,7 +80,7 @@ describe("safe mode entries from SAFE_SINCE's ranges", () => {
   });
 
   it("asks for the 30 days to the Sim Clock's minute", () => {
-    expect(safeSinceRangesUrl(NOW)).toBe(
+    expect(safeSinceRangesUrl(LIVE_ADDRESSES, NOW)).toBe(
       "/yamcs/api/archive/thrax/parameters/BALKAN2/SAFE_SINCE/ranges" +
         "?start=2026-09-30T11%3A24%3A00.000Z&stop=2026-10-30T11%3A24%3A00.000Z",
     );

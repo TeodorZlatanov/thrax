@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { parsePassDetail, type SkyPathPoint } from "../passes/passesApi";
 
 /** How long to wait before asking again for a pass detail that couldn't be fetched. */
@@ -15,6 +16,7 @@ type SkyPaths = ReadonlyMap<string, readonly SkyPathPoint[]>;
  */
 export function useSkyPaths(passIds: readonly string[]): SkyPaths {
   const [paths, setPaths] = useState<SkyPaths>(() => new Map());
+  const passesUrl = `${useMissionAddresses().flightDynamics}/passes`;
   const fetched = useRef(new Set<string>());
   // A key, so a new array holding the same ids each render doesn't fetch again.
   const wantedKey = [...passIds].sort().join(" ");
@@ -29,7 +31,7 @@ export function useSkyPaths(passIds: readonly string[]): SkyPaths {
 
     const fetchSkyPath = async (passId: string) => {
       try {
-        const response = await fetch(`/api/fd/passes/${encodeURIComponent(passId)}`, {
+        const response = await fetch(`${passesUrl}/${encodeURIComponent(passId)}`, {
           signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
         });
         if (!response.ok) throw new Error(`Flight Dynamics answered ${response.status}`);
@@ -57,7 +59,7 @@ export function useSkyPaths(passIds: readonly string[]): SkyPaths {
       stopped.abort();
       retries.forEach(clearTimeout);
     };
-  }, [wantedKey]);
+  }, [passesUrl, wantedKey]);
 
   return paths;
 }

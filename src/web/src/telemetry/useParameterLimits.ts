@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import type { PlotLimit } from "./plotModel";
 import { parseParameterLimits } from "./yamcsApi";
 
@@ -7,11 +8,18 @@ const DATABASE_TIMEOUT_MS = 10_000;
 const NO_LIMITS: readonly PlotLimit[] = [];
 
 // The spacecraft database changes only when Yamcs reloads its XTCE, so each parameter's limits
-// are read once per page load.
+// are read once per page load, keyed by the URL, which names the instance and the parameter.
 const readLimits = new Map<string, readonly PlotLimit[]>();
 
-async function fetchLimits(name: string, signal: AbortSignal): Promise<readonly PlotLimit[]> {
-  const url = `/yamcs/api/mdb/thrax/parameters/BALKAN2/${encodeURIComponent(name)}`;
+function limitsUrl(yamcsInstance: string, name: string): string {
+  return `/yamcs/api/mdb/${yamcsInstance}/parameters/BALKAN2/${encodeURIComponent(name)}`;
+}
+
+async function fetchLimits(
+  url: string,
+  name: string,
+  signal: AbortSignal,
+): Promise<readonly PlotLimit[]> {
   const response = await fetch(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(DATABASE_TIMEOUT_MS)]),
   });
@@ -26,20 +34,21 @@ async function fetchLimits(name: string, signal: AbortSignal): Promise<readonly 
  */
 export function useParameterLimits(name: string, attempt: number): readonly PlotLimit[] {
   const [, setReads] = useState(0);
+  const url = limitsUrl(useMissionAddresses().yamcsInstance, name);
 
   useEffect(() => {
-    if (readLimits.has(name)) return;
+    if (readLimits.has(url)) return;
     const unmounted = new AbortController();
-    fetchLimits(name, unmounted.signal)
+    fetchLimits(url, name, unmounted.signal)
       .then((limits) => {
-        readLimits.set(name, limits);
+        readLimits.set(url, limits);
         if (!unmounted.signal.aborted) setReads((reads) => reads + 1);
       })
       // The line is still right without its limit lines, and Yamcs not answering already shows
       // as Telemetry paused.
       .catch(() => {});
     return () => unmounted.abort();
-  }, [name, attempt]);
+  }, [url, name, attempt]);
 
-  return readLimits.get(name) ?? NO_LIMITS;
+  return readLimits.get(url) ?? NO_LIMITS;
 }

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { type Alarm, acknowledgeAlarm } from "./alarmsApi";
 
 type AcknowledgeFormProps = {
@@ -17,6 +18,7 @@ export function AcknowledgeForm({
   onAcknowledged,
   onCancel,
 }: AcknowledgeFormProps) {
+  const addresses = useMissionAddresses();
   const commentId = useId();
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
@@ -29,7 +31,7 @@ export function AcknowledgeForm({
         event.preventDefault();
         setSending(true);
         setProblem(null);
-        acknowledgeAlarm(alarm, comment)
+        acknowledgeAlarm(addresses, alarm, comment)
           .then(onAcknowledged)
           .catch((error: unknown) => setProblem((error as Error).message))
           .finally(() => setSending(false));

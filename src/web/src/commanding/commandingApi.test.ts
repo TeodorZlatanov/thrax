@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   commandArgs,
   historyUrl,
@@ -247,7 +248,7 @@ describe("Yamcs's command history", () => {
   });
 
   it("asks for the 24 hours before the start of the minute, so the address changes once a minute", () => {
-    const url = historyUrl(Date.parse("2026-10-29T14:12:19.651Z"));
+    const url = historyUrl(LIVE_ADDRESSES, Date.parse("2026-10-29T14:12:19.651Z"));
     expect(url).toBe(
       "/yamcs/api/archive/thrax/commands?start=2026-10-28T14%3A12%3A00.000Z&limit=200",
     );
@@ -298,7 +299,7 @@ describe("Yamcs's archived PUS 1 reports", () => {
   });
 
   it("asks for every report container over the history's 24 hours", () => {
-    const url = reportsUrl(Date.parse("2026-10-29T14:12:19.651Z"));
+    const url = reportsUrl(LIVE_ADDRESSES, Date.parse("2026-10-29T14:12:19.651Z"));
     expect(url).toContain(
       "name=%2FBALKAN2%2Fverification_report&name=%2FBALKAN2%2Facceptance_failure",
     );

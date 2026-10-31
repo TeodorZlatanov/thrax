@@ -3,15 +3,16 @@ import { useMemo } from "react";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
-import { PASS_LOG_URL, parsePassLog } from "../stations/passLogApi";
+import { parsePassLog, passLogUrl } from "../stations/passLogApi";
 import { type Contact, primeStationName } from "../telemetry/contactApi";
-import { NEWEST_HOUSEKEEPING_URL, parseOnboardOffset } from "../telemetry/onboardTime";
+import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
 import { BATCH_GET_BODY } from "../telemetry/parameters";
 import { savePlotParameter } from "../telemetry/plotParameter";
 import { formatUtcTime, telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
-import { parseBatchGet } from "../telemetry/yamcsApi";
+import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import {
   type CardTarget,
   type SubsystemCard,
@@ -176,14 +177,12 @@ function SkeletonCard() {
  * Values grey between passes, as on S3. A card opens S3 plotting its main parameter, or S4.
  */
 export function Subsystems({ passes, stations, contact, nowMs, onOpen }: SubsystemsProps) {
-  const yamcs = usePoll(
-    "/yamcs/api/processors/thrax/realtime/parameters:batchGet",
-    VALUES_POLL_MS,
-    parseBatchGet,
-    { postJson: BATCH_GET_BODY },
-  );
-  const offsetPoll = usePoll(NEWEST_HOUSEKEEPING_URL, OFFSET_POLL_MS, parseOnboardOffset);
-  const passLog = usePoll(`${PASS_LOG_URL}?limit=1`, PASS_LOG_POLL_MS, parsePassLog);
+  const addresses = useMissionAddresses();
+  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
+    postJson: BATCH_GET_BODY,
+  });
+  const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
+  const passLog = usePoll(`${passLogUrl(addresses)}?limit=1`, PASS_LOG_POLL_MS, parsePassLog);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;
