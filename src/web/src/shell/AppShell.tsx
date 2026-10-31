@@ -201,6 +201,8 @@ export function AppShell() {
   const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
   // The Anomaly S12 was asked to open on, from a Logbook entry or Open Anomaly; null is the newest.
   const [anomalyWanted, setAnomalyWanted] = useState<number | null>(null);
+  // The handover S11 was asked to open, from S8's handover card; null opens none.
+  const [handoverWanted, setHandoverWanted] = useState<number | null>(null);
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
   const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
   const activeAlarms = useAlarms();
@@ -294,7 +296,10 @@ export function AppShell() {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
                 // The rail opens the Logbook on today, whatever day an event log entry chose.
-                if (entry.screen === "logbook") setLogbookDayWanted(null);
+                if (entry.screen === "logbook") {
+                  setLogbookDayWanted(null);
+                  setHandoverWanted(null);
+                }
                 if (entry.screen === "procedures") setProcedureRunWanted(null);
                 if (entry.screen === "telemetry") setPlotRangeWanted(null);
                 if (entry.screen === "anomalies") setAnomalyWanted(null);
@@ -392,7 +397,7 @@ export function AppShell() {
           )}
           {screen === "logbook" && (
             <Logbook
-              key={logbookDayWanted ?? "today"}
+              key={`${logbookDayWanted ?? "today"}:${handoverWanted ?? "none"}`}
               nowMs={nowMs}
               initialDay={logbookDayWanted}
               onOpen={(target) => {
@@ -407,6 +412,8 @@ export function AppShell() {
                 else openScreen(target.screen);
               }}
               onOpenAnomaly={openAnomalyScreen}
+              alarms={activeAlarms.alarms}
+              initialHandover={handoverWanted}
             />
           )}
           {screen === "alarms" && (

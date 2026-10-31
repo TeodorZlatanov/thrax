@@ -141,6 +141,17 @@ describe("the Logbook's rows", () => {
     expect(entryRows([closed])[0]?.target).toEqual({ screen: "anomalies", number: 7 });
   });
 
+  it("lead a handover entry to that handover", () => {
+    const signed: LogbookEntry = {
+      ...NOTE,
+      kind: "handover",
+      text: "Handover signed · Quiet night",
+      subject_kind: "handover",
+      subject_id: "3",
+    };
+    expect(entryRows([signed])[0]?.target).toEqual({ screen: "handover", id: 3 });
+  });
+
   it("start a correction with the note's time", () => {
     expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
   });

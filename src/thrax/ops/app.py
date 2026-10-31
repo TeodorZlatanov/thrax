@@ -31,6 +31,13 @@ from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
+from thrax.ops.handovers import (
+    DraftOutOfDate,
+    Handover,
+    HandoverNotFound,
+    HandoverReport,
+    Handovers,
+)
 from thrax.ops.logbook import NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
@@ -62,6 +69,7 @@ ELEMENT_SET_EVERY_S = 300.0
 
 COMMAND_LOOK_BACK = timedelta(minutes=1)
 RUNS_AT_MOST = 100
+HANDOVERS_AT_MOST = 100
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -112,6 +120,21 @@ class StateRequest(BaseModel):
 
     state: AnomalyState
     resolution: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
+
+
+class NewHandover(BaseModel):
+    """A handover to sign: the range it covers, the drafted report, and the summary."""
+
+    covers_from: datetime
+    covers_to: datetime
+    report: HandoverReport
+    summary: Text
+
+
+class DraftStart(BaseModel):
+    """When the next handover's draft starts."""
+
+    covers_from: datetime
 
 
 class SignOff(BaseModel):
@@ -182,6 +205,7 @@ def create_app(
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
+    handovers = Handovers(pool)
     names = _names(spacecraft_database)
     procedures = {
         procedure.id: procedure for procedure in load_procedures(procedures_directory, names)
@@ -225,18 +249,21 @@ def create_app(
         """Report that the service is up."""
         return {"status": "ok"}
 
-    @app.get("/logbook", responses={422: {"description": "Neither a day nor a limit"}})
+    @app.get("/logbook", responses={422: {"description": "No day, limit or start"}})
     def read_logbook(
         day: date | None = None,
         kind: Annotated[list[EntryKind] | None, Query()] = None,
         limit: Annotated[int | None, Query(ge=1, le=NEWEST_AT_MOST)] = None,
+        since: datetime | None = None,
     ) -> list[LogbookEntry]:
-        """Return a UTC day's entries, or the newest `limit` across days, newest first."""
+        """Return a day's entries or the newest `limit`, newest first; or `since`, oldest first."""
         if day is not None:
             return logbook.on_day(day, frozenset(kind) if kind else None)
+        if since is not None:
+            return logbook.since(since, frozenset(kind) if kind else None)
         if limit is not None:
             return logbook.newest(limit)
-        raise HTTPException(422, "Ask for a day or a limit")
+        raise HTTPException(422, "Ask for a day, a limit or a start")
 
     @app.post(
         "/logbook/notes",
@@ -389,6 +416,58 @@ def create_app(
         """End the run ABORTED, with a reason."""
         with _refusals():
             return runs.abort(run_id, now(), request.reason)
+
+    @app.get("/handovers/draft-start")
+    def handover_draft_start() -> DraftStart:
+        """When the next draft starts: where the last handover ended, or 24 hours ago."""
+        return DraftStart(covers_from=handovers.draft_start(now()))
+
+    @app.post(
+        "/handovers",
+        status_code=201,
+        responses={
+            409: {"description": "Another handover was signed since the draft began"},
+            422: {"description": "No summary, or a report of the wrong shape"},
+        },
+    )
+    def sign_handover(request: NewHandover) -> Handover:
+        """Sign a handover; it is kept as signed, and the Logbook records it."""
+        if request.covers_to <= request.covers_from:
+            raise HTTPException(422, "A handover covers a time after its start")
+        try:
+            return handovers.sign(
+                request.covers_from, request.covers_to, request.report, request.summary, now()
+            )
+        except DraftOutOfDate as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.get("/handovers")
+    def list_handovers(
+        limit: Annotated[int, Query(ge=1, le=HANDOVERS_AT_MOST)] = 20,
+    ) -> list[Handover]:
+        """Return the newest handovers, newest first."""
+        return handovers.newest(limit)
+
+    @app.get("/handovers/unread")
+    def unread_handover() -> Handover | None:
+        """Return the newest handover while it is unread, for S8's card; null otherwise."""
+        return handovers.unread()
+
+    @app.get("/handovers/{handover_id}", responses={404: {"description": "No such handover"}})
+    def read_handover(handover_id: int) -> Handover:
+        """Return one handover, as signed."""
+        try:
+            return handovers.get(handover_id)
+        except HandoverNotFound as error:
+            raise HTTPException(404, str(error)) from error
+
+    @app.post("/handovers/{handover_id}/read", responses={404: {"description": "No such handover"}})
+    def mark_handover_read(handover_id: int) -> Handover:
+        """Mark a handover read, so S8 stops showing it; doing it again changes nothing."""
+        try:
+            return handovers.mark_read(handover_id, now())
+        except HandoverNotFound as error:
+            raise HTTPException(404, str(error)) from error
 
     @app.get("/anomalies")
     def list_anomalies() -> list[AnomalySummary]:

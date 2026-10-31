@@ -8,10 +8,15 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-type EntryKind = Literal["pass", "command", "mode", "alarm", "procedure", "anomaly", "note"]
+type EntryKind = Literal[
+    "pass", "command", "mode", "alarm", "procedure", "anomaly", "handover", "note"
+]
 
 NEWEST_AT_MOST = 50
 """The most entries one read of the newest returns."""
+
+SINCE_AT_MOST = 1000
+"""The most entries one read from a time returns: far more than a shift's notes."""
 
 
 class LogbookEntry(BaseModel):
@@ -89,6 +94,23 @@ class Logbook:
                 "WHERE at >= %s AND at < %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
                 "ORDER BY at DESC, id DESC",
                 (start, start + timedelta(days=1), _kinds(kinds), _kinds(kinds)),
+            )
+            return cursor.fetchall()
+
+    def since(self, start: datetime, kinds: frozenset[str] | None = None) -> list[LogbookEntry]:
+        """Return the entries from `start` on, oldest first, only of `kinds` when given.
+
+        A handover reads its range this way, so it may span more than one UTC day.
+        """
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(LogbookEntry)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT {_COLUMNS} FROM logbook_entry "
+                "WHERE at >= %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
+                "ORDER BY at, id LIMIT %s",
+                (start, _kinds(kinds), _kinds(kinds), SINCE_AT_MOST),
             )
             return cursor.fetchall()
 

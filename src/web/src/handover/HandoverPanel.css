@@ -1,0 +1,100 @@
+/* The handover panel: the notes drawer's modal, holding the report's sections and the summary. */
+.handover-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+}
+
+.handover-covers {
+  margin: 0;
+  font-size: 13px;
+}
+
+.handover-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.handover-summary textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.handover-summary .form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.handover-signed-summary {
+  margin: 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.handover-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.handover-section h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.handover-section ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.handover-section p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.handover-retrying {
+  margin: 0;
+  color: var(--warning);
+}
+
+.handover-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.handover-skeleton .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handover-skeleton .skeleton {
+    animation: none;
+  }
+}

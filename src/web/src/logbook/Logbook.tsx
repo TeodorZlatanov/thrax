@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
 
 import { SirenIcon } from "../alarms/Alarms";
+import type { Alarm } from "../alarms/alarmsApi";
 import { SearchCheckIcon } from "../anomalies/Anomalies";
+import { HandoverPanel, type HandoverShown } from "../handover/HandoverPanel";
 import { anomalyFromEntry } from "../anomalies/anomaliesView";
 import { OpenAnomalyButton } from "../anomalies/OpenAnomalyButton";
 import { ListChecksIcon } from "../procedures/Procedures";
@@ -56,6 +58,16 @@ const KIND_ICONS: Record<EntryKind, React.ReactNode> = {
   alarm: <SirenIcon />,
   procedure: <ListChecksIcon />,
   anomaly: <SearchCheckIcon />,
+  // Lucide handshake.
+  handover: (
+    <>
+      <path d="m11 17 2 2a1 1 0 1 0 3-3" />
+      <path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4" />
+      <path d="m21 3 1 11h-2" />
+      <path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3" />
+      <path d="M3 4h8" />
+    </>
+  ),
   note: (
     <>
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
@@ -89,8 +101,12 @@ type LogbookProps = {
   nowMs: number;
   /** The UTC day to open on, `YYYY-MM-DD`; null opens today. */
   initialDay: string | null;
-  /** Open the screen an entry is about. */
-  onOpen: (target: NonNullable<EntryTarget>) => void;
+  /** Open the screen an entry is about; a handover opens here, in the panel. */
+  onOpen: (target: Exclude<NonNullable<EntryTarget>, { screen: "handover" }>) => void;
+  /** S9's active alarms, the handover draft's open alarms; null until Yamcs has answered. */
+  alarms: readonly Alarm[] | null;
+  /** A handover to open in the panel first, as S8's handover card asks; null opens none. */
+  initialHandover: number | null;
   /** Open S12 on an Anomaly just opened from an entry. */
   onOpenAnomaly: (number: number) => void;
 };
@@ -102,13 +118,21 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
   alarms: "Open in Alarms",
   procedures: "Open in Procedures",
   anomalies: "Open in Anomalies",
+  handover: "Read the handover",
 };
 
 /**
  * The Logbook screen (S11): the mission's record, newest first, for one UTC day. Notes are written
  * here and never changed; a mistake is put right by a correction note.
  */
-export function Logbook({ nowMs, initialDay, onOpen, onOpenAnomaly }: LogbookProps) {
+export function Logbook({
+  nowMs,
+  initialDay,
+  onOpen,
+  onOpenAnomaly,
+  alarms,
+  initialHandover,
+}: LogbookProps) {
   const composerId = useId();
   const today = utcDay(nowMs);
   const [chosenDay, setChosenDay] = useState<string | null>(initialDay);
@@ -123,6 +147,9 @@ export function Logbook({ nowMs, initialDay, onOpen, onOpenAnomaly }: LogbookPro
   const [corrects, setCorrects] = useState<LogbookEntry | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [handover, setHandover] = useState<HandoverShown | null>(
+    initialHandover === null ? null : { kind: "signed", id: initialHandover },
+  );
   const entries = poll.latest ?? [];
   const rows = entryRows(entries);
 
@@ -156,7 +183,29 @@ export function Logbook({ nowMs, initialDay, onOpen, onOpenAnomaly }: LogbookPro
             Every Pass, Command, alarm, mode change and Procedure run, and your notes
           </p>
         </div>
+        <div className="actions">
+          <button
+            type="button"
+            className="button primary"
+            disabled={lost}
+            aria-haspopup="dialog"
+            onClick={() => setHandover({ kind: "draft" })}
+          >
+            Hand over
+          </button>
+        </div>
       </header>
+      <HandoverPanel
+        shown={handover}
+        nowMs={nowMs}
+        alarms={alarms}
+        onClose={() => setHandover(null)}
+        onSigned={(signed) => {
+          setHandover({ kind: "signed", id: signed.id });
+          setChosenDay(null);
+          setSaved((count) => count + 1);
+        }}
+      />
 
       <form
         className="glass card note-composer"
@@ -257,7 +306,13 @@ export function Logbook({ nowMs, initialDay, onOpen, onOpenAnomaly }: LogbookPro
                     <button
                       type="button"
                       className="text-link logbook-open"
-                      onClick={() => row.target && onOpen(row.target)}
+                      onClick={() => {
+                        const target = row.target;
+                        if (!target) return;
+                        if (target.screen === "handover")
+                          setHandover({ kind: "signed", id: target.id });
+                        else onOpen(target);
+                      }}
                     >
                       {OPENS[row.target.screen]}
                     </button>
