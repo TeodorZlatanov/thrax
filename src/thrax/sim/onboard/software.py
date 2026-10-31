@@ -31,6 +31,19 @@ from thrax.sim.onboard.adcs import (
     pointing_error_rad,
     sun_angle_rad,
 )
+from thrax.sim.onboard.payload import (
+    CAPTURE_REPORT,
+    CAPTURE_S,
+    IMG_CAPTURE_FUNCTION,
+    PAYLOAD_SERVICE,
+    Bands,
+    ImageRecord,
+    ImagerFigures,
+    SeenGround,
+    Sight,
+    body_rate_deg_s,
+    capture_report,
+)
 from thrax.sim.onboard.schedule import (
     CAPACITY,
     DELETE_BY_REQUEST_ID,
@@ -175,6 +188,11 @@ class Readings(AttitudeReadings, Protocol):
     @property
     def uhf_radio_load_w(self) -> float:
         """The UHF radio's draw, receiving and transmitting."""
+        ...
+
+    @property
+    def imager_sight(self) -> Sight | None:
+        """Where -Z meets the ground; None when it misses the Earth or there is no orbit."""
         ...
 
     @property
@@ -324,6 +342,9 @@ class SoftwareState:
     """Seconds each wheel has been commanded to turn but stayed stopped."""
     heater_mode: HeaterMode = HeaterMode.AUTO
     heater_on: bool = False
+    payload_store: tuple[ImageRecord, ...] = ()
+    """The Images onboard, oldest first."""
+    next_image_number: int = 1
 
 
 class OnboardSoftware:
@@ -344,6 +365,7 @@ class OnboardSoftware:
         clock_drift_s_per_day: float,
         adcs: AdcsFigures,
         thermostat: ThermostatFigures,
+        imager: ImagerFigures,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
@@ -357,6 +379,7 @@ class OnboardSoftware:
         self._safe_mode = safe_mode
         self._adcs = adcs
         self._thermostat = thermostat
+        self._imager = imager
         self._adcs_command = AdcsCommand()
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
@@ -367,6 +390,11 @@ class OnboardSoftware:
         self._holding = False
         # The running Dump's packets still to go down, oldest first.
         self._dumping: deque[HousekeepingDue] = deque()
+        # IMG_CAPTURE ran: the bands, and whether its report waits for the ground like an entry's.
+        self._capture_wanted: tuple[Bands, bool] | None = None
+        # The scene being taken, when it ends, and whether its report is held. A restart loses
+        # it, as a real imager loses a scene cut off by a reset.
+        self._capturing: tuple[ImageRecord, datetime, bool] | None = None
 
     @property
     def state(self) -> SoftwareState:
@@ -444,6 +472,7 @@ class OnboardSoftware:
         self.run_due_entries(utc)
         self.run_thermostat(utc, readings.battery_temperature_c)
         self._control_attitude(utc, readings)
+        self._run_imager(utc, readings)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
             self.record(utc, readings)
@@ -503,6 +532,40 @@ class OnboardSoftware:
             )
         self._state = replace(state, adcs_mode=decision.mode, momentum_dumping=decision.dumping)
         self._adcs_command = decision.command
+
+    def _run_imager(self, utc: datetime, readings: Readings) -> None:
+        """Start a wanted capture with this second's readings, and store a finished one.
+
+        The Image is reported once the scene is finished, timed at its start.
+        """
+        if self._capture_wanted is not None and self._capturing is None:
+            bands, held = self._capture_wanted
+            self._capture_wanted = None
+            state = self._state
+            sight = readings.imager_sight
+            record = ImageRecord(
+                number=state.next_image_number,
+                taken_at=self.onboard_time(utc),
+                bands=bands,
+                size_bytes=self._imager.image_bytes(bands),
+                sight=None if sight is None else SeenGround.of(sight),
+                body_rate_deg_s=body_rate_deg_s(readings.body_rate_rad_s),
+                pointing_error_deg=math.degrees(pointing_error_rad(state.adcs_mode, readings)),
+                adcs_mode=state.adcs_mode,
+            )
+            self._state = replace(state, next_image_number=state.next_image_number + 1)
+            self._capturing = (record, utc + timedelta(seconds=CAPTURE_S), held)
+        if self._capturing is not None and utc >= self._capturing[1]:
+            record, _, held = self._capturing
+            self._capturing = None
+            self._state = replace(self._state, payload_store=(*self._state.payload_store, record))
+            report = Report(
+                PAYLOAD_SERVICE, CAPTURE_REPORT, capture_report(record), record.taken_at
+            )
+            if held:
+                self._hold(report)
+            else:
+                self._send(report)
 
     def settle_attitude(self) -> None:
         """Take a detumble as finished and no dump running, as the catch-up settles them."""
@@ -884,7 +947,21 @@ class OnboardSoftware:
             return self._accept_adcs_mode(arguments)
         if function == HEATER_FUNCTION:
             return self._accept_heater(arguments)
+        if function == IMG_CAPTURE_FUNCTION:
+            return self._accept_capture(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _accept_capture(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check IMG_CAPTURE; the scene starts at the next tick, which has the readings."""
+        if len(arguments) != 1 or arguments[0] not in iter(Bands):
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        bands = Bands(arguments[0])
+
+        def want(_: datetime) -> None:
+            # A time-tagged capture runs between Passes: its report waits for the ground.
+            self._capture_wanted = (bands, self._holding)
+
+        return want
 
     def _accept_adcs_mode(self, arguments: bytes) -> Callable[[datetime], None]:
         """Check ADCS_MODE: NADIR waits for NOMINAL, as safe mode keeps the arrays on the Sun."""

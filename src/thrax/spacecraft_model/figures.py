@@ -186,6 +186,22 @@ class ThermalModel(_Strict):
     heater_off_above_c: Figure
 
 
+class ImagerModel(_Strict):
+    """The pushbroom imager on -Z, and the Payload Store it keeps its Images in."""
+
+    focal_length_mm: Figure
+    pixel_pitch_um: Figure
+    pixels_across: Figure
+    """Across track: the swath is this many pixels' footprints wide."""
+    bands: Figure
+    idle_draw: Watts
+    """Already inside the rest of the platform's draw."""
+    imaging_draw: Watts
+    image_mb_per_band: Figure
+    """One square scene of one band; an Image of every band is this times the bands."""
+    payload_store_gb: Figure
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
@@ -196,6 +212,7 @@ class SpacecraftModel(_Strict):
     onboard_clock: OnboardClock
     attitude: AttitudeModel
     thermal: ThermalModel
+    imager: ImagerModel
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

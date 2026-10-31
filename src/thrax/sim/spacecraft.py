@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
+from thrax.astro.frames import teme_state_to_earth_fixed, teme_to_earth_fixed
+from thrax.astro.ground_point import ground_point
 from thrax.astro.magnetic_field import dipole_field
 from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
@@ -37,6 +39,7 @@ from thrax.sim.rotation import (
     norm,
     scale,
     to_body,
+    to_inertial,
     unit,
 )
 from thrax.sim.thermal import Heating, Surroundings, Temperatures, ThermalFigures, step
@@ -47,8 +50,19 @@ EARTH_RADIUS_KM = 6378.137
 THERMAL_STEP = timedelta(seconds=10)
 """The longest step the thermal model takes, well under the onboard computer's 135 s."""
 Z_AXIS: Vec3 = (0.0, 0.0, 1.0)
+IMAGER_AXIS: Vec3 = (0.0, 0.0, -1.0)
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ImagerSight:
+    """Where the imager's axis meets the ground, and how far and which way the track runs."""
+
+    latitude_deg: float
+    longitude_deg: float
+    slant_range_km: float
+    heading_deg: float
 
 
 @dataclass(frozen=True)
@@ -77,6 +91,8 @@ class SensorReadings:
     quaternion: Quaternion
     wheel_speed_rad_s: Vec3
     temperatures: Temperatures
+    imager_sight: ImagerSight | None
+    """None when -Z misses the Earth, or there is no orbit."""
 
     @property
     def battery_temperature_c(self) -> float:
@@ -313,7 +329,9 @@ class Spacecraft:
         sun = to_body(q, unit(_tuple(sun_position(utc))))
         true_state = self.true_state(utc)
         field, nadir, velocity, orbit_rate = ZERO, None, None, 0.0
+        sight = None
         if true_state is not None:
+            sight = imager_sight(true_state, q, utc)
             position = _tuple(true_state.position_km)
             moving = _tuple(true_state.velocity_km_per_s)
             field = to_body(q, scale(_tuple(dipole_field(true_state.position_km, utc)), NANOTESLA))
@@ -340,6 +358,7 @@ class Spacecraft:
             quaternion=q,
             wheel_speed_rad_s=attitude.wheel_speed_rad_s,
             temperatures=self._state.temperatures,
+            imager_sight=sight,
         )
 
     def power_readings(self) -> PowerReadings:
@@ -374,6 +393,20 @@ class Spacecraft:
             dump_frames_sent=self._state.dump_frames_sent + int(dumped),
             packets_sent=self._state.packets_sent + packets,
         )
+
+
+def imager_sight(true_state: TemeState, q: Quaternion, utc: datetime) -> ImagerSight | None:
+    """Return where -Z meets the ground at `utc`, with the attitude `q`; None if it misses."""
+    look = teme_to_earth_fixed(Vector(*to_inertial(q, IMAGER_AXIS)), utc)
+    point = ground_point(teme_state_to_earth_fixed(true_state, utc), look)
+    if point is None:
+        return None
+    return ImagerSight(
+        latitude_deg=point.position.latitude_deg,
+        longitude_deg=point.position.longitude_deg,
+        slant_range_km=point.slant_range_km,
+        heading_deg=point.heading_deg,
+    )
 
 
 def _seized(attitude: AttitudeState, figures: AttitudeFigures, axis: int) -> AttitudeState:

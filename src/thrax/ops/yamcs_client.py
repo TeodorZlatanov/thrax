@@ -3,6 +3,7 @@
 import logging
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
+from urllib.parse import quote
 
 import httpx2
 from pydantic import BaseModel
@@ -100,6 +101,14 @@ class AlarmRecord(BaseModel):
     """The acknowledgement's comment, if it had one."""
 
 
+class ArchivedPacket(BaseModel):
+    """A packet in Yamcs's archive, as its listing names it."""
+
+    generated_at: datetime
+    sequence_number: int
+    """Yamcs's own number for it, which with its time picks it out."""
+
+
 class YamcsSource(Protocol):
     """Yamcs as the ops service sees it, or a fake in tests."""
 
@@ -137,6 +146,14 @@ class YamcsSource(Protocol):
 
     def set_onboard_offset(self, seconds: float) -> bool:
         """Set ONBOARD_OFFSET in the realtime processor; return whether Yamcs took it."""
+        ...
+
+    def packets_since(self, name: str, start: datetime) -> list[ArchivedPacket] | None:
+        """Return the archived packets of container `name` since `start`; None if unreadable."""
+        ...
+
+    def extract(self, name: str, packet: ArchivedPacket) -> dict[str, object] | None:
+        """Return `packet`'s values by parameter, decoded by Yamcs; None if it can't be read."""
         ...
 
 
@@ -417,6 +434,55 @@ class YamcsClient:
             return False
         return True
 
+    def packets_since(self, name: str, start: datetime) -> list[ArchivedPacket] | None:
+        """Return the archived packets of container `name` since `start`; None if unreadable.
+
+        By generation time, oldest first, so a report a later Pass brings down slots into place.
+        """
+        url = f"{self._base_url}/api/archive/{self._instance}/packets"
+        params: dict[str, str | int] = {
+            "name": name,
+            "start": start.isoformat().replace("+00:00", "Z"),
+            "order": "asc",
+            "limit": 100,
+        }
+        packets: list[ArchivedPacket] = []
+        try:
+            for _ in range(PAGES_AT_MOST):
+                response = httpx2.get(url, params=params, timeout=self._timeout_s)
+                response.raise_for_status()
+                page = response.json()
+                packets.extend(_archived_packet(entry) for entry in page.get("packet", []))
+                token = page.get("continuationToken")
+                if not token:
+                    break
+                params["next"] = token
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's archived %s packets can't be read (%s)", name, error)
+            return None
+        return packets
+
+    def extract(self, name: str, packet: ArchivedPacket) -> dict[str, object] | None:
+        """Return `packet`'s values by parameter, decoded by Yamcs; None if it can't be read.
+
+        Yamcs decodes it by the XTCE database, so the layout stays in one place.
+        """
+        generated = packet.generated_at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        url = (
+            f"{self._base_url}/api/archive/{self._instance}/packets/"
+            f"{quote(name, safe='')}/{generated}/{packet.sequence_number}:extract"
+        )
+        try:
+            response = httpx2.get(url, timeout=self._timeout_s)
+            response.raise_for_status()
+            return {
+                value["parameter"]["name"]: _value(value["engValue"])
+                for value in response.json().get("parameterValues", [])
+            }
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs can't extract a %s packet (%s)", name, error)
+            return None
+
     def received_value(self, parameter: str) -> ReceivedValue | None:
         """Return `parameter`'s newest realtime value; None if it has none or can't be read.
 
@@ -443,6 +509,13 @@ class YamcsClient:
         except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
             logger.warning("Yamcs's value of %s can't be read (%s)", parameter, error)
             return None
+
+
+def _archived_packet(entry: dict) -> ArchivedPacket:
+    return ArchivedPacket(
+        generated_at=datetime.fromisoformat(entry["generationTime"]),
+        sequence_number=int(entry["sequenceNumber"]),
+    )
 
 
 def value_range(entry: dict) -> ValueRange:

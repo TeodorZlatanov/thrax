@@ -4,7 +4,7 @@ import base64
 import json
 import logging
 import struct
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,6 +21,7 @@ from thrax.sim.housekeeping import (
     source_data,
 )
 from thrax.sim.onboard.adcs import AdcsMode
+from thrax.sim.onboard.payload import Bands, ImageRecord, SeenGround
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
 from thrax.sim.thermal import Temperatures
@@ -166,8 +167,8 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
 
     A file from before the Onboard Schedule starts with it empty and ENABLED, and nothing held;
     one from before the Onboard store starts with it empty, one from before onboard time with
-    the clock set true at `at`, one from before attitude in DETUMBLE, and one from before thermal
-    with the heater in AUTO and off.
+    the clock set true at `at`, one from before attitude in DETUMBLE, one from before thermal
+    with the heater in AUTO and off, and one from before the payload with no Images.
     """
     if not isinstance(saved, dict):
         return SoftwareState(last_valid_command=at, clock_set_at=at, adcs_mode=AdcsMode.DETUMBLE)
@@ -195,7 +196,36 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         momentum_dumping=bool(saved.get("momentum_dumping", False)),
         heater_mode=HeaterMode[saved.get("heater_mode", HeaterMode.AUTO.name)],
         heater_on=bool(saved.get("heater_on", False)),
+        payload_store=tuple(_image_from(image) for image in saved.get("payload_store", [])),
+        next_image_number=int(saved.get("next_image_number", 1)),
     )
+
+
+def _image_from(saved: dict) -> ImageRecord:
+    sight = saved["sight"]
+    return ImageRecord(
+        number=int(saved["number"]),
+        taken_at=datetime.fromisoformat(saved["taken_at"]),
+        bands=Bands[saved["bands"]],
+        size_bytes=int(saved["size_bytes"]),
+        sight=None if sight is None else SeenGround(**sight),
+        body_rate_deg_s=float(saved["body_rate_deg_s"]),
+        pointing_error_deg=float(saved["pointing_error_deg"]),
+        adcs_mode=AdcsMode[saved["adcs_mode"]],
+    )
+
+
+def _image_to(image: ImageRecord) -> dict[str, object]:
+    return {
+        "number": image.number,
+        "taken_at": image.taken_at.isoformat(),
+        "bands": image.bands.name,
+        "size_bytes": image.size_bytes,
+        "sight": None if image.sight is None else asdict(image.sight),
+        "body_rate_deg_s": image.body_rate_deg_s,
+        "pointing_error_deg": image.pointing_error_deg,
+        "adcs_mode": image.adcs_mode.name,
+    }
 
 
 def _software_to(software: SoftwareState) -> dict[str, object]:
@@ -232,6 +262,8 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "momentum_dumping": software.momentum_dumping,
         "heater_mode": software.heater_mode.name,
         "heater_on": software.heater_on,
+        "payload_store": [_image_to(image) for image in software.payload_store],
+        "next_image_number": software.next_image_number,
     }
 
 

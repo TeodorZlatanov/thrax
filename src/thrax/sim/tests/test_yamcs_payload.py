@@ -1,0 +1,99 @@
+"""The payload's reports against the real Yamcs and the XTCE database: `./manage.py test-yamcs`."""
+
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from thrax.sim.ccsds import tm_frame
+from thrax.sim.onboard.adcs import AdcsMode
+from thrax.sim.onboard.payload import (
+    CAPTURE_REPORT,
+    PAYLOAD_SERVICE,
+    Bands,
+    ImageRecord,
+    SeenGround,
+    capture_report,
+)
+from thrax.sim.onboard.software import Report
+from thrax.sim.tests.test_yamcs_decoding import archived, engineering_value, send
+
+pytestmark = pytest.mark.yamcs
+
+
+@pytest.fixture
+def captured_at() -> datetime:
+    """A whole second in 2021 that no earlier run used, apart from the Housekeeping tests' 2020."""
+    return datetime(2021, 1, 1, tzinfo=UTC) + timedelta(seconds=int(time.time()) % 31_000_000)
+
+
+def sent(record: ImageRecord) -> None:
+    report = Report(PAYLOAD_SERVICE, CAPTURE_REPORT, capture_report(record), record.taken_at)
+    send(tm_frame([report.packet(9)], master_count=9, virtual_count=9))
+
+
+def test_a_capture_report_decodes_into_the_images_figures(captured_at):
+    sent(
+        ImageRecord(
+            number=42,
+            taken_at=captured_at,
+            bands=Bands.ALL,
+            size_bytes=200_000_000,
+            sight=SeenGround(
+                latitude_deg=42.7, longitude_deg=23.32, slant_range_km=512.5, heading_deg=192.25
+            ),
+            body_rate_deg_s=0.0625,
+            pointing_error_deg=0.5,
+            adcs_mode=AdcsMode.NADIR,
+        )
+    )
+
+    values = {
+        name: engineering_value(sample)
+        for name in (
+            "IMAGE_NUMBER",
+            "IMAGE_BANDS",
+            "IMAGE_SIZE",
+            "IMAGE_ON_EARTH",
+            "IMAGE_LAT",
+            "IMAGE_LON",
+            "IMAGE_RANGE",
+            "IMAGE_HEADING",
+            "IMAGE_RATE",
+            "IMAGE_POINT_ERR",
+            "IMAGE_ADCS_MODE",
+        )
+        if (sample := archived(name, captured_at)) is not None
+    }
+    assert values == {
+        "IMAGE_NUMBER": 42,
+        "IMAGE_BANDS": "ALL",
+        "IMAGE_SIZE": 200_000_000,
+        "IMAGE_ON_EARTH": "ON_EARTH",
+        "IMAGE_LAT": pytest.approx(42.7, abs=1e-4),
+        "IMAGE_LON": pytest.approx(23.32, abs=1e-4),
+        "IMAGE_RANGE": pytest.approx(512.5),
+        "IMAGE_HEADING": pytest.approx(192.25),
+        "IMAGE_RATE": pytest.approx(0.0625),
+        "IMAGE_POINT_ERR": pytest.approx(0.5),
+        "IMAGE_ADCS_MODE": "NADIR",
+    }
+
+
+def test_a_capture_off_the_earth_says_so(captured_at):
+    utc = captured_at + timedelta(seconds=30)
+    sent(
+        ImageRecord(
+            number=7,
+            taken_at=utc,
+            bands=Bands.PAN,
+            size_bytes=25_000_000,
+            sight=None,
+            body_rate_deg_s=0.0,
+            pointing_error_deg=1.5,
+            adcs_mode=AdcsMode.SUN,
+        )
+    )
+
+    on_earth = archived("IMAGE_ON_EARTH", utc)
+    assert on_earth is not None and engineering_value(on_earth) == "OFF_EARTH"

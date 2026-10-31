@@ -81,3 +81,12 @@ describe("the notes on Orbit Tracking", () => {
     );
   });
 });
+
+describe("the notes on Payload", () => {
+  it("lists the S-band data volume note, then the ground sample distance note", () => {
+    expect(noteEntries(files, "payload").map((note) => note.id)).toEqual([
+      "sband-data-volume",
+      "ground-sample-distance",
+    ]);
+  });
+});

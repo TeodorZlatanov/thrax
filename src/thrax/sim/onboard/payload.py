@@ -1,0 +1,138 @@
+"""The imager and its Payload Store: the Images `IMG_CAPTURE` takes, and the reports on them."""
+
+import math
+import struct
+from dataclasses import dataclass
+from datetime import datetime
+from enum import IntEnum
+from typing import Protocol
+
+from thrax.sim.onboard.adcs import AdcsMode
+
+PAYLOAD_SERVICE = 128
+"""A Thrax-defined service, the first mission-specific one: PUS-C has no imager service."""
+CAPTURE_REPORT = 1
+
+IMG_CAPTURE_FUNCTION = 6
+
+CAPTURE_S = 3
+"""How long a scene takes: the ground track crosses the 19.4 km swath in about 2.75 s at 7 km/s."""
+
+_CAPTURE_REPORT = struct.Struct(">IBIBffffffB")
+
+
+class Bands(IntEnum):
+    """Which bands an Image holds, as `IMG_CAPTURE`'s argument carries it."""
+
+    PAN = 1
+    """The panchromatic band alone."""
+    ALL = 2
+    """Every band, the panchromatic one too."""
+
+
+class Sight(Protocol):
+    """Where the imager's axis, -Z, meets the ground, as the physics reads it."""
+
+    @property
+    def latitude_deg(self) -> float:
+        """Geodetic latitude."""
+        ...
+
+    @property
+    def longitude_deg(self) -> float:
+        """Longitude, east positive."""
+        ...
+
+    @property
+    def slant_range_km(self) -> float:
+        """From the spacecraft to the point."""
+        ...
+
+    @property
+    def heading_deg(self) -> float:
+        """The ground track's direction there, clockwise from north."""
+        ...
+
+
+@dataclass(frozen=True)
+class ImagerFigures:
+    """What the Onboard Software knows of the imager, from the spacecraft model file."""
+
+    image_bytes_per_band: int
+    bands: int
+    store_bytes: int
+
+    def image_bytes(self, bands: Bands) -> int:
+        """The size of one Image of `bands`."""
+        return self.image_bytes_per_band * (1 if bands is Bands.PAN else self.bands)
+
+
+@dataclass(frozen=True)
+class SeenGround:
+    """A `Sight` as the Payload Store keeps it."""
+
+    latitude_deg: float
+    longitude_deg: float
+    slant_range_km: float
+    heading_deg: float
+
+    @classmethod
+    def of(cls, sight: Sight) -> SeenGround:
+        """Keep `sight`'s figures."""
+        return cls(
+            latitude_deg=sight.latitude_deg,
+            longitude_deg=sight.longitude_deg,
+            slant_range_km=sight.slant_range_km,
+            heading_deg=sight.heading_deg,
+        )
+
+
+@dataclass(frozen=True)
+class ImageRecord:
+    """One Image in the Payload Store: what it holds, where it looked, and how it was held.
+
+    Its pixels are never kept: an Image is its record and its size.
+    """
+
+    number: int
+    """Counted up from 1 and never reused, so each Image keeps one name."""
+    taken_at: datetime
+    """When the capture started, by the onboard clock."""
+    bands: Bands
+    size_bytes: int
+    sight: SeenGround | None
+    """None when -Z missed the Earth."""
+    body_rate_deg_s: float
+    pointing_error_deg: float
+    adcs_mode: AdcsMode
+
+
+def file_name(number: int, bands: Bands) -> str:
+    """The Image's name on every screen and in every Command: IMG-000042-PAN."""
+    return f"IMG-{number:06d}-{bands.name}"
+
+
+def capture_report(record: ImageRecord) -> bytes:
+    """The capture report's source data; its packet time is the capture's start.
+
+    The footprint's four figures are zero when -Z missed the Earth, which the flag says.
+    """
+    sight = record.sight
+    return _CAPTURE_REPORT.pack(
+        record.number,
+        record.bands,
+        record.size_bytes,
+        sight is not None,
+        sight.latitude_deg if sight else 0.0,
+        sight.longitude_deg if sight else 0.0,
+        sight.slant_range_km if sight else 0.0,
+        sight.heading_deg if sight else 0.0,
+        record.body_rate_deg_s,
+        record.pointing_error_deg,
+        record.adcs_mode,
+    )
+
+
+def body_rate_deg_s(rate_rad_s: tuple[float, float, float]) -> float:
+    """The body rate's size in °/s, as the capture report gives it."""
+    return math.degrees(math.sqrt(sum(each**2 for each in rate_rad_s)))

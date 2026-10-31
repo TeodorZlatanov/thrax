@@ -64,6 +64,10 @@ _Avoid_: sun pointing, safe pointing, charging mode
 The ADCS mode that points the imager (−Z) at the Earth below, with +X along the direction of travel.
 _Avoid_: Earth pointing, nadir pointing (as a name), imaging mode
 
+**TARGET**:
+The ADCS mode that points the imager (−Z) at one place on the ground, given by its latitude and longitude, and follows it as the spacecraft passes.
+_Avoid_: target pointing, tracking mode, stare
+
 **Body rate**:
 How fast the spacecraft turns, in °/s, as its gyros measure it about its own axes.
 _Avoid_: spin rate, angular rate (in prose), tumble rate
@@ -103,6 +107,14 @@ _Avoid_: recorder, mass memory, packet store (in prose), buffer
 **Onboard time**:
 The time kept by the spacecraft's own clock. It drifts from the Sim Clock until a Command corrects it, and it is the time every packet carries and every time-tagged Command runs by.
 _Avoid_: spacecraft time, OBT (in prose), SCET
+
+**Image**:
+One capture by the imager: a square scene one swath long, of the panchromatic band (PAN) or every band (ALL). Thrax keeps its record and its size, never its pixels.
+_Avoid_: picture, photo, scene (as a name), frame
+
+**Payload Store**:
+The imager's own 128 GB memory, where Images wait to be downlinked or deleted. It is apart from the Onboard store, which holds Housekeeping.
+_Avoid_: payload memory, mass memory, image store
 
 ## Ground
 
@@ -145,6 +157,22 @@ _Avoid_: rise, rise time
 **LOS**:
 Loss of signal: the moment a pass ends, when the spacecraft sets below the station's elevation mask.
 _Avoid_: set, set time
+
+**S-band Pass**:
+A Pass over a station that can receive S-band, the only kind of Pass an Image can come down in.
+_Avoid_: downlink pass, high-rate pass
+
+**Area of Interest**:
+A place on the ground, a single point, that the Operator wants Images of, kept as a file in git.
+_Avoid_: AOI, target (as a noun), target list
+
+**Imaging Opportunity**:
+A window in which an Area of Interest is sunlit and within the off-nadir limit of BALKAN-2-SIM, as Flight Dynamics predicts it.
+_Avoid_: access, imaging window, pass (for this)
+
+**Imaging Plan**:
+The captures the Operator chose from Imaging Opportunities, turned into time-tagged Commands for the Onboard Schedule.
+_Avoid_: tasking, schedule (for this), campaign
 
 **Pass log**:
 The Ground Station Emulator's record of every finished Pass at every station: its AOS, LOS, the Frames received and lost, the Command Frames sent, and the best Link margin each way. A Pass the emulator stopped during is logged as cut.
@@ -233,6 +261,10 @@ _Avoid_: queued reports, buffered reports, backlog
 **Transmit window**:
 A stretch of time during which the spacecraft's transmitter is switched on by the Onboard Schedule, normally around a Pass.
 _Avoid_: TX slot, downlink window
+
+**File Downlink**:
+Bringing one file, such as an Image, down whole over S-band by CFDP, across as many S-band Passes as it takes.
+_Avoid_: dump (which is Housekeeping's), download, file transfer (in prose)
 
 **Dump**:
 Sending down the Telemetry kept in the Onboard store, on command, during a Pass.

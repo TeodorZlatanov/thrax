@@ -53,6 +53,7 @@ from thrax.ops.handovers import (
     HandoverReport,
     Handovers,
 )
+from thrax.ops.images import Image, Images, ImageWatcher
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
@@ -112,6 +113,8 @@ SCENARIO_EVERY_S = 1.0
 RUN_CHECKS_EVERY_S = 2.0
 # Housekeeping comes down once a second in a Pass; a look this often keeps ONBOARD_OFFSET fresh.
 OFFSET_EVERY_S = 5.0
+# A capture report waits for a Pass anyway, so a look every half minute is prompt enough.
+IMAGES_EVERY_S = 30.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -297,6 +300,7 @@ def create_app(
     run_checks_every_s: float = RUN_CHECKS_EVERY_S,
     scenario_every_s: float = SCENARIO_EVERY_S,
     offset_every_s: float = OFFSET_EVERY_S,
+    images_every_s: float = IMAGES_EVERY_S,
     draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
@@ -319,7 +323,8 @@ def create_app(
     run is active, its own watchers write its entries from `scenario_stations`,
     `scenario_flight_dynamics` and `scenario_yamcs` every `run_checks_every_s` (no stations: none).
 
-    It sets ONBOARD_OFFSET in `yamcs` from each new Housekeeping packet every `offset_every_s`.
+    It sets ONBOARD_OFFSET in `yamcs` from each new Housekeeping packet every `offset_every_s`,
+    and adds each Image a capture report tells of to the catalogue every `images_every_s`.
 
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
     drawing their Faults with `draws` (none: seeded from the system), and
@@ -339,6 +344,7 @@ def create_app(
     alarms = AlarmWatcher(yamcs, logbook, now)
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
     offsets = OffsetWatcher(yamcs)
+    images = ImageWatcher(yamcs, Images(pool), now)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -398,6 +404,7 @@ def create_app(
                 flight_dynamics=scenario_flight_dynamics,
                 yamcs=run_yamcs,
                 now=runner.scenario_now,
+                images=Images(pool, mission),
             )
         run_watchers.check()
 
@@ -451,6 +458,7 @@ def create_app(
             asyncio.create_task(_every(element_set_every_s, events.check_element_set)),
             asyncio.create_task(_every(scenario_every_s, runner.watch)),
             asyncio.create_task(_every(offset_every_s, offsets.check)),
+            asyncio.create_task(_every(images_every_s, images.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
         try:
@@ -931,6 +939,11 @@ def create_app(
             return handovers.mark_read(handover_id, now())
         except HandoverNotFound as error:
             raise HTTPException(404, str(error)) from error
+
+    @app.get("/images")
+    def list_images(mission: Mission = LIVE) -> list[Image]:
+        """Return the mission's Image catalogue, newest first."""
+        return Images(pool, mission).all()
 
     @app.get("/anomalies")
     def list_anomalies(mission: Mission = LIVE) -> list[AnomalySummary]:

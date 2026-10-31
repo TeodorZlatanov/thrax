@@ -238,3 +238,44 @@ thermal:
     value: 10.0
     source:
       name: "Thrax assumption: 10 K above, so the heater doesn't switch every few seconds"
+# The imager on -Z, modelled on a real 6U pushbroom multispectral imager (milestone 7).
+imager:
+  focal_length_mm:
+    value: 580
+    source:
+      name: "Simera Sense MultiScape100 CIS: 580 mm focal length, 95 mm aperture"
+      url: https://simera-sense.com/products/multiscape100/
+  pixel_pitch_um:
+    value: 5.5
+    source:
+      name: "Simera Sense MultiScape100 CIS: CMOS detector with 5.5 µm pixels"
+      url: https://simera-sense.com/products/multiscape100/
+  pixels_across:
+    value: 4096
+    source:
+      name: "Simera Sense MultiScape100 CIS: 4096 pixels across track"
+      url: https://simera-sense.com/products/multiscape100/
+  bands:
+    value: 8
+    source:
+      name: "Simera Sense MultiScape100 CIS: one panchromatic and seven bands between 450 and 900 nm"
+      url: https://simera-sense.com/products/multiscape100/
+  idle_draw:
+    watts: 3.25
+    source:
+      name: "Simera Sense MultiScape100 CIS: 3.25 W idle, inside the rest of the platform's draw"
+      url: https://simera-sense.com/products/multiscape100/
+  imaging_draw:
+    watts: 7.0
+    source:
+      name: "Simera Sense MultiScape100 CIS: 7.0 W imaging"
+      url: https://simera-sense.com/products/multiscape100/
+  image_mb_per_band:
+    value: 25
+    source:
+      name: "Thrax estimate: a square scene of one swath, 4096 samples of 12 bits a line, a line every 4.75 m"
+  payload_store_gb:
+    value: 128
+    source:
+      name: "Simera Sense MultiScape100 CIS: 128 GB of EDAC-protected NAND for its Images"
+      url: https://simera-sense.com/products/multiscape100/

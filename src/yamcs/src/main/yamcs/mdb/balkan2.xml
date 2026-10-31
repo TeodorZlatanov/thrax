@@ -352,6 +352,38 @@
       <FloatParameterType name="onboard_offset" sizeInBits="64">
         <UnitSet><Unit>s</Unit></UnitSet>
       </FloatParameterType>
+
+      <!-- The payload's capture report: IEEE 754 single floats, as the Onboard Software packs them. -->
+      <EnumeratedParameterType name="image_bands">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="PAN" />
+          <Enumeration value="2" label="ALL" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="image_on_earth">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF_EARTH" />
+          <Enumeration value="1" label="ON_EARTH" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="image_size" signed="false">
+        <UnitSet><Unit>B</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <FloatParameterType name="image_degrees" sizeInBits="32">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <FloatParameterType name="image_range" sizeInBits="32">
+        <UnitSet><Unit>km</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <FloatParameterType name="image_rate" sizeInBits="32">
+        <UnitSet><Unit>deg/s</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
     </ParameterTypeSet>
 
     <ParameterSet>
@@ -429,6 +461,19 @@
                  shortDescription="How far the onboard clock is ahead of the Sim Clock">
         <ParameterProperties dataSource="local" />
       </Parameter>
+
+      <!-- Service 128, the payload: one capture report per Image. -->
+      <Parameter name="IMAGE_NUMBER" parameterTypeRef="uint32" shortDescription="Image number" />
+      <Parameter name="IMAGE_BANDS" parameterTypeRef="image_bands" shortDescription="Image bands" />
+      <Parameter name="IMAGE_SIZE" parameterTypeRef="image_size" shortDescription="Image size" />
+      <Parameter name="IMAGE_ON_EARTH" parameterTypeRef="image_on_earth" shortDescription="Whether -Z met the Earth" />
+      <Parameter name="IMAGE_LAT" parameterTypeRef="image_degrees" shortDescription="Footprint centre latitude" />
+      <Parameter name="IMAGE_LON" parameterTypeRef="image_degrees" shortDescription="Footprint centre longitude" />
+      <Parameter name="IMAGE_RANGE" parameterTypeRef="image_range" shortDescription="Slant range to the footprint" />
+      <Parameter name="IMAGE_HEADING" parameterTypeRef="image_degrees" shortDescription="Ground track heading at the footprint" />
+      <Parameter name="IMAGE_RATE" parameterTypeRef="image_rate" shortDescription="Body rate at capture" />
+      <Parameter name="IMAGE_POINT_ERR" parameterTypeRef="image_degrees" shortDescription="Pointing error at capture" />
+      <Parameter name="IMAGE_ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode at capture" />
     </ParameterSet>
 
     <ContainerSet>
@@ -622,6 +667,32 @@
         </BaseContainer>
       </SequenceContainer>
 
+      <!-- Service 128, subtype 1: the capture report, one per Image, timed at its capture. -->
+      <SequenceContainer name="capture_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="IMAGE_NUMBER" />
+          <ParameterRefEntry parameterRef="IMAGE_BANDS" />
+          <ParameterRefEntry parameterRef="IMAGE_SIZE" />
+          <ParameterRefEntry parameterRef="IMAGE_ON_EARTH" />
+          <ParameterRefEntry parameterRef="IMAGE_LAT" />
+          <ParameterRefEntry parameterRef="IMAGE_LON" />
+          <ParameterRefEntry parameterRef="IMAGE_RANGE" />
+          <ParameterRefEntry parameterRef="IMAGE_HEADING" />
+          <ParameterRefEntry parameterRef="IMAGE_RATE" />
+          <ParameterRefEntry parameterRef="IMAGE_POINT_ERR" />
+          <ParameterRefEntry parameterRef="IMAGE_ADCS_MODE" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="128" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="1" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
       <!-- PUS 17: the answer to PING. It carries nothing but its header. -->
       <SequenceContainer name="ping_reply">
         <EntryList />
@@ -701,6 +772,13 @@
         <EnumerationList>
           <Enumeration value="1" label="AUTO" />
           <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <EnumeratedArgumentType name="image_bands">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="PAN" />
+          <Enumeration value="2" label="ALL" />
         </EnumerationList>
       </EnumeratedArgumentType>
     </ArgumentTypeSet>
@@ -934,6 +1012,25 @@
         <CommandContainer name="HEATER">
           <EntryList>
             <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="IMG_CAPTURE" shortDescription="Take one Image where -Z points: the panchromatic band (PAN, 25 MB) or every band (ALL, 200 MB).">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="6" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="bands" argumentTypeRef="image_bands" />
+        </ArgumentList>
+        <CommandContainer name="IMG_CAPTURE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="bands" />
           </EntryList>
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>

@@ -4,6 +4,7 @@ import math
 from datetime import UTC, datetime, timedelta
 
 from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
+from thrax.sim.flight import imager_figures
 from thrax.sim.onboard.software import (
     OnboardSoftware,
     SafeModeFigures,
@@ -24,6 +25,7 @@ THERMAL_MODEL = load_spacecraft_model().thermal
 THERMAL = ThermalFigures.from_model(THERMAL_MODEL)
 COLD = Temperatures.all_at(THERMAL_MODEL.starting_temperature_c.value)
 """The first start's temperatures."""
+IMAGER = imager_figures(load_spacecraft_model())
 THERMOSTAT = ThermostatFigures(
     on_below_c=THERMAL_MODEL.heater_on_below_c.value,
     off_above_c=THERMAL_MODEL.heater_off_above_c.value,
@@ -45,6 +47,7 @@ def onboard_software(
         clock_drift_s_per_day=clock_drift_s_per_day,
         adcs=ADCS,
         thermostat=THERMOSTAT,
+        imager=IMAGER,
         state=state,
     )
 
@@ -71,6 +74,7 @@ class AtRest:
     adcs_load_w = 0.5
     uhf_radio_load_w = 6.7
     heater_load_w = 0.0
+    imager_sight = None
 
 
 class Charged(AtRest):

@@ -11,6 +11,7 @@ import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
 import type { Opens } from "../debriefs/debriefsApi";
 import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
+import { ApertureIcon, Payload } from "../payload/Payload";
 import { Instructor } from "../instructor/Instructor";
 import { scenarioAddresses } from "../mission/missionAddresses";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
@@ -177,6 +178,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
     screen: "debriefs",
     name: "Debriefs",
     icon: <GraduationCapIcon />,
+  },
+  {
+    screen: "payload",
+    name: "Payload",
+    icon: <ApertureIcon />,
   },
 ];
 
@@ -515,6 +521,7 @@ export function AppShell() {
               onOpen={openRunRecord}
             />
           )}
+          {screen === "payload" && <Payload />}
           {screen === "procedures" &&
             inPastRun(
               <Procedures

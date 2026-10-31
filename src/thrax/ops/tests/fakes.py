@@ -11,6 +11,7 @@ from thrax.ops.yamcs_client import (
     OPS_EVENTS,
     AlarmLevel,
     AlarmRecord,
+    ArchivedPacket,
     CommandRecord,
     EventSeverity,
     MeasuredOffset,
@@ -70,6 +71,8 @@ class FakeYamcs:
         self.received: dict[str, ReceivedValue] = {}
         self.offset: MeasuredOffset | None = None
         self.offsets_set: list[float] = []
+        self.packets: dict[str, list[tuple[ArchivedPacket, dict[str, object]]]] | None = {}
+        self.extracted = 0
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -98,6 +101,17 @@ class FakeYamcs:
     def set_onboard_offset(self, seconds: float) -> bool:
         self.offsets_set.append(seconds)
         return True
+
+    def packets_since(self, name: str, start: datetime) -> list[ArchivedPacket] | None:
+        if self.packets is None:
+            return None
+        return [packet for packet, _ in self.packets.get(name, []) if packet.generated_at >= start]
+
+    def extract(self, name: str, packet: ArchivedPacket) -> dict[str, object] | None:
+        self.extracted += 1
+        return next(
+            (values for each, values in (self.packets or {}).get(name, []) if each == packet), None
+        )
 
     def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
         return None if self.raised is None else dict(self.raised)

@@ -203,6 +203,8 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("ADCS_MODE", {"mode": "NADIR"}, 8, 1, bytes([0, 4, 3])),
         ("HEATER", {"mode": "AUTO"}, 8, 1, bytes([0, 5, 1])),
         ("HEATER", {"mode": "OFF"}, 8, 1, bytes([0, 5, 2])),
+        ("IMG_CAPTURE", {"bands": "PAN"}, 8, 1, bytes([0, 6, 1])),
+        ("IMG_CAPTURE", {"bands": "ALL"}, 8, 1, bytes([0, 6, 2])),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(

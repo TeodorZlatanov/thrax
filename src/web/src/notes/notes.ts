@@ -18,6 +18,10 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   // The Instructor screen steers a run and S14 reviews it; neither teaches a formula.
   instructor: [],
   debriefs: [],
+  payload: [
+    { id: "sband-data-volume", plannedTitle: "How much an S-band Pass brings down" },
+    { id: "ground-sample-distance", plannedTitle: "How sharp an Image is" },
+  ],
   alarms: [{ id: "time-to-limit", plannedTitle: "Time to a limit" }],
   // No formula comes with Procedures; their Command steps are the Commands this note encodes.
   procedures: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],

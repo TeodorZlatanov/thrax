@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 
 from thrax.sim.attitude import AttitudeFigures, adcs_figures
+from thrax.sim.onboard.payload import ImagerFigures
 from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, ThermostatFigures
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
@@ -42,5 +43,16 @@ def onboard_software_from(
             on_below_c=model.thermal.heater_on_below_c.value,
             off_above_c=model.thermal.heater_off_above_c.value,
         ),
+        imager=imager_figures(model),
         state=state.software,
+    )
+
+
+def imager_figures(model: SpacecraftModel) -> ImagerFigures:
+    """Return the imager as the Onboard Software knows it: sizes in bytes, from MB and GB."""
+    imager = model.imager
+    return ImagerFigures(
+        image_bytes_per_band=round(imager.image_mb_per_band.value * 1e6),
+        bands=round(imager.bands.value),
+        store_bytes=round(imager.payload_store_gb.value * 1e9),
     )
