@@ -88,7 +88,7 @@ def test_nothing_starts_when_the_scenario_services_are_down(database_url, servic
 
 def test_an_unknown_scenario_is_not_found(database_url, services):
     with ops(database_url, services) as client:
-        answer = client.post("/scenario-runs", json={"scenario_id": "cold-night"})
+        answer = client.post("/scenario-runs", json={"scenario_id": "no-such-scenario"})
 
     assert answer.status_code == 404
 
@@ -109,7 +109,9 @@ def test_end_run_idles_the_simulator_and_records_the_end(database_url, services)
     assert services.calls[-1] == ("end",)
     assert active is None
     assert newest == ended
-    assert [scenario["last_run_ended_at"] for scenario in listed] == [ended["ended_at"]]
+    assert {scenario["id"]: scenario["last_run_ended_at"] for scenario in listed}["quiet-day"] == (
+        ended["ended_at"]
+    )
     assert again.status_code == 404
 
 

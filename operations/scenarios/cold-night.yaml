@@ -1,0 +1,19 @@
+# The battery heater sticks off: the battery cools through each eclipse, and nothing names why.
+id: cold-night
+title: Cold night
+version: 1
+purpose: Find a heater that won't heat from the battery's temperature and the heater's draw alone.
+start:
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 70
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 12
+faults:
+  - kind: heater_stuck
+    state: "OFF"
+    window: [1, 6]
+    # Back to 0 °C, the bottom of the battery temperature's WARN range.
+    recovered_when: { parameter: BAT_T, min: 0 }

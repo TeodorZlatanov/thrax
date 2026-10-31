@@ -1,0 +1,21 @@
+# A cell degrades, then a string of the array is lost: the power budget shrinks twice.
+id: power-crunch
+title: Power crunch
+version: 1
+purpose: Keep BALKAN-2-SIM out of safe mode while its battery and then its array lose capacity.
+start:
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 85
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 24
+faults:
+  - kind: battery_cell_degraded
+    window: [2, 8]
+    # Back to 40%, State of charge's WARN limit.
+    recovered_when: { parameter: BAT_SOC, min: 40 }
+  - kind: array_string_lost
+    window: [10, 16]
+    recovered_when: { parameter: BAT_SOC, min: 40 }

@@ -189,7 +189,11 @@ def test_the_shipped_scenarios_can_all_be_run(tmp_path):
 
     scenarios = load_scenarios(tmp_path, NAMES)
 
-    assert [(scenario.id, scenario.problem) for scenario in scenarios] == [("quiet-day", None)]
+    assert [(scenario.id, scenario.problem) for scenario in scenarios] == [
+        ("cold-night", None),
+        ("power-crunch", None),
+        ("quiet-day", None),
+    ]
 
 
 def test_s13_lists_each_scenario_by_title_with_where_its_clock_starts(database_url, directory):
