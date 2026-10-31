@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import random
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
@@ -259,6 +260,7 @@ def create_app(
     scenario_flight_dynamics: FlightDynamicsSource | None = None,
     run_checks_every_s: float = RUN_CHECKS_EVERY_S,
     scenario_every_s: float = SCENARIO_EVERY_S,
+    draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
     spacecraft_database: Path = SPACECRAFT_DATABASE,
@@ -280,7 +282,8 @@ def create_app(
     run is active, its own watchers write its entries from `scenario_stations`,
     `scenario_flight_dynamics` and `scenario_yamcs` every `run_checks_every_s` (no stations: none).
 
-    It runs Scenarios on `scenario_services` (none: every start fails as if they were down), and
+    It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
+    drawing their Faults with `draws` (none: seeded from the system), and
     looks at the active run's clock every `scenario_every_s`, ending it at its planned length or
     when its Simulator was restarted.
 
@@ -305,7 +308,7 @@ def create_app(
     }
     scenarios = {scenario.id: scenario for scenario in load_scenarios(scenarios_directory, names)}
     scenario_runs = ScenarioRuns(pool)
-    runner = ScenarioRunner(scenario_runs, scenario_services or NoScenarioServices())
+    runner = ScenarioRunner(scenario_runs, scenario_services or NoScenarioServices(), draws=draws)
     live = MissionRecords(logbook=logbook, runs=runs, anomalies=anomalies, yamcs=yamcs, now=now)
 
     run_watchers: RunWatchers | None = None

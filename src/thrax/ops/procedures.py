@@ -157,28 +157,52 @@ def _command_step(number: int, fields: _CommandFields, names: MdbNames) -> Comma
     return CommandStep(name=fields.name, args=args)
 
 
-def _telemetry_check(number: int, fields: _CheckFields, names: MdbNames) -> TelemetryCheck:
-    parameter = names.parameters.get(fields.parameter)
-    if parameter is None:
-        raise _Unrunnable(f"step {number}: {fields.parameter} isn't a Telemetry parameter")
-    if parameter.labels is not None:
-        if fields.min is not None or fields.max is not None or not fields.labels:
-            raise _Unrunnable(
-                f"step {number}: {fields.parameter} is an enumeration, so its check gives labels"
-            )
-        unknown = [label for label in fields.labels if label not in parameter.labels]
+class CheckProblem(ValueError):
+    """A Telemetry check that doesn't fit the spacecraft database, in words to show."""
+
+
+def telemetry_check(
+    where: str,
+    parameter: str,
+    names: MdbNames,
+    *,
+    min: float | None = None,
+    max: float | None = None,
+    labels: list[str] | None = None,
+) -> TelemetryCheck:
+    """Return the check, checked against the spacecraft database; raises CheckProblem.
+
+    `where` starts each problem's words, such as "step 3" or "fault 1 recovered_when".
+    """
+    kind = names.parameters.get(parameter)
+    if kind is None:
+        raise CheckProblem(f"{where}: {parameter} isn't a Telemetry parameter")
+    if kind.labels is not None:
+        if min is not None or max is not None or not labels:
+            raise CheckProblem(f"{where}: {parameter} is an enumeration, so its check gives labels")
+        unknown = [label for label in labels if label not in kind.labels]
         if unknown:
-            raise _Unrunnable(f"step {number}: {fields.parameter} is never {unknown[0]}")
+            raise CheckProblem(f"{where}: {parameter} is never {unknown[0]}")
     else:
-        if fields.labels is not None or (fields.min is None and fields.max is None):
-            raise _Unrunnable(
-                f"step {number}: {fields.parameter} is a number, so its check gives min or max"
-            )
-        if fields.min is not None and fields.max is not None and fields.min > fields.max:
-            raise _Unrunnable(f"step {number}: min is above max")
-    return TelemetryCheck(
-        parameter=fields.parameter, min=fields.min, max=fields.max, labels=fields.labels
-    )
+        if labels is not None or (min is None and max is None):
+            raise CheckProblem(f"{where}: {parameter} is a number, so its check gives min or max")
+        if min is not None and max is not None and min > max:
+            raise CheckProblem(f"{where}: min is above max")
+    return TelemetryCheck(parameter=parameter, min=min, max=max, labels=labels)
+
+
+def _telemetry_check(number: int, fields: _CheckFields, names: MdbNames) -> TelemetryCheck:
+    try:
+        return telemetry_check(
+            f"step {number}",
+            fields.parameter,
+            names,
+            min=fields.min,
+            max=fields.max,
+            labels=fields.labels,
+        )
+    except CheckProblem as problem:
+        raise _Unrunnable(str(problem)) from problem
 
 
 def _step(number: int, fields: _FileStep, names: MdbNames) -> Step:

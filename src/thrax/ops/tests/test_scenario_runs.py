@@ -58,6 +58,7 @@ def test_a_run_clears_the_archive_loads_the_start_and_sets_yamcs_time(database_u
     assert services.calls == [
         ("clear_archive",),
         ("load", EPOCH, "NOMINAL"),
+        ("schedule_faults", []),
         ("set_yamcs_time", EPOCH, 1),
     ]
 

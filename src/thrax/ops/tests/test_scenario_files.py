@@ -84,7 +84,6 @@ def test_a_valid_file_gives_its_start_with_the_recorded_element_set(directory):
         (("balkan-2.json", "missing.json"), "start element_set: there is no element-sets/"),
         (("epoch: 2026-10-29T23:40:00Z", "epoch: 2026-10-29T23:40:00"), "start epoch:"),
         (("length_hours: 24\n", ""), "length_hours is missing"),
-        (("faults: []", "faults: [{ heater_stuck: OFF }]"), "fault 1: Faults come in Stage 21"),
         (("version: 1", "version: one"), "version:"),
         (("id: quiet-day", "id: quiet-night"), "its id is quiet-night"),
         (("faults: []", "faults: []\nscore: 10"), "score isn't a field a Scenario has"),
@@ -99,6 +98,72 @@ def test_a_file_that_cant_be_run_is_listed_with_its_first_problem(directory, cha
     assert scenario.problem is not None
     assert scenario.problem.startswith(problem)
     assert scenario.title in ("Quiet day", "quiet-day")
+
+
+STUCK = """\
+faults:
+  - kind: heater_stuck
+    state: "OFF"
+    window: [1, 6]
+    recovered_when: { parameter: BAT_T, min: 0 }
+  - one_of:
+      - { kind: battery_cell_degraded, recovered_when: { parameter: BAT_SOC, min: 40 } }
+      - kind: array_string_lost
+        output_lost: 0.5
+        recovered_when: { parameter: BAT_SOC, min: 40 }
+    window: [0, 6]
+"""
+
+
+def with_faults(text: str) -> str:
+    return VALID.replace("faults: []\n", text)
+
+
+def test_faults_are_read_with_their_defaults_and_described_without_their_draws(directory):
+    write(directory, with_faults(STUCK))
+
+    [scenario] = load_scenarios(directory, NAMES)
+
+    assert scenario.problem is None
+    assert scenario.faults == [
+        "heater stuck OFF, at a random time in hours 1 to 6",
+        "one Fault of 2, at a random time in hours 0 to 6",
+    ]
+    stuck, choice = scenario.fault_entries
+    assert stuck.choices[0].fault == {"kind": "heater_stuck", "state": "OFF"}
+    assert stuck.choices[0].recovered_when.parameter == "BAT_T"
+    assert (stuck.from_hours, stuck.to_hours) == (1, 6)
+    assert [each.fault for each in choice.choices] == [
+        {"kind": "battery_cell_degraded", "capacity_lost": 0.25},
+        {"kind": "array_string_lost", "output_lost": 0.5},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (("kind: heater_stuck", "kind: wheel_seized"), "fault 1: wheel_seized comes in Stage 22"),
+        (("kind: heater_stuck", "kind: heater_melted"), "fault 1: heater_melted isn't a Fault"),
+        (('state: "OFF"', "state: OFF"), "fault 1: put state's value in quotes"),
+        (('state: "OFF"', 'state: "WARM"'), "fault 1 state:"),
+        (("output_lost: 0.5", "output_lost: 1.5"), "fault 2 choice 2 output_lost:"),
+        (
+            ("    recovered_when: { parameter: BAT_T, min: 0 }\n", ""),
+            "fault 1 has no recovered-when",
+        ),
+        (("parameter: BAT_T, min: 0", "parameter: BAT_X, min: 0"), "fault 1 recovered_when: BAT_X"),
+        (("window: [1, 6]", "window: [6, 1]"), "fault 1: its window must run forwards"),
+        (("window: [1, 6]", "window: [1, 30]"), "fault 1: its window must run forwards"),
+        (("    window: [1, 6]\n", ""), "fault 1 has no window"),
+    ],
+)
+def test_a_fault_that_cant_be_run_is_the_files_first_problem(directory, change, problem):
+    write(directory, with_faults(STUCK.replace(*change)))
+
+    [scenario] = load_scenarios(directory, NAMES)
+
+    assert scenario.problem is not None
+    assert scenario.problem.startswith(problem)
 
 
 def test_an_element_set_file_that_isnt_one_is_a_problem(directory):

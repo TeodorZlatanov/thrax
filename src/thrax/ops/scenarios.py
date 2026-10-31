@@ -11,9 +11,19 @@ from pathlib import Path
 from typing import Annotated
 
 import yaml
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+)
 
+from thrax.ops.fault_kinds import FAULT_KINDS, FaultSettings
 from thrax.ops.mdb import MdbNames
+from thrax.ops.procedures import CheckProblem, TelemetryCheck, telemetry_check
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -41,6 +51,22 @@ class ScenarioStart(BaseModel):
     heater: str
 
 
+class FaultChoice(BaseModel):
+    """One Fault an entry may draw: its kind and settings, and when it counts as recovered."""
+
+    fault: dict
+    """The kind and settings, as the Simulator takes them."""
+    recovered_when: TelemetryCheck
+
+
+class FaultEntry(BaseModel):
+    """One entry of a Scenario's Faults: one Fault or a choice, drawn in a window of hours."""
+
+    choices: list[FaultChoice]
+    from_hours: float
+    to_hours: float
+
+
 class Scenario(BaseModel):
     """One Scenario file as S13 lists it; `problem` says why it can't be run, if it can't."""
 
@@ -51,6 +77,7 @@ class Scenario(BaseModel):
     length_hours: float | None
     faults: list[str]
     """Each Fault described without its draw, as S13 shows it."""
+    fault_entries: list[FaultEntry] = []
     start: ScenarioStart | None
     problem: str | None
 
@@ -133,6 +160,98 @@ def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioSt
     )
 
 
+_LATER_KINDS = (
+    "wheel_seized",
+    "transmitter_failed",
+    "receiver_failed",
+    "clock_jump",
+    "station_outage",
+)
+_FAULT_ADAPTER: TypeAdapter[FaultSettings] = TypeAdapter(FaultSettings)
+
+
+def _fault_choice(where: str, raw: object, names: MdbNames) -> FaultChoice:
+    if not isinstance(raw, dict):
+        raise _Unrunnable(f"{where} isn't a Fault")
+    fields = dict(raw)
+    recovered_when = fields.pop("recovered_when", None)
+    kind = fields.get("kind")
+    if kind in _LATER_KINDS:
+        raise _Unrunnable(f"{where}: {kind} comes in Stage 22")
+    if kind not in FAULT_KINDS:
+        raise _Unrunnable(f"{where}: {kind} isn't a Fault")
+    for name, value in fields.items():
+        # YAML reads a bare ON or OFF as true or false.
+        if isinstance(value, bool):
+            raise _Unrunnable(f"{where}: put {name}'s value in quotes")
+    try:
+        fault = _FAULT_ADAPTER.validate_python(fields)
+    except ValidationError as error:
+        first = error.errors()[0]
+        field = " ".join(str(part) for part in first["loc"][1:]) or "it"
+        raise _Unrunnable(
+            f"{where} {field}: {first['msg'][0].lower()}{first['msg'][1:]}"
+        ) from error
+    if not isinstance(recovered_when, dict):
+        raise _Unrunnable(f"{where} has no recovered-when condition")
+    try:
+        check = telemetry_check(
+            f"{where} recovered_when",
+            str(recovered_when.get("parameter")),
+            names,
+            min=recovered_when.get("min"),
+            max=recovered_when.get("max"),
+            labels=recovered_when.get("labels"),
+        )
+    except CheckProblem as problem:
+        raise _Unrunnable(str(problem)) from problem
+    return FaultChoice(fault=fault.model_dump(), recovered_when=check)
+
+
+def _fault_entry(number: int, raw: object, length_hours: float, names: MdbNames) -> FaultEntry:
+    where = f"fault {number}"
+    if not isinstance(raw, dict):
+        raise _Unrunnable(f"{where} isn't a Fault")
+    fields = dict(raw)
+    window = fields.pop("window", None)
+    if (
+        not isinstance(window, list)
+        or len(window) != 2
+        or not all(type(hours) in (int, float) for hours in window)
+    ):
+        raise _Unrunnable(f"{where} has no window: give it as [from, to] in hours")
+    from_hours, to_hours = float(window[0]), float(window[1])
+    if not 0 <= from_hours <= to_hours <= length_hours:
+        raise _Unrunnable(
+            f"{where}: its window must run forwards inside the run's {length_hours:g} h"
+        )
+    if "one_of" in fields:
+        choices = fields.pop("one_of")
+        if fields or not isinstance(choices, list) or not choices:
+            raise _Unrunnable(f"{where}: one_of is a list of Faults, and nothing else")
+        made = [
+            _fault_choice(f"{where} choice {index}", choice, names)
+            for index, choice in enumerate(choices, start=1)
+        ]
+    else:
+        made = [_fault_choice(where, fields, names)]
+    return FaultEntry(choices=made, from_hours=from_hours, to_hours=to_hours)
+
+
+def fault_words(fault: dict) -> str:
+    """A Fault's kind in words, for S13: "heater stuck OFF"."""
+    if fault["kind"] == "heater_stuck":
+        return f"heater stuck {fault['state']}"
+    return fault["kind"].replace("_", " ")
+
+
+def _described(entry: FaultEntry) -> str:
+    window = f"at a random time in hours {entry.from_hours:g} to {entry.to_hours:g}"
+    if len(entry.choices) == 1:
+        return f"{fault_words(entry.choices[0].fault)}, {window}"
+    return f"one Fault of {len(entry.choices)}, {window}"
+
+
 def _text_or_none(raw: object, key: str) -> str | None:
     value = raw.get(key) if isinstance(raw, dict) else None
     return value.strip() if isinstance(value, str) and value.strip() else None
@@ -152,8 +271,10 @@ def load_scenario(path: Path, names: MdbNames) -> Scenario:
             raise _Unrunnable(_first_problem(error)) from error
         if parsed.id != file_id:
             raise _Unrunnable(f"its id is {parsed.id}, but the file is named {file_id}")
-        if parsed.faults:
-            raise _Unrunnable("fault 1: Faults come in Stage 21")
+        entries = [
+            _fault_entry(number, raw_entry, parsed.length_hours, names)
+            for number, raw_entry in enumerate(parsed.faults, start=1)
+        ]
         start = _start(path.parent, parsed.start, names)
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
@@ -167,7 +288,8 @@ def load_scenario(path: Path, names: MdbNames) -> Scenario:
         version=parsed.version,
         purpose=parsed.purpose,
         length_hours=parsed.length_hours,
-        faults=[],
+        faults=[_described(entry) for entry in entries],
+        fault_entries=entries,
         start=start,
         problem=None,
     )

@@ -5,6 +5,7 @@ flies in the Scenario Simulator, which goes on if `ops` restarts, so the run car
 """
 
 import logging
+import random
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Literal, NoReturn
@@ -18,7 +19,7 @@ from thrax.ops.scenario_runs import (
     ScenarioRuns,
 )
 from thrax.ops.scenario_services import ScenarioServiceError, ScenarioServices, SimulatorClock
-from thrax.ops.scenarios import Scenario
+from thrax.ops.scenarios import FaultChoice, FaultEntry, Scenario
 
 SERVICES_DOWN = "The Scenario services aren't responding. Start them with ./manage.py up."
 # Flight Dynamics predicts a day ahead and rechecks every few minutes; a look this often catches a
@@ -107,6 +108,18 @@ def start_payload(scenario: Scenario) -> dict:
     }
 
 
+def draw_faults(
+    entries: list[FaultEntry], epoch: datetime, draws: random.Random
+) -> list[tuple[FaultChoice, datetime]]:
+    """Draw each entry's Fault and its onset, uniform over its window, to a whole second."""
+    drawn = []
+    for entry in entries:
+        choice = draws.choice(entry.choices)
+        seconds = draws.uniform(entry.from_hours * 3600, entry.to_hours * 3600)
+        drawn.append((choice, epoch + timedelta(seconds=round(seconds))))
+    return drawn
+
+
 class ScenarioRunner:
     """Starts, watches and ends runs; the only caller of the Scenario services' controls."""
 
@@ -116,8 +129,14 @@ class ScenarioRunner:
         services: ScenarioServices,
         *,
         real_now=lambda: datetime.now(UTC),
+        draws: random.Random | None = None,
     ) -> None:
-        """Record runs in `runs`, drive `services`, and time actions by `real_now`'s real UTC."""
+        """Record runs in `runs`, drive `services`, and time actions by `real_now`'s real UTC.
+
+        `draws` picks each run's Faults and onsets; tests seed it, production seeds from the
+        system.
+        """
+        self._draws = draws or random.Random()
         self._runs = runs
         self._services = services
         self._real_now = real_now
@@ -139,16 +158,28 @@ class ScenarioRunner:
         assert scenario.start is not None and scenario.version is not None
         assert scenario.length_hours is not None
         payload = start_payload(scenario)
+        drawn = [
+            (self._runs.next_fault_id(), choice, onset)
+            for choice, onset in draw_faults(
+                scenario.fault_entries, scenario.start.epoch, self._draws
+            )
+        ]
         try:
             self._services.clear_archive()
             self._services.load(payload)
+            self._services.schedule_faults(
+                [
+                    {"id": fault_id, "fault": choice.fault, "onset": onset.isoformat()}
+                    for fault_id, choice, onset in drawn
+                ]
+            )
             self._services.set_yamcs_time(scenario.start.epoch, 1)
         except ScenarioServiceError as error:
             logger.warning("A run couldn't start: %s", error)
             with suppress(ScenarioServiceError):
                 self._services.end()
             raise ServicesDown(SERVICES_DOWN) from error
-        return self._runs.start(
+        run = self._runs.start(
             scenario_id=scenario.id,
             scenario_version=scenario.version,
             scenario=RunScenario(
@@ -158,6 +189,17 @@ class ScenarioRunner:
             started_at=self._real_now(),
             clock_start=scenario.start.epoch,
         )
+        for fault_id, choice, onset in drawn:
+            self._runs.add_fault(
+                run.id,
+                fault_id=fault_id,
+                fault=choice.fault,
+                recovered_when=choice.recovered_when.model_dump(),
+                onset_at=onset,
+                source="drawn",
+                known_in_advance=False,
+            )
+        return run
 
     def end(self, ended_by: EndedBy) -> ScenarioRun:
         """End the active run, recording the Scenario time it reached; raises NoRun if none."""

@@ -1,12 +1,14 @@
 """Scenario Faults: injected and cleared by the Instructor, recorded with their actions."""
 
+import random
+import shutil
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from thrax.ops.app import create_app
+from thrax.ops.app import SCENARIOS_DIRECTORY, create_app
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeScenarioServices, FakeYamcs, NoStations
 
 NOW = datetime(2026, 10, 31, 11, 0, tzinfo=UTC)
@@ -139,3 +141,112 @@ def test_the_database_keeps_a_fault_as_recorded(database_url, services):
         pytest.raises(psycopg.errors.RaiseException, match="never changed"),
     ):
         connection.execute("UPDATE scenario_fault SET onset_at = now()")
+
+
+COLD = """\
+id: cold
+title: Cold
+version: 1
+purpose: A heater that sticks, and one Fault of two.
+start:
+  epoch: 2026-10-29T23:40:00Z
+  element_set: balkan-2-2026-10-29.json
+  state_of_charge_pct: 70
+  mode: NOMINAL
+  adcs_mode: NADIR
+  heater: AUTO
+length_hours: 12
+faults:
+  - kind: heater_stuck
+    state: "OFF"
+    window: [1, 6]
+    recovered_when: { parameter: BAT_T, min: 0 }
+  - one_of:
+      - { kind: battery_cell_degraded, recovered_when: { parameter: BAT_SOC, min: 40 } }
+      - { kind: array_string_lost, recovered_when: { parameter: BAT_SOC, min: 40 } }
+    window: [2, 8]
+"""
+EPOCH = datetime(2026, 10, 29, 23, 40, tzinfo=UTC)
+
+
+@pytest.fixture
+def cold_directory(tmp_path):
+    (tmp_path / "element-sets").mkdir()
+    shutil.copy(
+        SCENARIOS_DIRECTORY / "element-sets" / "balkan-2-2026-10-29.json", tmp_path / "element-sets"
+    )
+    (tmp_path / "cold.yaml").write_text(COLD)
+    return tmp_path
+
+
+def cold_ops(database_url, services, directory, seed: int) -> TestClient:
+    return TestClient(
+        create_app(
+            database_url=database_url,
+            stations=NoStations(),
+            flight_dynamics=FakeFlightDynamics(),
+            yamcs=FakeYamcs(lambda: NOW),
+            scenario_services=services,
+            scenario_every_s=3600,
+            scenarios_directory=directory,
+            draws=random.Random(seed),
+        )
+    )
+
+
+def test_the_draws_fall_in_their_windows_and_go_to_the_simulator_alone(
+    database_url, services, cold_directory
+):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        listed = client.get("/scenarios").json()
+        run = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()
+        faults = client.get("/scenario-runs/active/faults").json()
+        active = client.get("/scenario-runs/active").json()
+
+    assert listed[0]["faults"] == [
+        "heater stuck OFF, at a random time in hours 1 to 6",
+        "one Fault of 2, at a random time in hours 2 to 8",
+    ]
+    stuck, chosen = services.scheduled
+    assert stuck["fault"] == {"kind": "heater_stuck", "state": "OFF"}
+    assert chosen["fault"]["kind"] in ("battery_cell_degraded", "array_string_lost")
+    for scheduled, (low, high) in zip(services.scheduled, [(1, 6), (2, 8)], strict=True):
+        onset = datetime.fromisoformat(scheduled["onset"])
+        assert EPOCH + timedelta(hours=low) <= onset <= EPOCH + timedelta(hours=high)
+        assert onset.microsecond == 0
+    # The draws stay out of every answer the browser reads.
+    assert faults == []
+    assert "heater_stuck" not in str(run) + str(active) + str(listed)
+    with psycopg.connect(database_url) as connection:
+        stored = connection.execute(
+            "SELECT source, known_in_advance, recovered_when::text FROM scenario_fault ORDER BY id"
+        ).fetchall()
+    assert [(source, known) for source, known, _ in stored] == [
+        ("drawn", False),
+        ("drawn", False),
+    ]
+    assert '"parameter": "BAT_T"' in stored[0][2]
+
+
+def test_one_seed_draws_the_same_faults_and_onsets(database_url, cold_directory):
+    drawn = []
+    for _ in range(2):
+        services = FakeScenarioServices()
+        with cold_ops(database_url, services, cold_directory, seed=11) as client:
+            client.post("/scenario-runs", json={"scenario_id": "cold"})
+            client.post("/scenario-runs/active/end")
+        drawn.append(services.scheduled)
+
+    first, second = ([(each["fault"], each["onset"]) for each in run] for run in drawn)
+    assert first == second
+
+
+def test_nothing_starts_when_the_simulator_doesnt_take_the_schedule(database_url, cold_directory):
+    services = FakeScenarioServices()
+    with cold_ops(database_url, services, cold_directory, seed=3) as client:
+        services.fail_on = "schedule_faults"
+        answer = client.post("/scenario-runs", json={"scenario_id": "cold"})
+        active = client.get("/scenario-runs/active").json()
+
+    assert answer.status_code == 503
+    assert active is None

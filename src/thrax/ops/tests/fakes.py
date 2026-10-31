@@ -127,9 +127,11 @@ class FakeScenarioServices:
         self.clock_now: SimulatorClock | None = None
         self.windows: list[tuple[datetime, datetime]] | None = None
         self.scheduled: list[dict] = []
+        self.fail_on: str | None = None
+        """The one call that fails, as if its service were down."""
 
     def _call(self, *call: object) -> None:
-        if self.down:
+        if self.down or call[0] == self.fail_on:
             raise ScenarioServiceError("down")
         self.calls.append(call)
 
