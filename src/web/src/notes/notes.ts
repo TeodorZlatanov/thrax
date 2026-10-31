@@ -38,6 +38,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
     { id: "wheel-momentum", plannedTitle: "Filling and emptying a reaction wheel" },
     { id: "solar-input", plannedTitle: "What the arrays take in" },
     { id: "equilibrium-temperature", plannedTitle: "How warm the solar array gets" },
+    { id: "seized-wheel-drift", plannedTitle: "How fast pointing goes when a wheel seizes" },
   ],
   "ground-stations": [
     { id: "link-budget", plannedTitle: "Link budget" },

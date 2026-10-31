@@ -5,11 +5,16 @@ against the flown Simulator, which also has the controller, the field and the ot
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
 from thrax.sim.attitude import RPM, AttitudeFigures
+from thrax.sim.faults import FaultEffects
+from thrax.sim.onboard.adcs import AdcsMode
+from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.seized_wheel import drift_angle_rad, starting_rate_rad_s, time_to_drift_s
+from thrax.sim.tests.flight import Flight, pointed
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
 FIGURES = AttitudeFigures.from_model(load_spacecraft_model().attitude)
@@ -17,8 +22,9 @@ Y = 1
 WARN_DEG = 5.0
 """POINT_ERR's WARN limit."""
 
-WORKED_WHEEL_RPM = 300.0
-"""The worked example's wheel Y speed at the seizure, as recorded from a run of Wheel trouble."""
+WORKED_WHEEL_RPM = 246.5
+"""The worked example's wheel Y speed at the seizure, recorded from the flown Simulator: started
+at 300 rpm in NADIR, flown a minute, then seized (`flown_seizure`)."""
 
 PAPER_TOLERANCE_S = 1.0
 """How close the hand-calculated time to the WARN limit must come to the code's."""
@@ -84,7 +90,52 @@ def test_the_worked_example():
         math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[Y]
     )
 
-    assert math.degrees(rate) == pytest.approx(0.368, abs=0.001)
-    assert t == pytest.approx(13.6, abs=0.1)
+    assert math.degrees(rate) == pytest.approx(0.303, abs=0.001)
+    assert t == pytest.approx(16.5, abs=0.1)
     for answer in PAPER_ANSWERS_S:
         assert answer == pytest.approx(t, abs=PAPER_TOLERANCE_S)
+
+
+def flown_seizure(tmp_path, start_rpm: float) -> tuple[float, int]:
+    """Seize wheel Y a minute into NADIR; return its speed then, in rpm, and the seconds to WARN."""
+    attitude = pointed(AdcsMode.NADIR)
+    wheels = (attitude.wheel_speed_rad_s[0], start_rpm * RPM, attitude.wheel_speed_rad_s[2])
+    flight = Flight(
+        tmp_path,
+        replace(attitude, wheel_speed_rad_s=wheels),
+        SoftwareState(adcs_mode=AdcsMode.NADIR),
+    )
+    # A minute settles the body into NADIR's turn, once an orbit, before the seizure.
+    flight.fly(60)
+    seized_rpm = flight.spacecraft.state.attitude.wheel_speed_rad_s[Y] / RPM
+    flight.spacecraft.take_faults(FaultEffects(seized_wheel=Y))
+    seconds = flight.fly_until(
+        lambda each: math.degrees(each.pointing_error()) > WARN_DEG, at_most=3600
+    )
+    return seized_rpm, seconds
+
+
+def closed_form_s(wheel_rpm: float) -> float:
+    rate = starting_rate_rad_s(
+        wheel_rpm * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[Y]
+    )
+    return time_to_drift_s(
+        math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[Y]
+    )
+
+
+def test_the_flown_simulator_passes_the_limit_in_the_second_the_closed_form_gives(tmp_path):
+    seized_rpm, flown = flown_seizure(tmp_path, 300.0)
+
+    assert seized_rpm == pytest.approx(WORKED_WHEEL_RPM, abs=0.1)
+    # The Simulator ticks once a second, so it can only say which second the limit passed in.
+    assert flown == math.ceil(closed_form_s(seized_rpm))
+
+
+def test_from_a_slow_wheel_the_flown_simulator_drifts_later_than_the_closed_form(tmp_path):
+    seized_rpm, flown = flown_seizure(tmp_path, 0.0)
+    closed = closed_form_s(seized_rpm)
+
+    # Measured 91 s against 80.5 s, from -53.5 rpm: the note says why.
+    assert seized_rpm == pytest.approx(-53.5, abs=0.1)
+    assert closed < flown < 1.25 * closed

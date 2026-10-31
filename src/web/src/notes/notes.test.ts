@@ -24,11 +24,12 @@ describe("the notes on Telemetry", () => {
 });
 
 describe("the notes on Subsystems", () => {
-  it("lists the wheel momentum, solar input and equilibrium temperature notes", () => {
+  it("lists the wheel momentum, solar input, equilibrium temperature and seized wheel notes", () => {
     expect(noteEntries(files, "subsystems").map((note) => note.id)).toEqual([
       "wheel-momentum",
       "solar-input",
       "equilibrium-temperature",
+      "seized-wheel-drift",
     ]);
   });
 });
