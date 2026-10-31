@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import SCENARIOS_DIRECTORY, SPACECRAFT_DATABASE, create_app
+from thrax.ops.fault_kinds import FAULT_KINDS
 from thrax.ops.mdb import read_mdb_names
 from thrax.ops.scenarios import load_scenarios
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
@@ -190,6 +191,7 @@ def test_the_shipped_scenarios_can_all_be_run(tmp_path):
     scenarios = load_scenarios(tmp_path, NAMES)
 
     assert [(scenario.id, scenario.problem) for scenario in scenarios] == [
+        ("anything-can-happen", None),
         ("cold-night", None),
         ("power-crunch", None),
         ("quiet-day", None),
@@ -235,3 +237,15 @@ def test_s13_lists_each_scenario_by_title_with_where_its_clock_starts(database_u
             "last_run_ended_at": None,
         },
     ]
+
+
+def test_anything_can_happen_draws_one_of_all_eight_faults():
+    [scenario] = [
+        each
+        for each in load_scenarios(SCENARIOS_DIRECTORY, NAMES)
+        if each.id == "anything-can-happen"
+    ]
+
+    assert scenario.faults == ["one Fault of 8, at a random time in hours 1 to 6"]
+    [entry] = scenario.fault_entries
+    assert sorted(choice.fault["kind"] for choice in entry.choices) == sorted(FAULT_KINDS)
