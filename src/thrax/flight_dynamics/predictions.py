@@ -95,6 +95,10 @@ class Predictions:
         """Return the newest finished prediction, or None before the first one finishes."""
         return self._latest
 
+    def forget(self) -> None:
+        """Drop the prediction, so the next update recomputes it whatever its epoch and span."""
+        self._latest = None
+
     def update_if_due(self, orbit: Orbit, element_set_epoch: datetime, now: datetime) -> None:
         """Recompute when there is none, the element set changed, or under 6 days are left."""
         latest = self._latest

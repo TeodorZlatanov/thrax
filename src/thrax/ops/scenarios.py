@@ -31,6 +31,8 @@ class ScenarioStart(BaseModel):
     element_set_file: str
     element_set: dict
     """The OMM element set, as Flight Dynamics stores it under `element_set`."""
+    element_set_fetched_at: datetime
+    """When it was fetched from CelesTrak, before it was recorded for the Scenario."""
     state_of_charge_pct: float
     mode: str
     adcs_mode: str
@@ -98,26 +100,29 @@ def _setting(name: str, value: str, names: MdbNames) -> str:
     return value
 
 
-def _element_set(directory: Path, file_name: str) -> dict:
+def _element_set(directory: Path, file_name: str) -> tuple[dict, datetime]:
     path = directory / ELEMENT_SETS / file_name
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
         element_set = stored["element_set"]
         datetime.fromisoformat(element_set["EPOCH"])
+        fetched_at = datetime.fromisoformat(stored["fetched_at"])
     except FileNotFoundError as error:
         raise _Unrunnable(f"start element_set: there is no {ELEMENT_SETS}/{file_name}") from error
     except (ValueError, KeyError, TypeError) as error:
         raise _Unrunnable(f"start element_set: {file_name} isn't an element set") from error
     if not isinstance(element_set, dict):
         raise _Unrunnable(f"start element_set: {file_name} isn't an element set")
-    return element_set
+    return element_set, fetched_at
 
 
 def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioStart:
+    element_set, fetched_at = _element_set(directory, fields.element_set)
     return ScenarioStart(
         epoch=fields.epoch.astimezone(UTC),
         element_set_file=fields.element_set,
-        element_set=_element_set(directory, fields.element_set),
+        element_set=element_set,
+        element_set_fetched_at=fetched_at,
         state_of_charge_pct=fields.state_of_charge_pct,
         mode=_setting("mode", fields.mode, names),
         adcs_mode=_setting("adcs_mode", fields.adcs_mode, names),

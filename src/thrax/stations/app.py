@@ -24,6 +24,7 @@ from thrax.links.udp import UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
 from thrax.stations.pass_log import MOST_PASSES, LoggedPass, PassLog
+from thrax.stations.scenario_time import ScenarioTime
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
 POSITION_EVERY_S = 1.0
@@ -159,6 +160,8 @@ def create_app(
     pass_log: PassLog,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     position_every_s: float = POSITION_EVERY_S,
+    refresh_time: Callable[[], None] | None = None,
+    scenario: bool = False,
 ) -> FastAPI:
     """Build the emulator for `stations`, forwarding the Frames they hear to `yamcs_link`.
 
@@ -167,6 +170,10 @@ def create_app(
     `commands_port` (None: no listener, for tests that call it). The Command Frames the uplink
     station gets through go to `simulator_link`. `draws` decides which Frames are lost. Each
     finished Pass goes into `pass_log`, and so does each Pass in progress when the app stops.
+
+    `refresh_time`, when given, reads the clock behind `now` again before each position. The
+    `scenario` form, a Scenario run's, adds the `/instructor/` reset that `ops` calls at each run's
+    start.
     """
     emulator = GroundStationEmulator(
         stations,
@@ -180,6 +187,8 @@ def create_app(
 
     async def follow_the_spacecraft() -> None:
         while True:
+            if refresh_time is not None:
+                await asyncio.to_thread(refresh_time)
             reading = await asyncio.to_thread(read_position)
             if reading is None:
                 emulator.update_position(now(), None)
@@ -277,10 +286,25 @@ def create_app(
         """Return the last passes from the pass log, the latest LOS first."""
         return pass_log.newest(limit)
 
+    if scenario:
+
+        @app.post("/instructor/reset", status_code=204)
+        def reset() -> None:
+            """Forget the last run's links and Passes, and empty the pass log, for a new run."""
+            emulator.reset()
+            pass_log.clear()
+
     return app
 
 
 spacecraft_model = load_spacecraft_model()
+_scenario = os.environ.get("THRAX_SCENARIO") == "1"
+# A Scenario run's emulator times everything on the run's clock, read from its Simulator.
+_scenario_time = (
+    ScenarioTime(os.environ.get("THRAX_SIM_CLOCK_URL", "http://scenario-sim:8001/clock"))
+    if _scenario
+    else None
+)
 app = create_app(
     stations=load_station_catalogue(),
     transmitter=spacecraft_model.radio.transmitter(),
@@ -306,4 +330,7 @@ app = create_app(
     ),
     commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
     pass_log=PassLog(Path(os.environ.get("THRAX_STATIONS_STATE", "/var/lib/thrax/stations-state"))),
+    now=_scenario_time.now if _scenario_time else lambda: datetime.now(UTC),
+    refresh_time=_scenario_time.refresh if _scenario_time else None,
+    scenario=_scenario,
 )

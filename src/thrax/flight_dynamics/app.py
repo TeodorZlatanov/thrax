@@ -10,8 +10,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from pydantic import AwareDatetime, BaseModel
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.footprint import footprint_radius_deg
@@ -27,7 +27,13 @@ from thrax.astro.orbital_period import semi_major_axis_from_mean_motion
 from thrax.astro.passes import find_passes
 from thrax.astro.propagation import PropagationError
 from thrax.astro.sun import subsolar_point, sun_position
-from thrax.element_sets.store import BALKAN_2_CATALOGUE_NUMBER, ElementSetStore, FetchAttempt
+from thrax.element_sets.store import (
+    BALKAN_2_CATALOGUE_NUMBER,
+    ElementSetStore,
+    FetchAttempt,
+    StoredElementSet,
+    epoch_of,
+)
 from thrax.flight_dynamics.celestrak import CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
 from thrax.flight_dynamics.predictions import (
@@ -68,6 +74,15 @@ class LastAttempt(BaseModel):
     at: datetime
     outcome: Literal["success", "failure"]
     message: str
+
+
+class LoadedElementSet(BaseModel):
+    """A Scenario run's recorded element set, as `ops` hands it over."""
+
+    element_set: dict
+    fetched_at: AwareDatetime
+    source: str
+    """Where it was recorded, such as the Scenario's element set file."""
 
 
 class CurrentElementSet(BaseModel):
@@ -309,19 +324,23 @@ def _last_attempt_model(attempt: FetchAttempt | None) -> LastAttempt | None:
 
 def create_app(
     *,
-    celestrak: CelesTrakSource,
+    celestrak: CelesTrakSource | None,
     store_folder: Path,
     sim_clock: SimClockSource,
     check_every: timedelta = CHECK_EVERY,
     station_catalogue: Path = STATION_CATALOGUE_FILE,
     pass_finder: PassFinder = find_passes,
     eclipse_finder: EclipseFinder = find_eclipses,
+    scenario: bool = False,
 ) -> FastAPI:
     """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
 
     On start it fetches if the rate limit allows, and then re-checks every `check_every`. Pass and
     eclipse predictions start in the background after that, and are checked on the same beat. A bad
     station catalogue raises StationCatalogueError here, so the service never runs with it.
+
+    With no `celestrak` it never fetches. Its `scenario` form, a Scenario run's, adds the
+    `/instructor/` endpoint through which `ops` hands it the run's recorded element set.
     """
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
@@ -678,11 +697,38 @@ def create_app(
             sim_clock_utc=now, element_set_epoch=current.element_set.epoch, stations=seen_from
         )
 
+    if scenario:
+
+        @app.post("/instructor/element-set", status_code=204)
+        def fly_element_set(loaded: LoadedElementSet, background: BackgroundTasks) -> None:
+            """Predict from a run's recorded element set alone, starting at once."""
+            orbit_data.fly(
+                StoredElementSet(
+                    element_set=loaded.element_set,
+                    epoch=epoch_of(loaded.element_set),
+                    fetched_at=loaded.fetched_at,
+                    source_url=loaded.source,
+                )
+            )
+            predictions.forget()
+            current = orbit_data.current
+            assert current is not None
+            # The run's Pass windows wait on this, so it runs now rather than at the next check.
+            background.add_task(
+                predictions.update_if_due,
+                current.orbit,
+                current.element_set.epoch,
+                sim_clock.read().utc,
+            )
+
     return app
 
 
+_scenario = os.environ.get("THRAX_SCENARIO") == "1"
 app = create_app(
-    celestrak=CelesTrak(),
+    # A Scenario run flies the element set ops hands it, never CelesTrak's.
+    celestrak=None if _scenario else CelesTrak(),
     store_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
     sim_clock=SimulatorClock(os.environ.get("THRAX_SIM_CLOCK_URL", "http://sim:8001/clock")),
+    scenario=_scenario,
 )

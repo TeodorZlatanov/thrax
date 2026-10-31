@@ -158,6 +158,10 @@ class GroundStationEmulator:
             for station in stations
             if station.can_transmit
         }
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget every link, Pass and count, as at a Scenario run's start; nothing is logged."""
         self._uplink_station: _LiveLink | None = None
         self._command_frames_dropped = 0
         self._position_at: datetime | None = None

@@ -11,6 +11,16 @@
 		respond @instructor 404
 		reverse_proxy scenario-sim:8001
 	}
+	handle_path /api/scenario/fd/* {
+		@instructor path /instructor /instructor/*
+		respond @instructor 404
+		reverse_proxy scenario-fd:8002
+	}
+	handle_path /api/scenario/stations/* {
+		@instructor path /instructor /instructor/*
+		respond @instructor 404
+		reverse_proxy scenario-stations:8003
+	}
 	handle_path /api/sim/* {
 		reverse_proxy sim:8001
 	}

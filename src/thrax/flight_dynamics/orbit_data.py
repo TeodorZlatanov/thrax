@@ -56,8 +56,8 @@ def _current_orbit(element_set: StoredElementSet | None) -> CurrentOrbit | None:
 class OrbitData:
     """The newest element set and its orbit, refreshed from CelesTrak when the policy allows."""
 
-    def __init__(self, *, celestrak: CelesTrakSource, store: ElementSetStore) -> None:
-        """Start from whatever the store already holds."""
+    def __init__(self, *, celestrak: CelesTrakSource | None, store: ElementSetStore) -> None:
+        """Start from whatever the store already holds; with no `celestrak`, never fetch."""
         self._celestrak = celestrak
         self._store = store
         self._refreshing = threading.Lock()
@@ -74,13 +74,21 @@ class OrbitData:
         """The last request to CelesTrak."""
         return self._last_attempt
 
+    def fly(self, element_set: StoredElementSet) -> None:
+        """Predict from `element_set` alone from now on: a Scenario run's recorded one.
+
+        It isn't stored, so the store keeps only what CelesTrak gave.
+        """
+        with self._refreshing:
+            self._current = _current_orbit(element_set)
+
     def refresh_if_due(self, now: datetime) -> None:
         """Fetch from CelesTrak if the policy allows it now, and keep a new epoch.
 
         Raises OSError when the element set can't be stored; the attempt still counts.
         """
         with self._refreshing:
-            if not is_fetch_due(self._last_attempt, now):
+            if self._celestrak is None or not is_fetch_due(self._last_attempt, now):
                 return
             try:
                 element_set = self._celestrak.fetch()

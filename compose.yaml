@@ -131,14 +131,26 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # A Scenario run's Flight Dynamics: the same code, predicting from the element set ops hands it
+  # on the run's clock, and never fetching from CelesTrak.
+  scenario-fd:
+    <<: *app
+    command: ["python", "-m", "thrax.flight_dynamics"]
+    environment:
+      THRAX_SCENARIO: "1"
+      THRAX_ORBIT_DATA: /tmp
+      THRAX_SIM_CLOCK_URL: http://scenario-sim:8001/clock
+
   # A Scenario run's Ground Station Emulator: the same code, between scenario-sim and Yamcs's
-  # thrax-scenario instance on its own UDP ports. It keeps nothing on disk between runs.
+  # thrax-scenario instance on its own UDP ports, timed on the run's clock. Its pass log is in /tmp
+  # and ops empties it at each run's start.
   scenario-stations:
     <<: *app
     command: ["python", "-m", "thrax.stations"]
     environment:
       THRAX_SCENARIO: "1"
       THRAX_STATIONS_STATE: /tmp
+      THRAX_SIM_CLOCK_URL: http://scenario-sim:8001/clock
       THRAX_SIM_POSITION_URL: http://scenario-sim:8001/position
       THRAX_YAMCS_HOST: yamcs
       THRAX_YAMCS_FRAMES_PORT: "10025"

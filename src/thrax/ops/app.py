@@ -60,6 +60,7 @@ from thrax.ops.runs import (
 from thrax.ops.scenario_runner import NoRun, NoScenarioServices, ScenarioRunner, ServicesDown
 from thrax.ops.scenario_runs import RunInProgress, ScenarioRun, ScenarioRuns
 from thrax.ops.scenario_services import (
+    ScenarioGround,
     ScenarioServices,
     ScenarioServiceSet,
     ScenarioSimulator,
@@ -677,6 +678,10 @@ app = create_app(
     scenario_services=ScenarioServiceSet(
         simulator=ScenarioSimulator(
             os.environ.get("THRAX_SCENARIO_SIM_URL", "http://scenario-sim:8001")
+        ),
+        ground=ScenarioGround(
+            os.environ.get("THRAX_SCENARIO_FLIGHT_DYNAMICS_URL", "http://scenario-fd:8002"),
+            os.environ.get("THRAX_SCENARIO_STATIONS_URL", "http://scenario-stations:8003"),
         ),
         yamcs=ScenarioYamcs(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
     ),

@@ -36,12 +36,14 @@ class NoScenarioServices:
 
 
 def start_payload(scenario: Scenario) -> dict:
-    """The start state the Scenario Simulator loads, from a runnable Scenario."""
+    """The start the Scenario services load, from a runnable Scenario."""
     start = scenario.start
     assert start is not None
     return {
         "epoch": start.epoch.isoformat(),
         "element_set": start.element_set,
+        "element_set_fetched_at": start.element_set_fetched_at.isoformat(),
+        "element_set_source": f"operations/scenarios/element-sets/{start.element_set_file}",
         "state_of_charge_pct": start.state_of_charge_pct,
         "mode": start.mode,
         "adcs_mode": start.adcs_mode,

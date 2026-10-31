@@ -43,6 +43,10 @@ class PassLog:
         with self._file.open("a", encoding="utf-8") as log:
             log.write(logged.model_dump_json() + "\n")
 
+    def clear(self) -> None:
+        """Empty the log; only a Scenario run's emulator does, at the run's start."""
+        self._file.unlink(missing_ok=True)
+
     def newest(self, limit: int) -> list[LoggedPass]:
         """Return up to `limit` passes, the latest LOS first; a line that can't be read is skipped.
 

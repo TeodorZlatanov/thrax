@@ -176,6 +176,37 @@ class ScenarioSimulator:
             raise ScenarioServiceError(f"The Scenario Simulator didn't answer ({error})") from error
 
 
+class ScenarioGround:
+    """The Scenario's Flight Dynamics and Ground Station Emulator, through their `/instructor/`."""
+
+    def __init__(self, flight_dynamics_url: str, stations_url: str, *, timeout_s: float = 5.0):
+        """Drive the services at their base URLs, such as `http://scenario-fd:8002`."""
+        self._flight_dynamics_url = flight_dynamics_url.rstrip("/")
+        self._stations_url = stations_url.rstrip("/")
+        self._timeout_s = timeout_s
+
+    def _post(self, url: str, body: object = None) -> None:
+        try:
+            httpx2.post(url, json=body, timeout=self._timeout_s).raise_for_status()
+        except httpx2.HTTPError as error:
+            raise ScenarioServiceError(f"{url} didn't answer ({error})") from error
+
+    def reset_stations(self) -> None:
+        """Forget the last run's links and Passes."""
+        self._post(f"{self._stations_url}/instructor/reset")
+
+    def load_flight_dynamics(self, start: dict) -> None:
+        """Predict from the run's element set, on the run's clock."""
+        self._post(
+            f"{self._flight_dynamics_url}/instructor/element-set",
+            {
+                "element_set": start["element_set"],
+                "fetched_at": start["element_set_fetched_at"],
+                "source": start["element_set_source"],
+            },
+        )
+
+
 class ScenarioServices(Protocol):
     """Every Scenario service a run needs, as `ops` drives them; each call raises on failure."""
 
@@ -205,11 +236,14 @@ class ScenarioServices(Protocol):
 
 
 class ScenarioServiceSet:
-    """The real Scenario services: the Simulator and the Yamcs instance."""
+    """The real Scenario services: the Simulator, the ground and the Yamcs instance."""
 
-    def __init__(self, *, simulator: ScenarioSimulator, yamcs: ScenarioYamcs) -> None:
-        """Drive `simulator` and `yamcs`."""
+    def __init__(
+        self, *, simulator: ScenarioSimulator, ground: ScenarioGround, yamcs: ScenarioYamcs
+    ) -> None:
+        """Drive `simulator`, `ground` and `yamcs`."""
         self._simulator = simulator
+        self._ground = ground
         self._yamcs = yamcs
 
     def clear_archive(self) -> None:
@@ -217,8 +251,13 @@ class ScenarioServiceSet:
         self._yamcs.clear()
 
     def load(self, start: dict) -> None:
-        """Load the run's start into the Scenario Simulator."""
+        """Reset the stations, load the Simulator, then Flight Dynamics.
+
+        Flight Dynamics predicts from the Simulator's clock, so it must find the run already there.
+        """
+        self._ground.reset_stations()
         self._simulator.load(start)
+        self._ground.load_flight_dynamics(start)
 
     def set_yamcs_time(self, scenario_time: datetime, speed: int) -> None:
         """Run the Yamcs instance's clock from `scenario_time` at `speed`."""
