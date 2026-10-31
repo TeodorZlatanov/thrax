@@ -80,3 +80,50 @@ def test_faults_in_force_follow_their_onsets_and_clearings_and_a_later_one_repla
     assert in_force(faults, NOW - timedelta(seconds=1)) == PhysicsFaults()
     assert in_force(faults, NOW) == PhysicsFaults(capacity_scale=0.75, heater_stuck_on=False)
     assert in_force(faults, later) == PhysicsFaults(output_scale=0.5, heater_stuck_on=True)
+
+
+def soc(flight: Flight) -> float:
+    return flight.spacecraft.power_readings().state_of_charge_pct
+
+
+def test_a_degraded_cell_keeps_state_of_charge_at_its_onset_and_it_falls_faster(tmp_path):
+    clean = Flight(tmp_path / "clean", pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
+    faulted = Flight(tmp_path / "faulted", pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
+    before = soc(faulted)
+    faulted.spacecraft.take_faults(PhysicsFaults(capacity_scale=0.75))
+
+    assert soc(faulted) == pytest.approx(before)
+    assert faulted.spacecraft.state.energy_wh == pytest.approx(30.0)
+
+    # An orbit at rest, eclipse included, with the platform drawing as usual.
+    later = NOW + timedelta(minutes=95)
+    clean.spacecraft.advance_to(later)
+    faulted.spacecraft.advance_to(later)
+    clean_change = soc(clean) - before
+    faulted_change = soc(faulted) - before
+
+    assert clean_change != pytest.approx(0, abs=0.5)
+    assert abs(faulted_change) == pytest.approx(abs(clean_change) / 0.75, rel=0.05)
+
+
+def test_clearing_a_degraded_cell_gives_back_capacity_but_not_energy(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
+    flight.spacecraft.take_faults(PhysicsFaults(capacity_scale=0.75))
+    flight.spacecraft.take_faults(PhysicsFaults())
+
+    assert flight.spacecraft.state.energy_wh == pytest.approx(30.0)
+
+
+def test_a_lost_string_takes_its_share_of_solar_input_at_the_same_sun_angle(tmp_path):
+    clean = Flight(tmp_path / "clean", pointed(AdcsMode.SUN), SoftwareState())
+    faulted = Flight(tmp_path / "faulted", pointed(AdcsMode.SUN), SoftwareState())
+    faulted.spacecraft.take_faults(PhysicsFaults(output_scale=2 / 3))
+
+    clean.fly_until(
+        lambda flight: flight.spacecraft.power_readings().solar_input_w > 10, at_most=6000
+    )
+    faulted.fly(clean.seconds)
+
+    clean_input = clean.spacecraft.power_readings().solar_input_w
+    assert clean_input > 10
+    assert faulted.spacecraft.power_readings().solar_input_w == pytest.approx(clean_input * 2 / 3)
