@@ -1,0 +1,167 @@
+"""What a Scenario run needs from Yamcs's simulation time, checked on the real Yamcs.
+
+Run with `./manage.py test-yamcs`.
+
+The tests drive the thrax-scenario-test instance, which is thrax-test on simulation time, through
+the ops service's own client for the Scenario's instance. They stand in for the Ground Station
+Emulator: Frames go to the instance's UDP link, and its Command Frames arrive at localhost.
+"""
+
+import os
+import socket
+import time
+import urllib.parse
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import httpx2
+import pytest
+
+from thrax.ops.scenario_services import ScenarioYamcs
+from thrax.ops.tests.recorded_frames import HOUSEKEEPING_FRAME
+
+pytestmark = pytest.mark.yamcs
+
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs")
+INSTANCE = "thrax-scenario-test"
+YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10023)
+COMMANDS_FROM_YAMCS = ("127.0.0.1", 10024)
+EPOCH = datetime(2026, 10, 28, 3, 0, tzinfo=UTC)
+WAIT_S = 20
+
+
+@pytest.fixture
+def yamcs() -> ScenarioYamcs:
+    return ScenarioYamcs(YAMCS_URL, instance=INSTANCE)
+
+
+@pytest.fixture
+def uplink() -> Iterator[socket.socket]:
+    """Where the instance's TC Frames arrive."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(COMMANDS_FROM_YAMCS)
+        receiver.settimeout(5)
+        yield receiver
+
+
+def api(path: str) -> str:
+    return f"{YAMCS_URL}/api/{path}"
+
+
+def wait_for(read, *, wait_s: float = WAIT_S):
+    """Return `read()` once it is truthy, or its last answer after `wait_s`."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        answer = read()
+        if answer or time.monotonic() > deadline:
+            return answer
+        time.sleep(0.5)
+
+
+def send_ping() -> str:
+    """Send PING as the Commanding screen does: issue it, then accept it from the queue."""
+    issued = httpx2.post(
+        api(f"processors/{INSTANCE}/realtime/commands/BALKAN2/PING"), json={"args": {}}, timeout=10
+    )
+    issued.raise_for_status()
+    command_id = issued.json()["id"]
+    httpx2.post(
+        api(f"processors/{INSTANCE}/realtime/queues/next-pass/commands/{command_id}:accept"),
+        timeout=10,
+    ).raise_for_status()
+    return command_id
+
+
+def history(command_id: str) -> dict[str, str]:
+    response = httpx2.get(
+        api(f"archive/{INSTANCE}/commands/{urllib.parse.quote(command_id, safe='')}"), timeout=10
+    )
+    response.raise_for_status()
+    return {
+        attribute["name"]: attribute["value"].get("stringValue", "")
+        for attribute in response.json().get("attr", [])
+    }
+
+
+def test_the_time_starts_at_a_chosen_epoch_and_runs_at_its_speed(yamcs):
+    yamcs.set_time(EPOCH, 60)
+    started = time.monotonic()
+    time.sleep(2)
+    advanced = yamcs.mission_time() - EPOCH
+    real = time.monotonic() - started
+
+    assert 50 * real <= advanced.total_seconds() <= 70 * real + 5
+
+
+def test_speed_zero_holds_the_time_where_it_was_set(yamcs):
+    yamcs.set_time(EPOCH, 0)
+    time.sleep(1.5)
+
+    assert yamcs.mission_time() == EPOCH
+
+
+def test_the_time_moves_back_for_a_second_run_at_the_same_epoch(yamcs):
+    yamcs.set_time(EPOCH + timedelta(days=1), 10)
+    time.sleep(0.5)
+    yamcs.set_time(EPOCH, 1)
+
+    assert EPOCH <= yamcs.mission_time() < EPOCH + timedelta(seconds=5)
+
+
+def test_a_verification_timeout_runs_on_real_time_not_scenario_time(yamcs, uplink):
+    """At 60x, PING's 10 s acceptance window still lasts 10 real seconds.
+
+    So a Command's window is longer in Scenario time while the clock runs fast. Commands reach
+    the spacecraft only in a Pass, which holds the clock at 1x, so there the two agree.
+    """
+    yamcs.set_time(EPOCH, 60)
+    sent = time.monotonic()
+    command_id = send_ping()
+    uplink.recvfrom(2048)
+
+    timed_out = wait_for(lambda: history(command_id).get("Verifier_Acceptance_Status") == "TIMEOUT")
+    real = time.monotonic() - sent
+
+    assert timed_out
+    assert 9 <= real <= WAIT_S
+
+
+def test_clearing_the_archive_leaves_nothing_of_the_last_run(yamcs, uplink):
+    yamcs.set_time(EPOCH, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.sendto(HOUSEKEEPING_FRAME, YAMCS_FRAMES)
+    send_ping()
+    uplink.recvfrom(2048)
+
+    def packets() -> list:
+        response = httpx2.get(api(f"archive/{INSTANCE}/packets"), timeout=10)
+        return response.json().get("packet", [])
+
+    def commands() -> list:
+        response = httpx2.get(api(f"archive/{INSTANCE}/commands"), timeout=10)
+        return response.json().get("commands", [])
+
+    def realtime_soc() -> dict:
+        response = httpx2.get(
+            api(f"processors/{INSTANCE}/realtime/parameters/BALKAN2/BAT_SOC"), timeout=10
+        )
+        return response.json() if response.is_success else {}
+
+    assert wait_for(packets) and commands() and wait_for(lambda: realtime_soc().get("engValue"))
+
+    yamcs.clear()
+    running = wait_for(
+        lambda: httpx2.get(api(f"instances/{INSTANCE}"), timeout=10).json()["state"] == "RUNNING"
+    )
+    yamcs.set_time(EPOCH, 1)
+
+    assert running
+    assert packets() == []
+    assert commands() == []
+    assert "engValue" not in realtime_soc()
+    archived = httpx2.get(
+        api(f"archive/{INSTANCE}/parameters/BALKAN2/BAT_SOC"),
+        params={"start": (EPOCH - timedelta(minutes=1)).isoformat(), "source": "ParameterArchive"},
+        timeout=10,
+    ).json()
+    assert archived.get("parameter", []) == []

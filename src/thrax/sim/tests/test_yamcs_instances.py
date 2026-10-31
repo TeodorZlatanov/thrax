@@ -1,4 +1,4 @@
-"""The thrax-test Yamcs instance, which `./manage.py test-yamcs` writes to, mirrors the app's."""
+"""The Yamcs test instances, which `./manage.py test-yamcs` writes to, mirror the app's."""
 
 from pathlib import Path
 
@@ -9,6 +9,9 @@ YAMCS_ETC = Path(__file__).parents[3] / "yamcs" / "src" / "main" / "yamcs" / "et
 
 def instance(name: str) -> dict:
     return yaml.safe_load((YAMCS_ETC / f"yamcs.{name}.yaml").read_text())
+
+
+LINKS = ["UDP_FRAME_IN", "UDP_FRAME_OUT"]
 
 
 def link(config: dict, name: str) -> dict:
@@ -31,7 +34,34 @@ def test_the_test_instance_is_the_apps_with_its_own_ports():
     assert test == app
 
 
-def test_the_server_runs_both_instances():
+def test_the_simulation_time_test_instance_is_the_test_instance_on_simulation_time():
+    test = instance("thrax-test")
+    scenario_test = instance("thrax-scenario-test")
+
+    assert scenario_test.pop("timeService") == {"class": "org.yamcs.time.SimulationTimeService"}
+    [realtime] = [
+        service["args"]
+        for service in scenario_test["services"]
+        if service.get("args", {}).get("name") == "realtime"
+    ]
+    assert realtime["type"] == "scenario-realtime"
+    realtime["type"] = "realtime"
+    ports = {link(config, name)["port"] for config in (test, scenario_test) for name in LINKS}
+    assert len(ports) == 4
+    for name in LINKS:
+        link(scenario_test, name)["port"] = link(test, name)["port"]
+    assert scenario_test == test
+
+
+def test_a_scenario_realtime_processor_is_realtime_without_persisted_values():
+    processors = yaml.safe_load((YAMCS_ETC / "processor.yaml").read_text())
+    realtime = processors["realtime"]
+
+    assert realtime["config"].pop("persistParameters") is True
+    assert processors["scenario-realtime"] == realtime
+
+
+def test_the_server_runs_every_instance():
     server = yaml.safe_load((YAMCS_ETC / "yamcs.yaml").read_text())
 
-    assert server["instances"] == ["thrax", "thrax-test"]
+    assert server["instances"] == ["thrax", "thrax-test", "thrax-scenario-test"]

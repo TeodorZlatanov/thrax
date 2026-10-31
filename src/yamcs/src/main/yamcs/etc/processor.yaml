@@ -22,6 +22,28 @@ realtime:
     recordInitialValues: true
     recordLocalValues: true
 
+# A Scenario run's realtime processor: realtime's, without persistParameters, so a run's last values
+# don't come back when its instance restarts for the next run. Keep it realtime's otherwise.
+scenario-realtime:
+  services:
+    - class: org.yamcs.StreamTmPacketProvider
+    - class: org.yamcs.StreamTcCommandReleaser
+    - class: org.yamcs.tctm.StreamParameterProvider
+      args:
+        streams: ["pp_realtime", "sys_param"]
+    - class: org.yamcs.algorithms.AlgorithmManager
+    - class: org.yamcs.parameter.LocalParameterManager
+  config:
+    subscribeAll: true
+    alarm:
+      parameterCheck: true
+      parameterServer: enabled
+      eventServer: enabled
+    tmProcessor:
+      ignoreOutOfContainerEntries: false
+    recordInitialValues: true
+    recordLocalValues: true
+
 # Dumped packets from the Onboard store, kept apart from realtime so the latest values never step
 # back in time. Its alarm server raises alarms from dumped samples at their generation time; Yamcs
 # sends every processor's alarms to the alarms_realtime stream, so they are archived with the rest.

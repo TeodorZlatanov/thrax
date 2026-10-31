@@ -10,11 +10,13 @@ services:
 # The telemetry archive (D8), in the yamcs-data volume. Nothing in Thrax deletes from it.
 dataDir: /var/lib/yamcs
 
-# thrax is the app's; thrax-test is only for `./manage.py test-yamcs`, so test Frames never reach the
-# app's realtime values or archive.
+# thrax is the app's; thrax-test and thrax-scenario-test are only for `./manage.py test-yamcs`, so
+# test Frames never reach the app's realtime values or archive. thrax-scenario-test runs on
+# simulation time, as a Scenario run's instance does.
 instances:
   - thrax
   - thrax-test
+  - thrax-scenario-test
 
 yamcs-web:
   tag: "Thrax · BALKAN-2-SIM"

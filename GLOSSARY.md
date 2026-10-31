@@ -292,6 +292,14 @@ _Avoid_: production, main sim, real mission
 A training run on its own copy of the spacecraft state and its own Sim Clock, with a start epoch and a script of Faults to inject. It is debriefed afterwards against what the operator did and never affects the Live Mission.
 _Avoid_: exercise, sim run, level
 
+**Instructor**:
+The person who sets up and steers a Scenario run: its clock, its Faults, and when to look at the truth. In Thrax the Instructor is the operator again, so the truth stays hidden from the Operator's screens until they reveal it.
+_Avoid_: teacher, admin, game master
+
+**Debrief**:
+The record after a Scenario run: the truth beside what the Operator did, the measured times to detect, diagnose and recover from each Fault, and the Operator's signed reflection.
+_Avoid_: report, score, review
+
 **Fault**:
 A deliberately injected failure in the Simulator, such as a seized reaction wheel or a degrading battery cell. It is the cause; the operator sees only its symptoms.
 _Avoid_: error, failure, bug
