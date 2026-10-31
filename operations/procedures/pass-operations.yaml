@@ -1,0 +1,18 @@
+# The checks every Pass gets, from AOS to LOS.
+id: pass-operations
+title: Pass operations
+version: 1
+purpose: Check BALKAN-2-SIM's health and the link at the start of every Pass.
+steps:
+  - instruction: On Ground Stations, confirm the station is in contact and Frames are arriving.
+    note: No Frames after a minute of contact means a link problem; say so in the Logbook.
+  # 40% is State of charge's WARN limit, so the check fails before the alarm would.
+  - check: { parameter: BAT_SOC, min: 40 }
+  - check: { parameter: OBC_MODE, labels: [NOMINAL] }
+    note: In SAFE, abort this run with the reason and run Safe mode recovery.
+  - check: { parameter: TX_STATE, labels: ["ON"] }
+  - command: { name: PING }
+    note: A COMPLETED PING shows the uplink works as well as the downlink.
+  # The store holds a week of samples; past this, dump it before the oldest are lost.
+  - check: { parameter: STORE_COUNT, max: 8000 }
+  - instruction: Before LOS, write anything unusual in the Logbook.

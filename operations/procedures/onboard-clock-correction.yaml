@@ -1,0 +1,11 @@
+# The onboard clock runs 1 s a day fast; time-tagged Commands run early by its offset.
+id: onboard-clock-correction
+title: Onboard clock correction
+version: 1
+purpose: Set BALKAN-2-SIM's clock to the Sim Clock, so time-tagged Commands run on time.
+steps:
+  - instruction: On Telemetry, read the onboard offset and write it in the Logbook.
+    note: The offset isn't a parameter, so this step is read, not checked.
+  - instruction: On Onboard Schedule, note any entry due in the next minutes; it may run early or late by the offset.
+  - command: { name: SET_ONBOARD_TIME }
+  - instruction: On Telemetry, confirm the onboard offset is back near zero.

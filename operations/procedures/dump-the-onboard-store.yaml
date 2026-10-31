@@ -1,0 +1,16 @@
+# Bring down what BALKAN-2-SIM recorded out of contact, and only then clear the store.
+id: dump-the-onboard-store
+title: Dump the Onboard store
+version: 1
+purpose: Bring down the samples recorded since the last Pass, check them, then clear the store.
+steps:
+  - check: { parameter: STORE_COUNT, min: 1 }
+    note: An empty store has nothing to dump; skip the run's other steps.
+  - instruction: On Ground Stations, find the LOS of the last Pass. The dump runs from there to now.
+  - command: { name: DUMP, args: { from: null, to: null } }
+    note: Enter both times in onboard time, as the field's help shows it.
+  - instruction: On Telemetry, confirm the dumped samples fill the gap since the last Pass.
+    note: Don't clear the store until they are there; a cleared sample can't be dumped again.
+  - command: { name: CLEAR_STORE }
+  # The store records a sample a minute, so a few may already be back.
+  - check: { parameter: STORE_COUNT, max: 5 }

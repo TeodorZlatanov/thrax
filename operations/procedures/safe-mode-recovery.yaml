@@ -1,0 +1,23 @@
+# Bring BALKAN-2-SIM back from safe mode, which it enters by itself on low charge or when the
+# watchdog runs out, and which the Operator can command.
+id: safe-mode-recovery
+title: Safe mode recovery
+version: 1
+purpose: Bring BALKAN-2-SIM back to NOMINAL after safe mode, with its schedule and pointing.
+steps:
+  - instruction: On Telemetry, read why safe mode began and when, and write both in the Logbook.
+    note: LOW_CHARGE, WATCHDOG or COMMANDED; the cause decides whether NOMINAL is safe yet.
+  # Safe mode starts below 20%. 40%, the WARN limit, leaves a 20-point margin, so NOMINAL's
+  # higher load doesn't put it straight back into safe mode.
+  - check: { parameter: BAT_SOC, min: 40 }
+    note: Below 40%, abort this run and wait for the battery to charge in SUN.
+  - command: { name: SET_MODE, args: { mode: NOMINAL } }
+  - check: { parameter: OBC_MODE, labels: [NOMINAL] }
+  # Safe mode suspends the Onboard Schedule, and it stays suspended after NOMINAL.
+  - command: { name: SCHEDULE_ENABLE }
+  - check: { parameter: SCHEDULE_STATE, labels: [ENABLED] }
+  # Safe mode turns the arrays to the Sun; NADIR is refused until NOMINAL.
+  - command: { name: ADCS_MODE, args: { mode: NADIR } }
+  - check: { parameter: ADCS_MODE, labels: [NADIR] }
+  - instruction: On Telemetry, check the heater mode and the Housekeeping interval are as before safe mode.
+    note: Safe mode set the heater to AUTO and its own Housekeeping interval.

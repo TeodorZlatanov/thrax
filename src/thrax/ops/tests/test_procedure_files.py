@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from thrax.ops.app import SPACECRAFT_DATABASE
+from thrax.ops.app import PROCEDURES_DIRECTORY, SPACECRAFT_DATABASE
 from thrax.ops.mdb import read_mdb_names
 from thrax.ops.procedures import CommandStep, Instruction, TelemetryCheck, load_procedures
 
@@ -150,3 +150,14 @@ def test_a_broken_file_keeps_its_title_and_version_where_it_can(tmp_path):
 
     assert (procedure.title, procedure.version) == ("Safe mode recovery", 1)
     assert procedure.purpose == "Bring BALKAN-2-SIM back to NOMINAL after safe mode."
+
+
+def test_every_shipped_procedure_can_be_run():
+    shipped = load_procedures(PROCEDURES_DIRECTORY, NAMES)
+
+    assert {procedure.id: procedure.problem for procedure in shipped} == {
+        "dump-the-onboard-store": None,
+        "onboard-clock-correction": None,
+        "pass-operations": None,
+        "safe-mode-recovery": None,
+    }
