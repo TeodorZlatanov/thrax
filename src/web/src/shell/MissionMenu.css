@@ -74,3 +74,15 @@ button.mission-menu-row:focus-visible {
   border-radius: 50%;
   background: var(--nominal);
 }
+
+.mission-menu-row.scenario {
+  color: var(--scenario);
+}
+
+.mission-menu-row .scenario-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--scenario);
+}

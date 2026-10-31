@@ -12,6 +12,7 @@ import { telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
 import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import { HandoverCard } from "../handover/HandoverCard";
+import { useScenarioRun } from "../mission/useScenarioRun";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
 import {
   batteryView,
@@ -160,6 +161,7 @@ export function MissionOverview({
   onOpenLogbook,
   onReadHandover,
 }: MissionOverviewProps) {
+  const scenarioRun = useScenarioRun();
   const addresses = useMissionAddresses();
   const elementSetPoll = usePoll(
     `${addresses.flightDynamics}/element-set`,
@@ -219,7 +221,7 @@ export function MissionOverview({
           <p className="screen-line">{overviewSubtitle(elementSet)}</p>
         </div>
       </header>
-      <HandoverCard nowMs={nowMs} onRead={onReadHandover} />
+      {scenarioRun === null && <HandoverCard nowMs={nowMs} onRead={onReadHandover} />}
       <div className="overview-kpis">
         {telemetry.kind === "loading" ? (
           <SkeletonKpi />

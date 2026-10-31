@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useScenarioRun } from "../mission/useScenarioRun";
 import "./MissionMenu.css";
 
 type MissionMenuProps = {
@@ -12,6 +13,7 @@ type MissionMenuProps = {
  * the way to the Instructor screen, which the rail doesn't lead to.
  */
 export function MissionMenu({ onInstructor }: MissionMenuProps) {
+  const run = useScenarioRun();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -50,10 +52,17 @@ export function MissionMenu({ onInstructor }: MissionMenuProps) {
       </button>
       {open && (
         <div id={menuId} className="mission-menu-panel">
-          <div className="mission-menu-row current" aria-current="true">
-            <span className="live-dot" aria-hidden="true" />
-            Live Mission
-          </div>
+          {run ? (
+            <div className="mission-menu-row current scenario" aria-current="true">
+              <span className="scenario-dot" aria-hidden="true" />
+              {run.scenario.title} v{run.scenario_version}
+            </div>
+          ) : (
+            <div className="mission-menu-row current" aria-current="true">
+              <span className="live-dot" aria-hidden="true" />
+              Live Mission
+            </div>
+          )}
           <hr />
           <button
             type="button"

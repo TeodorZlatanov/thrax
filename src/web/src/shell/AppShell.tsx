@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { formatSimClock } from "../clock/formatSimClock";
+import { formatSimClock, speedText } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
@@ -10,6 +10,7 @@ import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
 import { Instructor } from "../instructor/Instructor";
+import { useScenarioRun } from "../mission/useScenarioRun";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
@@ -35,6 +36,7 @@ import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import "./AppShell.css";
 import { MissionMenu } from "./MissionMenu";
+import { ScenarioBanner } from "./ScenarioBanner";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
 
 const HEALTH_POLL_MS = 2000;
@@ -170,6 +172,7 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
 
 /** The rail and top bar around every screen. */
 export function AppShell() {
+  const scenarioRun = useScenarioRun();
   const [screen, openScreen] = useScreen();
   // The pill opens Orbit Tracking first when it's clicked on another screen.
   const passCardWanted = useRef(false);
@@ -279,7 +282,7 @@ export function AppShell() {
 
   return (
     <>
-      <div className="shell" inert={noServiceAnswers}>
+      <div className={scenarioRun ? "shell in-scenario" : "shell"} inert={noServiceAnswers}>
         <nav className="rail" aria-label="Screens">
           <div className="rail-logo" aria-label="THRAX">
             <svg
@@ -331,6 +334,7 @@ export function AppShell() {
           ))}
         </nav>
 
+        {scenarioRun && <ScenarioBanner run={scenarioRun} clock={clock} />}
         <main className={screen === "orbit-tracking" ? "main" : "main dim"}>
           {screen === "mission-overview" && (
             <MissionOverview
@@ -538,7 +542,12 @@ export function AppShell() {
                   <span className="muted">UTC</span>
                 </>
               )}
-              {clock.status === "live" && <span className="live">LIVE</span>}
+              {clock.status === "live" &&
+                (clock.reading.mode === "scenario" ? (
+                  <span className="scenario-speed">{speedText(clock.reading)}</span>
+                ) : (
+                  <span className="live">LIVE</span>
+                ))}
               {clock.status === "lost" && (
                 <span className="clock-lost">Clock feed lost, showing browser time</span>
               )}

@@ -1,0 +1,84 @@
+/* The Scenario banner (from milestone 6), in the design brief's Scenario banner. */
+.shell.in-scenario {
+  grid-template-rows: 32px minmax(0, 1fr);
+}
+
+.shell.in-scenario .rail {
+  grid-row: 1 / 3;
+}
+
+.scenario-banner {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--scenario-border);
+  background: var(--scenario-tint);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.scenario-banner-label {
+  color: var(--scenario);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.scenario-banner b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scenario-banner .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.scenario-banner .muted {
+  font-size: 12px;
+}
+
+.scenario-banner-end {
+  margin-left: auto;
+}
+
+.live-alarm-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-alarm-count.alarm {
+  border-color: rgba(255, 107, 122, 0.45);
+  background: rgba(255, 107, 122, 0.16);
+  color: var(--alarm);
+}
+
+.live-alarm-count.warning {
+  border-color: rgba(255, 193, 85, 0.45);
+  background: rgba(255, 193, 85, 0.14);
+  color: var(--warning);
+}
+
+.scenario-speed {
+  padding: 2px 7px;
+  border: 1px solid var(--scenario-border);
+  border-radius: var(--radius-input);
+  background: var(--scenario-tint);
+  color: var(--scenario);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}

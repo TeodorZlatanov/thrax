@@ -23,6 +23,7 @@ import {
   KIND_FILTERS,
   utcDay,
 } from "./logbookView";
+import { useScenarioRun } from "../mission/useScenarioRun";
 import "./Logbook.css";
 
 // New entries are written within seconds of what they record, so a few seconds' poll is enough.
@@ -133,6 +134,7 @@ export function Logbook({
   alarms,
   initialHandover,
 }: LogbookProps) {
+  const scenarioRun = useScenarioRun();
   const composerId = useId();
   const today = utcDay(nowMs);
   const [chosenDay, setChosenDay] = useState<string | null>(initialDay);
@@ -183,17 +185,20 @@ export function Logbook({
             Every Pass, Command, alarm, mode change and Procedure run, and your notes
           </p>
         </div>
-        <div className="actions">
-          <button
-            type="button"
-            className="button primary"
-            disabled={lost}
-            aria-haspopup="dialog"
-            onClick={() => setHandover({ kind: "draft" })}
-          >
-            Hand over
-          </button>
-        </div>
+        {/* A shift hands over the Live Mission; a run ends in its debrief instead. */}
+        {scenarioRun === null && (
+          <div className="actions">
+            <button
+              type="button"
+              className="button primary"
+              disabled={lost}
+              aria-haspopup="dialog"
+              onClick={() => setHandover({ kind: "draft" })}
+            >
+              Hand over
+            </button>
+          </div>
+        )}
       </header>
       <HandoverPanel
         shown={handover}

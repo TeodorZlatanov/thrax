@@ -1,8 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { LIVE_ADDRESSES } from "./mission/missionAddresses";
-import { MissionAddressesProvider } from "./mission/MissionAddressesProvider";
+import { MissionFollower } from "./mission/MissionFollower";
 import { AppShell } from "./shell/AppShell";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -12,8 +11,8 @@ if (!root) throw new Error("index.html has no #root element");
 
 createRoot(root).render(
   <StrictMode>
-    <MissionAddressesProvider addresses={LIVE_ADDRESSES}>
+    <MissionFollower>
       <AppShell />
-    </MissionAddressesProvider>
+    </MissionFollower>
   </StrictMode>,
 );
