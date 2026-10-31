@@ -3,14 +3,15 @@ import { formatUntil } from "../passes/passGreying";
 import type { Contact } from "../telemetry/contactApi";
 
 /**
- * A station's Station status as the browser knows it. Offline is concluded here, not reported:
- * it means the Ground Station Emulator isn't answering, so it holds for every station at once.
+ * A station's Station status as the browser knows it. Offline is mostly concluded here: the Ground
+ * Station Emulator isn't answering, so it holds for every station at once. In a Scenario run one
+ * station can also be reported Offline, until an outage ends.
  */
 export type StationStatusView =
   | { kind: "unknown" }
   | { kind: "online" }
   | { kind: "maintenance"; window: MaintenanceWindow }
-  | { kind: "offline" };
+  | { kind: "offline"; until?: string };
 
 /** The Station status kinds, for what shows only the kind (a chip, a marker colour). */
 export type StationStatusKind = StationStatusView["kind"];
@@ -30,6 +31,9 @@ export function stationStatus(
   if (entry.status === "maintenance" && entry.maintenance) {
     return { kind: "maintenance", window: entry.maintenance };
   }
+  if (entry.status === "offline" && entry.offline_until) {
+    return { kind: "offline", until: entry.offline_until };
+  }
   return { kind: "online" };
 }
 
@@ -43,7 +47,9 @@ export function stationStatusLine(status: StationStatusView, nowMs: number): str
     case "maintenance":
       return `Maintenance until ${formatUntil(status.window.end, nowMs)}: ${status.window.reason}`;
     case "offline":
-      return "Offline: the Ground Station Emulator isn't responding";
+      return status.until
+        ? `Offline until ${formatUntil(status.until, nowMs)}`
+        : "Offline: the Ground Station Emulator isn't responding";
   }
 }
 

@@ -67,6 +67,7 @@ export const FAULT_CHOICES: readonly { label: string; fault: FaultSettings }[] =
   { label: "Transmitter failed", fault: { kind: "transmitter_failed" } },
   { label: "Receiver failed", fault: { kind: "receiver_failed" } },
   { label: "Onboard clock jump", fault: { kind: "clock_jump", minutes: 10 } },
+  { label: "Ground station outage", fault: { kind: "station_outage", station: "plana", hours: 6 } },
 ];
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
@@ -86,6 +87,8 @@ export function faultText(fault: FaultSettings): string {
       return "Receiver failed";
     case "clock_jump":
       return `Onboard clock jump · ${fault.minutes > 0 ? "+" : "−"}${Math.abs(fault.minutes)} min`;
+    case "station_outage":
+      return `Ground station outage · ${fault.station.toUpperCase()} for ${fault.hours} h`;
   }
 }
 
@@ -126,6 +129,8 @@ export function numberSetting(fault: FaultSettings): NumberSetting | null {
       };
     case "clock_jump":
       return { label: "Jump, minutes", value: fault.minutes, min: -1440, max: 1440 };
+    case "station_outage":
+      return { label: "Hours offline", value: fault.hours, min: 0.1, max: 48 };
     default:
       return null;
   }
@@ -140,6 +145,8 @@ export function withNumber(fault: FaultSettings, value: number): FaultSettings {
       return { ...fault, output_lost: value / 100 };
     case "clock_jump":
       return { ...fault, minutes: Math.round(value) };
+    case "station_outage":
+      return { ...fault, hours: value };
     default:
       return fault;
   }

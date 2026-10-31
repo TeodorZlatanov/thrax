@@ -4,9 +4,12 @@ They mirror the Scenario Simulator's own (services never import each other): the
 settings, their defaults and their ranges. The Simulator checks them again on arrival.
 """
 
+from functools import cache
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from thrax.ground_stations.catalogue import load_station_catalogue
 
 type Fraction = Annotated[float, Field(ge=0, le=1)]
 
@@ -62,13 +65,35 @@ class ClockJump(_Fault):
         return minutes
 
 
+@cache
+def station_ids() -> frozenset[str]:
+    """The catalogue's station ids, read once."""
+    return frozenset(station.id for station in load_station_catalogue())
+
+
+class StationOutage(_Fault):
+    """One station Offline for `hours` from its onset; it comes back by itself."""
+
+    kind: Literal["station_outage"] = "station_outage"
+    station: str
+    hours: Annotated[float, Field(gt=0, le=48)] = 6
+
+    @field_validator("station")
+    @classmethod
+    def _in_the_catalogue(cls, station: str) -> str:
+        if station not in station_ids():
+            raise ValueError(f"there is no station {station} in the catalogue")
+        return station
+
+
 type FaultSettings = Annotated[
     BatteryCellDegraded
     | ArrayStringLost
     | HeaterStuck
     | TransmitterFailed
     | ReceiverFailed
-    | ClockJump,
+    | ClockJump
+    | StationOutage,
     Field(discriminator="kind"),
 ]
 """One Fault and its settings, told apart by `kind`."""
@@ -80,5 +105,9 @@ FAULT_KINDS = (
     "transmitter_failed",
     "receiver_failed",
     "clock_jump",
+    "station_outage",
 )
+
+GROUND_KINDS = frozenset({"station_outage"})
+"""The kinds the Scenario's Ground Station Emulator takes; the Simulator takes the rest."""
 """The kinds this stage can run; Stage 22 adds the rest of F37's."""

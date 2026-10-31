@@ -160,10 +160,7 @@ def _start(directory: Path, fields: _StartFields, names: MdbNames) -> ScenarioSt
     )
 
 
-_LATER_KINDS = (
-    "wheel_seized",
-    "station_outage",
-)
+_LATER_KINDS = ("wheel_seized",)
 _FAULT_ADAPTER: TypeAdapter[FaultSettings] = TypeAdapter(FaultSettings)
 
 

@@ -222,7 +222,8 @@ export type FaultSettings =
   | { kind: "heater_stuck"; state: "ON" | "OFF" }
   | { kind: "transmitter_failed" }
   | { kind: "receiver_failed" }
-  | { kind: "clock_jump"; minutes: number };
+  | { kind: "clock_jump"; minutes: number }
+  | { kind: "station_outage"; station: string; hours: number };
 
 /** One Fault of the run; times are on the Scenario clock. */
 export type RunFault = {
@@ -248,6 +249,8 @@ function isFault(value: unknown): value is FaultSettings {
       return true;
     case "clock_jump":
       return typeof value.minutes === "number";
+    case "station_outage":
+      return typeof value.station === "string" && typeof value.hours === "number";
     default:
       return false;
   }

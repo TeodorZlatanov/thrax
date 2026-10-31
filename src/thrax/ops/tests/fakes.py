@@ -181,7 +181,7 @@ class FakeScenarioServices:
         assert self.clock_now is not None
         return self.clock_now.utc
 
-    def clear_fault(self, fault_id: int) -> datetime:
+    def clear_fault(self, fault_id: int, fault: dict) -> datetime:
         self._call("clear_fault", fault_id)
         assert self.clock_now is not None
         return self.clock_now.utc

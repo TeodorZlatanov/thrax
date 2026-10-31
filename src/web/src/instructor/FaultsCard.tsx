@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { useStations } from "../orbit/useStations";
 import { isLost, usePoll } from "../polling/usePoll";
 import { clearFault, FAULTS_URL, injectFault, parseFaults, revealFaults } from "./instructorApi";
 import {
@@ -45,6 +46,8 @@ type FaultsCardProps = {
 export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
   const kindId = useId();
   const settingId = useId();
+  const stationId = useId();
+  const { stations } = useStations();
   const [changes, setChanges] = useState(0);
   // A change refreshes the list at once rather than at the next poll.
   const faults = usePoll(FAULTS_URL, FAULTS_POLL_MS, parseFaults, { refreshKey: String(changes) });
@@ -52,6 +55,7 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
   const [typed, setTyped] = useState<number | null>(
     numberSetting(FAULT_CHOICES[0].fault)?.value ?? null,
   );
+  const [station, setStation] = useState("plana");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const chosen = FAULT_CHOICES[choice].fault;
@@ -87,7 +91,8 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
         onSubmit={(event) => {
           event.preventDefault();
           if (!typedValid) return;
-          send(() => injectFault(typed === null ? chosen : withNumber(chosen, typed)));
+          const fault = typed === null ? chosen : withNumber(chosen, typed);
+          send(() => injectFault(fault.kind === "station_outage" ? { ...fault, station } : fault));
         }}
       >
         <label className="field-label" htmlFor={kindId}>
@@ -109,6 +114,25 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
             </option>
           ))}
         </select>
+        {chosen.kind === "station_outage" && (
+          <>
+            <label className="field-label" htmlFor={stationId}>
+              Station
+            </label>
+            <select
+              id={stationId}
+              className="field-input"
+              value={station}
+              onChange={(event) => setStation(event.target.value)}
+            >
+              {stations.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {each.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         {setting !== null && (
           <>
             <label className="field-label" htmlFor={settingId}>
@@ -120,6 +144,7 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
               type="number"
               min={setting.min}
               max={setting.max}
+              step="any"
               value={typed ?? ""}
               aria-invalid={!typedValid}
               onChange={(event) => setTyped(Number(event.target.value))}

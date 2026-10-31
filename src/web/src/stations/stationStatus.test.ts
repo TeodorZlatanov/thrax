@@ -69,3 +69,26 @@ describe("stationStatusLine", () => {
     expect(stationStatusLine({ kind: "unknown" }, NOW_MS)).toBeNull();
   });
 });
+
+describe("a station out in a Scenario run", () => {
+  const out: Contact = {
+    ...CONTACT,
+    stations: [
+      {
+        station_id: "dubbo",
+        status: "offline",
+        maintenance: null,
+        offline_until: "2026-10-29T14:00:00Z",
+        can_transmit: true,
+      },
+    ],
+  };
+
+  it("is Offline until the outage ends, on its own", () => {
+    const status = stationStatus("dubbo", out, false);
+
+    expect(status).toEqual({ kind: "offline", until: "2026-10-29T14:00:00Z" });
+    expect(stationStatusLine(status, NOW_MS)).toBe("Offline until 14:00 UTC");
+    expect(stationStatus("plana", out, false)).toEqual({ kind: "unknown" });
+  });
+});

@@ -284,3 +284,19 @@ def test_an_ended_run_carries_its_faults_and_unrevealed_ones_stay_unknown(
     assert ended["faults"][0]["fault"]["kind"] == "heater_stuck"
     assert [each["known_in_advance"] for each in ended["faults"]] == [False, False]
     assert newest == ended
+
+
+def test_a_station_outage_needs_a_station_from_the_catalogue(database_url, services):
+    with ops(database_url, services) as client:
+        start(client)
+        outage = client.post(
+            "/scenario-runs/active/faults",
+            json={"fault": {"kind": "station_outage", "station": "dubbo"}},
+        )
+        nowhere = client.post(
+            "/scenario-runs/active/faults",
+            json={"fault": {"kind": "station_outage", "station": "nowhere"}},
+        )
+
+    assert outage.json()["fault"] == {"kind": "station_outage", "station": "dubbo", "hours": 6.0}
+    assert nowhere.status_code == 422

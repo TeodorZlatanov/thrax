@@ -9,7 +9,7 @@ import {
 } from "../passes/passGreying";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
 import type { Contact, StationLink } from "../telemetry/contactApi";
-import { stationStatus, type StationStatusKind } from "./stationStatus";
+import { stationStatus, stationStatusLine, type StationStatusKind } from "./stationStatus";
 
 /** Below this Link margin (dB) the link is in WARN. */
 export const MARGIN_WARN_BELOW_DB = 3;
@@ -84,6 +84,8 @@ export type StationCardView = {
   name: string;
   location: string;
   status: StationStatusKind;
+  /** "Offline until 14:00 UTC" while a Scenario run has the station out; null otherwise. */
+  outage: string | null;
   prime: boolean;
   /** Commands go up through this station: the UPLINK chip. */
   uplink: boolean;
@@ -337,25 +339,29 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
   if (contact === null && !contactLost) return { kind: "loading" };
   const knownContact = contactLost ? null : contact;
   const greying = { emulatorLost: contactLost };
-  const cards = stations.map((station): StationCardView => ({
-    stationId: station.id,
-    name: station.name,
-    location: `${formatLatitude(station.location.latitude_deg)}, ${formatLongitude(station.location.longitude_deg)}`,
-    status: stationStatus(station.id, contact, contactLost).kind,
-    prime: knownContact?.prime === station.id,
-    uplink: knownContact?.uplink_station === station.id,
-    receiveOnly: station.uhf_transmit === null,
-    maintenance: maintenanceLineView(station, nowMs),
-    nextPass: nextPassView(passes, station.id, nowMs, greying),
-    predictionsPaused: passesLost,
-    link: cardLink(knownContact, station.id),
-    skyPlot: skyPlotView(
-      currentOrNextPass(passes, station.id, nowMs, greying),
-      skyPaths,
-      knownContact?.links.find((link) => link.station_id === station.id),
-      nowMs,
-    ),
-  }));
+  const cards = stations.map((station): StationCardView => {
+    const status = stationStatus(station.id, contact, contactLost);
+    return {
+      stationId: station.id,
+      name: station.name,
+      location: `${formatLatitude(station.location.latitude_deg)}, ${formatLongitude(station.location.longitude_deg)}`,
+      status: status.kind,
+      outage: status.kind === "offline" && status.until ? stationStatusLine(status, nowMs) : null,
+      prime: knownContact?.prime === station.id,
+      uplink: knownContact?.uplink_station === station.id,
+      receiveOnly: station.uhf_transmit === null,
+      maintenance: maintenanceLineView(station, nowMs),
+      nextPass: nextPassView(passes, station.id, nowMs, greying),
+      predictionsPaused: passesLost,
+      link: cardLink(knownContact, station.id),
+      skyPlot: skyPlotView(
+        currentOrNextPass(passes, station.id, nowMs, greying),
+        skyPaths,
+        knownContact?.links.find((link) => link.station_id === station.id),
+        nowMs,
+      ),
+    };
+  });
   const primeName =
     knownContact?.links.find((link) => link.station_id === knownContact.prime)?.station_name ??
     null;

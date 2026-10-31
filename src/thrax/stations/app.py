@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from thrax.astro.link_budget import Transmitter
@@ -23,6 +23,7 @@ from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
 from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
+from thrax.stations.outages import ScheduledOutage, StationOutage
 from thrax.stations.pass_log import MOST_PASSES, LoggedPass, PassLog
 from thrax.stations.scenario_time import ScenarioTime
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
@@ -99,9 +100,18 @@ class StationStatusAnswer(BaseModel):
     """A station's Station status, with the maintenance window that is running, if any."""
 
     station_id: str
-    status: Literal["online", "maintenance"]
+    status: Literal["online", "maintenance", "offline"]
     maintenance: MaintenanceWindow | None
+    offline_until: datetime | None = None
+    """When an outage ends, while a Scenario run has the station Offline."""
     can_transmit: bool
+
+
+class InjectedOutage(BaseModel):
+    """An outage to start now, with the id `ops` keeps it by."""
+
+    id: int
+    fault: StationOutage
 
 
 class Contact(BaseModel):
@@ -121,7 +131,17 @@ class Contact(BaseModel):
     """Every station, in catalogue order."""
 
 
-def _status_answer(station: GroundStation, utc: datetime) -> StationStatusAnswer:
+def _status_answer(
+    station: GroundStation, utc: datetime, offline_until: datetime | None
+) -> StationStatusAnswer:
+    if offline_until is not None:
+        return StationStatusAnswer(
+            station_id=station.id,
+            status="offline",
+            maintenance=None,
+            offline_until=offline_until,
+            can_transmit=station.can_transmit,
+        )
     status = station_status(station, utc)
     if isinstance(status, InMaintenance):
         return StationStatusAnswer(
@@ -276,7 +296,12 @@ def create_app(
             )
             if last
             else None,
-            stations=[_status_answer(station, current) for station in stations],
+            stations=[
+                _status_answer(
+                    station, current, emulator.outages.offline_until(station.id, current)
+                )
+                for station in stations
+            ],
         )
 
     @app.get("/passes")
@@ -287,6 +312,33 @@ def create_app(
         return pass_log.newest(limit)
 
     if scenario:
+
+        @app.put("/instructor/faults", status_code=204)
+        def schedule_outages(outages: list[ScheduledOutage]) -> None:
+            """Replace the run's outages; each starts at its onset on the run's clock."""
+            emulator.outages.schedule(outages)
+
+        @app.post("/instructor/faults", status_code=201)
+        def inject_outage(injected: InjectedOutage) -> ScheduledOutage:
+            """Put a station Offline now, for the outage's hours."""
+            if all(station.id != injected.fault.station for station in stations):
+                raise HTTPException(422, f"There is no station {injected.fault.station}")
+            outage = ScheduledOutage(id=injected.id, fault=injected.fault, onset=now())
+            emulator.outages.add(outage)
+            return outage
+
+        @app.delete("/instructor/faults/{outage_id}")
+        def clear_outage(outage_id: int) -> ScheduledOutage:
+            """Bring the station back now."""
+            try:
+                return emulator.outages.clear(outage_id, now())
+            except KeyError:
+                raise HTTPException(404, f"The run has no outage {outage_id}") from None
+
+        @app.get("/instructor/faults")
+        def list_outages() -> list[ScheduledOutage]:
+            """Return the run's outages, by onset."""
+            return emulator.outages.listed()
 
         @app.post("/instructor/reset", status_code=204)
         def reset() -> None:

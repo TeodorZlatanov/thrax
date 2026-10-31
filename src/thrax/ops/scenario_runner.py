@@ -87,7 +87,7 @@ class NoScenarioServices:
         """Fail."""
         self._fail()
 
-    def clear_fault(self, fault_id: int) -> datetime:
+    def clear_fault(self, fault_id: int, fault: dict) -> datetime:
         """Fail."""
         self._fail()
 
@@ -297,7 +297,7 @@ class ScenarioRunner:
         if fault is None or fault.source != "injected" or fault.cleared_at is not None:
             raise NotInjected
         try:
-            at = self._services.clear_fault(fault_id)
+            at = self._services.clear_fault(fault_id, fault.fault)
         except ScenarioServiceError as error:
             raise ServicesDown(SERVICES_DOWN) from error
         self._runs.record_action(

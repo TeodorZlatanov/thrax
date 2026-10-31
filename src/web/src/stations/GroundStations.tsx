@@ -187,6 +187,7 @@ function GroundStationCard({
           <StatusChip status={card.status} />
         </div>
       </div>
+      {card.outage && <p className="station-offline">{card.outage}</p>}
       {emulatorLost && (
         <p className="station-offline">
           The Ground Station Emulator isn&apos;t responding. Retrying.

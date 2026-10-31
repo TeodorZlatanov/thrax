@@ -443,7 +443,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
     with TestClient(app) as client:
         contact = client.get("/contact").json()
 
-    online = {"status": "online", "maintenance": None, "can_transmit": True}
+    online = {"status": "online", "maintenance": None, "offline_until": None, "can_transmit": True}
     assert contact["stations"] == [
         {"station_id": "plana", **online},
         {"station_id": "svalbard", **online},
@@ -456,6 +456,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
                 "end": "2026-10-29T10:00:00Z",
                 "reason": "Antenna service",
             },
+            "offline_until": None,
             "can_transmit": True,
         },
         {"station_id": "dubbo", **online},

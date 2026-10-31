@@ -153,6 +153,7 @@ describe("the run's Faults", () => {
       "Transmitter failed",
       "Receiver failed",
       "Onboard clock jump · +10 min",
+      "Ground station outage · PLANA for 6 h",
     ]);
   });
 

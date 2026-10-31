@@ -22,6 +22,7 @@ from thrax.astro.propagation import TemeState
 from thrax.astro.range_rate import doppler_shift, range_rate
 from thrax.ground_stations.catalogue import GroundStation
 from thrax.ground_stations.status import InMaintenance, station_status
+from thrax.stations.outages import Outages
 from thrax.stations.pass_log import LoggedPass
 
 POSITION_GOOD_FOR = timedelta(seconds=3)
@@ -161,7 +162,9 @@ class GroundStationEmulator:
         self.reset()
 
     def reset(self) -> None:
-        """Forget every link, Pass and count, as at a Scenario run's start; nothing is logged."""
+        """Forget every link, Pass, count and outage, as at a Scenario run's start; log nothing."""
+        self.outages = Outages()
+        """A Scenario run's outages; the Live emulator never has one."""
         self._uplink_station: _LiveLink | None = None
         self._command_frames_dropped = 0
         self._position_at: datetime | None = None
@@ -188,8 +191,11 @@ class GroundStationEmulator:
         in_contact = []
         for station in self._stations:
             angles = look_angles(station.position(), earth_fixed.position_km)
-            in_maintenance = isinstance(station_status(station, utc), InMaintenance)
-            if angles.elevation_deg > station.elevation_mask.degrees and not in_maintenance:
+            unusable = (
+                isinstance(station_status(station, utc), InMaintenance)
+                or self.outages.offline_until(station.id, utc) is not None
+            )
+            if angles.elevation_deg > station.elevation_mask.degrees and not unusable:
                 rate = range_rate(station.position(), earth_fixed)
                 uplink = self._uplink_figures.get(station.id)
                 in_contact.append(

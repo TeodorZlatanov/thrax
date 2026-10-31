@@ -40,8 +40,10 @@ export type LastPass = {
 /** A station's Station status as the emulator decides it, with the window that is running. */
 export type StationStatusEntry = {
   station_id: string;
-  status: "online" | "maintenance";
+  status: "online" | "maintenance" | "offline";
   maintenance: MaintenanceWindow | null;
+  /** When an outage ends, while a Scenario run has the station Offline; absent on older answers. */
+  offline_until?: string | null;
   can_transmit: boolean;
 };
 
@@ -70,7 +72,8 @@ function isStationStatusEntry(value: unknown): value is StationStatusEntry {
     typeof entry?.station_id === "string" &&
     typeof entry.can_transmit === "boolean" &&
     ((entry.status === "online" && entry.maintenance === null) ||
-      (entry.status === "maintenance" && isMaintenanceWindow(entry.maintenance)))
+      (entry.status === "maintenance" && isMaintenanceWindow(entry.maintenance)) ||
+      (entry.status === "offline" && typeof entry.offline_until === "string"))
   );
 }
 

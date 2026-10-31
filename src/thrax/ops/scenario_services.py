@@ -8,6 +8,8 @@ from typing import Protocol
 
 import httpx2
 
+from thrax.ops.fault_kinds import GROUND_KINDS
+
 logger = logging.getLogger(__name__)
 
 SCENARIO_YAMCS_INSTANCE = "thrax-scenario"
@@ -223,6 +225,34 @@ class ScenarioGround:
         except httpx2.HTTPError as error:
             raise ScenarioServiceError(f"{url} didn't answer ({error})") from error
 
+    def _send(self, method: str, path: str, body: object = None) -> dict | None:
+        try:
+            response = httpx2.request(
+                method, f"{self._stations_url}{path}", json=body, timeout=self._timeout_s
+            )
+            response.raise_for_status()
+            return response.json() if response.content else None
+        except (httpx2.HTTPError, ValueError) as error:
+            raise ScenarioServiceError(
+                f"The Scenario's Ground Station Emulator didn't answer ({error})"
+            ) from error
+
+    def schedule_outages(self, outages: list[dict]) -> None:
+        """Replace the run's station outages: each an id, the Fault and its onset."""
+        self._send("PUT", "/instructor/faults", outages)
+
+    def inject_outage(self, fault_id: int, fault: dict) -> datetime:
+        """Start a station outage now; return its onset on the run's clock."""
+        answer = self._send("POST", "/instructor/faults", {"id": fault_id, "fault": fault})
+        assert answer is not None
+        return datetime.fromisoformat(answer["onset"])
+
+    def clear_outage(self, fault_id: int) -> datetime:
+        """End a station outage now; return when, on the run's clock."""
+        answer = self._send("DELETE", f"/instructor/faults/{fault_id}")
+        assert answer is not None
+        return datetime.fromisoformat(answer["cleared_at"])
+
     def reset_stations(self) -> None:
         """Forget the last run's links and Passes."""
         self._post(f"{self._stations_url}/instructor/reset")
@@ -295,8 +325,8 @@ class ScenarioServices(Protocol):
         """Bring a Fault in now; return its onset on the run's clock."""
         ...
 
-    def clear_fault(self, fault_id: int) -> datetime:
-        """End a Fault now; return when, on the run's clock."""
+    def clear_fault(self, fault_id: int, fault: dict) -> datetime:
+        """End Fault `fault_id`, whose kind is in `fault`, now; return when, on the run's clock."""
         ...
 
     def end(self) -> None:
@@ -349,15 +379,24 @@ class ScenarioServiceSet:
         self._simulator.set_windows(windows)
 
     def schedule_faults(self, faults: list[dict]) -> None:
-        """Hand the Simulator the run's drawn Faults."""
-        self._simulator.schedule_faults(faults)
+        """Hand each service the run's drawn Faults it takes, by kind."""
+        self._simulator.schedule_faults(
+            [each for each in faults if each["fault"]["kind"] not in GROUND_KINDS]
+        )
+        self._ground.schedule_outages(
+            [each for each in faults if each["fault"]["kind"] in GROUND_KINDS]
+        )
 
     def inject_fault(self, fault_id: int, fault: dict) -> datetime:
-        """Bring a Fault in now; return its onset on the run's clock."""
+        """Bring a Fault in now in the service that takes its kind; return its onset."""
+        if fault["kind"] in GROUND_KINDS:
+            return self._ground.inject_outage(fault_id, fault)
         return self._simulator.inject_fault(fault_id, fault)
 
-    def clear_fault(self, fault_id: int) -> datetime:
-        """End a Fault now; return when, on the run's clock."""
+    def clear_fault(self, fault_id: int, fault: dict) -> datetime:
+        """End a Fault now in the service that holds it; return when, on the run's clock."""
+        if fault["kind"] in GROUND_KINDS:
+            return self._ground.clear_outage(fault_id)
         return self._simulator.clear_fault(fault_id)
 
     def end(self) -> None:
