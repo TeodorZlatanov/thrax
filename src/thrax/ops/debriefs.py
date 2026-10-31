@@ -6,6 +6,8 @@ The truth stays with `ops` while a run is going: a debrief is only for a run tha
 from datetime import UTC, datetime
 from typing import Literal
 
+import psycopg
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
 from thrax.ops.anomalies import Anomalies
@@ -55,12 +57,57 @@ class TimelineRow(BaseModel):
     opens: Opens | None
 
 
+class Reflection(BaseModel):
+    """The Operator's signed reflection on a run."""
+
+    went_well: str
+    do_differently: str
+    signed_at: datetime
+
+
 class Debrief(BaseModel):
     """One run's debrief."""
 
     run: DebriefRun
     faults: list[DebriefFault]
     timeline: list[TimelineRow]
+    reflection: Reflection | None
+
+
+class AlreadySigned(Exception):
+    """The debrief was signed already; it never changes."""
+
+
+class Reflections:
+    """The signed reflections in PostgreSQL; the database refuses any change to one."""
+
+    def __init__(self, pool: ConnectionPool) -> None:
+        """Keep reflections in the database behind `pool`."""
+        self._pool = pool
+
+    def signed(self) -> dict[int, Reflection]:
+        """Return every signed reflection, by run."""
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                "SELECT run_id, went_well, do_differently, signed_at FROM debrief"
+            ).fetchall()
+        return {
+            run_id: Reflection(went_well=well, do_differently=differently, signed_at=at)
+            for run_id, well, differently, at in rows
+        }
+
+    def sign(self, run_id: int, went_well: str, do_differently: str, at: datetime) -> Reflection:
+        """Sign run `run_id`'s debrief; raises AlreadySigned for a second time."""
+        try:
+            with self._pool.connection() as connection:
+                connection.execute(
+                    "INSERT INTO debrief (run_id, went_well, do_differently, signed_at) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (run_id, went_well, do_differently, at),
+                )
+        except psycopg.errors.UniqueViolation:
+            raise AlreadySigned from None
+        return Reflection(went_well=went_well, do_differently=do_differently, signed_at=at)
 
 
 def listed(run: ScenarioRun, *, signed: bool) -> DebriefRun:

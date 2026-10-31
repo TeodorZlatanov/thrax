@@ -7,8 +7,9 @@ import {
   type Opens,
   parseDebrief,
   parseDebriefRuns,
+  signDebrief,
 } from "./debriefsApi";
-import { duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
+import { dayMinute, duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
 import "./Debriefs.css";
 
 const RUNS_POLL_MS = 10_000;
@@ -58,11 +59,80 @@ function FlagIcon() {
   );
 }
 
+type ReflectionFormProps = { runId: number; onSigned: () => void };
+
+/** The two questions and Sign debrief; both must be answered, and it can't be undone. */
+function ReflectionForm({ runId, onSigned }: ReflectionFormProps) {
+  const wellId = useId();
+  const differentlyId = useId();
+  const whyId = useId();
+  const [wentWell, setWentWell] = useState("");
+  const [doDifferently, setDoDifferently] = useState("");
+  const [signing, setSigning] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const missing = wentWell.trim() === "" || doDifferently.trim() === "";
+  return (
+    <form
+      className="reflection"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (missing) return;
+        setSigning(true);
+        setProblem(null);
+        signDebrief(runId, wentWell.trim(), doDifferently.trim())
+          .then(onSigned)
+          .catch((error: unknown) => setProblem((error as Error).message))
+          .finally(() => setSigning(false));
+      }}
+    >
+      <label className="field-label" htmlFor={wellId}>
+        What went well
+      </label>
+      <textarea
+        id={wellId}
+        className="field-input"
+        value={wentWell}
+        onChange={(event) => setWentWell(event.target.value)}
+      />
+      <label className="field-label" htmlFor={differentlyId}>
+        What I would do differently
+      </label>
+      <textarea
+        id={differentlyId}
+        className="field-input"
+        value={doDifferently}
+        onChange={(event) => setDoDifferently(event.target.value)}
+      />
+      <div className="form-buttons">
+        <button
+          type="submit"
+          className="button primary"
+          disabled={missing || signing}
+          aria-describedby={missing ? whyId : undefined}
+        >
+          Sign debrief
+        </button>
+        <span id={whyId} className="muted">
+          {missing ? "Answer both first" : "A signed debrief can't be changed"}
+        </span>
+      </div>
+      {problem && (
+        <p className="field-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
 type DebriefCardProps = { runId: number; onOpen: (runId: number, opens: Opens) => void };
 
 /** One run's debrief: its Faults with their measured times, and its timeline. */
 function DebriefCard({ runId, onOpen }: DebriefCardProps) {
-  const poll = usePoll(debriefUrl(runId), DEBRIEF_POLL_MS, parseDebrief);
+  const [changes, setChanges] = useState(0);
+  const poll = usePoll(debriefUrl(runId), DEBRIEF_POLL_MS, parseDebrief, {
+    refreshKey: String(changes),
+  });
   const debrief = poll.latest;
   if (debrief === null) {
     return (
@@ -132,6 +202,18 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
           </li>
         ))}
       </ol>
+      <h3 className="debrief-subhead">Reflection</h3>
+      {debrief.reflection ? (
+        <dl className="reflection-signed">
+          <dt>What went well</dt>
+          <dd>{debrief.reflection.went_well}</dd>
+          <dt>What I would do differently</dt>
+          <dd>{debrief.reflection.do_differently}</dd>
+          <dd className="muted">Signed {dayMinute(debrief.reflection.signed_at)}</dd>
+        </dl>
+      ) : (
+        <ReflectionForm runId={run.id} onSigned={() => setChanges((count) => count + 1)} />
+      )}
     </section>
   );
 }

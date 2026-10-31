@@ -63,6 +63,7 @@ describe("a debrief's Faults", () => {
         opens: { kind: "anomaly", id: "4" },
       },
     ],
+    reflection: null,
   });
 
   it("says what each Fault was and when it came, or that the run ended first", () => {
@@ -83,7 +84,16 @@ describe("a debrief's Faults", () => {
     expect(rowTime("2026-10-30T02:07:19Z", RUN.clock_start)).toBe("30 Oct 02:07:19");
   });
 
-  it("refuses an answer that isn't a debrief", () => {
+  it("takes a signed reflection, and refuses an answer that isn't a debrief", () => {
+    const signed = parseDebrief({
+      ...debrief,
+      reflection: {
+        went_well: "Found it in one Pass",
+        do_differently: "Open the Anomaly sooner",
+        signed_at: "2026-10-31T15:02:00Z",
+      },
+    });
+    expect(signed.reflection?.went_well).toBe("Found it in one Pass");
     expect(() => parseDebrief({ run: RUN })).toThrow("Not a debrief");
   });
 });

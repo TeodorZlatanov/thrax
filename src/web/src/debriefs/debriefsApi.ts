@@ -51,8 +51,25 @@ export type TimelineRow = {
   opens: Opens | null;
 };
 
+/** The Operator's signed reflection; it never changes once signed. */
+export type Reflection = { went_well: string; do_differently: string; signed_at: string };
+
 /** One run's debrief. */
-export type Debrief = { run: DebriefRun; faults: DebriefFault[]; timeline: TimelineRow[] };
+export type Debrief = {
+  run: DebriefRun;
+  faults: DebriefFault[];
+  timeline: TimelineRow[];
+  reflection: Reflection | null;
+};
+
+function isReflection(value: unknown): value is Reflection {
+  return (
+    isRecord(value) &&
+    isText(value.went_well) &&
+    isText(value.do_differently) &&
+    isText(value.signed_at)
+  );
+}
 
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown) => value === null || isText(value);
@@ -121,9 +138,35 @@ export function parseDebrief(body: unknown): Debrief {
     !Array.isArray(body.faults) ||
     !body.faults.every(isFault) ||
     !Array.isArray(body.timeline) ||
-    !body.timeline.every(isRow)
+    !body.timeline.every(isRow) ||
+    !(body.reflection === null || isReflection(body.reflection))
   ) {
     throw new Error("Not a debrief");
   }
   return body as Debrief;
+}
+
+/** Sign the run's debrief with both answers; rejects with ops's reason. */
+export async function signDebrief(
+  runId: number,
+  wentWell: string,
+  doDifferently: string,
+): Promise<Reflection> {
+  let response: Response;
+  try {
+    response = await fetch(`${debriefUrl(runId)}/sign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ went_well: wentWell, do_differently: doDifferently }),
+    });
+  } catch {
+    throw new Error("Couldn't reach the ops service. Try again.");
+  }
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = (answer as { detail?: unknown } | null)?.detail;
+    throw new Error(isText(detail) ? detail : "Couldn't reach the ops service. Try again.");
+  }
+  if (!isReflection(answer)) throw new Error("Not a reflection");
+  return answer;
 }

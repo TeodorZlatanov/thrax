@@ -3,6 +3,7 @@
 import random
 from datetime import datetime, timedelta
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -153,3 +154,51 @@ def test_the_timeline_puts_the_truth_beside_the_operator_by_scenario_time(
     assert rows[2]["opens"]["kind"] == "entry"
     assert [row["at"] for row in rows] == sorted(row["at"] for row in rows)
     assert rows[-1]["text"] == "Run ended"
+
+
+REFLECTION = {
+    "went_well": "Found the heater from BAT_T within one Pass.",
+    "do_differently": "Open the Anomaly before the slew, not after.",
+}
+
+
+def test_a_signed_debrief_keeps_its_reflection_and_never_changes(
+    database_url, services, cold_directory
+):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        run_id = run_cold(client, services, 1)
+        signed = client.post(f"/debriefs/{run_id}/sign", json=REFLECTION)
+        again = client.post(f"/debriefs/{run_id}/sign", json=REFLECTION)
+        debrief = client.get(f"/debriefs/{run_id}").json()
+        listed = client.get("/debriefs").json()
+
+    assert signed.status_code == 200
+    assert signed.json()["went_well"] == REFLECTION["went_well"]
+    assert again.status_code == 409
+    assert debrief["reflection"]["do_differently"] == REFLECTION["do_differently"]
+    assert debrief["run"]["signed"] is True
+    assert listed[0]["signed"] is True
+    with (
+        psycopg.connect(database_url) as connection,
+        pytest.raises(psycopg.errors.RaiseException, match="never changed or deleted"),
+    ):
+        connection.execute("UPDATE debrief SET went_well = 'Everything'")
+
+
+@pytest.mark.parametrize("empty", ["went_well", "do_differently"])
+def test_signing_needs_both_answers(database_url, services, cold_directory, empty):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        run_id = run_cold(client, services, 1)
+        answer = client.post(f"/debriefs/{run_id}/sign", json={**REFLECTION, empty: "   "})
+        debrief = client.get(f"/debriefs/{run_id}").json()
+
+    assert answer.status_code == 422
+    assert debrief["reflection"] is None
+
+
+def test_a_run_still_going_cant_be_signed(database_url, services, cold_directory):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        run_id = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()["id"]
+        answer = client.post(f"/debriefs/{run_id}/sign", json=REFLECTION)
+
+    assert answer.status_code == 409
