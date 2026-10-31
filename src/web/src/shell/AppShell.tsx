@@ -334,6 +334,11 @@ export function AppShell() {
                 setLogbookDayWanted(day);
                 openScreen("logbook");
               }}
+              onReadHandover={(id) => {
+                setLogbookDayWanted(null);
+                setHandoverWanted(id);
+                openScreen("logbook");
+              }}
               onOpen={(target) => {
                 if (target.screen === "telemetry" && target.plot) openTelemetry(target.plot);
                 else openScreen(target.screen);

@@ -10,6 +10,7 @@ import { BATCH_GET_BODY } from "../telemetry/parameters";
 import { telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
 import { parseBatchGet } from "../telemetry/yamcsApi";
+import { HandoverCard } from "../handover/HandoverCard";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
 import {
   batteryView,
@@ -58,6 +59,8 @@ type MissionOverviewProps = {
   onOpenStation: (stationId: string) => void;
   /** Open the Logbook on a UTC day, or on today when null. */
   onOpenLogbook: (day: string | null) => void;
+  /** Open the Logbook with a handover in its panel. */
+  onReadHandover: (id: number) => void;
 };
 
 type KpiCardProps = {
@@ -154,6 +157,7 @@ export function MissionOverview({
   onOpen,
   onOpenStation,
   onOpenLogbook,
+  onReadHandover,
 }: MissionOverviewProps) {
   const elementSetPoll = usePoll("/api/fd/element-set", ELEMENT_SET_POLL_MS, parseElementSet);
   const elementSet = elementSetPoll.latest;
@@ -208,6 +212,7 @@ export function MissionOverview({
           <p className="screen-line">{overviewSubtitle(elementSet)}</p>
         </div>
       </header>
+      <HandoverCard nowMs={nowMs} onRead={onReadHandover} />
       <div className="overview-kpis">
         {telemetry.kind === "loading" ? (
           <SkeletonKpi />
