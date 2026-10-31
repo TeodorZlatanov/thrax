@@ -11,6 +11,7 @@ export type LayerSettings = {
   countryBorders: boolean;
   countryNames: boolean;
   graticule: boolean;
+  images: boolean;
 };
 
 /** Every layer on: the default, and what Reset returns to. */
@@ -24,6 +25,7 @@ export const ALL_LAYERS_ON: LayerSettings = {
   countryBorders: true,
   countryNames: true,
   graticule: true,
+  images: true,
 };
 
 /** What the globe actually draws: station names only appear with their stations. */

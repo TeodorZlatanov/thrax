@@ -224,6 +224,7 @@ export function AppShell() {
   // A station card asked for across screens: S4's card from Orbit Tracking, or the globe's from S4.
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
   const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
+  const [imageWanted, setImageWanted] = useState<number | null>(null);
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
   // The day the Logbook was asked to open on, from S8's event log; null is today.
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
@@ -318,6 +319,7 @@ export function AppShell() {
   );
   const groundStationsCardShown = useCallback(() => setGroundStationsCardWanted(null), []);
   const globeStationShown = useCallback(() => setGlobeStationWanted(null), []);
+  const imageShown = useCallback(() => setImageWanted(null), []);
   const openPassCard = useCallback(() => {
     if (screen === "orbit-tracking") showPassCard();
     else {
@@ -421,6 +423,8 @@ export function AppShell() {
               stationsLoad={stationsLoad}
               stationToShow={globeStationWanted}
               onStationShown={globeStationShown}
+              imageToShow={imageWanted}
+              onImageShown={imageShown}
               onOpenGroundStations={openGroundStationsCard}
             />
           )}
@@ -527,7 +531,10 @@ export function AppShell() {
               stations={stationsLoad.stations}
               contact={contact}
               nowMs={nowMs}
-              onOpenImage={() => openScreen("orbit-tracking")}
+              onOpenImage={(image) => {
+                setImageWanted(image.number);
+                openScreen("orbit-tracking");
+              }}
             />
           )}
           {screen === "procedures" &&

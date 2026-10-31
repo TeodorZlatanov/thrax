@@ -13,6 +13,7 @@ const LAYERS: { layer: keyof LayerSettings; name: string; description: string }[
   { layer: "countryBorders", name: "Country borders", description: "Lines between countries" },
   { layer: "countryNames", name: "Country names", description: "Names where they fit" },
   { layer: "graticule", name: "Graticule", description: "10° latitude and longitude grid" },
+  { layer: "images", name: "Images", description: "Footprints of the last 24 hours' Images" },
 ];
 
 type MapLayersPanelProps = {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
 import {
+  type GlobeFootprint,
   type GlobeSelectedPass,
   type GlobeSun,
   drawGlobe,
@@ -53,6 +54,11 @@ type GlobeProps = {
   stationToShow: string | null;
   onStationShown: () => void;
   onOpenGroundStations: (stationId: string) => void;
+  /** The Images of the last 24 hours, the one asked for from S15 drawn brighter. */
+  footprints: readonly GlobeFootprint[];
+  /** An Image to turn to, asked for from S15: its number and its centre as [lon, lat]. */
+  imageToShow: { number: number; centre: [number, number] } | null;
+  onImageShown: () => void;
 };
 
 function clamp(value: number, low: number, high: number): number {
@@ -98,6 +104,9 @@ export function Globe({
   stationToShow,
   onStationShown,
   onOpenGroundStations,
+  footprints,
+  imageToShow,
+  onImageShown,
 }: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const starsRef = useRef<HTMLCanvasElement>(null);
@@ -162,6 +171,23 @@ export function Globe({
     onStationShown();
   }, [shownRequestId, stationToShow, follow, onFollowChange, onStationShown]);
 
+  // An Image asked for from S15: face its footprint, the same way as a station.
+  const [shownImage, setShownImage] = useState<number | null>(null);
+  if (imageToShow !== null && imageToShow.number !== shownImage) {
+    setShownImage(imageToShow.number);
+    setFramedSpacecraft(true);
+    setView((current) => ({
+      ...current,
+      centreLongitude: imageToShow.centre[0],
+      centreLatitude: imageToShow.centre[1],
+    }));
+  }
+  useEffect(() => {
+    if (shownImage === null || imageToShow?.number !== shownImage) return;
+    if (follow) onFollowChange(false);
+    onImageShown();
+  }, [shownImage, imageToShow, follow, onFollowChange, onImageShown]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -207,6 +233,7 @@ export function Globe({
       layers,
       contacts,
       selectedPass,
+      footprints,
     };
     drawGlobe(context, size, globeView, scene);
   }, [
@@ -224,6 +251,7 @@ export function Globe({
     layers,
     contacts,
     selectedPass,
+    footprints,
   ]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { geoCircle, geoGraticule10, geoOrthographic, geoPath } from "d3-geo";
+import { geoCircle, geoDistance, geoGraticule10, geoOrthographic, geoPath } from "d3-geo";
 import type { FeatureCollection, MultiPolygon, Polygon } from "geojson";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
@@ -20,6 +20,8 @@ const LAND = feature(
 const GRATICULE = geoGraticule10();
 
 const EARTH_RADIUS_KM = 6378.137;
+// A scene is under 20 km across, a pixel or two even zoomed in, so each also gets a marker.
+const FOOTPRINT_MARKER_PX = 8;
 const LABEL_FONT = "600 11px Inter, system-ui, sans-serif";
 const STATION_LABEL_FONT = "600 10px Inter, system-ui, sans-serif";
 const COUNTRY_LABEL_FONT = "500 10px Inter, system-ui, sans-serif";
@@ -59,6 +61,16 @@ export type GlobeScene = {
   contacts: readonly string[];
   /** The pass expanded in the pass panel: its station and its ground track from AOS to LOS. */
   selectedPass: GlobeSelectedPass | null;
+  /** The Images of the last 24 hours, the one chosen on S15 drawn brighter. */
+  footprints: readonly GlobeFootprint[];
+};
+
+/** An Image's footprint as the globe draws it: its outline as [lon, lat], and whether it is chosen. */
+export type GlobeFootprint = {
+  number: number;
+  outline: [number, number][];
+  centre: [number, number];
+  chosen: boolean;
 };
 
 /** A pass to highlight: its id, its station, and the points under the spacecraft as [lon, lat]. */
@@ -202,6 +214,23 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
     context.lineWidth = 1;
     context.stroke();
     context.setLineDash([]);
+  }
+
+  if (layers.images) {
+    const facing: [number, number] = [view.centreLongitude, view.centreLatitude];
+    for (const each of scene.footprints) {
+      // The design brief's footprint: Accent at 60%, and full Accent when chosen on S15.
+      context.strokeStyle = each.chosen ? "rgba(108, 196, 255, 1)" : "rgba(108, 196, 255, 0.6)";
+      context.lineWidth = each.chosen ? 2 : 1.2;
+      context.beginPath();
+      path({ type: "LineString", coordinates: each.outline });
+      context.stroke();
+      const centre = projection(each.centre);
+      if (centre && geoDistance(each.centre, facing) < Math.PI / 2) {
+        const half = (each.chosen ? FOOTPRINT_MARKER_PX + 4 : FOOTPRINT_MARKER_PX) / 2;
+        context.strokeRect(centre[0] - half, centre[1] - half, 2 * half, 2 * half);
+      }
+    }
   }
 
   // The mock's display texture: faint scan lines across the disc.

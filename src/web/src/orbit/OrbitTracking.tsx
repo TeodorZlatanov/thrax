@@ -16,6 +16,8 @@ import {
 import type { Contact } from "../telemetry/contactApi";
 import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
+import { recentFootprints } from "../payload/footprint";
+import { imagesUrl, parseImages } from "../payload/payloadApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
@@ -35,6 +37,7 @@ const TRACK_POLL_MS = 60_000;
 const LOOK_ANGLES_POLL_MS = 1000;
 // A pass's track only changes with a new element set, which arrives every few hours.
 const PASS_DETAIL_POLL_MS = 60_000;
+const IMAGES_POLL_MS = 30_000;
 
 type OrbitTrackingProps = {
   passes: Poll<PassesAnswer>;
@@ -48,6 +51,9 @@ type OrbitTrackingProps = {
   stationToShow: string | null;
   onStationShown: () => void;
   onOpenGroundStations: (stationId: string) => void;
+  /** An Image to face, by number, asked for from S15; `onImageShown` says it has been. */
+  imageToShow: number | null;
+  onImageShown: () => void;
 };
 
 /** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
@@ -60,8 +66,21 @@ export function OrbitTracking({
   stationToShow,
   onStationShown,
   onOpenGroundStations,
+  imageToShow,
+  onImageShown,
 }: OrbitTrackingProps) {
-  const { flightDynamics } = useMissionAddresses();
+  const addresses = useMissionAddresses();
+  const { flightDynamics } = addresses;
+  const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
+    refreshKey: addresses.mission,
+  });
+  // The Image last asked for from S15 stays the bright one until another is.
+  const [chosenImage, setChosenImage] = useState<number | null>(imageToShow);
+  if (imageToShow !== null && imageToShow !== chosenImage) setChosenImage(imageToShow);
+  // The globe redraws every second with the spacecraft anyway, so these needn't be kept.
+  const recent = recentFootprints(imagesPoll.latest ?? [], nowMs);
+  const footprints = recent.map((each) => ({ ...each, chosen: each.number === chosenImage }));
+  const requested = recent.find((each) => each.number === imageToShow) ?? null;
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
   const statePoll = usePoll(
@@ -205,6 +224,9 @@ export function OrbitTracking({
         stationToShow={stationToShow}
         onStationShown={onStationShown}
         onOpenGroundStations={onOpenGroundStations}
+        footprints={footprints}
+        imageToShow={requested}
+        onImageShown={onImageShown}
       />
       <span className="visually-hidden" role="status">
         {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
