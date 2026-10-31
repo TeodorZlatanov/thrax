@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { parseImages } from "./payloadApi";
 import {
   capturedText,
+  deleteConfirmation,
   fillPercent,
   footprintText,
+  imageName,
   imagesToday,
   sizeText,
   stateText,
@@ -76,6 +78,7 @@ describe("the Payload Store card", () => {
         fill_pct: fill,
         files: fill === null ? null : 40,
         received_at: null,
+        file_list_at: null,
       });
 
     expect(store(2.52)).toEqual({
@@ -86,5 +89,29 @@ describe("the Payload Store card", () => {
     });
     expect([store(85).tone, store(97).tone]).toEqual(["warning", "alarm"]);
     expect(store(null)).toEqual({ used: null, fraction: null, tone: "", files: null });
+  });
+});
+
+describe("deleting Images", () => {
+  it("asks for the file name of one Image, or the count of several, typed", () => {
+    expect(deleteConfirmation([{ file_name: "IMG-000001-PAN" }])).toEqual({
+      title: "Delete an Image never downlinked?",
+      body: "IMG-000001-PAN was never downlinked. It will be lost.",
+      confirm: "Delete Image",
+      typed: "IMG-000001-PAN",
+    });
+    expect(
+      deleteConfirmation([
+        { file_name: "IMG-000001-PAN" },
+        { file_name: "IMG-000002-ALL" },
+        { file_name: "IMG-000003-PAN" },
+      ]),
+    ).toMatchObject({ confirm: "Delete 3 Images", typed: "DELETE 3 IMAGES" });
+  });
+
+  it("names an Image by the catalogue, or by its number when it isn't there", () => {
+    const images = parseImages([IMAGE]);
+
+    expect([imageName(images, 1), imageName(images, 42)]).toEqual(["IMG-000001-PAN", "IMG-000042"]);
   });
 });

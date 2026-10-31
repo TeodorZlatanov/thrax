@@ -1,7 +1,7 @@
-"""The ops service reads capture reports from the real Yamcs: `./manage.py test-yamcs`.
+"""The ops service reads the payload's reports from the real Yamcs: `./manage.py test-yamcs`.
 
-The recorded capture report goes to the thrax-test instance, which archives it once: a later run
-finds it already there.
+The recorded reports go to the thrax-test instance, which archives each once: a later run finds
+them already there.
 """
 
 import os
@@ -11,35 +11,40 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from thrax.ops.images import CAPTURE_REPORT, reported_image
-from thrax.ops.tests.recorded_frames import CAPTURE_REPORT_FRAME
-from thrax.ops.yamcs_client import YamcsClient
+from thrax.ops.images import CAPTURE_REPORT, FILE_LIST, file_lists, reported_image
+from thrax.ops.tests.recorded_frames import CAPTURE_REPORT_FRAME, FILE_LIST_FRAME
+from thrax.ops.yamcs_client import ArchivedPacket, YamcsClient
 
 pytestmark = pytest.mark.yamcs
 
 YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs")
 YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10017)
 TAKEN_AT = datetime(2019, 6, 1, 12, tzinfo=UTC)
+LISTED_AT = datetime(2019, 6, 1, 12, 1, tzinfo=UTC)
+YAMCS = YamcsClient(YAMCS_URL, instance="thrax-test")
 
 
-def test_a_capture_report_lists_and_extracts_into_its_image():
+def archived_once(frame: bytes, name: str, at: datetime) -> ArchivedPacket:
+    """Send `frame`, and return its packet of container `name` once Yamcs has archived it."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
-        sender.sendto(CAPTURE_REPORT_FRAME, YAMCS_FRAMES)
-    yamcs = YamcsClient(YAMCS_URL, instance="thrax-test")
+        sender.sendto(frame, YAMCS_FRAMES)
     deadline = time.monotonic() + 15
     while not (
         ours := [
             each
-            for each in yamcs.packets_since(CAPTURE_REPORT, TAKEN_AT) or []
+            for each in YAMCS.packets_since(name, at) or []
             # Yamcs reads the packet's time a millisecond late.
-            if abs(each.generated_at - TAKEN_AT) < timedelta(seconds=1)
+            if abs(each.generated_at - at) < timedelta(seconds=1)
         ]
     ):
-        assert time.monotonic() < deadline, "The capture report never reached the archive"
+        assert time.monotonic() < deadline, f"The {name} packet never reached the archive"
         time.sleep(0.5)
+    return ours[0]
 
-    [packet] = ours
-    values = yamcs.extract(CAPTURE_REPORT, packet)
+
+def test_a_capture_report_lists_and_extracts_into_its_image():
+    packet = archived_once(CAPTURE_REPORT_FRAME, CAPTURE_REPORT, TAKEN_AT)
+    values = YAMCS.extract(CAPTURE_REPORT, packet)
 
     assert values is not None
     image = reported_image(packet, values)
@@ -49,3 +54,16 @@ def test_a_capture_report_lists_and_extracts_into_its_image():
         "NADIR",
     )
     assert (image.latitude_deg, image.longitude_deg) == pytest.approx((42.7, 23.32), abs=1e-4)
+
+
+def test_a_file_list_extracts_into_its_images():
+    packet = archived_once(FILE_LIST_FRAME, FILE_LIST, LISTED_AT)
+    values = YAMCS.extract(FILE_LIST, packet)
+
+    assert values is not None
+    [listed] = file_lists([(packet, values)])
+    assert [(image.file_name, image.size_bytes) for image in listed.images] == [
+        ("IMG-000003-PAN", 25_000_000),
+        ("IMG-000004-ALL", 200_000_000),
+    ]
+    assert listed.images[0].captured_at == datetime(2026, 10, 31, 14, 3, tzinfo=UTC)

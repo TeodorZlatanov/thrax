@@ -63,6 +63,8 @@ export type PayloadStore = {
   fill_pct: number | null;
   files: number | null;
   received_at: string | null;
+  /** When the newest whole file list was made onboard. */
+  file_list_at: string | null;
 };
 
 /** The mission's Payload Store, from the ops service. */
@@ -77,7 +79,8 @@ export function parsePayloadStore(body: unknown): PayloadStore {
     !isNumberOrNull(body.used_mb) ||
     !isNumberOrNull(body.fill_pct) ||
     !isNumberOrNull(body.files) ||
-    !isTextOrNull(body.received_at)
+    !isTextOrNull(body.received_at) ||
+    !isTextOrNull(body.file_list_at)
   ) {
     throw new Error("Not a Payload Store");
   }
@@ -86,5 +89,6 @@ export function parsePayloadStore(body: unknown): PayloadStore {
     fill_pct: body.fill_pct as number | null,
     files: body.files as number | null,
     received_at: body.received_at as string | null,
+    file_list_at: body.file_list_at as string | null,
   };
 }

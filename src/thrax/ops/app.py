@@ -948,7 +948,7 @@ def create_app(
     @app.get("/payload-store")
     def read_payload_store(mission: Mission = LIVE) -> PayloadStore:
         """Return the mission's Payload Store, as its newest live Housekeeping gives it."""
-        return payload_store(of(mission).yamcs)
+        return payload_store(of(mission).yamcs, Images(pool, mission).newest_file_list_at())
 
     @app.get("/anomalies")
     def list_anomalies(mission: Mission = LIVE) -> list[AnomalySummary]:

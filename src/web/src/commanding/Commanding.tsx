@@ -6,6 +6,8 @@ import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
+import { imagesUrl, parseImages } from "../payload/payloadApi";
+import { deleteConfirmation, imageName } from "../payload/payloadView";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
@@ -49,6 +51,7 @@ import "./Commanding.css";
 const HISTORY_POLL_MS = 1000;
 // The Command list changes only when Yamcs restarts with a new database.
 const COMMAND_LIST_POLL_MS = 30_000;
+const IMAGES_POLL_MS = 30_000;
 
 type CommandingProps = {
   passes: PassesAnswer | null;
@@ -144,7 +147,13 @@ function CommandForm({
   const [shown, setShown] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<(Confirmation & { action: Action }) | null>(null);
+  const [confirming, setConfirming] = useState<
+    (Confirmation & { action: Action; typed?: string }) | null
+  >(null);
+  // Deleting an Image asks for its file name, which only the catalogue knows.
+  const images = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
+    refreshKey: addresses.mission,
+  });
   // Focus goes to the first argument, or straight to Send for a Command without arguments. The
   // form is keyed by its Command, so choosing another one starts it afresh.
   useEffect(() => {
@@ -180,6 +189,13 @@ function CommandForm({
       form.current
         ?.querySelector<HTMLElement>(`[data-argument="${first.name}"] :is(input, button)`)
         ?.focus();
+      return;
+    }
+    if (command.name === "PAYLOAD_DELETE") {
+      const name = imageName(images.latest ?? [], Number(values.image_number));
+      const { confirm, ...asked } = deleteConfirmation([{ file_name: name }]);
+      const verb = { send: confirm, queue: "Queue the delete", schedule: "Schedule the delete" };
+      setConfirming({ ...asked, confirm: verb[action], action });
       return;
     }
     const confirmation = confirmationFor(command, values, action);
@@ -260,6 +276,7 @@ function CommandForm({
         <ConfirmDialog
           title={confirming.title}
           confirm={confirming.confirm}
+          typed={confirming.typed}
           onConfirm={() => void send(confirming.action)}
           onCancel={() => setConfirming(null)}
         >

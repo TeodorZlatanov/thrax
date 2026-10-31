@@ -521,7 +521,15 @@ export function AppShell() {
               onOpen={openRunRecord}
             />
           )}
-          {screen === "payload" && <Payload />}
+          {screen === "payload" && (
+            <Payload
+              passes={passes.latest}
+              stations={stationsLoad.stations}
+              contact={contact}
+              nowMs={nowMs}
+              onOpenImage={() => openScreen("orbit-tracking")}
+            />
+          )}
           {screen === "procedures" &&
             inPastRun(
               <Procedures

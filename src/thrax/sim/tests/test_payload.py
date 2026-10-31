@@ -5,11 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.sim.ccsds import gps_seconds
 from thrax.sim.downlink import loads_of
 from thrax.sim.housekeeping import ImagerState
 from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import (
     CAPTURE_REPORT,
+    FILE_LIST_REPORT,
     PAYLOAD_SERVICE,
     Bands,
     ImageRecord,
@@ -28,6 +30,9 @@ from thrax.sim.tests.recorded_commands import SET_MODE_SAFE
 from thrax.sim.tests.recorded_payload import (
     IMG_CAPTURE_ALL,
     IMG_CAPTURE_PAN,
+    PAYLOAD_DELETE_1,
+    PAYLOAD_DELETE_42,
+    PAYLOAD_LIST,
     TIME_TAGGED_IMG_CAPTURE_PAN,
     TIME_TAGGED_IMG_CAPTURE_PAN_AT,
 )
@@ -265,3 +270,80 @@ def test_while_capturing_the_bus_load_is_3_75_w_higher():
     rise = figures.load_w(replace(idle, imager_capturing=True)) - figures.load_w(idle)
 
     assert rise == pytest.approx(3.75)
+
+
+FILE_LIST_HEAD = struct.Struct(">BBB")
+FILE_LIST_ENTRY = struct.Struct(">IBII")
+
+
+def file_lists(software: OnboardSoftware) -> list[tuple[tuple[int, int, int], list[tuple]]]:
+    """Each file list report: its part, parts and count, and its Images."""
+    lists = []
+    for report in software.take_reports(10_000):
+        if (report.service, report.subtype) != (PAYLOAD_SERVICE, FILE_LIST_REPORT):
+            continue
+        head = FILE_LIST_HEAD.unpack(report.source_data[:3])
+        body = report.source_data[3:]
+        lists.append((head, [entry for entry in FILE_LIST_ENTRY.iter_unpack(body)]))
+    return lists
+
+
+def with_images(count: int) -> OnboardSoftware:
+    image = ImageRecord(
+        number=1,
+        taken_at=AT,
+        bands=Bands.PAN,
+        size_bytes=25_000_000,
+        sight=None,
+        body_rate_deg_s=0.0,
+        pointing_error_deg=0.0,
+        adcs_mode=AdcsMode.NADIR,
+    )
+    store = tuple(replace(image, number=number) for number in range(1, count + 1))
+    return onboard_software(SoftwareState(payload_store=store, next_image_number=count + 1))
+
+
+def test_payload_list_sends_every_image_16_to_a_report():
+    software = with_images(20)
+
+    software.receive(PAYLOAD_LIST, AT)
+
+    [(first_head, first), (second_head, second)] = file_lists(software)
+    assert (first_head, second_head) == ((1, 2, 16), (2, 2, 4))
+    assert [entry[0] for entry in first + second] == list(range(1, 21))
+    assert first[0][1:] == (Bands.PAN, 25_000_000, gps_seconds(AT))
+
+
+def test_an_empty_payload_store_still_answers_with_one_empty_part():
+    software = onboard_software()
+
+    software.receive(PAYLOAD_LIST, AT)
+
+    assert file_lists(software) == [((1, 1, 0), [])]
+
+
+def test_every_file_list_report_fits_in_a_frame():
+    software = with_images(16)
+    software.receive(PAYLOAD_LIST, AT)
+
+    [report] = [r for r in software.take_reports(10_000) if r.subtype == FILE_LIST_REPORT]
+
+    assert report.length <= 248 - 7
+
+
+def test_payload_delete_frees_its_images_space():
+    software = with_images(2)
+
+    software.receive(PAYLOAD_DELETE_1, AT)
+
+    assert refusal(software) is None
+    assert [image.number for image in software.state.payload_store] == [2]
+
+
+def test_payload_delete_of_an_image_not_onboard_is_refused():
+    software = with_images(2)
+
+    software.receive(PAYLOAD_DELETE_42, AT)
+
+    assert refusal(software) == FailureReason.NO_SUCH_IMAGE
+    assert len(software.state.payload_store) == 2

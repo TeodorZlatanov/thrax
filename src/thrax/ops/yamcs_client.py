@@ -168,6 +168,19 @@ def _value(value: dict) -> object:
     return value.get("type")
 
 
+def _plain(value: dict) -> object:
+    """A Yamcs value as Python, arrays as lists and aggregates as dicts by member."""
+    if "arrayValue" in value:
+        return [_plain(element) for element in value["arrayValue"]]
+    if "aggregateValue" in value:
+        aggregate = value["aggregateValue"]
+        return {
+            name: _plain(member)
+            for name, member in zip(aggregate["name"], aggregate["value"], strict=True)
+        }
+    return _value(value)
+
+
 def outcome_of(attributes: dict[str, object]) -> tuple[Outcome, str | None] | None:
     """How a Command's verification ended, from its history attributes; None while on its way.
 
@@ -476,7 +489,7 @@ class YamcsClient:
             response = httpx2.get(url, timeout=self._timeout_s)
             response.raise_for_status()
             return {
-                value["parameter"]["name"]: _value(value["engValue"])
+                value["parameter"]["name"]: _plain(value["engValue"])
                 for value in response.json().get("parameterValues", [])
             }
         except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import "./ConfirmDialog.css";
 
@@ -10,6 +10,8 @@ type ConfirmDialogProps = {
   confirm: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** What the Operator must type before confirming, for what can't be undone or got back. */
+  typed?: string;
 };
 
 /**
@@ -23,7 +25,11 @@ export function ConfirmDialog({
   confirm,
   onConfirm,
   onCancel,
+  typed,
 }: ConfirmDialogProps) {
+  const typedId = useId();
+  const [typing, setTyping] = useState("");
+  const typedInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -53,9 +59,10 @@ export function ConfirmDialog({
         if (event.target === dialog.current) onCancel();
       }}
       onKeyDown={(event) => {
-        // Tab goes round the two buttons; a modal dialog alone lets it out to the page.
+        // Tab goes round the field and the buttons; a modal dialog alone lets it out to the page.
         if (event.key !== "Tab") return;
-        const [first, last] = [cancel.current, confirmButton.current];
+        const first = typedInput.current ?? cancel.current;
+        const last = confirmButton.current?.disabled ? cancel.current : confirmButton.current;
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last?.focus();
@@ -68,6 +75,22 @@ export function ConfirmDialog({
       <div className="confirm-panel">
         <h2 id="confirm-dialog-title">{title}</h2>
         <div className="confirm-body">{children}</div>
+        {typed !== undefined && (
+          <div className="confirm-typed">
+            <label htmlFor={typedId}>
+              Type <span className="mono">{typed}</span> to confirm
+            </label>
+            <input
+              ref={typedInput}
+              id={typedId}
+              className="field-input mono"
+              autoComplete="off"
+              spellCheck={false}
+              value={typing}
+              onChange={(event) => setTyping(event.target.value)}
+            />
+          </div>
+        )}
         <div className="confirm-actions">
           <button ref={cancel} type="button" className="button" onClick={onCancel}>
             Cancel
@@ -76,6 +99,7 @@ export function ConfirmDialog({
             ref={confirmButton}
             type="button"
             className="button destructive"
+            disabled={typed !== undefined && typing.trim() !== typed}
             onClick={onConfirm}
           >
             {confirm}

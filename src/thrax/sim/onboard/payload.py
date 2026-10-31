@@ -7,18 +7,27 @@ from datetime import datetime
 from enum import IntEnum
 from typing import Protocol
 
+from thrax.sim.ccsds import gps_seconds
 from thrax.sim.onboard.adcs import AdcsMode
 
 PAYLOAD_SERVICE = 128
 """A Thrax-defined service, the first mission-specific one: PUS-C has no imager service."""
 CAPTURE_REPORT = 1
+FILE_LIST_REPORT = 2
 
 IMG_CAPTURE_FUNCTION = 6
+PAYLOAD_LIST_FUNCTION = 7
+PAYLOAD_DELETE_FUNCTION = 8
+
+FILE_LIST_PART_SIZE = 16
+"""Images in each file list report: 16 make a 232-octet packet, as many as a Frame holds."""
 
 CAPTURE_S = 3
 """How long a scene takes: the ground track crosses the 19.4 km swath in about 2.75 s at 7 km/s."""
 
 _CAPTURE_REPORT = struct.Struct(">IBIBffffffB")
+_FILE_LIST_HEAD = struct.Struct(">BBB")
+_FILE_LIST_ENTRY = struct.Struct(">IBII")
 
 
 class Bands(IntEnum):
@@ -131,6 +140,28 @@ def capture_report(record: ImageRecord) -> bytes:
         record.pointing_error_deg,
         record.adcs_mode,
     )
+
+
+def file_list_reports(store: tuple[ImageRecord, ...]) -> list[bytes]:
+    """The file list's source data, one report a part: which part, of how many, and its Images.
+
+    Each Image is its number, `bands`, size and capture time in GPS seconds. An empty Payload
+    Store still answers, with one part and no Images.
+    """
+    parts = [
+        store[start : start + FILE_LIST_PART_SIZE]
+        for start in range(0, max(len(store), 1), FILE_LIST_PART_SIZE)
+    ]
+    return [
+        _FILE_LIST_HEAD.pack(number, len(parts), len(images))
+        + b"".join(
+            _FILE_LIST_ENTRY.pack(
+                image.number, image.bands, image.size_bytes, gps_seconds(image.taken_at)
+            )
+            for image in images
+        )
+        for number, images in enumerate(parts, start=1)
+    ]
 
 
 def body_rate_deg_s(rate_rad_s: tuple[float, float, float]) -> float:

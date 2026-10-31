@@ -35,7 +35,10 @@ from thrax.sim.onboard.adcs import (
 from thrax.sim.onboard.payload import (
     CAPTURE_REPORT,
     CAPTURE_S,
+    FILE_LIST_REPORT,
     IMG_CAPTURE_FUNCTION,
+    PAYLOAD_DELETE_FUNCTION,
+    PAYLOAD_LIST_FUNCTION,
     PAYLOAD_SERVICE,
     Bands,
     ImageRecord,
@@ -44,6 +47,7 @@ from thrax.sim.onboard.payload import (
     Sight,
     body_rate_deg_s,
     capture_report,
+    file_list_reports,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
@@ -231,6 +235,7 @@ class FailureReason(IntEnum):
     NOTHING_RECORDED = 11
     IMAGER_BUSY = 12
     PAYLOAD_STORE_FULL = 13
+    NO_SUCH_IMAGE = 14
 
 
 class CommandRefused(Exception):
@@ -966,7 +971,32 @@ class OnboardSoftware:
             return self._accept_heater(arguments)
         if function == IMG_CAPTURE_FUNCTION:
             return self._accept_capture(arguments)
+        if function == PAYLOAD_LIST_FUNCTION:
+            if arguments:
+                raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+            return self._list_payload
+        if function == PAYLOAD_DELETE_FUNCTION:
+            return self._accept_payload_delete(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _list_payload(self, utc: datetime) -> None:
+        """Send the file list, in as many reports as it takes."""
+        for part in file_list_reports(self._state.payload_store):
+            self._send(Report(PAYLOAD_SERVICE, FILE_LIST_REPORT, part, self.onboard_time(utc)))
+
+    def _accept_payload_delete(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check PAYLOAD_DELETE of one Image by number; running it frees the Image's space."""
+        if len(arguments) != 4:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        number = int.from_bytes(arguments)
+        if all(image.number != number for image in self._state.payload_store):
+            raise CommandRefused(FailureReason.NO_SUCH_IMAGE)
+
+        def delete(_: datetime) -> None:
+            kept = tuple(image for image in self._state.payload_store if image.number != number)
+            self._state = replace(self._state, payload_store=kept)
+
+        return delete
 
     def _accept_capture(self, arguments: bytes) -> Callable[[datetime], None]:
         """Check IMG_CAPTURE; the scene starts at the next tick, which has the readings.

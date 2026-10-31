@@ -65,3 +65,37 @@ export function storeView(store: PayloadStore): StoreView {
     files: store.files === null ? null : store.files.toLocaleString("en"),
   };
 }
+
+/** The typed confirmation before deleting Images: what it says, and what must be typed. */
+export type DeleteConfirmation = { title: string; body: string; confirm: string; typed: string };
+
+/**
+ * The confirmation before PAYLOAD_DELETE of `chosen`. No Image can come down yet, so every one
+ * is lost for good: one is confirmed by its file name, several by their count.
+ */
+export function deleteConfirmation(
+  chosen: readonly Pick<Image, "file_name">[],
+): DeleteConfirmation {
+  if (chosen.length === 1) {
+    return {
+      title: "Delete an Image never downlinked?",
+      body: `${chosen[0].file_name} was never downlinked. It will be lost.`,
+      confirm: "Delete Image",
+      typed: chosen[0].file_name,
+    };
+  }
+  return {
+    title: `Delete ${chosen.length} Images never downlinked?`,
+    body: "None of them was downlinked. They will be lost.",
+    confirm: `Delete ${chosen.length} Images`,
+    typed: `DELETE ${chosen.length} IMAGES`,
+  };
+}
+
+/** The file name of Image `number`, from the catalogue, or its number alone when it isn't there. */
+export function imageName(images: readonly Image[], number: number): string {
+  return (
+    images.find((image) => image.number === number)?.file_name ??
+    `IMG-${String(number).padStart(6, "0")}`
+  );
+}

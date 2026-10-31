@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
-from thrax.ops.images import CAPTURE_REPORT
+from thrax.ops.images import CAPTURE_REPORT, FILE_LIST
 from thrax.ops.tests.fakes import (
     FakeFlightDynamics,
     FakeScenarioServices,
@@ -15,7 +15,7 @@ from thrax.ops.tests.fakes import (
     FakeYamcs,
     NoStations,
 )
-from thrax.ops.yamcs_client import ArchivedPacket, ReceivedValue
+from thrax.ops.yamcs_client import ArchivedPacket, CommandRecord, ReceivedValue
 
 NOW = datetime(2026, 10, 31, 14, 30, tzinfo=UTC)
 SCENARIO_NOW = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
@@ -182,5 +182,136 @@ def test_the_payload_store_is_the_newest_live_housekeepings(database_url, yamcs)
         "fill_pct": 2.52,
         "files": 40,
         "received_at": "2026-10-31T14:29:58Z",
+        "file_list_at": None,
     }
-    assert none_yet == {"used_mb": None, "fill_pct": None, "files": None, "received_at": None}
+    assert none_yet == {
+        "used_mb": None,
+        "fill_pct": None,
+        "files": None,
+        "received_at": None,
+        "file_list_at": None,
+    }
+
+
+GPS_SECONDS_AT_NOW = 1_477_492_218
+"""2026-10-31 14:30:00 UTC in GPS seconds."""
+
+
+def file_list_part(
+    made_at: datetime, part: int, parts: int, entries: list[tuple[int, str, datetime]]
+) -> tuple[ArchivedPacket, dict[str, object]]:
+    """One part of a file list as Yamcs lists and extracts it."""
+    values: dict[str, object] = {
+        "FILE_LIST_PART": part,
+        "FILE_LIST_PARTS": parts,
+        "FILE_LIST_COUNT": len(entries),
+    }
+    if entries:
+        values["FILE_LIST_ENTRIES"] = [
+            {
+                "number": number,
+                "bands": bands,
+                "size": 25_000_000 if bands == "PAN" else 200_000_000,
+                "taken_at": GPS_SECONDS_AT_NOW + int((taken - NOW).total_seconds()),
+            }
+            for number, bands, taken in entries
+        ]
+    return ArchivedPacket(generated_at=made_at, sequence_number=2000 + part), values
+
+
+def test_a_whole_file_list_adds_a_missed_image_and_marks_a_vanished_one_deleted(
+    database_url, yamcs
+):
+    listed_at = NOW - timedelta(minutes=10)
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=3)),
+            capture_report(2, NOW - timedelta(hours=2)),
+        ],
+        FILE_LIST: [
+            file_list_part(listed_at, 1, 2, [(2, "PAN", NOW - timedelta(hours=2))]),
+            file_list_part(listed_at, 2, 2, [(3, "ALL", NOW - timedelta(hours=1))]),
+        ],
+    }
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 3)
+        store = client.get("/payload-store").json()
+
+    by_number = {image["number"]: image for image in images}
+    assert (by_number[1]["state"], by_number[1]["deleted_at"]) == (
+        "deleted",
+        "2026-10-31T14:20:00Z",
+    )
+    assert by_number[2]["state"] == "onboard"
+    assert by_number[2]["latitude_deg"] == 42.7
+    assert (by_number[3]["file_name"], by_number[3]["captured_at"]) == (
+        "IMG-000003-ALL",
+        "2026-10-31T13:30:00Z",
+    )
+    assert by_number[3]["latitude_deg"] is None
+    assert store["file_list_at"] == "2026-10-31T14:20:00Z"
+
+
+def test_a_file_list_missing_a_part_changes_nothing(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [capture_report(1, NOW - timedelta(hours=3))],
+        FILE_LIST: [file_list_part(NOW - timedelta(minutes=10), 2, 2, [])],
+    }
+
+    with ops(database_url, yamcs) as client:
+        [image] = images_once(client, 1)
+        time.sleep(0.1)
+        store = client.get("/payload-store").json()
+
+    assert image["state"] == "onboard"
+    assert store["file_list_at"] is None
+
+
+def test_an_empty_payload_store_marks_every_earlier_image_deleted(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [capture_report(1, NOW - timedelta(hours=3))],
+        FILE_LIST: [file_list_part(NOW - timedelta(minutes=10), 1, 1, [])],
+    }
+
+    with ops(database_url, yamcs) as client:
+        images_once(client, 1)
+        time.sleep(0.2)
+        [image] = client.get("/images").json()
+
+    assert image["state"] == "deleted"
+
+
+def test_a_completed_payload_delete_marks_its_image_deleted(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=3)),
+            capture_report(2, NOW - timedelta(hours=2)),
+        ]
+    }
+    yamcs.commands = [
+        command("PAYLOAD_DELETE", ["1"], NOW - timedelta(minutes=5), "COMPLETED"),
+        command("PAYLOAD_DELETE", ["2"], NOW - timedelta(minutes=4), "FAILED"),
+    ]
+
+    with ops(database_url, yamcs) as client:
+        images_once(client, 2)
+        time.sleep(0.2)
+        images = client.get("/images").json()
+
+    assert [(image["number"], image["state"]) for image in images] == [
+        (2, "onboard"),
+        (1, "deleted"),
+    ]
+
+
+def command(name: str, arguments: list[str], at: datetime, outcome) -> CommandRecord:
+    return CommandRecord(
+        id=f"{name}-{at.isoformat()}",
+        name=name,
+        arguments=arguments,
+        sent_at=at,
+        outcome=outcome,
+        message=None,
+        waiting_in_queue=False,
+    )

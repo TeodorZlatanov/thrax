@@ -84,3 +84,28 @@
 .store-values dd {
   margin: 0;
 }
+
+.image-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.image-link:hover,
+.image-link:focus-visible {
+  text-decoration: underline;
+}
+
+.delete-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  color: var(--text);
+}
+
+.store-line {
+  margin: var(--space-3) 0 0;
+  font-size: 12px;
+}

@@ -322,6 +322,7 @@
           <Enumeration value="11" label="nothing recorded in that span" />
           <Enumeration value="12" label="the imager is busy" />
           <Enumeration value="13" label="the Payload Store is full" />
+          <Enumeration value="14" label="no such Image onboard" />
         </EnumerationList>
       </EnumeratedParameterType>
 
@@ -409,6 +410,27 @@
         <UnitSet><Unit>km</Unit></UnitSet>
         <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
       </FloatParameterType>
+      <AggregateParameterType name="file_list_entry">
+        <MemberList>
+          <Member name="number" typeRef="uint32" />
+          <Member name="bands" typeRef="image_bands" />
+          <Member name="size" typeRef="image_size" />
+          <Member name="taken_at" typeRef="uint32" />
+        </MemberList>
+      </AggregateParameterType>
+      <ArrayParameterType name="file_list_entries" arrayTypeRef="file_list_entry">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+            <EndingIndex>
+              <DynamicValue>
+                <ParameterInstanceRef parameterRef="FILE_LIST_COUNT" />
+                <LinearAdjustment intercept="-1" />
+              </DynamicValue>
+            </EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayParameterType>
       <FloatParameterType name="image_rate" sizeInBits="32">
         <UnitSet><Unit>deg/s</Unit></UnitSet>
         <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
@@ -507,6 +529,11 @@
       <Parameter name="IMAGE_RATE" parameterTypeRef="image_rate" shortDescription="Body rate at capture" />
       <Parameter name="IMAGE_POINT_ERR" parameterTypeRef="image_degrees" shortDescription="Pointing error at capture" />
       <Parameter name="IMAGE_ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode at capture" />
+      <!-- Service 128, the file list: up to 16 Images a part. -->
+      <Parameter name="FILE_LIST_PART" parameterTypeRef="uint8" shortDescription="File list part" />
+      <Parameter name="FILE_LIST_PARTS" parameterTypeRef="uint8" shortDescription="File list parts" />
+      <Parameter name="FILE_LIST_COUNT" parameterTypeRef="uint8" shortDescription="Images in this part" />
+      <Parameter name="FILE_LIST_ENTRIES" parameterTypeRef="file_list_entries" shortDescription="Images onboard: number, bands, size, capture time in GPS seconds" />
     </ParameterSet>
 
     <ContainerSet>
@@ -730,6 +757,25 @@
         </BaseContainer>
       </SequenceContainer>
 
+      <!-- Service 128, subtype 2: the file list, the answer to PAYLOAD_LIST, in parts. -->
+      <SequenceContainer name="file_list">
+        <EntryList>
+          <ParameterRefEntry parameterRef="FILE_LIST_PART" />
+          <ParameterRefEntry parameterRef="FILE_LIST_PARTS" />
+          <ParameterRefEntry parameterRef="FILE_LIST_COUNT" />
+          <ParameterRefEntry parameterRef="FILE_LIST_ENTRIES" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="128" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
       <!-- PUS 17: the answer to PING. It carries nothing but its header. -->
       <SequenceContainer name="ping_reply">
         <EntryList />
@@ -811,6 +857,12 @@
           <Enumeration value="2" label="OFF" />
         </EnumerationList>
       </EnumeratedArgumentType>
+      <IntegerArgumentType name="image_number" signed="false">
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="1" maxInclusive="999999" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
       <EnumeratedArgumentType name="image_bands">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -1068,6 +1120,40 @@
         <CommandContainer name="IMG_CAPTURE">
           <EntryList>
             <ArgumentRefEntry argumentRef="bands" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="PAYLOAD_LIST" shortDescription="Ask for the list of Images in the Payload Store; it comes down in parts of 16.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="7" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="PAYLOAD_LIST">
+          <EntryList />
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="PAYLOAD_DELETE" shortDescription="Delete one Image from the Payload Store by its number, freeing its space. It can't be undone.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="8" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="image_number" argumentTypeRef="image_number" />
+        </ArgumentList>
+        <CommandContainer name="PAYLOAD_DELETE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="image_number" />
           </EntryList>
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>
