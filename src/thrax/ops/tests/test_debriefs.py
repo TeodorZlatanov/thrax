@@ -118,3 +118,38 @@ def test_the_end_measures_each_faults_times_from_the_runs_records(
         2 * 3600,
     )
     assert stuck["measured_at"] is not None
+
+
+def test_the_timeline_puts_the_truth_beside_the_operator_by_scenario_time(
+    database_url, services, cold_directory
+):
+    with cold_ops(database_url, services, cold_directory, seed=7) as client:
+        run_id = client.post("/scenario-runs", json={"scenario_id": "cold"}).json()["id"]
+        mission = {"mission": str(run_id)}
+        services.advance(timedelta(minutes=10))
+        client.post(
+            "/scenario-runs/active/faults", json={"fault": {"kind": "heater_stuck", "state": "ON"}}
+        )
+        services.advance(timedelta(minutes=5))
+        client.post("/logbook/notes", params=mission, json={"text": "Battery warm, oddly"})
+        services.advance(timedelta(minutes=5))
+        anomaly = client.post(
+            "/anomalies", params=mission, json={"title": "Battery warm", "description": ""}
+        ).json()
+        services.advance(timedelta(minutes=1))
+        client.post("/scenario-runs/active/reveal")
+        services.advance(timedelta(hours=12))
+        client.post("/scenario-runs/active/end")
+        rows = client.get(f"/debriefs/{run_id}").json()["timeline"]
+
+    assert [(row["side"], row["text"]) for row in rows[:5]] == [
+        ("truth", "Fault: heater stuck ON"),
+        ("truth", "Injected: heater stuck ON"),
+        ("operator", "Battery warm, oddly"),
+        ("operator", f"AN-{anomaly['number']:04d} opened · Battery warm"),
+        ("truth", "Revealed the drawn Faults"),
+    ]
+    assert rows[3]["opens"] == {"kind": "anomaly", "id": str(anomaly["number"])}
+    assert rows[2]["opens"]["kind"] == "entry"
+    assert [row["at"] for row in rows] == sorted(row["at"] for row in rows)
+    assert rows[-1]["text"] == "Run ended"

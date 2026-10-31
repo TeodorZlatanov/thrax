@@ -143,3 +143,43 @@
   border-radius: var(--radius-tag);
   background: rgba(255, 255, 255, 0.08);
 }
+
+.debrief-subhead {
+  margin: var(--space-6) 0 var(--space-3);
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.debrief-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.debrief-timeline li {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding: 7px 10px;
+  border-left: 3px solid transparent;
+}
+
+.debrief-timeline li.truth {
+  border-left-color: var(--scenario);
+}
+
+.debrief-timeline li svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--scenario);
+}
+
+.debrief-timeline .mono {
+  flex: none;
+  min-width: 64px;
+  font-family: var(--font-mono);
+}

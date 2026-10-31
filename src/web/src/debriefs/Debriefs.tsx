@@ -1,8 +1,14 @@
 import { useId, useState } from "react";
 
 import { isLost, usePoll } from "../polling/usePoll";
-import { DEBRIEFS_URL, debriefUrl, parseDebrief, parseDebriefRuns } from "./debriefsApi";
-import { duration, faultLine, runLine, scenarioChoices } from "./debriefsView";
+import {
+  DEBRIEFS_URL,
+  debriefUrl,
+  type Opens,
+  parseDebrief,
+  parseDebriefRuns,
+} from "./debriefsApi";
+import { duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
 import "./Debriefs.css";
 
 const RUNS_POLL_MS = 10_000;
@@ -35,8 +41,27 @@ const TILES = [
   ["To recover", "recover_after_s"],
 ] as const;
 
-/** One run's debrief: its Faults, each with its measured times. */
-function DebriefCard({ runId }: { runId: number }) {
+/** Lucide flag, for the truth's rows. */
+function FlagIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />
+    </svg>
+  );
+}
+
+type DebriefCardProps = { runId: number; onOpen: (runId: number, opens: Opens) => void };
+
+/** One run's debrief: its Faults with their measured times, and its timeline. */
+function DebriefCard({ runId, onOpen }: DebriefCardProps) {
   const poll = usePoll(debriefUrl(runId), DEBRIEF_POLL_MS, parseDebrief);
   const debrief = poll.latest;
   if (debrief === null) {
@@ -87,12 +112,39 @@ function DebriefCard({ runId }: { runId: number }) {
           ))}
         </ul>
       )}
+      <h3 className="debrief-subhead">Timeline</h3>
+      <ol className="debrief-timeline">
+        {debrief.timeline.map((row, index) => (
+          <li key={index} className={row.side}>
+            <span className="mono muted">{rowTime(row.at, run.clock_start)}</span>
+            {row.side === "truth" && <FlagIcon />}
+            {row.opens ? (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => row.opens && onOpen(run.id, row.opens)}
+              >
+                {row.text}
+              </button>
+            ) : (
+              <span>{row.text}</span>
+            )}
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
 
 /** The Debriefs screen (S14): every Scenario run, and the debrief of the one chosen. */
-export function Debriefs({ initialRunId }: { initialRunId: number | null }) {
+export function Debriefs({
+  initialRunId,
+  onOpen,
+}: {
+  initialRunId: number | null;
+  /** Open a timeline row's record, in the run's own records. */
+  onOpen: (runId: number, opens: Opens) => void;
+}) {
   const filterId = useId();
   const runs = usePoll(DEBRIEFS_URL, RUNS_POLL_MS, parseDebriefRuns);
   const [scenario, setScenario] = useState("");
@@ -173,7 +225,7 @@ export function Debriefs({ initialRunId }: { initialRunId: number | null }) {
             </ul>
           )}
         </section>
-        {selected !== null && <DebriefCard key={selected} runId={selected} />}
+        {selected !== null && <DebriefCard key={selected} runId={selected} onOpen={onOpen} />}
       </div>
     </section>
   );

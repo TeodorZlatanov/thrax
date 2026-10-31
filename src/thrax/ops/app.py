@@ -31,7 +31,14 @@ from thrax.ops.anomalies import (
 from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
-from thrax.ops.debriefs import Debrief, DebriefRun, debrief_faults, listed, measured
+from thrax.ops.debriefs import (
+    Debrief,
+    DebriefRun,
+    debrief_faults,
+    listed,
+    measured,
+    timeline,
+)
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
@@ -564,9 +571,16 @@ def create_app(
         newest = scenario_runs.newest()
         if unmeasured and newest is not None and newest.id == run.id:
             measure_run(run)
+        faults = scenario_runs.faults(run.id)
         return Debrief(
             run=listed(run, signed=False),
-            faults=debrief_faults(run, scenario_runs.faults(run.id)),
+            faults=debrief_faults(run, faults),
+            timeline=timeline(
+                run,
+                faults,
+                scenario_runs.actions(run.id),
+                Logbook(pool, str(run.id)).since(run.clock_start),
+            ),
         )
 
     @app.get("/scenario-runs/live-start")

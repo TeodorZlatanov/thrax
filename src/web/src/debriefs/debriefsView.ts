@@ -7,11 +7,18 @@ const ENDED: Record<EndedBy, string> = {
   restart: "Lost to a restart",
 };
 
+/** "30 Oct", the UTC day. */
+function dayText(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 /** "30 Oct 01:40 UTC", to the minute. */
 export function dayMinute(iso: string): string {
-  const at = new Date(iso);
-  const day = at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-  return `${day} ${at.toISOString().slice(11, 16)} UTC`;
+  return `${dayText(iso)} ${new Date(iso).toISOString().slice(11, 16)} UTC`;
 }
 
 /** What S14's runs card says about a run, under its title. */
@@ -48,4 +55,12 @@ export function scenarioChoices(runs: readonly DebriefRun[]): { id: string; titl
   return [...seen]
     .map(([id, title]) => ({ id, title }))
     .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** A timeline row's time: "02:07:19", with its day when it isn't the run's first. */
+export function rowTime(at: string, startIso: string): string {
+  const time = new Date(at).toISOString();
+  return time.slice(0, 10) === new Date(startIso).toISOString().slice(0, 10)
+    ? time.slice(11, 19)
+    : `${dayText(at)} ${time.slice(11, 19)}`;
 }

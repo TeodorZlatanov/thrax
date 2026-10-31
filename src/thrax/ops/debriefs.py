@@ -4,14 +4,16 @@ The truth stays with `ops` while a run is going: a debrief is only for a run tha
 """
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
 from thrax.ops.anomalies import Anomalies
 from thrax.ops.debrief_times import AlarmSeen, AnomalySeen, LinkSeen, Sample, Times, measure
-from thrax.ops.logbook import Logbook
+from thrax.ops.logbook import Logbook, LogbookEntry
 from thrax.ops.procedures import TelemetryCheck
 from thrax.ops.scenario_runs import EndedBy, RunFault, ScenarioRun
+from thrax.ops.scenarios import fault_words
 from thrax.ops.yamcs_client import YamcsSource
 
 
@@ -36,11 +38,29 @@ class DebriefFault(RunFault):
     came: bool
 
 
+class Opens(BaseModel):
+    """The record a timeline row opens: an Anomaly, a Procedure run, or a Logbook entry."""
+
+    kind: Literal["anomaly", "run", "entry"]
+    id: str
+    """The Anomaly's number, the run's id, or the entry's `day/id`."""
+
+
+class TimelineRow(BaseModel):
+    """One moment of the run, on the Scenario clock: the truth's, or the Operator's."""
+
+    at: datetime
+    side: Literal["truth", "operator"]
+    text: str
+    opens: Opens | None
+
+
 class Debrief(BaseModel):
     """One run's debrief."""
 
     run: DebriefRun
     faults: list[DebriefFault]
+    timeline: list[TimelineRow]
 
 
 def listed(run: ScenarioRun, *, signed: bool) -> DebriefRun:
@@ -133,3 +153,77 @@ def measured(
             )
         )
     return results
+
+
+_OPERATOR_KINDS = frozenset({"anomaly", "procedure", "command", "note"})
+
+
+def _action_text(kind: str, detail: dict) -> str:
+    match kind:
+        case "clock":
+            return (
+                "Clock paused" if detail.get("paused") else f"Clock at {detail.get('speed')} times"
+            )
+        case "inject":
+            return f"Injected: {fault_words(detail)}"
+        case "clear":
+            return "Cleared an injected Fault"
+        case "reveal":
+            return "Revealed the drawn Faults"
+        case _:
+            return "Run ended"
+
+
+def _opens(entry: LogbookEntry) -> Opens:
+    if entry.kind == "anomaly" and entry.subject_kind == "anomaly" and entry.subject_id:
+        return Opens(kind="anomaly", id=entry.subject_id)
+    if entry.kind == "procedure" and entry.subject_kind == "run" and entry.subject_id:
+        return Opens(kind="run", id=entry.subject_id)
+    return Opens(kind="entry", id=f"{entry.at.astimezone(UTC).date().isoformat()}/{entry.id}")
+
+
+def timeline(
+    run: ScenarioRun,
+    faults: list[RunFault],
+    actions: list[tuple[str, datetime, dict]],
+    entries: list[LogbookEntry],
+) -> list[TimelineRow]:
+    """Return the run by Scenario time: the truth beside the Operator's actions.
+
+    The truth is Faults coming and going and the Instructor's actions; the Operator's are
+    acknowledgements, Anomalies, Procedure runs, Commands and notes. Pass and Mode entries are
+    left out: they are the spacecraft's doing, not the Operator's. A drawn Fault the run ended
+    before never came, so it isn't on the timeline.
+    """
+    end = run.clock_end
+    rows = [
+        TimelineRow(
+            at=fault.onset_at,
+            side="truth",
+            text=f"Fault: {fault_words(fault.fault)}",
+            opens=None,
+        )
+        for fault in faults
+        if end is None or fault.onset_at <= end
+    ]
+    rows += [
+        TimelineRow(
+            at=fault.cleared_at,
+            side="truth",
+            text=f"Cleared: {fault_words(fault.fault)}",
+            opens=None,
+        )
+        for fault in faults
+        if fault.cleared_at is not None
+    ]
+    rows += [
+        TimelineRow(at=at, side="truth", text=_action_text(kind, detail), opens=None)
+        for kind, at, detail in actions
+    ]
+    rows += [
+        TimelineRow(at=entry.at, side="operator", text=entry.text, opens=_opens(entry))
+        for entry in entries
+        if entry.kind in _OPERATOR_KINDS
+        or (entry.kind == "alarm" and " acknowledged · " in entry.text)
+    ]
+    return sorted(rows, key=lambda row: (row.at, row.side != "truth"))

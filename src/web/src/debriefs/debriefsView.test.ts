@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseDebrief, parseDebriefRuns } from "./debriefsApi";
-import { duration, faultLine, runLine, scenarioChoices } from "./debriefsView";
+import { duration, faultLine, rowTime, runLine, scenarioChoices } from "./debriefsView";
 
 const RUN = {
   id: 12,
@@ -54,6 +54,15 @@ describe("a debrief's Faults", () => {
         recover_after_s: null,
       },
     ],
+    timeline: [
+      { at: "2026-10-30T02:07:19Z", side: "truth", text: "Fault: heater stuck OFF", opens: null },
+      {
+        at: "2026-10-30T02:49:29Z",
+        side: "operator",
+        text: "AN-0004 opened · Battery cold",
+        opens: { kind: "anomaly", id: "4" },
+      },
+    ],
   });
 
   it("says what each Fault was and when it came, or that the run ended first", () => {
@@ -66,6 +75,12 @@ describe("a debrief's Faults", () => {
     expect(duration(2530)).toBe("0:42:10");
     expect(duration(36_000.4)).toBe("10:00:00");
     expect(duration(null)).toBe("Not reached");
+  });
+
+  it("times the timeline's rows, with the day once past the run's first", () => {
+    expect(debrief.timeline.map((row) => row.side)).toEqual(["truth", "operator"]);
+    expect(rowTime("2026-10-29T23:58:00Z", RUN.clock_start)).toBe("23:58:00");
+    expect(rowTime("2026-10-30T02:07:19Z", RUN.clock_start)).toBe("30 Oct 02:07:19");
   });
 
   it("refuses an answer that isn't a debrief", () => {

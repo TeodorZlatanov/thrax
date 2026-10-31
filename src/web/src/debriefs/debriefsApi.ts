@@ -40,8 +40,19 @@ export type DebriefFault = {
   recover_after_s: number | null;
 };
 
+/** The record a timeline row opens: an Anomaly's number, a Procedure run's id, an entry's `day/id`. */
+export type Opens = { kind: "anomaly" | "run" | "entry"; id: string };
+
+/** One moment of the run, on the Scenario clock: the truth's, or the Operator's. */
+export type TimelineRow = {
+  at: string;
+  side: "truth" | "operator";
+  text: string;
+  opens: Opens | null;
+};
+
 /** One run's debrief. */
-export type Debrief = { run: DebriefRun; faults: DebriefFault[] };
+export type Debrief = { run: DebriefRun; faults: DebriefFault[]; timeline: TimelineRow[] };
 
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown) => value === null || isText(value);
@@ -83,6 +94,19 @@ function isFault(value: unknown): value is DebriefFault {
   );
 }
 
+function isRow(value: unknown): value is TimelineRow {
+  return (
+    isRecord(value) &&
+    isText(value.at) &&
+    (value.side === "truth" || value.side === "operator") &&
+    isText(value.text) &&
+    (value.opens === null ||
+      (isRecord(value.opens) &&
+        ["anomaly", "run", "entry"].includes(value.opens.kind as string) &&
+        isText(value.opens.id)))
+  );
+}
+
 /** Check S14's run list. */
 export function parseDebriefRuns(body: unknown): DebriefRun[] {
   if (!Array.isArray(body) || !body.every(isRun)) throw new Error("Not runs");
@@ -95,7 +119,9 @@ export function parseDebrief(body: unknown): Debrief {
     !isRecord(body) ||
     !isRun(body.run) ||
     !Array.isArray(body.faults) ||
-    !body.faults.every(isFault)
+    !body.faults.every(isFault) ||
+    !Array.isArray(body.timeline) ||
+    !body.timeline.every(isRow)
   ) {
     throw new Error("Not a debrief");
   }

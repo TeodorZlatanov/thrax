@@ -9,8 +9,11 @@ import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
+import type { Opens } from "../debriefs/debriefsApi";
 import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
 import { Instructor } from "../instructor/Instructor";
+import { scenarioAddresses } from "../mission/missionAddresses";
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import { useRunEnding } from "../mission/useRunEnding";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
@@ -231,6 +234,31 @@ export function AppShell() {
     [openScreen],
   );
   useRunEnding(openDebrief);
+  // A past run whose records S10, S11 and S12 show, opened from its debrief's timeline.
+  const [pastRun, setPastRun] = useState<number | null>(null);
+  const openRunRecord = useCallback(
+    (runId: number, opens: Opens) => {
+      setPastRun(runId);
+      if (opens.kind === "anomaly") {
+        setAnomalyWanted(Number(opens.id));
+        openScreen("anomalies");
+      } else if (opens.kind === "run") {
+        setProcedureRunWanted(Number(opens.id));
+        openScreen("procedures");
+      } else {
+        setLogbookDayWanted(opens.id.split("/")[0]);
+        openScreen("logbook");
+      }
+    },
+    [openScreen],
+  );
+  const pastAddresses = pastRun === null ? null : scenarioAddresses(pastRun);
+  const inPastRun = (screenNode: React.ReactNode) =>
+    pastAddresses ? (
+      <MissionAddressesProvider addresses={pastAddresses}>{screenNode}</MissionAddressesProvider>
+    ) : (
+      screenNode
+    );
   // The handover S11 was asked to open, from S8's handover card; null opens none.
   const [handoverWanted, setHandoverWanted] = useState<number | null>(null);
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
@@ -334,6 +362,7 @@ export function AppShell() {
                 if (entry.screen === "telemetry") setPlotRangeWanted(null);
                 if (entry.screen === "anomalies") setAnomalyWanted(null);
                 if (entry.screen === "debriefs") setDebriefWanted(null);
+                setPastRun(null);
                 openScreen(entry.screen);
               }}
             >
@@ -432,27 +461,28 @@ export function AppShell() {
               onQueueFocused={queueFocused}
             />
           )}
-          {screen === "logbook" && (
-            <Logbook
-              key={`${logbookDayWanted ?? "today"}:${handoverWanted ?? "none"}`}
-              nowMs={nowMs}
-              initialDay={logbookDayWanted}
-              onOpen={(target) => {
-                if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
-                else if (target.screen === "procedures") {
-                  setProcedureRunWanted(target.runId);
-                  openScreen("procedures");
-                } else if (target.screen === "anomalies") {
-                  setAnomalyWanted(target.number);
-                  openScreen("anomalies");
-                } else if (target.screen === "telemetry") openTelemetry(target.plot);
-                else openScreen(target.screen);
-              }}
-              onOpenAnomaly={openAnomalyScreen}
-              alarms={activeAlarms.alarms}
-              initialHandover={handoverWanted}
-            />
-          )}
+          {screen === "logbook" &&
+            inPastRun(
+              <Logbook
+                key={`${logbookDayWanted ?? "today"}:${handoverWanted ?? "none"}`}
+                nowMs={nowMs}
+                initialDay={logbookDayWanted}
+                onOpen={(target) => {
+                  if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
+                  else if (target.screen === "procedures") {
+                    setProcedureRunWanted(target.runId);
+                    openScreen("procedures");
+                  } else if (target.screen === "anomalies") {
+                    setAnomalyWanted(target.number);
+                    openScreen("anomalies");
+                  } else if (target.screen === "telemetry") openTelemetry(target.plot);
+                  else openScreen(target.screen);
+                }}
+                onOpenAnomaly={openAnomalyScreen}
+                alarms={activeAlarms.alarms}
+                initialHandover={handoverWanted}
+              />,
+            )}
           {screen === "alarms" && (
             <Alarms
               active={activeAlarms}
@@ -462,34 +492,40 @@ export function AppShell() {
               onOpenAnomaly={openAnomalyScreen}
             />
           )}
-          {screen === "anomalies" && (
-            <Anomalies
-              key={anomalyWanted ?? "newest"}
-              nowMs={nowMs}
-              initialNumber={anomalyWanted}
-              openAlarms={activeAlarms.alarms ?? []}
-              onOpenTelemetry={openTelemetry}
-              onOpenLink={(opens) => {
-                if (opens.screen === "logbook") setLogbookDayWanted(opens.day);
-                if (opens.screen === "procedures") setProcedureRunWanted(opens.runId);
-                openScreen(opens.screen);
-              }}
-            />
-          )}
+          {screen === "anomalies" &&
+            inPastRun(
+              <Anomalies
+                key={anomalyWanted ?? "newest"}
+                nowMs={nowMs}
+                initialNumber={anomalyWanted}
+                openAlarms={activeAlarms.alarms ?? []}
+                onOpenTelemetry={openTelemetry}
+                onOpenLink={(opens) => {
+                  if (opens.screen === "logbook") setLogbookDayWanted(opens.day);
+                  if (opens.screen === "procedures") setProcedureRunWanted(opens.runId);
+                  openScreen(opens.screen);
+                }}
+              />,
+            )}
           {screen === "instructor" && <Instructor onEnded={openDebrief} />}
           {screen === "debriefs" && (
-            <Debriefs key={debriefWanted ?? "newest"} initialRunId={debriefWanted} />
-          )}
-          {screen === "procedures" && (
-            <Procedures
-              key={procedureRunWanted ?? "active"}
-              initialRunId={procedureRunWanted}
-              passes={passes.latest}
-              stations={stationsLoad.stations}
-              contact={contact}
-              nowMs={nowMs}
+            <Debriefs
+              key={debriefWanted ?? "newest"}
+              initialRunId={debriefWanted}
+              onOpen={openRunRecord}
             />
           )}
+          {screen === "procedures" &&
+            inPastRun(
+              <Procedures
+                key={procedureRunWanted ?? "active"}
+                initialRunId={procedureRunWanted}
+                passes={passes.latest}
+                stations={stationsLoad.stations}
+                contact={contact}
+                nowMs={nowMs}
+              />,
+            )}
           {screen === "onboard-schedule" && (
             <OnboardSchedule
               passes={passes.latest}
