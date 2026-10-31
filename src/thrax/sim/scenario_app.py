@@ -24,6 +24,7 @@ from thrax.sim.app import TRANSMIT_EVERY, CommandReceiver, NoOrbitData, Position
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.clock_state import LIVE_MISSION_START
 from thrax.sim.downlink import Downlink, FrameLink
+from thrax.sim.faults import FaultSettings, PhysicsFaults, ScheduledFault, in_force
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import HeaterMode, OnboardMode, SafeReason
 from thrax.sim.onboard.adcs import AdcsMode
@@ -68,6 +69,13 @@ class Window(BaseModel):
     los: AwareDatetime
 
 
+class InjectedFault(BaseModel):
+    """A Fault to bring in now, with the id `ops` keeps it by."""
+
+    id: int
+    fault: FaultSettings
+
+
 class IdleClock(BaseModel):
     """No run is loaded."""
 
@@ -86,13 +94,60 @@ class ScenarioClockReading(BaseModel):
     held: bool
 
 
+class RunFaults:
+    """A run's Fault schedule, brought into its physics at each onset and clearing, exactly."""
+
+    def __init__(self, spacecraft: Spacecraft) -> None:
+        """Change `spacecraft`'s physics as the schedule says."""
+        self._spacecraft = spacecraft
+        self._faults: dict[int, ScheduledFault] = {}
+        self._applied = PhysicsFaults()
+
+    def schedule(self, faults: list[ScheduledFault]) -> None:
+        """Replace the schedule; what is already in force is worked out again at the next tick."""
+        self._faults = {each.id: each for each in faults}
+
+    def add(self, fault: ScheduledFault) -> None:
+        """Add one Fault, such as an injected one."""
+        self._faults[fault.id] = fault
+
+    def clear(self, fault_id: int, at: datetime) -> ScheduledFault:
+        """Clear a Fault from `at` on; raises KeyError for one the run doesn't have."""
+        cleared = self._faults[fault_id].model_copy(update={"cleared_at": at})
+        self._faults[fault_id] = cleared
+        return cleared
+
+    def listed(self) -> list[ScheduledFault]:
+        """Return every Fault of the run, by onset."""
+        return sorted(self._faults.values(), key=lambda each: (each.onset, each.id))
+
+    def bring_in(self, up_to: datetime) -> None:
+        """Change the physics at each onset or clearing up to `up_to`, advancing to it first."""
+        since = self._spacecraft.state.at
+        changes = sorted(
+            {
+                at
+                for each in self._faults.values()
+                for at in (each.onset, each.cleared_at)
+                if at is not None and since < at <= up_to
+            }
+        )
+        for at in [since, *changes]:
+            physics = in_force(self._faults.values(), at)
+            if physics != self._applied:
+                self._spacecraft.advance_to(at)
+                self._spacecraft.take_faults(physics)
+                self._applied = physics
+
+
 @dataclass
 class _Run:
     clock: ScenarioClock
     spacecraft: Spacecraft
     onboard_software: OnboardSoftware
     downlink: Downlink
-    transmitting: asyncio.Task
+    faults: RunFaults
+    transmitting: asyncio.Task | None = None
 
 
 def start_state(start: StartState, model: SpacecraftModel) -> OnboardState:
@@ -121,18 +176,31 @@ def start_state(start: StartState, model: SpacecraftModel) -> OnboardState:
 
 
 async def _transmit_on_scenario_ticks(
-    clock: ScenarioClock, downlink: Downlink, interval: timedelta
+    clock: ScenarioClock, downlink: Downlink, faults: RunFaults, interval: timedelta
 ) -> None:
-    """Send the Frames of each whole `interval` of Scenario time, at whatever speed is in force."""
-    step = interval.total_seconds()
+    """Send the Frames of each whole `interval` of Scenario time, at whatever speed is in force.
+
+    The Faults due by each tick come in before its Frames, at their own times.
+    """
+    step = timedelta(seconds=interval.total_seconds())
+    start = clock.now()
+    tick = datetime.fromtimestamp(
+        (math.floor(start.timestamp() / step.total_seconds()) + 1) * step.total_seconds(), UTC
+    )
     while True:
-        now = clock.now()
-        tick = datetime.fromtimestamp((math.floor(now.timestamp() / step) + 1) * step, UTC)
         wait = clock.real_seconds_until(tick)
-        await asyncio.sleep(PAUSED_RECHECK_S if wait is None else wait)
-        # A pause or a slower speed may have come in during the sleep: wait again for the tick.
-        if clock.now() >= tick - timedelta(milliseconds=1):
-            downlink.transmit(tick)
+        if wait is None:
+            await asyncio.sleep(PAUSED_RECHECK_S)
+            continue
+        if wait > 0:
+            # A pause or a slower speed may come in during the sleep: look at the tick again.
+            await asyncio.sleep(wait)
+            continue
+        # Every tick is sent in turn, even when a late wake-up finds several due at 60x.
+        faults.bring_in(tick)
+        downlink.transmit(tick)
+        tick += step
+        await asyncio.sleep(0)
 
 
 def create_scenario_app(
@@ -155,7 +223,8 @@ def create_scenario_app(
     def end_run() -> None:
         nonlocal run
         if run is not None:
-            run.transmitting.cancel()
+            if run.transmitting is not None:
+                run.transmitting.cancel()
             run = None
 
     def receive(frame: bytes) -> None:
@@ -238,14 +307,16 @@ def create_scenario_app(
         downlink = Downlink(
             spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None
         )
+        faults = RunFaults(spacecraft)
         run = _Run(
             clock=clock,
             spacecraft=spacecraft,
             onboard_software=onboard_software,
             downlink=downlink,
-            transmitting=asyncio.create_task(
-                _transmit_on_scenario_ticks(clock, downlink, transmit_every)
-            ),
+            faults=faults,
+        )
+        run.transmitting = asyncio.create_task(
+            _transmit_on_scenario_ticks(clock, downlink, faults, transmit_every)
         )
         logger.info("Loaded a run at %s", state.at.isoformat())
 
@@ -261,6 +332,33 @@ def create_scenario_app(
             PassWindow(aos=window.aos.astimezone(UTC), los=window.los.astimezone(UTC))
             for window in windows
         )
+
+    @app.put("/instructor/faults", status_code=204)
+    def schedule_faults(faults: list[ScheduledFault]) -> None:
+        """Replace the run's Fault schedule; each comes in at its onset on the run's clock."""
+        loaded().faults.schedule(faults)
+
+    @app.post("/instructor/faults", status_code=201)
+    def inject_fault(injected: InjectedFault) -> ScheduledFault:
+        """Bring a Fault in now: it acts from the next tick."""
+        current = loaded()
+        fault = ScheduledFault(id=injected.id, fault=injected.fault, onset=current.clock.now())
+        current.faults.add(fault)
+        return fault
+
+    @app.delete("/instructor/faults/{fault_id}")
+    def clear_fault(fault_id: int) -> ScheduledFault:
+        """End a Fault now; the physics recovers from the next tick on its own."""
+        current = loaded()
+        try:
+            return current.faults.clear(fault_id, current.clock.now())
+        except KeyError:
+            raise HTTPException(404, f"The run has no Fault {fault_id}") from None
+
+    @app.get("/instructor/faults")
+    def list_faults() -> list[ScheduledFault]:
+        """Return the run's Faults, scheduled, in force and cleared, by onset."""
+        return loaded().faults.listed()
 
     @app.post("/instructor/end", status_code=204)
     def end() -> None:

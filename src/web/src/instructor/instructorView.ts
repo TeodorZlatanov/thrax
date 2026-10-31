@@ -1,4 +1,10 @@
-import type { ListedScenario, LiveValue, ScenarioRun } from "./instructorApi";
+import type {
+  FaultSettings,
+  ListedScenario,
+  LiveValue,
+  RunFault,
+  ScenarioRun,
+} from "./instructorApi";
 
 /** "2026-10-29 23:40 UTC", to the minute. */
 export function minuteText(iso: string): string {
@@ -50,4 +56,33 @@ export function liveValueLine(value: LiveValue): string {
   }
   const at = new Date(value.received_at).toISOString().slice(11, 16);
   return `${value.parameter} ${value.value} · as received at ${at} UTC`;
+}
+
+/** The Faults Inject Fault offers, in the order S13 lists them, each with its file default. */
+export const FAULT_CHOICES: readonly { label: string; fault: FaultSettings }[] = [
+  { label: "Battery cell degraded", fault: { kind: "battery_cell_degraded", capacity_lost: 0.25 } },
+  { label: "Array string lost", fault: { kind: "array_string_lost", output_lost: 1 / 3 } },
+  { label: "Heater stuck ON", fault: { kind: "heater_stuck", state: "ON" } },
+  { label: "Heater stuck OFF", fault: { kind: "heater_stuck", state: "OFF" } },
+];
+
+const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
+
+/** A Fault in words: "Battery cell degraded · 25% of capacity lost". */
+export function faultText(fault: FaultSettings): string {
+  switch (fault.kind) {
+    case "battery_cell_degraded":
+      return `Battery cell degraded · ${percent(fault.capacity_lost)} of capacity lost`;
+    case "array_string_lost":
+      return `Array string lost · ${percent(fault.output_lost)} of output lost`;
+    case "heater_stuck":
+      return `Heater stuck ${fault.state}`;
+  }
+}
+
+/** When a Fault came in and, if it has, when it was cleared: "from 00:10:00 · cleared 00:15:00". */
+export function faultTimes(fault: RunFault): string {
+  const time = (iso: string) => new Date(iso).toISOString().slice(11, 19);
+  const from = `from ${time(fault.onset_at)}`;
+  return fault.cleared_at === null ? from : `${from} · cleared ${time(fault.cleared_at)}`;
 }

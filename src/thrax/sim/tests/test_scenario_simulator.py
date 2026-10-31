@@ -1,5 +1,6 @@
 """The Scenario Simulator: idle until `ops` loads a run, then flying it on the run's own clock."""
 
+import struct
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -150,3 +151,81 @@ def test_the_live_simulator_has_no_instructor_channel(tmp_path):
         ]
 
     assert answers == [404, 404, 404]
+
+
+def test_an_injected_fault_acts_from_the_next_tick_and_a_clear_ends_it():
+    link = FakeFrameLink()
+    with scenario(link) as client:
+        client.post("/instructor/load", json=START)
+        frames_once(link, 1)
+        injected = client.post(
+            "/instructor/faults", json={"id": 7, "fault": {"kind": "heater_stuck", "state": "ON"}}
+        )
+        listed = client.get("/instructor/faults").json()
+        cleared = client.delete("/instructor/faults/7")
+        missing = client.delete("/instructor/faults/8")
+
+    assert injected.status_code == 201
+    assert [each["id"] for each in listed] == [7]
+    assert listed[0]["fault"] == {"kind": "heater_stuck", "state": "ON"}
+    assert cleared.json()["cleared_at"] is not None
+    assert missing.status_code == 404
+
+
+HOUSEKEEPING = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH")
+
+
+def heater_load_and_time(frame: bytes) -> tuple[float, int]:
+    """HEATER_P in watts, and the packet's onboard seconds, from a Frame's Housekeeping."""
+    values = HOUSEKEEPING.unpack(frame[25 : 25 + HOUSEKEEPING.size])
+    seconds = struct.unpack(">I", frame[19:23])[0]
+    return values[33] / 100, seconds
+
+
+def test_a_scheduled_fault_comes_in_at_its_onset_at_60x():
+    link = FakeFrameLink()
+    with scenario(link) as client:
+        client.post("/instructor/load", json={**START, "mode": "NOMINAL", "heater": "OFF"})
+        onset = EPOCH + timedelta(minutes=2)
+        client.put(
+            "/instructor/faults",
+            json=[
+                {
+                    "id": 1,
+                    "fault": {"kind": "heater_stuck", "state": "ON"},
+                    "onset": onset.isoformat(),
+                }
+            ],
+        )
+        client.put("/instructor/clock", json={"speed": 60, "paused": False})
+        frames_once(link, 200, wait_s=6)
+
+    loads = [heater_load_and_time(frame)[0] for frame in link.frames]
+    first_on = loads.index(1.0)
+    # One Frame a Scenario second from the epoch: the heater draws from the 120th second on.
+    assert first_on in (119, 120)
+    assert set(loads[:first_on]) == {0.0}
+    assert set(loads[first_on:]) == {1.0}
+
+
+def test_a_load_clears_the_last_runs_faults():
+    with scenario(FakeFrameLink()) as client:
+        client.post("/instructor/load", json=START)
+        client.post(
+            "/instructor/faults", json={"id": 1, "fault": {"kind": "heater_stuck", "state": "OFF"}}
+        )
+        client.post("/instructor/load", json=START)
+        listed = client.get("/instructor/faults").json()
+
+    assert listed == []
+
+
+def test_a_fault_with_a_setting_out_of_range_is_refused():
+    with scenario(FakeFrameLink()) as client:
+        client.post("/instructor/load", json=START)
+        answer = client.post(
+            "/instructor/faults",
+            json={"id": 1, "fault": {"kind": "array_string_lost", "output_lost": 1.5}},
+        )
+
+    assert answer.status_code == 422

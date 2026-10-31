@@ -7,9 +7,16 @@ flies in the Scenario Simulator, which goes on if `ops` restarts, so the run car
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, NoReturn
 
-from thrax.ops.scenario_runs import EndedBy, RunInProgress, RunScenario, ScenarioRun, ScenarioRuns
+from thrax.ops.scenario_runs import (
+    EndedBy,
+    RunFault,
+    RunInProgress,
+    RunScenario,
+    ScenarioRun,
+    ScenarioRuns,
+)
 from thrax.ops.scenario_services import ScenarioServiceError, ScenarioServices, SimulatorClock
 from thrax.ops.scenarios import Scenario
 
@@ -29,14 +36,59 @@ class NoRun(Exception):
     """No run is active."""
 
 
+class NotInjected(Exception):
+    """The Fault isn't one the Instructor injected, or the run has no such Fault."""
+
+
 class NoScenarioServices:
     """No Scenario services at all: every call fails, as when they aren't running."""
 
-    def _fail(self, *_: object, **__: object) -> None:
+    def _fail(self) -> NoReturn:
         raise ScenarioServiceError("No Scenario services")
 
-    clear_archive = load = set_yamcs_time = set_clock = clock = _fail
-    predicted_windows = set_windows = end = _fail
+    def clear_archive(self) -> None:
+        """Fail."""
+        self._fail()
+
+    def load(self, start: dict) -> None:
+        """Fail."""
+        self._fail()
+
+    def set_yamcs_time(self, scenario_time: datetime, speed: int) -> None:
+        """Fail."""
+        self._fail()
+
+    def set_clock(self, *, speed: int, paused: bool) -> None:
+        """Fail."""
+        self._fail()
+
+    def clock(self) -> SimulatorClock | None:
+        """Fail."""
+        self._fail()
+
+    def predicted_windows(self) -> list[tuple[datetime, datetime]] | None:
+        """Fail."""
+        self._fail()
+
+    def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
+        """Fail."""
+        self._fail()
+
+    def schedule_faults(self, faults: list[dict]) -> None:
+        """Fail."""
+        self._fail()
+
+    def inject_fault(self, fault_id: int, fault: dict) -> datetime:
+        """Fail."""
+        self._fail()
+
+    def clear_fault(self, fault_id: int) -> datetime:
+        """Fail."""
+        self._fail()
+
+    def end(self) -> None:
+        """Fail."""
+        self._fail()
 
 
 def start_payload(scenario: Scenario) -> dict:
@@ -159,6 +211,56 @@ class ScenarioRunner:
             detail={"speed": speed, "paused": paused},
         )
         return run
+
+    def inject(self, fault: dict) -> RunFault:
+        """Bring a Fault into the active run now, known in advance, and record it.
+
+        Raises NoRun, or ServicesDown when the Simulator didn't take it, so nothing is recorded.
+        """
+        run = self._runs.active()
+        if run is None:
+            raise NoRun
+
+        fault_id = self._runs.next_fault_id()
+        try:
+            onset = self._services.inject_fault(fault_id, fault)
+        except ScenarioServiceError as error:
+            raise ServicesDown(SERVICES_DOWN) from error
+        self._runs.record_action(
+            run.id, "inject", at=self._real_now(), scenario_at=onset, detail=fault
+        )
+        return self._runs.add_fault(
+            run.id,
+            fault_id=fault_id,
+            fault=fault,
+            recovered_when=None,
+            onset_at=onset,
+            source="injected",
+            known_in_advance=True,
+        )
+
+    def clear(self, fault_id: int) -> RunFault:
+        """End an injected Fault of the active run now, and record it.
+
+        Raises NoRun, NotInjected for a drawn or unknown Fault, or ServicesDown.
+        """
+        run = self._runs.active()
+        if run is None:
+            raise NoRun
+        fault = next((each for each in self._runs.faults(run.id) if each.id == fault_id), None)
+        if fault is None or fault.source != "injected" or fault.cleared_at is not None:
+            raise NotInjected
+        try:
+            at = self._services.clear_fault(fault_id)
+        except ScenarioServiceError as error:
+            raise ServicesDown(SERVICES_DOWN) from error
+        self._runs.record_action(
+            run.id, "clear", at=self._real_now(), scenario_at=at, detail={"fault": fault_id}
+        )
+        cleared = self._runs.clear_fault(run.id, fault_id, at)
+        if cleared is None:
+            raise NotInjected
+        return cleared
 
     def scenario_now(self) -> datetime:
         """Return the active run's Scenario time; raises ServicesDown if its clock can't be read."""

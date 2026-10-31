@@ -211,3 +211,84 @@ export async function setScenarioClock(setting: ClockSetting): Promise<void> {
     throw new Error(isText(detail) ? detail : "Couldn't reach the ops service. Try again.");
   }
 }
+
+/** The run's Faults, injected ones always, drawn ones once revealed. */
+export const FAULTS_URL = `${ACTIVE_RUN_URL}/faults`;
+
+/** One Fault and its settings, as the Simulator takes it. */
+export type FaultSettings =
+  | { kind: "battery_cell_degraded"; capacity_lost: number }
+  | { kind: "array_string_lost"; output_lost: number }
+  | { kind: "heater_stuck"; state: "ON" | "OFF" };
+
+/** One Fault of the run; times are on the Scenario clock. */
+export type RunFault = {
+  id: number;
+  fault: FaultSettings;
+  onset_at: string;
+  source: "drawn" | "injected";
+  cleared_at: string | null;
+  known_in_advance: boolean;
+};
+
+function isFault(value: unknown): value is FaultSettings {
+  if (!isRecord(value)) return false;
+  switch (value.kind) {
+    case "battery_cell_degraded":
+      return typeof value.capacity_lost === "number";
+    case "array_string_lost":
+      return typeof value.output_lost === "number";
+    case "heater_stuck":
+      return value.state === "ON" || value.state === "OFF";
+    default:
+      return false;
+  }
+}
+
+function isRunFault(value: unknown): value is RunFault {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    isFault(value.fault) &&
+    isText(value.onset_at) &&
+    (value.source === "drawn" || value.source === "injected") &&
+    isTextOrNull(value.cleared_at) &&
+    typeof value.known_in_advance === "boolean"
+  );
+}
+
+/** Check the run's Faults. */
+export function parseFaults(body: unknown): RunFault[] {
+  if (!Array.isArray(body) || !body.every(isRunFault)) throw new Error("Not Faults");
+  return body;
+}
+
+async function sendFault(url: string, body: object | null): Promise<RunFault> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === null ? null : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Couldn't reach the ops service. Try again.");
+  }
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = (answer as { detail?: unknown } | null)?.detail;
+    throw new Error(isText(detail) ? detail : "Couldn't reach the ops service. Try again.");
+  }
+  if (!isRunFault(answer)) throw new Error("Not a Fault");
+  return answer;
+}
+
+/** Bring a Fault into the run now. */
+export function injectFault(fault: FaultSettings): Promise<RunFault> {
+  return sendFault(FAULTS_URL, { fault });
+}
+
+/** End an injected Fault now. */
+export function clearFault(faultId: number): Promise<RunFault> {
+  return sendFault(`${FAULTS_URL}/${faultId}/clear`, null);
+}

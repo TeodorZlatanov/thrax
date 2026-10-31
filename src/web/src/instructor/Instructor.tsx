@@ -21,6 +21,7 @@ import {
   startScenarioRun,
 } from "./instructorApi";
 import { endedLine, liveValueLine, minuteText, scenarioLine, timeLeftText } from "./instructorView";
+import { FaultsCard } from "./FaultsCard";
 import "./Instructor.css";
 
 const SCENARIOS_POLL_MS = 10_000;
@@ -350,7 +351,10 @@ export function Instructor() {
           </p>
         )}
         {run ? (
-          <RunCard key={run.id} run={run} lost={lost} onEnded={setJustNow} />
+          <>
+            <RunCard key={run.id} run={run} lost={lost} onEnded={setJustNow} />
+            <FaultsCard key={`faults-${run.id}`} disabled={lost} />
+          </>
         ) : (
           <ScenarioList
             scenarios={scenarios.latest}

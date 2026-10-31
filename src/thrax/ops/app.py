@@ -31,6 +31,7 @@ from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
 from thrax.ops.event_alarms import EventWatcher
+from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.handovers import (
     DraftOutOfDate,
@@ -60,8 +61,14 @@ from thrax.ops.runs import (
     StepRecord,
     current_step,
 )
-from thrax.ops.scenario_runner import NoRun, NoScenarioServices, ScenarioRunner, ServicesDown
-from thrax.ops.scenario_runs import RunInProgress, ScenarioRun, ScenarioRuns
+from thrax.ops.scenario_runner import (
+    NoRun,
+    NoScenarioServices,
+    NotInjected,
+    ScenarioRunner,
+    ServicesDown,
+)
+from thrax.ops.scenario_runs import RunFault, RunInProgress, ScenarioRun, ScenarioRuns
 from thrax.ops.scenario_services import (
     SCENARIO_YAMCS_INSTANCE,
     ScenarioGround,
@@ -122,6 +129,12 @@ class MissionRecords:
     anomalies: Anomalies
     yamcs: YamcsSource
     now: Callable[[], datetime]
+
+
+class NewFault(BaseModel):
+    """A Fault to inject, with its settings."""
+
+    fault: FaultSettings
 
 
 class ClockChange(BaseModel):
@@ -494,6 +507,50 @@ def create_app(
             raise HTTPException(404, "No run is active") from None
         except ServicesDown as down:
             raise HTTPException(503, str(down)) from None
+
+    @app.post(
+        "/scenario-runs/active/faults",
+        status_code=201,
+        responses={
+            404: {"description": "No run is active"},
+            503: {"description": "The run's Simulator didn't take it; nothing is recorded"},
+        },
+    )
+    def inject_fault(request: NewFault) -> RunFault:
+        """Bring a Fault into the run now, known in advance; it is recorded with its onset."""
+        try:
+            return runner.inject(request.fault.model_dump())
+        except NoRun:
+            raise HTTPException(404, "No run is active") from None
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
+
+    @app.post(
+        "/scenario-runs/active/faults/{fault_id}/clear",
+        responses={
+            404: {"description": "No run is active"},
+            409: {"description": "Not an injected Fault in force"},
+            503: {"description": "The run's Simulator didn't answer; nothing changed"},
+        },
+    )
+    def clear_fault(fault_id: int) -> RunFault:
+        """End an injected Fault now; a drawn one lasts until the run ends."""
+        try:
+            return runner.clear(fault_id)
+        except NoRun:
+            raise HTTPException(404, "No run is active") from None
+        except NotInjected:
+            raise HTTPException(409, "Only an injected Fault in force can be cleared") from None
+        except ServicesDown as down:
+            raise HTTPException(503, str(down)) from None
+
+    @app.get("/scenario-runs/active/faults")
+    def list_faults() -> list[RunFault]:
+        """Return the run's injected Faults, by onset; none between runs."""
+        active = scenario_runs.active()
+        if active is None:
+            return []
+        return [each for each in scenario_runs.faults(active.id) if each.source == "injected"]
 
     @app.post("/scenario-runs/active/end", responses={404: {"description": "No run is active"}})
     def end_scenario_run() -> ScenarioRun:

@@ -161,6 +161,30 @@ class ScenarioSimulator:
             [{"aos": aos.isoformat(), "los": los.isoformat()} for aos, los in windows],
         )
 
+    def _answer(self, method: str, path: str, body: object = None) -> dict:
+        try:
+            response = httpx2.request(
+                method, f"{self._base_url}{path}", json=body, timeout=self._timeout_s
+            )
+            response.raise_for_status()
+            return response.json()
+        except (httpx2.HTTPError, ValueError) as error:
+            raise ScenarioServiceError(f"The Scenario Simulator didn't answer ({error})") from error
+
+    def schedule_faults(self, faults: list[dict]) -> None:
+        """Replace the run's Fault schedule: each an id, the Fault and its onset."""
+        self._send("PUT", "/instructor/faults", faults)
+
+    def inject_fault(self, fault_id: int, fault: dict) -> datetime:
+        """Bring a Fault in now; return its onset on the run's clock."""
+        answer = self._answer("POST", "/instructor/faults", {"id": fault_id, "fault": fault})
+        return datetime.fromisoformat(answer["onset"])
+
+    def clear_fault(self, fault_id: int) -> datetime:
+        """End a Fault now; return when, on the run's clock."""
+        answer = self._answer("DELETE", f"/instructor/faults/{fault_id}")
+        return datetime.fromisoformat(answer["cleared_at"])
+
     def end(self) -> None:
         """Make it idle."""
         self._send("POST", "/instructor/end")
@@ -263,6 +287,18 @@ class ScenarioServices(Protocol):
         """Hold the run's clock at 1x through `windows`."""
         ...
 
+    def schedule_faults(self, faults: list[dict]) -> None:
+        """Hand the Simulator the run's drawn Faults: each an id, the Fault and its onset."""
+        ...
+
+    def inject_fault(self, fault_id: int, fault: dict) -> datetime:
+        """Bring a Fault in now; return its onset on the run's clock."""
+        ...
+
+    def clear_fault(self, fault_id: int) -> datetime:
+        """End a Fault now; return when, on the run's clock."""
+        ...
+
     def end(self) -> None:
         """Make the Scenario services idle."""
         ...
@@ -311,6 +347,18 @@ class ScenarioServiceSet:
     def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
         """Hold the run's clock at 1x through `windows`."""
         self._simulator.set_windows(windows)
+
+    def schedule_faults(self, faults: list[dict]) -> None:
+        """Hand the Simulator the run's drawn Faults."""
+        self._simulator.schedule_faults(faults)
+
+    def inject_fault(self, fault_id: int, fault: dict) -> datetime:
+        """Bring a Fault in now; return its onset on the run's clock."""
+        return self._simulator.inject_fault(fault_id, fault)
+
+    def clear_fault(self, fault_id: int) -> datetime:
+        """End a Fault now; return when, on the run's clock."""
+        return self._simulator.clear_fault(fault_id)
 
     def end(self) -> None:
         """Make the Scenario Simulator idle."""

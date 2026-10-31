@@ -126,6 +126,7 @@ class FakeScenarioServices:
         self.down = False
         self.clock_now: SimulatorClock | None = None
         self.windows: list[tuple[datetime, datetime]] | None = None
+        self.scheduled: list[dict] = []
 
     def _call(self, *call: object) -> None:
         if self.down:
@@ -158,6 +159,20 @@ class FakeScenarioServices:
 
     def set_windows(self, windows: list[tuple[datetime, datetime]]) -> None:
         self._call("set_windows", len(windows))
+
+    def schedule_faults(self, faults: list[dict]) -> None:
+        self._call("schedule_faults", [each["fault"]["kind"] for each in faults])
+        self.scheduled = faults
+
+    def inject_fault(self, fault_id: int, fault: dict) -> datetime:
+        self._call("inject_fault", fault_id, fault["kind"])
+        assert self.clock_now is not None
+        return self.clock_now.utc
+
+    def clear_fault(self, fault_id: int) -> datetime:
+        self._call("clear_fault", fault_id)
+        assert self.clock_now is not None
+        return self.clock_now.utc
 
     def hold(self, held: bool) -> None:
         """Hold the clock at 1x, as a Pass would, or let it go."""

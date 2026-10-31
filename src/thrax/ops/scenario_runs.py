@@ -14,7 +14,8 @@ from pydantic import BaseModel
 
 type StartedFrom = Literal["file", "live"]
 type EndedBy = Literal["plan", "instructor", "restart"]
-type ActionKind = Literal["clock", "end"]
+type ActionKind = Literal["clock", "inject", "clear", "reveal", "end"]
+type FaultSource = Literal["drawn", "injected"]
 
 
 class RunScenario(BaseModel):
@@ -40,6 +41,22 @@ class ScenarioRun(BaseModel):
     """The Scenario clock's time when the run began."""
     clock_end: datetime | None
     ended_by: EndedBy | None
+
+
+class RunFault(BaseModel):
+    """One Fault of a run: its kind and settings, its onset on the Scenario clock, and its fate."""
+
+    id: int
+    fault: dict
+    """The kind and settings, as the Simulator takes them."""
+    recovered_when: dict | None
+    onset_at: datetime
+    source: FaultSource
+    cleared_at: datetime | None
+    known_in_advance: bool
+
+
+_FAULT_COLUMNS = "id, fault, recovered_when, onset_at, source, cleared_at, known_in_advance"
 
 
 class RunInProgress(Exception):
@@ -160,3 +177,76 @@ class ScenarioRuns:
                 "WHERE ended_at IS NOT NULL GROUP BY scenario_id"
             ).fetchall()
         return dict(rows)
+
+    def next_fault_id(self) -> int:
+        """Reserve a Fault's id, so the Simulator can take the Fault before it is recorded."""
+        with self._pool.connection() as connection:
+            row = connection.execute(
+                "SELECT nextval(pg_get_serial_sequence('scenario_fault', 'id'))"
+            ).fetchone()
+        assert row is not None
+        return row[0]
+
+    def add_fault(
+        self,
+        run_id: int,
+        *,
+        fault_id: int,
+        fault: dict,
+        recovered_when: dict | None,
+        onset_at: datetime,
+        source: FaultSource,
+        known_in_advance: bool,
+    ) -> RunFault:
+        """Record a Fault of run `run_id` under its reserved id."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunFault)) as cursor,
+        ):
+            cursor.execute(
+                f"""
+                INSERT INTO scenario_fault
+                  (id, run_id, fault, recovered_when, onset_at, source, known_in_advance)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING {_FAULT_COLUMNS}
+                """,
+                (
+                    fault_id,
+                    run_id,
+                    Json(fault),
+                    None if recovered_when is None else Json(recovered_when),
+                    onset_at,
+                    source,
+                    known_in_advance,
+                ),
+            )
+            added = cursor.fetchone()
+        assert added is not None
+        return added
+
+    def faults(self, run_id: int) -> list[RunFault]:
+        """Return run `run_id`'s Faults, by onset."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunFault)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT {_FAULT_COLUMNS} FROM scenario_fault WHERE run_id = %s "
+                "ORDER BY onset_at, id",
+                (run_id,),
+            )
+            return cursor.fetchall()
+
+    def clear_fault(self, run_id: int, fault_id: int, at: datetime) -> RunFault | None:
+        """Record run `run_id`'s Fault `fault_id` cleared at `at`; None if it has no such Fault."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunFault)) as cursor,
+        ):
+            cursor.execute(
+                f"UPDATE scenario_fault SET cleared_at = %s "
+                f"WHERE id = %s AND run_id = %s AND cleared_at IS NULL "
+                f"RETURNING {_FAULT_COLUMNS}",
+                (at, fault_id, run_id),
+            )
+            return cursor.fetchone()

@@ -17,6 +17,7 @@ from thrax.sim.attitude import (
     AttitudeState,
     propagate,
 )
+from thrax.sim.faults import PhysicsFaults
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import (
     NOMINAL,
@@ -123,6 +124,7 @@ class Spacecraft:
         self._thermal = thermal
         self._true_position = true_position
         self._loads = NOMINAL
+        self._faults = PhysicsFaults()
         self._actuators = AT_REST
 
     def switch(self, loads: Loads) -> None:
@@ -131,6 +133,17 @@ class Spacecraft:
         The wheels' speeds and the magnetorquers' dipoles come from the attitude and the actuators.
         """
         self._loads = loads
+
+    def take_faults(self, faults: PhysicsFaults) -> None:
+        """Change the physics as Faults do, from the last `advance_to` on; only a run does this.
+
+        A cell lost takes its share of the stored energy with it, so State of charge holds. A
+        cell given back adds capacity but no energy.
+        """
+        lost = faults.capacity_scale / self._faults.capacity_scale
+        if lost < 1:
+            self._state = replace(self._state, energy_wh=self._state.energy_wh * lost)
+        self._faults = faults
 
     def actuate(self, actuators: Actuators) -> None:
         """Take the ADCS's actuator commands; they hold from the last `advance_to` on."""
@@ -194,7 +207,7 @@ class Spacecraft:
         held = settled or self._state.attitude
         sun_angle = _sun_angle_rad(held, start)
         loads = replace(
-            self._loads,
+            self._faults.loads(self._loads),
             wheel_speed_rad_s=held.wheel_speed_rad_s,
             dipole_am2=ZERO if settled else self._actuators.dipole_am2,
         )
@@ -208,7 +221,7 @@ class Spacecraft:
                 eclipses = [e for e in eclipses if e.exit > start and e.entry < now]
                 energy_wh = advance_through(
                     energy_wh,
-                    self._figures,
+                    self._faults.figures(self._figures),
                     start=start,
                     end=now,
                     eclipses=eclipses,
@@ -257,8 +270,9 @@ class Spacecraft:
                 earth_ratio=EARTH_RADIUS_KM / norm(position),
                 sun_height=max(0.0, dot(up, toward_sun)),
             )
-        subsystems = self._figures.subsystem_loads(loads)
-        generation = self._figures.generation_w(_sun_angle_rad(attitude, utc))
+        figures = self._faults.figures(self._figures)
+        subsystems = figures.subsystem_loads(loads)
+        generation = figures.generation_w(_sun_angle_rad(attitude, utc))
         return surroundings, Heating(
             solar_input_w=generation if surroundings.sunlit else 0.0,
             onboard_computer_w=subsystems.onboard_computer_w,
@@ -335,13 +349,13 @@ class Spacecraft:
         )
         attitude = self._state.attitude
         loads = replace(
-            self._loads,
+            self._faults.loads(self._loads),
             wheel_speed_rad_s=attitude.wheel_speed_rad_s,
             dipole_am2=self._actuators.dipole_am2,
         )
         return readings(
             self._state.energy_wh,
-            self._figures,
+            self._faults.figures(self._figures),
             sunlit=sunlit,
             loads=loads,
             sun_angle_rad=_sun_angle_rad(attitude, utc),

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { parseLiveStart, parseRunOrNone, parseScenarios } from "./instructorApi";
-import { endedLine, liveValueLine, scenarioLine, timeLeftText } from "./instructorView";
+import { parseFaults, parseLiveStart, parseRunOrNone, parseScenarios } from "./instructorApi";
+import {
+  endedLine,
+  FAULT_CHOICES,
+  faultText,
+  faultTimes,
+  liveValueLine,
+  scenarioLine,
+  timeLeftText,
+} from "./instructorView";
 import { RECORDED_SCENARIOS } from "./recordedScenarios";
 
 describe("the Scenario list", () => {
@@ -82,5 +90,56 @@ describe("the Live Mission's start", () => {
 
   it("refuses an answer that isn't one", () => {
     expect(() => parseLiveStart({ epoch: "now" })).toThrow("Not a Live start");
+  });
+});
+
+describe("the run's Faults", () => {
+  const [stuck, degraded] = parseFaults([
+    {
+      id: 3,
+      fault: { kind: "heater_stuck", state: "OFF" },
+      recovered_when: null,
+      onset_at: "2026-10-30T00:10:00Z",
+      source: "injected",
+      cleared_at: null,
+      known_in_advance: true,
+    },
+    {
+      id: 4,
+      fault: { kind: "battery_cell_degraded", capacity_lost: 0.25 },
+      recovered_when: null,
+      onset_at: "2026-10-30T00:12:00Z",
+      source: "injected",
+      cleared_at: "2026-10-30T00:15:30Z",
+      known_in_advance: true,
+    },
+  ]);
+
+  it("says each Fault and its settings in words", () => {
+    expect(faultText(stuck.fault)).toBe("Heater stuck OFF");
+    expect(faultText(degraded.fault)).toBe("Battery cell degraded · 25% of capacity lost");
+    expect(faultText({ kind: "array_string_lost", output_lost: 1 / 3 })).toBe(
+      "Array string lost · 33% of output lost",
+    );
+  });
+
+  it("says when each came in and was cleared", () => {
+    expect(faultTimes(stuck)).toBe("from 00:10:00");
+    expect(faultTimes(degraded)).toBe("from 00:12:00 · cleared 00:15:30");
+  });
+
+  it("offers the four Faults with their defaults", () => {
+    expect(FAULT_CHOICES.map((choice) => faultText(choice.fault))).toEqual([
+      "Battery cell degraded · 25% of capacity lost",
+      "Array string lost · 33% of output lost",
+      "Heater stuck ON",
+      "Heater stuck OFF",
+    ]);
+  });
+
+  it("refuses a Fault it doesn't know", () => {
+    expect(() =>
+      parseFaults([{ ...{ id: 1, fault: { kind: "wheel_seized" } }, onset_at: "x" }]),
+    ).toThrow("Not Faults");
   });
 });
