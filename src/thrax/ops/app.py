@@ -15,6 +15,17 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
 from thrax.ops.alarm_entries import AlarmWatcher
+from thrax.ops.anomalies import (
+    Anomalies,
+    Anomaly,
+    AnomalyNotFound,
+    AnomalyState,
+    AnomalySummary,
+    ChangeRefused,
+    NeedsResolution,
+    NewLink,
+    NewView,
+)
 from thrax.ops.checks import read_check
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
@@ -75,6 +86,32 @@ class ListedProcedure(Procedure):
     """A Procedure as S10 lists it, with its newest run, if it has one."""
 
     last_run: RunSummary | None
+
+
+type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class NewAnomaly(BaseModel):
+    """An Anomaly to open, with the first links and views it comes with from S9 or S11."""
+
+    title: Text
+    description: str = ""
+    links: list[NewLink] = []
+    views: list[NewView] = []
+
+
+class AnomalyEdit(BaseModel):
+    """A new title or description; a field left out stays as it is."""
+
+    title: Text | None = None
+    description: str | None = None
+
+
+class StateRequest(BaseModel):
+    """The state to move an Anomaly to; CLOSED needs a resolution."""
+
+    state: AnomalyState
+    resolution: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
 
 
 class SignOff(BaseModel):
@@ -144,10 +181,19 @@ def create_app(
     alarms = AlarmWatcher(yamcs, logbook, now)
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
     runs = Runs(pool)
+    anomalies = Anomalies(pool)
+    names = _names(spacecraft_database)
     procedures = {
-        procedure.id: procedure
-        for procedure in load_procedures(procedures_directory, _names(spacecraft_database))
+        procedure.id: procedure for procedure in load_procedures(procedures_directory, names)
     }
+
+    def checked_view(view: NewView) -> NewView:
+        """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
+        if view.parameter not in names.parameters:
+            raise HTTPException(422, f"{view.parameter} isn't a Telemetry parameter")
+        if view.end <= view.start:
+            raise HTTPException(422, "End must be after the start")
+        return view
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -344,7 +390,78 @@ def create_app(
         with _refusals():
             return runs.abort(run_id, now(), request.reason)
 
+    @app.get("/anomalies")
+    def list_anomalies() -> list[AnomalySummary]:
+        """Return every Anomaly: OPEN and INVESTIGATING first, then CLOSED."""
+        return anomalies.all()
+
+    @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
+    def open_anomaly(request: NewAnomaly) -> Anomaly:
+        """Open an Anomaly, OPEN, with any first links and views; the Logbook records it."""
+        views = [checked_view(view) for view in request.views]
+        return anomalies.open(
+            request.title, request.description.strip(), now(), request.links, views
+        )
+
+    @app.get("/anomalies/{number}", responses={404: {"description": "No such Anomaly"}})
+    def read_anomaly(number: int) -> Anomaly:
+        """Return one Anomaly with its views, links and history."""
+        with _anomaly_refusals():
+            return anomalies.get(number)
+
+    @app.patch(
+        "/anomalies/{number}",
+        responses={404: {"description": "No such Anomaly"}, 409: {"description": "CLOSED"}},
+    )
+    def edit_anomaly(number: int, request: AnomalyEdit) -> Anomaly:
+        """Change the title or description, unless the Anomaly is CLOSED."""
+        description = None if request.description is None else request.description.strip()
+        with _anomaly_refusals():
+            return anomalies.edit(number, request.title, description, now())
+
+    @app.post(
+        "/anomalies/{number}/state",
+        responses={
+            404: {"description": "No such Anomaly"},
+            409: {"description": "A change the rules refuse"},
+            422: {"description": "CLOSED without a resolution"},
+        },
+    )
+    def change_anomaly_state(number: int, request: StateRequest) -> Anomaly:
+        """Start investigating, close with a resolution, or reopen; the Logbook records it."""
+        with _anomaly_refusals():
+            return anomalies.change_state(number, request.state, request.resolution, now())
+
+    @app.post(
+        "/anomalies/{number}/views",
+        responses={404: {"description": "No such Anomaly"}, 422: {"description": "A bad view"}},
+    )
+    def add_anomaly_view(number: int, request: NewView) -> Anomaly:
+        """Save a Telemetry view: a parameter over a time range."""
+        view = checked_view(request)
+        with _anomaly_refusals():
+            return anomalies.add_view(number, view, now())
+
+    @app.post("/anomalies/{number}/links", responses={404: {"description": "No such Anomaly"}})
+    def add_anomaly_link(number: int, request: NewLink) -> Anomaly:
+        """Link an alarm, a Logbook entry or a run; the same link again changes nothing."""
+        with _anomaly_refusals():
+            return anomalies.add_link(number, request, now())
+
     return app
+
+
+@contextmanager
+def _anomaly_refusals() -> Generator[None]:
+    """Answer a missing Anomaly with 404, a refused change with 409, and no resolution with 422."""
+    try:
+        yield
+    except AnomalyNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except ChangeRefused as error:
+        raise HTTPException(409, str(error)) from error
+    except NeedsResolution as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @contextmanager

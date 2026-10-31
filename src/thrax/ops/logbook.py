@@ -8,7 +8,7 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-type EntryKind = Literal["pass", "command", "mode", "alarm", "procedure", "note"]
+type EntryKind = Literal["pass", "command", "mode", "alarm", "procedure", "anomaly", "note"]
 
 NEWEST_AT_MOST = 50
 """The most entries one read of the newest returns."""
@@ -22,7 +22,7 @@ class LogbookEntry(BaseModel):
     kind: EntryKind
     text: str
     subject_kind: str | None
-    """What `subject_id` names: a station, Command, parameter, alarm or run; None for a note."""
+    """What `subject_id` names: a station, Command, parameter, alarm, run or Anomaly."""
     subject_id: str | None
     corrects_entry_id: int | None
     """For a correction note, the note it corrects."""

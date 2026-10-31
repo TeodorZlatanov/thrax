@@ -11,7 +11,8 @@ export type Screen =
   | "onboard-schedule"
   | "procedures"
   | "alarms"
-  | "logbook";
+  | "logbook"
+  | "anomalies";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
 export const SCREEN_PATHS: Record<Screen, string> = {
@@ -25,6 +26,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   procedures: "/procedures",
   alarms: "/alarms",
   logbook: "/logbook",
+  anomalies: "/anomalies",
 };
 
 /** The screen for an address; anything unknown opens Mission Overview, where a shift starts. */

@@ -8,6 +8,7 @@ import { AlarmCount } from "../alarms/AlarmCount";
 import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
+import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
 import { Logbook, NotebookPenIcon } from "../logbook/Logbook";
 import { ListChecksIcon, Procedures } from "../procedures/Procedures";
 import { MissionOverview } from "../overview/MissionOverview";
@@ -157,6 +158,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
     name: "Logbook",
     icon: <NotebookPenIcon />,
   },
+  {
+    screen: "anomalies",
+    name: "Anomalies",
+    icon: <SearchCheckIcon />,
+  },
 ];
 
 /** The rail and top bar around every screen. */
@@ -193,6 +199,8 @@ export function AppShell() {
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
   // The run whose record S10 was asked to open on, from a Logbook entry; null is the active run.
   const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
+  // The Anomaly S12 was asked to open on, from a Logbook entry or Open Anomaly; null is the newest.
+  const [anomalyWanted, setAnomalyWanted] = useState<number | null>(null);
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
   const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
   const activeAlarms = useAlarms();
@@ -281,6 +289,7 @@ export function AppShell() {
                 if (entry.screen === "logbook") setLogbookDayWanted(null);
                 if (entry.screen === "procedures") setProcedureRunWanted(null);
                 if (entry.screen === "telemetry") setPlotRangeWanted(null);
+                if (entry.screen === "anomalies") setAnomalyWanted(null);
                 openScreen(entry.screen);
               }}
             >
@@ -383,6 +392,9 @@ export function AppShell() {
                 else if (target.screen === "procedures") {
                   setProcedureRunWanted(target.runId);
                   openScreen("procedures");
+                } else if (target.screen === "anomalies") {
+                  setAnomalyWanted(target.number);
+                  openScreen("anomalies");
                 } else if (target.screen === "telemetry") openTelemetry(target.plot);
                 else openScreen(target.screen);
               }}
@@ -394,6 +406,13 @@ export function AppShell() {
               passes={passes.latest}
               nowMs={nowMs}
               onOpenParameter={(parameter) => openTelemetry(parameter)}
+            />
+          )}
+          {screen === "anomalies" && (
+            <Anomalies
+              key={anomalyWanted ?? "newest"}
+              nowMs={nowMs}
+              initialNumber={anomalyWanted}
             />
           )}
           {screen === "procedures" && (

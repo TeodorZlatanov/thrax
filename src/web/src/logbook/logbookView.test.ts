@@ -130,6 +130,17 @@ describe("the Logbook's rows", () => {
     expect(entryRows([{ ...aborted, subject_id: "twelve" }])[0]?.target).toBeNull();
   });
 
+  it("lead an Anomaly entry to it on S12", () => {
+    const closed: LogbookEntry = {
+      ...NOTE,
+      kind: "anomaly",
+      text: "AN-0007 CLOSED · Heater left OFF after a test",
+      subject_kind: "anomaly",
+      subject_id: "7",
+    };
+    expect(entryRows([closed])[0]?.target).toEqual({ screen: "anomalies", number: 7 });
+  });
+
   it("start a correction with the note's time", () => {
     expect(correctionStart(NOTE)).toBe("Correction to the note of 13:58 UTC: ");
   });

@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { SirenIcon } from "../alarms/Alarms";
+import { SearchCheckIcon } from "../anomalies/Anomalies";
 import { ListChecksIcon } from "../procedures/Procedures";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
@@ -52,6 +53,7 @@ const KIND_ICONS: Record<EntryKind, React.ReactNode> = {
   ),
   alarm: <SirenIcon />,
   procedure: <ListChecksIcon />,
+  anomaly: <SearchCheckIcon />,
   note: (
     <>
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
@@ -95,6 +97,7 @@ const OPENS: Record<NonNullable<EntryTarget>["screen"], string> = {
   telemetry: "Plot in Telemetry",
   alarms: "Open in Alarms",
   procedures: "Open in Procedures",
+  anomalies: "Open in Anomalies",
 };
 
 /**

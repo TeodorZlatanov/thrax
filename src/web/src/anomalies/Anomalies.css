@@ -1,0 +1,167 @@
+/* The Anomalies screen (S12): the list beside the chosen Anomaly's card. */
+.anomalies-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .anomalies-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.anomalies-retrying {
+  margin: 0 0 var(--space-3);
+  color: var(--warning);
+}
+
+.anomaly-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.anomaly-rows li + li {
+  border-top: 1px solid var(--divider);
+}
+
+.anomaly-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.anomaly-row:hover,
+.anomaly-rows li.chosen .anomaly-row {
+  background: rgba(108, 196, 255, 0.08);
+}
+
+.anomaly-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The design brief: the number in JetBrains Mono 13 px 600 before the title. */
+.anomaly-number {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The chosen Anomaly's head is its name, not a card label: its title reads as written. */
+.anomaly-card .card-head h3 {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.anomaly-row-times {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.anomaly-description,
+.anomaly-resolution {
+  margin: 0 0 var(--space-3);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.anomaly-actions,
+.anomaly-form .form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.anomaly-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.anomaly-form textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.anomaly-problem {
+  margin: var(--space-2) 0 0;
+  color: var(--alarm);
+  font-size: 12px;
+}
+
+.anomaly-section {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.anomaly-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.anomaly-history .mono {
+  font-family: var(--font-mono);
+}
+
+.anomaly-card.greyed,
+.anomaly-list.greyed .anomaly-row {
+  color: var(--muted);
+}
+
+.anomalies-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+.anomalies-skeleton .skeleton {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anomalies-skeleton .skeleton {
+    animation: none;
+  }
+}
