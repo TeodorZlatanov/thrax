@@ -37,6 +37,10 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 | 10018 | Ground Station Emulator | TC Frames from Yamcs's `thrax` instance |
 | 10019 | `./manage.py test-yamcs`, at `localhost` in Yamcs's network namespace | TC Frames from Yamcs's `thrax-test` instance |
 | 10020 | Simulator | TC Frames the uplink station got through, for the Onboard Software |
+| 10030 | Yamcs, `thrax` instance | S-band Frames the Prime S-band station decoded: CFDP PDUs of a File Downlink |
+| 10031 | Yamcs, `thrax-test` instance | S-band Frames from `./manage.py test-yamcs` |
+| 10032 | Yamcs, `thrax-scenario-test` instance | S-band Frames from `./manage.py test-yamcs` |
+| 10033 | Yamcs, `thrax-scenario` instance | S-band Frames from the Scenario's Ground Station Emulator |
 
 ## Gotchas
 

@@ -19,6 +19,12 @@ DUMP_CHANNEL = 1
 """The virtual channel for packets dumped from the Onboard store, which Yamcs keeps from the live
 values."""
 
+SBAND_CHANNEL = 2
+"""S-band's own virtual channel, which carries the CFDP PDUs of a File Downlink."""
+SBAND_FRAME_LENGTH = 1115
+"""The S-band transmitter's Frames: a common CCSDS length, about 224 a second at 2 Mbit/s."""
+CFDP_APID = 2045
+"""The APID of the packets that carry CFDP PDUs, down over S-band and up over UHF."""
 IDLE_APID = 0x7FF
 IDLE_FILL = 0x55
 
@@ -143,14 +149,16 @@ def tm_frame(
     master_count: int,
     virtual_count: int,
     virtual_channel: int = LIVE_CHANNEL,
+    frame_length: int = FRAME_LENGTH,
 ) -> bytes:
-    """Return one `FRAME_LENGTH` TM transfer Frame on `virtual_channel` carrying `packets` in order.
+    """Return one TM transfer Frame on `virtual_channel` carrying `packets` in order.
 
     The rest of the data field is one idle packet, and the last two octets are the CRC. No packet
-    spans two Frames, so the first packet always starts at the data field's first octet.
+    spans two Frames, so the first packet always starts at the data field's first octet. UHF's
+    Frames are `FRAME_LENGTH` long, S-band's `SBAND_FRAME_LENGTH`.
     """
     carried = b"".join(packets)
-    fill = FRAME_DATA_FIELD_LENGTH - len(carried)
+    fill = frame_length - _FRAME_HEADER_LENGTH - _FRAME_ERROR_CONTROL_LENGTH - len(carried)
     if fill < SMALLEST_IDLE_PACKET:
         raise ValueError(f"{len(carried)} octets of packets leave no room for the idle packet")
     # Version 0, spacecraft ID, the virtual channel, no operational control field.

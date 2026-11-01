@@ -7,7 +7,10 @@ timeService:
   class: org.yamcs.time.SimulationTimeService
 
 services:
+  # S-band's CFDP packets aren't archived: the received files are what is kept.
   - class: org.yamcs.archive.XtceTmRecorder
+    args:
+      streams: [tm_realtime, tm_dump]
   - class: org.yamcs.archive.ParameterRecorder
   - class: org.yamcs.archive.AlarmRecorder
   - class: org.yamcs.archive.EventRecorder
@@ -36,6 +39,31 @@ services:
         streamUpdateFillPolicy:
           - dataAge: 0
             fillFrequency: 10
+
+  # File Downlink: CFDP Class 2 from BALKAN-2-SIM (entity 2) to the ground (entity 1). Its PDUs
+  # come in on S-band's tm_sband stream and its NAKs and acknowledgements go up through tc_realtime
+  # (extra_streams.sql). A transfer whose PDUs stop, as at LOS, is suspended; ops resumes it at
+  # the next S-band AOS.
+  - class: org.yamcs.cfdp.CfdpService
+    name: cfdp
+    args:
+      inStream: cfdp_in
+      outStream: cfdp_out
+      incomingBucket: payload-scenario-test
+      entityIdLength: 2
+      sequenceNrLength: 4
+      maxPduSize: 512
+      inactivityTimeout: 20000
+      immediateNak: true
+      allowDownloadOverwrites: true
+      localEntities:
+        - name: ground
+          id: 1
+      remoteEntities:
+        - name: balkan2
+          id: 2
+      receiverFaultHandlers:
+        InactivityDetected: suspend
 
 dataLinks:
   # One UDP datagram is one Frame (CCSDS 132.0-B-3), sent by the Ground Station Emulator.
@@ -109,6 +137,29 @@ dataLinks:
           pus11:
             sourceId: 0
 
+  # S-band: 1115-octet Frames of CFDP packets, from the Ground Station Emulator's S-band stream.
+  # Its Frames aren't archived either.
+  - name: SBAND_FRAME_IN
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: 10032
+    frameType: TM
+    spacecraftId: 0x0B2
+    frameLength: 1115
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 2
+        ocfPresent: false
+        service: PACKET
+        maxPacketLength: 1115
+        stream: tm_sband
+        # The CFDP packets have no secondary header and no time: they are stamped on arrival.
+        packetPreprocessorClassName: org.yamcs.tctm.GenericPacketPreprocessor
+        packetPreprocessorArgs:
+          timestampOffset: -1
+          seqCountOffset: -1
+
 mdb:
   - type: xtce
     spec: mdb/balkan2.xml
@@ -119,6 +170,7 @@ streamConfig:
       processor: realtime
     - name: tm_dump
       processor: dump
+    - name: tm_sband
   invalidTm: invalid_tm_stream
   tc:
     - name: tc_realtime

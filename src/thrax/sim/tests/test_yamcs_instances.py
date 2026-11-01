@@ -11,7 +11,19 @@ def instance(name: str) -> dict:
     return yaml.safe_load((YAMCS_ETC / f"yamcs.{name}.yaml").read_text())
 
 
-LINKS = ["UDP_FRAME_IN", "UDP_FRAME_OUT"]
+LINKS = ["UDP_FRAME_IN", "UDP_FRAME_OUT", "SBAND_FRAME_IN"]
+
+
+def bucket_of(config: dict) -> dict:
+    """The CFDP service's arguments, whose bucket is each instance's own."""
+    [found] = [service["args"] for service in config["services"] if service.get("name") == "cfdp"]
+    return found
+
+
+def with_buckets_of(config: dict, other: dict) -> None:
+    """Give `config` the bucket of `other`, once each has its own."""
+    assert bucket_of(config)["incomingBucket"] != bucket_of(other)["incomingBucket"]
+    bucket_of(config)["incomingBucket"] = bucket_of(other)["incomingBucket"]
 
 
 def link(config: dict, name: str) -> dict:
@@ -27,10 +39,11 @@ def test_the_test_instance_is_the_apps_with_its_own_ports():
     assert link(app, "UDP_FRAME_OUT")["port"] != link(test, "UDP_FRAME_OUT")["port"]
     # The tests run in Yamcs's own network namespace and catch the test instance's Commands there.
     assert link(test, "UDP_FRAME_OUT")["host"] == "localhost"
-    for name in ["UDP_FRAME_IN", "UDP_FRAME_OUT"]:
+    for name in LINKS:
         for key in ["host", "port"]:
             if key in link(app, name):
                 link(test, name)[key] = link(app, name)[key]
+    with_buckets_of(test, app)
     assert test == app
 
 
@@ -47,9 +60,10 @@ def test_the_simulation_time_test_instance_is_the_test_instance_on_simulation_ti
     assert realtime["type"] == "scenario-realtime"
     realtime["type"] = "realtime"
     ports = {link(config, name)["port"] for config in (test, scenario_test) for name in LINKS}
-    assert len(ports) == 4
+    assert len(ports) == 6
     for name in LINKS:
         link(scenario_test, name)["port"] = link(test, name)["port"]
+    with_buckets_of(scenario_test, test)
     assert scenario_test == test
 
 
@@ -74,6 +88,7 @@ def test_the_scenario_instance_is_the_apps_on_simulation_time_with_its_own_links
     ]
     assert realtime["type"] == "scenario-realtime"
     realtime["type"] = "realtime"
+    with_buckets_of(scenario, app)
     assert scenario == app
 
 
