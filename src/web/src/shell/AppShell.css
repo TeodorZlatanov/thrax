@@ -218,9 +218,12 @@ a.rail-item {
   pointer-events: none;
 }
 
+/* Above the screen, which scrolls under it; only its own controls take the pointer, so the wheel
+   still scrolls the screen between them. */
 .topbar {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
+  pointer-events: none;
   top: 20px;
   left: var(--space-6);
   right: var(--space-6);
@@ -228,6 +231,10 @@ a.rail-item {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.topbar > * {
+  pointer-events: auto;
 }
 
 .spacecraft {
@@ -322,7 +329,10 @@ a.rail-item {
 /* Every screen but Orbit Tracking, in the mock's screen layout over the dimmed sky. */
 .screen {
   position: absolute;
-  inset: 104px var(--space-6) var(--space-6);
+  /* The scroll box fills the window's height and reaches its right edge, so its scrollbar runs
+     the whole edge; the padding keeps the content below the top bar and the brief's 24 px inset. */
+  inset: 0 0 0 var(--space-6);
+  padding: 104px var(--space-6) var(--space-6) 0;
   z-index: 1;
   overflow: auto;
   scrollbar-width: thin;

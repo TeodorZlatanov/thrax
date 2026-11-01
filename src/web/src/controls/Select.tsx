@@ -13,7 +13,7 @@ type SelectProps<T extends string> = {
   onChange: (value: T) => void;
 };
 
-type Placement = { top: number; left: number; width: number; above: boolean };
+type Placement = { top: number; left: number; minWidth: number; above: boolean };
 
 const GAP_PX = 4;
 const MIN_WIDTH_PX = 120;
@@ -21,16 +21,18 @@ const EDGE_PX = 8;
 
 /**
  * Where the list goes: under the trigger, or above it when there is more room there, and
- * never past the window's edge.
+ * never past the window's edge. The list is at least as wide as the trigger, and wider when an
+ * option's name needs it.
  */
-function placeList(trigger: DOMRect, listHeight: number): Placement {
+function placeList(trigger: DOMRect, list: { width: number; height: number }): Placement {
   const roomBelow = window.innerHeight - trigger.bottom;
-  const above = roomBelow < listHeight + GAP_PX && trigger.top > roomBelow;
-  const width = Math.max(trigger.width, MIN_WIDTH_PX);
+  const above = roomBelow < list.height + GAP_PX && trigger.top > roomBelow;
+  const minWidth = Math.max(trigger.width, MIN_WIDTH_PX);
+  const width = Math.max(list.width, minWidth);
   return {
-    top: above ? trigger.top - listHeight - GAP_PX : trigger.bottom + GAP_PX,
+    top: above ? trigger.top - list.height - GAP_PX : trigger.bottom + GAP_PX,
     left: Math.max(EDGE_PX, Math.min(trigger.left, window.innerWidth - width - EDGE_PX)),
-    width,
+    minWidth,
     above,
   };
 }
@@ -83,8 +85,12 @@ export function Select<T extends string>({ label, value, options, onChange }: Se
     if (!open) return;
     const place = () => {
       if (triggerRef.current === null || listRef.current === null) return;
+      const list = listRef.current;
       setPlacement(
-        placeList(triggerRef.current.getBoundingClientRect(), listRef.current.offsetHeight),
+        placeList(triggerRef.current.getBoundingClientRect(), {
+          width: list.offsetWidth,
+          height: list.offsetHeight,
+        }),
       );
     };
     place();
@@ -174,7 +180,7 @@ export function Select<T extends string>({ label, value, options, onChange }: Se
             style={
               placement === null
                 ? { visibility: "hidden" }
-                : { top: placement.top, left: placement.left, width: placement.width }
+                : { top: placement.top, left: placement.left, minWidth: placement.minWidth }
             }
           >
             {options.map((option, index) => (

@@ -246,6 +246,8 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
   list-style: none;
   font-size: 13px;
 }

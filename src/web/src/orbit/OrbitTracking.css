@@ -349,6 +349,8 @@
   min-height: 0;
   padding: 18px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
 }
 
 .map-layers-head {
