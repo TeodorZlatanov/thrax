@@ -44,16 +44,6 @@
   color: var(--accent);
 }
 
-.logbook-day {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.logbook-day input {
-  color-scheme: dark;
-}
-
 .logbook-list {
   list-style: none;
 }

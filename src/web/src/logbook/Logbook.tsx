@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { SirenIcon } from "../alarms/Alarms";
+import { DatePicker } from "../controls/DatePicker";
 import type { Alarm } from "../alarms/alarmsApi";
 import { SearchCheckIcon } from "../anomalies/Anomalies";
 import { HandoverPanel, type HandoverShown } from "../handover/HandoverPanel";
@@ -269,16 +270,13 @@ export function Logbook({
             </button>
           ))}
         </div>
-        <label className="logbook-day">
-          <span className="field-label">Day (UTC)</span>
-          <input
-            type="date"
-            className="field-input"
-            value={day}
-            max={today}
-            onChange={(event) => setChosenDay(event.target.value || null)}
-          />
-        </label>
+        <DatePicker
+          label="Day (UTC)"
+          value={day}
+          today={today}
+          max={today}
+          onChange={setChosenDay}
+        />
       </div>
 
       <section

@@ -1,0 +1,193 @@
+/* The date field: a trigger like the dropdown's, and a month calendar floating as its list does. */
+.date-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.date-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.date-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 150px;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--field-well);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--duration-color) ease;
+}
+
+.date-trigger:hover,
+.date-trigger[aria-expanded="true"] {
+  border-color: var(--border-strong);
+}
+
+.date-icon,
+.date-step svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.date-icon {
+  color: var(--muted);
+}
+
+.date-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date-calendar {
+  position: fixed;
+  z-index: 200;
+  width: 280px;
+  border-radius: var(--radius-input);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  transition:
+    opacity 100ms ease-out,
+    translate 100ms ease-out;
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+
+.date-calendar-head,
+.date-calendar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--space-3);
+}
+
+.date-calendar-head {
+  border-bottom: 1px solid var(--divider);
+}
+
+.date-calendar-foot {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--divider);
+}
+
+.date-month {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.date-step {
+  display: grid;
+  place-items: center;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-hover) ease,
+    color var(--duration-hover) ease;
+}
+
+.date-step:hover {
+  background: rgba(150, 200, 255, 0.1);
+  color: var(--text);
+}
+
+.date-grid {
+  padding: var(--space-2);
+}
+
+.date-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.date-weekday {
+  padding: var(--space-1) 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.date-day {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--duration-hover) ease;
+}
+
+.date-day:hover {
+  background: rgba(150, 200, 255, 0.1);
+}
+
+.date-day.outside {
+  color: rgba(200, 224, 255, 0.36);
+}
+
+.date-day.today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.date-day[aria-pressed="true"] {
+  background: var(--accent-deep);
+  color: #fff;
+  font-weight: 600;
+}
+
+.date-day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.date-day:disabled:hover {
+  background: none;
+}
+
+.date-today {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.date-today:hover {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-calendar {
+    transition: none;
+  }
+}
