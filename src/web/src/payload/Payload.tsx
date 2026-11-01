@@ -86,7 +86,10 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
   const [line, setLine] = useState<string | null>(null);
   const onboard = (images.latest ?? []).filter((image) => image.state !== "deleted");
   const chosenImages = onboard.filter((image) => chosen.has(image.number));
-  const confirmation = deleteConfirmation(chosenImages);
+  // An Image in a File Downlink keeps its file until the transfer ends: the spacecraft refuses.
+  const toDelete = chosenImages.filter((image) => !inDownlink.has(image.number));
+  const held = chosenImages.filter((image) => inDownlink.has(image.number));
+  const confirmation = deleteConfirmation(toDelete);
 
   const toDownlink = chosenImages.filter((image) => !inDownlink.has(image.number));
 
@@ -107,7 +110,7 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
     setConfirming(false);
     const sendNow = contact.sendBlocked === null;
     try {
-      for (const image of chosenImages) {
+      for (const image of toDelete) {
         await sendOrQueue(
           addresses,
           PAYLOAD_DELETE,
@@ -142,12 +145,18 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
         <button
           type="button"
           className="button small"
-          disabled={chosenImages.length === 0}
+          disabled={toDelete.length === 0}
           onClick={() => setConfirming(true)}
         >
-          Delete{chosenImages.length > 1 ? ` ${chosenImages.length}` : ""}
+          Delete{toDelete.length > 1 ? ` ${toDelete.length}` : ""}
         </button>
       </div>
+      {held.length > 0 && (
+        <p className="muted" role="status">
+          In a File Downlink: {held.map((image) => image.file_name).join(", ")}. It can be deleted
+          once its transfer ends.
+        </p>
+      )}
       {line && (
         <p className="muted" role="status">
           {line}
@@ -226,18 +235,18 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
           </table>
         </div>
       )}
-      {confirming && chosenImages.length > 0 && (
+      {confirming && toDelete.length > 0 && (
         <ConfirmDialog
           title={confirmation.title}
           confirm={confirmation.confirm}
-          typed={confirmation.typed}
+          typed={confirmation.typed ?? undefined}
           onConfirm={() => void remove()}
           onCancel={() => setConfirming(false)}
         >
           <p>{confirmation.body}</p>
-          {chosenImages.length > 1 && (
+          {toDelete.length > 1 && (
             <ul className="delete-list mono">
-              {chosenImages.map((image) => (
+              {toDelete.map((image) => (
                 <li key={image.number}>{image.file_name}</li>
               ))}
             </ul>

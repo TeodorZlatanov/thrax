@@ -159,7 +159,7 @@ def test_reports_that_dont_fit_wait_for_the_next_frame(tmp_path):
     downlink.transmit(NOW + timedelta(seconds=3))
 
     first, second, third = (packets_in(frame) for frame in link.frames)
-    # 248 octets, less Housekeeping's 110 and 7 for the idle packet, hold five 25-octet reports.
+    # 248 octets, less Housekeeping's 111 and 7 for the idle packet, hold five 25-octet reports.
     assert len(first) == 1 + 5
     assert len(second) == 1 + 5
     assert len(third) == 1 + 2

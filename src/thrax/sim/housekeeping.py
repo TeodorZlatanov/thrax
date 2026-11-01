@@ -125,11 +125,13 @@ class Housekeeping:
     """Images in the Payload Store."""
     sband_transmitter: TransmitterState = TransmitterState.OFF
     sband_load_w: float = 0.0
+    downlink_queue: int = 0
+    """File Downlinks waiting behind the one under way."""
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
 _SOURCE_DATA = struct.Struct(
-    ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH" + "BH"
+    ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH" + "BH" + "B"
 )
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
@@ -148,12 +150,16 @@ SOURCE_DATA_LENGTH_BEFORE_PAYLOAD = 77
 SOURCE_DATA_LENGTH_BEFORE_SBAND = 86
 """The source data before S-band, up to the Payload Store's file count: a 107-octet packet."""
 
+SOURCE_DATA_LENGTH_BEFORE_DOWNLINK_QUEUE = 89
+"""The source data before the downlink queue, up to S-band's load: a 110-octet packet."""
+
 EARLIER_SOURCE_DATA_LENGTHS = (
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     SOURCE_DATA_LENGTH_BEFORE_LOADS,
     SOURCE_DATA_LENGTH_BEFORE_THERMAL,
     SOURCE_DATA_LENGTH_BEFORE_PAYLOAD,
     SOURCE_DATA_LENGTH_BEFORE_SBAND,
+    SOURCE_DATA_LENGTH_BEFORE_DOWNLINK_QUEUE,
 )
 """The layouts an Onboard store saved before the current one may still hold."""
 
@@ -206,6 +212,7 @@ def source_data(sample: Housekeeping) -> bytes:
         sample.payload_files,
         sample.sband_transmitter,
         _raw(sample.sband_load_w, 0.01),
+        sample.downlink_queue,
     )
 
 
@@ -263,6 +270,7 @@ def from_source_data(data: bytes) -> Housekeeping:
         payload_files,
         sband_transmitter,
         sband_load,
+        downlink_queue,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -308,6 +316,7 @@ def from_source_data(data: bytes) -> Housekeeping:
         payload_files=payload_files,
         sband_transmitter=TransmitterState(sband_transmitter),
         sband_load_w=sband_load * 0.01,
+        downlink_queue=downlink_queue,
     )
 
 

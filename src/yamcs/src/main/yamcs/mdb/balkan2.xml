@@ -323,6 +323,8 @@
           <Enumeration value="12" label="the imager is busy" />
           <Enumeration value="13" label="the Payload Store is full" />
           <Enumeration value="14" label="no such Image onboard" />
+          <Enumeration value="15" label="the downlink queue is full" />
+          <Enumeration value="16" label="the Image is in a File Downlink" />
         </EnumerationList>
       </EnumeratedParameterType>
 
@@ -501,6 +503,7 @@
       <Parameter name="PAYLOAD_FILES" parameterTypeRef="uint16" shortDescription="Images in the Payload Store" />
       <Parameter name="SBAND_TX" parameterTypeRef="transmitter_state" shortDescription="S-band transmitter" />
       <Parameter name="SBAND_P" parameterTypeRef="power" shortDescription="S-band transmitter load" />
+      <Parameter name="DOWNLINK_QUEUE" parameterTypeRef="uint8" shortDescription="File Downlinks waiting onboard" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -630,6 +633,7 @@
           <ParameterRefEntry parameterRef="PAYLOAD_FILES" />
           <ParameterRefEntry parameterRef="SBAND_TX" />
           <ParameterRefEntry parameterRef="SBAND_P" />
+          <ParameterRefEntry parameterRef="DOWNLINK_QUEUE" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>

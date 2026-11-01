@@ -18,6 +18,7 @@ from thrax.sim.onboard.software import (
 from thrax.sim.power import Loads, PowerFigures
 from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_commands import SET_MODE_SAFE
+from thrax.sim.tests.recorded_payload import PAYLOAD_DELETE_1
 from thrax.sim.tests.recorded_sband import (
     FS_DOWNLINK_1,
     FS_DOWNLINK_42,
@@ -125,9 +126,9 @@ def test_fs_downlink_sends_its_image_only_while_the_transmitter_is_on():
     software.receive(FS_DOWNLINK_1, AT)
     software.tick(AT, Charged())
 
-    off = software.take_sband_pdus(10)
+    off = software.take_sband_pdus(10, AT)
     software.receive(SBAND_TX_ON, AT)
-    on = software.take_sband_pdus(3)
+    on = software.take_sband_pdus(3, AT)
 
     assert off == []
     assert [pdu[12] for pdu in on[:1]] == [0x07]
@@ -185,3 +186,26 @@ def ground_frame(pdu: bytes) -> bytes:
     header = (0x20B2).to_bytes(2) + (length - 1).to_bytes(2) + bytes([0])
     frame = header + packet
     return frame + crc16_ccitt(frame).to_bytes(2)
+
+
+def test_a_17th_waiting_fs_downlink_is_refused():
+    software = with_image()
+    for _ in range(17):
+        software.receive(FS_DOWNLINK_1, AT)
+    software.take_reports(10_000)
+
+    software.receive(FS_DOWNLINK_1, AT)
+
+    assert refusal(software) == FailureReason.DOWNLINK_QUEUE_FULL
+    assert len(software.state.downlink_queue) == 16
+
+
+def test_an_image_in_a_file_downlink_cant_be_deleted():
+    software = with_image()
+    software.receive(FS_DOWNLINK_1, AT)
+    software.take_reports(10_000)
+
+    software.receive(PAYLOAD_DELETE_1, AT)
+
+    assert refusal(software) == FailureReason.IN_FILE_DOWNLINK
+    assert len(software.state.payload_store) == 1

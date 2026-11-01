@@ -12,7 +12,13 @@ from pydantic import BaseModel
 from thrax.ops.logbook import LIVE
 from thrax.ops.scenario_runner import TRANSACTIONS_PER_RUN
 from thrax.ops.stations_client import StationsSource
-from thrax.ops.yamcs_client import ArchivedPacket, FileTransfer, ReceivedValue, YamcsSource
+from thrax.ops.yamcs_client import (
+    ArchivedPacket,
+    CommandRecord,
+    FileTransfer,
+    ReceivedValue,
+    YamcsSource,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -194,9 +200,36 @@ def of_mission(transfers: list[FileTransfer], mission: str) -> list[FileTransfer
     return [each for each in transfers if first <= each.transaction < first + TRANSACTIONS_PER_RUN]
 
 
-def file_downlinks(transfers: list[FileTransfer]) -> list[FileDownlink]:
-    """The transfers as S15 shows them, newest first."""
-    return [
+def file_downlinks(
+    transfers: list[FileTransfer],
+    commands: list[CommandRecord],
+    images: list[Image],
+) -> list[FileDownlink]:
+    """The transfers as S15 shows them, newest first, after the ones still waiting onboard.
+
+    A waiting one is an FS_DOWNLINK the spacecraft took whose Image has no transfer yet: the
+    ground knows of a transfer only once its Metadata arrives.
+    """
+    started = {image_number(each.object_name) for each in transfers}
+    sizes = {image.number: image for image in images}
+    waiting = [
+        FileDownlink(
+            id=f"waiting-{command.id}",
+            file_name=sizes[number].file_name,
+            number=number,
+            state="queued",
+            bytes_received=0,
+            bytes_total=sizes[number].size_bytes,
+            started_at=command.sent_at,
+        )
+        for command in commands
+        if command.name == "FS_DOWNLINK"
+        and command.outcome == "COMPLETED"
+        and (number := int(command.arguments[0])) not in started
+        and number in sizes
+        and sizes[number].state == "onboard"
+    ]
+    return waiting + [
         FileDownlink(
             id=transfer.id,
             file_name=transfer.object_name,

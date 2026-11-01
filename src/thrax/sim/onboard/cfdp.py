@@ -8,6 +8,7 @@ with no CRC and file sizes in 4 octets.
 import struct
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 ENTITY_ID_LENGTH = 2
 SEQUENCE_NUMBER_LENGTH = 4
@@ -19,6 +20,15 @@ FINISHED_DIRECTIVE = 0x05
 ACK_DIRECTIVE = 0x06
 METADATA_DIRECTIVE = 0x07
 NAK_DIRECTIVE = 0x08
+
+EOF_AGAIN_AFTER = timedelta(seconds=10)
+"""How long the sender waits for the EOF's ACK before sending it again."""
+EOF_TRIES = 5
+"""EOF goes at most this many times; Yamcs NAKs or finishes once one arrives."""
+GIVE_UP_AFTER = timedelta(days=2)
+"""A transfer whose Finished never comes is cancelled after this long."""
+CANCEL_CONDITION = 0b1111
+"""CFDP's condition code for a cancel request, which ends the receiver's transfer too."""
 
 SEGMENT_OCTETS = 1000
 """A File Data PDU's data: 1000 octets keep each PDU in one S-band Frame, and 4-octet aligned."""
@@ -61,9 +71,12 @@ def file_data(transaction: int, offset: int, data: bytes) -> bytes:
     return _header(transaction, len(body), file_data=True) + body
 
 
-def end_of_file(transaction: int, checksum: int, size: int) -> bytes:
-    """The EOF PDU: no error, the file's modular checksum and its size."""
-    return _directive(transaction, bytes([EOF_DIRECTIVE, 0]) + struct.pack(">II", checksum, size))
+def end_of_file(transaction: int, checksum: int, size: int, *, condition: int = 0) -> bytes:
+    """The EOF PDU: no error unless `condition` says so, the file's checksum and its size."""
+    return _directive(
+        transaction,
+        bytes([EOF_DIRECTIVE, condition << 4]) + struct.pack(">II", checksum, size),
+    )
 
 
 def finished_ack(transaction: int) -> bytes:
@@ -148,35 +161,57 @@ def image_checksum(number: int, size: int) -> int:
 class Transfer:
     """One File Downlink under way: what goes down next, and the ground's replies.
 
-    The first PDUs out are Metadata, then the File Data in order, then EOF. A NAK puts the
-    segments it asks for at the front, and Finished is answered with its ACK, which ends it.
+    The first PDUs out are Metadata, then the File Data in order, then EOF, sent again every 10 s
+    until its ACK comes, 5 times at most. A NAK puts the segments it asks for at the front, and
+    Finished is answered with its ACK, which ends it. One whose Finished never comes is cancelled
+    after 2 days.
     """
 
-    def __init__(self, transaction: int, number: int, file_name: str, size: int) -> None:
+    def __init__(
+        self, transaction: int, number: int, file_name: str, size: int, started_at: datetime
+    ) -> None:
         """Send Image `number`, `size` octets, as `file_name` in transaction `transaction`."""
         self.transaction = transaction
         self.number = number
         self.file_name = file_name
         self.size = size
+        self._started_at = started_at
         self._metadata_sent = False
         self._next_offset = 0
-        self._eof_sent = False
+        self._eof_sent_at: datetime | None = None
+        self._eof_tries = 0
+        self._eof_acknowledged = False
         self._again: deque[bytes] = deque()
         self._finished_heard = False
+        self.cancelled = False
 
-    def take(self, most: int) -> list[bytes]:
-        """Remove and return the next `most` PDUs at most, in the order they go down."""
+    def take(self, most: int, now: datetime) -> list[bytes]:
+        """Remove and return the next `most` PDUs at most at `now`, in the order they go down."""
+        if not self.cancelled and now - self._started_at >= GIVE_UP_AFTER:
+            self.cancelled = True
+            self._again = deque(
+                [
+                    end_of_file(
+                        self.transaction,
+                        image_checksum(self.number, self.size),
+                        self.size,
+                        condition=CANCEL_CONDITION,
+                    )
+                ]
+            )
         taken: list[bytes] = []
         while len(taken) < most:
-            pdu = self._next()
+            pdu = self._next(now)
             if pdu is None:
                 break
             taken.append(pdu)
         return taken
 
-    def _next(self) -> bytes | None:
+    def _next(self, now: datetime) -> bytes | None:
         if self._again:
             return self._again.popleft()
+        if self.cancelled:
+            return None
         if not self._metadata_sent:
             self._metadata_sent = True
             return metadata(self.transaction, self.file_name, self.size)
@@ -184,8 +219,10 @@ class Transfer:
             offset = self._next_offset
             self._next_offset = min(self.size, offset + SEGMENT_OCTETS)
             return self._segment(offset, self._next_offset)
-        if not self._eof_sent:
-            self._eof_sent = True
+        due = self._eof_sent_at is None or now - self._eof_sent_at >= EOF_AGAIN_AFTER
+        if not self._eof_acknowledged and self._eof_tries < EOF_TRIES and due:
+            self._eof_sent_at = now
+            self._eof_tries += 1
             return end_of_file(self.transaction, image_checksum(self.number, self.size), self.size)
         return None
 
@@ -193,7 +230,7 @@ class Transfer:
         return file_data(self.transaction, start, image_bytes(self.number, start, end - start))
 
     def hear(self, pdu: Received) -> None:
-        """Take a PDU from the ground about this transfer: a NAK, or Finished."""
+        """Take a PDU from the ground about this transfer: a NAK, the EOF's ACK, or Finished."""
         if pdu.directive == NAK_DIRECTIVE:
             for start, end in nak_segments(pdu.body):
                 if start == 0 and end == 0:
@@ -204,11 +241,13 @@ class Transfer:
                     self._again.append(
                         self._segment(offset, min(offset + SEGMENT_OCTETS, end, self.size))
                     )
+        elif pdu.directive == ACK_DIRECTIVE and pdu.body[:1] and pdu.body[0] >> 4 == EOF_DIRECTIVE:
+            self._eof_acknowledged = True
         elif pdu.directive == FINISHED_DIRECTIVE and not self._finished_heard:
             self._finished_heard = True
             self._again.append(finished_ack(self.transaction))
 
     @property
     def done(self) -> bool:
-        """Finished came and its ACK has gone down."""
-        return self._finished_heard and not self._again
+        """Finished came and its ACK has gone down, or the cancelling EOF has."""
+        return (self._finished_heard or self.cancelled) and not self._again

@@ -92,7 +92,7 @@ class Downlink:
         self._apply_switches()
         self._onboard_software.tick(now, self._spacecraft.readings())
         self._apply_switches()
-        pdus = self._onboard_software.take_sband_pdus(SBAND_FRAMES_PER_SECOND)
+        pdus = self._onboard_software.take_sband_pdus(SBAND_FRAMES_PER_SECOND, now)
         self.sband_frames = [self._sband_frame(pdu) for pdu in pdus] if sband_heard else []
         if not self._onboard_software.transmitter_on:
             return []

@@ -114,36 +114,62 @@ export function storeView(store: PayloadStore): StoreView {
   };
 }
 
-/** The typed confirmation before deleting Images: what it says, and what must be typed. */
-export type DeleteConfirmation = { title: string; body: string; confirm: string; typed: string };
+/** The confirmation before deleting Images: what it says, and what must be typed, if anything. */
+export type DeleteConfirmation = {
+  title: string;
+  body: string;
+  confirm: string;
+  /** Asked only when an Image that never came down would be lost. */
+  typed: string | null;
+};
 
 /**
- * The confirmation before PAYLOAD_DELETE of `chosen`. No Image can come down yet, so every one
- * is lost for good: one is confirmed by its file name, several by their count.
+ * The confirmation before PAYLOAD_DELETE of `chosen`. Deleting what came down loses nothing, so
+ * a plain confirmation does; any Image never downlinked is lost for good, so its file name, or
+ * for several the count, must be typed.
  */
 export function deleteConfirmation(
-  chosen: readonly Pick<Image, "file_name">[],
+  chosen: readonly Pick<Image, "file_name" | "state">[],
 ): DeleteConfirmation {
+  const lost = chosen.filter((image) => image.state !== "downlinked");
+  const confirm = chosen.length === 1 ? "Delete Image" : `Delete ${chosen.length} Images`;
+  if (lost.length === 0) {
+    return {
+      title:
+        chosen.length === 1 ? `Delete ${chosen[0].file_name}?` : `Delete ${chosen.length} Images?`,
+      body: "Each came down already and is kept on the ground. Its space onboard is freed.",
+      confirm,
+      typed: null,
+    };
+  }
   if (chosen.length === 1) {
     return {
       title: "Delete an Image never downlinked?",
       body: `${chosen[0].file_name} was never downlinked. It will be lost.`,
-      confirm: "Delete Image",
+      confirm,
       typed: chosen[0].file_name,
     };
   }
   return {
-    title: `Delete ${chosen.length} Images never downlinked?`,
-    body: "None of them was downlinked. They will be lost.",
-    confirm: `Delete ${chosen.length} Images`,
+    title: `Delete ${chosen.length} Images?`,
+    body: `${lost.length === chosen.length ? "None of them" : `${chosen.length - lost.length} of them`} came down; ${lost.map((image) => image.file_name).join(", ")} will be lost.`,
+    confirm,
     typed: `DELETE ${chosen.length} IMAGES`,
   };
 }
 
-/** The file name of Image `number`, from the catalogue, or its number alone when it isn't there. */
-export function imageName(images: readonly Image[], number: number): string {
+/**
+ * Image `number` as the catalogue has it, or by its number alone, never downlinked, when the
+ * catalogue doesn't know it.
+ */
+export function catalogued(
+  images: readonly Image[],
+  number: number,
+): Pick<Image, "file_name" | "state"> {
   return (
-    images.find((image) => image.number === number)?.file_name ??
-    `IMG-${String(number).padStart(6, "0")}`
+    images.find((image) => image.number === number) ?? {
+      file_name: `IMG-${String(number).padStart(6, "0")}`,
+      state: "onboard",
+    }
   );
 }

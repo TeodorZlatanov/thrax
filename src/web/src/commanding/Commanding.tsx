@@ -7,7 +7,7 @@ import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { imagesUrl, parseImages } from "../payload/payloadApi";
-import { deleteConfirmation, imageName } from "../payload/payloadView";
+import { catalogued, deleteConfirmation } from "../payload/payloadView";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
@@ -192,10 +192,10 @@ function CommandForm({
       return;
     }
     if (command.name === "PAYLOAD_DELETE") {
-      const name = imageName(images.latest ?? [], Number(values.image_number));
-      const { confirm, ...asked } = deleteConfirmation([{ file_name: name }]);
+      const image = catalogued(images.latest ?? [], Number(values.image_number));
+      const { confirm, typed, ...asked } = deleteConfirmation([image]);
       const verb = { send: confirm, queue: "Queue the delete", schedule: "Schedule the delete" };
-      setConfirming({ ...asked, confirm: verb[action], action });
+      setConfirming({ ...asked, typed: typed ?? undefined, confirm: verb[action], action });
       return;
     }
     const confirmation = confirmationFor(command, values, action);

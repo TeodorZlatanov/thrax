@@ -5,6 +5,7 @@ sends CFDP PDUs in S-band Frames to the instance's S-band link, catches the PDUs
 service sends back in its TC Frames, and reads the received file from the instance's bucket.
 """
 
+import contextlib
 import os
 import socket
 import struct
@@ -266,7 +267,7 @@ def test_the_onboard_softwares_own_file_downlink_lands_whole_with_a_lost_segment
     software.tick(now, Charged())
     software.take_reports(10_000)
 
-    pdus = software.take_sband_pdus(20)
+    pdus = software.take_sband_pdus(20, now)
     lost = pdus[3]
     for pdu in pdus:
         if pdu is not lost:
@@ -278,7 +279,7 @@ def test_the_onboard_softwares_own_file_downlink_lands_whole_with_a_lost_segment
         except TimeoutError:
             continue
         software.receive(frame, datetime.now(UTC))
-        replies = software.take_sband_pdus(20)
+        replies = software.take_sband_pdus(20, datetime.now(UTC))
         for pdu in replies:
             sband.send(pdu)
         if replies and replies[-1][12] == ACK_DIRECTIVE:
@@ -306,3 +307,60 @@ def bucket_once(name: str, *, wait_s: float = 15) -> bytes:
             response.raise_for_status()
             return response.content
         time.sleep(0.5)
+
+
+def test_a_downlink_paused_between_passes_resumes_without_sending_again_what_came_down(
+    uplink, sband
+):
+    number = int(time.time()) % 900_000 + 100_000
+    size = 6 * SEGMENT_OCTETS
+    image = ImageRecord(
+        number=number,
+        taken_at=datetime(2026, 11, 1, 14, tzinfo=UTC),
+        bands=Bands.PAN,
+        size_bytes=size,
+        sight=None,
+        body_rate_deg_s=0.0,
+        pointing_error_deg=0.0,
+        adcs_mode=AdcsMode.NADIR,
+    )
+    software = onboard_software(
+        SoftwareState(
+            payload_store=(image,),
+            next_image_number=number + 1,
+            next_transaction=int(time.time() * 10) % (1 << 31),
+        )
+    )
+    now = datetime.now(UTC)
+    software.receive(SBAND_TX_ON, now)
+    software.receive(fs_downlink(number), now)
+    software.tick(now, Charged())
+    software.take_reports(10_000)
+    # The first Pass ends after the Metadata and three segments; the rest go out into the void.
+    first_pass = software.take_sband_pdus(4, now)
+    for pdu in first_pass:
+        sband.send(pdu)
+    unheard = software.take_sband_pdus(20, now)
+    transaction = software.state.next_transaction - 1
+    paused = state_once(transaction, "PAUSED", wait_s=60)
+
+    # The next S-band Pass: the ground resumes. The EOF lost with the rest goes again after
+    # 10 s, the ground NAKs what it lacks, and only those segments go again.
+    httpx2.post(f"{TRANSFERS_URL}/{paused['id']}:resume", timeout=10).raise_for_status()
+    uplink.settimeout(1)
+    resent: list[int] = []
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        with contextlib.suppress(TimeoutError):
+            frame, _ = uplink.recvfrom(4096)
+            software.receive(frame, datetime.now(UTC))
+        for pdu in software.take_sband_pdus(20, datetime.now(UTC)):
+            if pdu[0] & 0x10:
+                resent.append(struct.unpack(">I", pdu[12:16])[0])
+            sband.send(pdu)
+        if state_once(transaction, "COMPLETED", wait_s=0)["state"] == "COMPLETED":
+            break
+
+    assert len(unheard) == 4
+    assert sorted(set(resent)) == [3000, 4000, 5000]
+    assert bucket_once(file_name(number, Bands.PAN)) == image_bytes(number, 0, size)

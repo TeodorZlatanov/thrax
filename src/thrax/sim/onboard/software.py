@@ -111,6 +111,8 @@ ADCS_MODE_FUNCTION = 4
 HEATER_FUNCTION = 5
 SBAND_FUNCTION = 9
 FS_DOWNLINK_FUNCTION = 10
+DOWNLINK_QUEUE_SIZE = 16
+"""FS_DOWNLINKs that may wait onboard behind the one under way."""
 TIME_SERVICE = 9
 SET_ONBOARD_TIME = 128
 """A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
@@ -246,6 +248,8 @@ class FailureReason(IntEnum):
     IMAGER_BUSY = 12
     PAYLOAD_STORE_FULL = 13
     NO_SUCH_IMAGE = 14
+    DOWNLINK_QUEUE_FULL = 15
+    IN_FILE_DOWNLINK = 16
 
 
 class CommandRefused(Exception):
@@ -532,7 +536,7 @@ class OnboardSoftware:
         self._control_attitude(utc, readings)
         self._run_imager(utc, readings)
         self._time_out_sband(utc)
-        self._start_next_downlink()
+        self._start_next_downlink(utc)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
             self.record(utc, readings)
@@ -593,7 +597,7 @@ class OnboardSoftware:
         self._state = replace(state, adcs_mode=decision.mode, momentum_dumping=decision.dumping)
         self._adcs_command = decision.command
 
-    def _start_next_downlink(self) -> None:
+    def _start_next_downlink(self, utc: datetime) -> None:
         """Start the oldest waiting File Downlink once none is under way."""
         state = self._state
         if self._transfer is not None or not state.downlink_queue:
@@ -606,19 +610,34 @@ class OnboardSoftware:
         if image is None:
             return
         self._transfer = Transfer(
-            state.next_transaction, number, file_name(number, image.bands), image.size_bytes
+            state.next_transaction,
+            number,
+            file_name(number, image.bands),
+            image.size_bytes,
+            started_at=utc,
         )
 
-    def take_sband_pdus(self, most: int) -> list[bytes]:
-        """Remove and return up to `most` CFDP PDUs to go down this second; none with S-band off."""
+    def take_sband_pdus(self, most: int, utc: datetime) -> list[bytes]:
+        """Remove and return up to `most` CFDP PDUs to go down at `utc`; none with S-band off."""
         transfer = self._transfer
         if transfer is None or not self.sband_on:
             return []
-        pdus = transfer.take(most)
+        pdus = transfer.take(most, utc)
         if transfer.done:
-            logger.info("File Downlink of Image %d finished", transfer.number)
+            logger.info(
+                "File Downlink of Image %d %s",
+                transfer.number,
+                "cancelled" if transfer.cancelled else "finished",
+            )
             self._transfer = None
         return pdus
+
+    def in_file_downlink(self, number: int) -> bool:
+        """Whether Image `number` is being sent, or waits to be."""
+        transfer = self._transfer
+        return (transfer is not None and transfer.number == number) or (
+            number in self._state.downlink_queue
+        )
 
     def _time_out_sband(self, utc: datetime) -> None:
         """Switch the S-band transmitter off once it has been on for its timeout."""
@@ -723,6 +742,7 @@ class OnboardSoftware:
                 if state.sband_on_since is not None
                 else TransmitterState.OFF,
                 sband_load_w=readings.sband_load_w,
+                downlink_queue=len(state.downlink_queue),
             ),
             self.onboard_time(utc),
         )
@@ -1109,6 +1129,8 @@ class OnboardSoftware:
         number = int.from_bytes(arguments)
         if all(image.number != number for image in self._state.payload_store):
             raise CommandRefused(FailureReason.NO_SUCH_IMAGE)
+        if self.in_file_downlink(number):
+            raise CommandRefused(FailureReason.IN_FILE_DOWNLINK)
 
         def delete(_: datetime) -> None:
             kept = tuple(image for image in self._state.payload_store if image.number != number)
@@ -1123,6 +1145,8 @@ class OnboardSoftware:
         number = int.from_bytes(arguments)
         if all(image.number != number for image in self._state.payload_store):
             raise CommandRefused(FailureReason.NO_SUCH_IMAGE)
+        if len(self._state.downlink_queue) >= DOWNLINK_QUEUE_SIZE:
+            raise CommandRefused(FailureReason.DOWNLINK_QUEUE_FULL)
 
         def queue(_: datetime) -> None:
             state = self._state

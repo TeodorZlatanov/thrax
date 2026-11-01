@@ -76,6 +76,7 @@ SAMPLE = Housekeeping(
     payload_files=40,
     sband_transmitter=TransmitterState.ON,
     sband_load_w=8.0,
+    downlink_queue=3,
 )
 EXPECTED = {
     "BAT_SOC": 87.25,
@@ -122,6 +123,7 @@ EXPECTED = {
     "PAYLOAD_FILES": 40,
     "SBAND_TX": "ON",
     "SBAND_P": 8.0,
+    "DOWNLINK_QUEUE": 3,
 }
 
 

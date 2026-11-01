@@ -427,3 +427,29 @@ def test_a_runs_file_downlinks_are_those_numbered_in_its_own_block(database_url,
 
     assert first == run["id"] * 100_000
     assert [each["number"] for each in downlinks] == [2]
+
+
+def test_an_fs_downlink_taken_onboard_shows_as_queued_until_its_transfer_starts(
+    database_url, yamcs
+):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=3)),
+            capture_report(2, NOW - timedelta(hours=2)),
+        ]
+    }
+    yamcs.commands = [
+        command("FS_DOWNLINK", ["1"], NOW - timedelta(minutes=6), "COMPLETED"),
+        command("FS_DOWNLINK", ["2"], NOW - timedelta(minutes=5), "COMPLETED"),
+    ]
+    yamcs.transfers = [transfer(1, "RUNNING", NOW - timedelta(minutes=4), received=1_000_000)]
+
+    with ops(database_url, yamcs) as client:
+        images_once(client, 2)
+        downlinks = client.get("/file-downlinks").json()
+
+    assert [(each["number"], each["state"]) for each in downlinks] == [
+        (2, "queued"),
+        (1, "sending"),
+    ]
+    assert downlinks[0]["bytes_total"] == 25_000_000

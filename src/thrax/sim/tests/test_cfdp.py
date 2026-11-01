@@ -1,6 +1,7 @@
 """The CFDP sender's PDUs, octet by octet against CCSDS 727.0-B-5, and its replies."""
 
 import struct
+from datetime import UTC, datetime, timedelta
 
 from thrax.sim.onboard.cfdp import (
     ACK_DIRECTIVE,
@@ -19,6 +20,7 @@ from thrax.sim.onboard.cfdp import (
 )
 
 TRANSACTION = 0x01020304
+STARTED = datetime(2026, 11, 1, 14, tzinfo=UTC)
 # Version 001, toward the receiver, acknowledged, no CRC: 0x20 for a directive, 0x30 for data.
 # Then the data length, entity IDs of 2 octets and a sequence number of 4 (0x13), source 2,
 # the transaction and destination 1.
@@ -69,12 +71,12 @@ def directive(transaction: int, code: int, body: bytes) -> Received:
 
 
 def test_a_transfer_sends_metadata_its_segments_in_order_then_eof():
-    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 2 * SEGMENT_OCTETS + 6)
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 2 * SEGMENT_OCTETS + 6, STARTED)
 
-    pdus = transfer.take(10)
+    pdus = transfer.take(10, STARTED)
 
     assert [received_kind(pdu) for pdu in pdus] == ["metadata", 0, 1000, 2000, "eof"]
-    assert transfer.take(10) == []
+    assert transfer.take(10, STARTED + timedelta(seconds=9)) == []
 
 
 def received_kind(pdu: bytes) -> str | int:
@@ -84,14 +86,14 @@ def received_kind(pdu: bytes) -> str | int:
 
 
 def test_a_nak_sends_the_segments_asked_for_again_and_finished_is_acknowledged():
-    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 3 * SEGMENT_OCTETS)
-    transfer.take(10)
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 3 * SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
 
     # The scope, then one segment request: 1000 to 2000.
     transfer.hear(directive(TRANSACTION, NAK_DIRECTIVE, struct.pack(">IIII", 0, 3000, 1000, 2000)))
-    again = transfer.take(10)
+    again = transfer.take(10, STARTED + timedelta(seconds=1))
     transfer.hear(directive(TRANSACTION, FINISHED_DIRECTIVE, bytes([0x00])))
-    ack = transfer.take(10)
+    ack = transfer.take(10, STARTED + timedelta(seconds=2))
 
     assert [received_kind(pdu) for pdu in again] == [1000]
     assert again[0][16:] == image_bytes(7, 1000, 1000)
@@ -99,4 +101,36 @@ def test_a_nak_sends_the_segments_asked_for_again_and_finished_is_acknowledged()
     assert received(ack[0]) == Received(
         TRANSACTION, ACK_DIRECTIVE, bytes([(FINISHED_DIRECTIVE << 4) | 1, 0b01])
     )
+    assert transfer.done
+
+
+def test_eof_goes_again_every_10_s_until_acknowledged_5_times_at_most():
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
+
+    sent = [
+        [received_kind(pdu) for pdu in transfer.take(10, STARTED + timedelta(seconds=s))]
+        for s in (5, 10, 20, 30, 40, 50, 60)
+    ]
+
+    assert sent == [[], ["eof"], ["eof"], ["eof"], ["eof"], [], []]
+
+
+def test_an_acknowledged_eof_goes_no_more():
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
+
+    transfer.hear(directive(TRANSACTION, ACK_DIRECTIVE, bytes([0x40, 0x01])))
+
+    assert transfer.take(10, STARTED + timedelta(seconds=10)) == []
+
+
+def test_a_transfer_with_no_finished_in_2_days_ends_with_a_cancelling_eof():
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
+
+    [cancel] = transfer.take(10, STARTED + timedelta(days=2))
+
+    assert received(cancel).directive == 0x04
+    assert received(cancel).body[0] >> 4 == 0b1111
     assert transfer.done

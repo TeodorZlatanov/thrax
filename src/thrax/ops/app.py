@@ -966,10 +966,15 @@ def create_app(
     def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
         """Return the mission's File Downlinks of the last 7 days, newest first."""
         records = of(mission)
-        transfers = records.yamcs.file_transfers(records.now() - IMAGES_LOOK_BACK)
+        since = records.now() - IMAGES_LOOK_BACK
+        transfers = records.yamcs.file_transfers(since)
         if transfers is None:
             raise HTTPException(503, "Yamcs isn't responding.")
-        return file_downlinks(of_mission(transfers, mission))
+        return file_downlinks(
+            of_mission(transfers, mission),
+            records.yamcs.commands_since(since) or [],
+            Images(pool, mission).all(),
+        )
 
     @app.get("/payload-store")
     def read_payload_store(mission: Mission = LIVE) -> PayloadStore:

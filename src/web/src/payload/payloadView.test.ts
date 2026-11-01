@@ -8,7 +8,7 @@ import {
   downlinkRows,
   fillPercent,
   footprintText,
-  imageName,
+  catalogued,
   imagesToday,
   sizeText,
   stateChip,
@@ -100,26 +100,38 @@ describe("the Payload Store card", () => {
 });
 
 describe("deleting Images", () => {
-  it("asks for the file name of one Image, or the count of several, typed", () => {
-    expect(deleteConfirmation([{ file_name: "IMG-000001-PAN" }])).toEqual({
+  const never = { file_name: "IMG-000001-PAN", state: "onboard" } as const;
+  const down = { file_name: "IMG-000002-ALL", state: "downlinked" } as const;
+
+  it("asks for an Image's file name, typed, only when it never came down", () => {
+    expect(deleteConfirmation([never])).toEqual({
       title: "Delete an Image never downlinked?",
       body: "IMG-000001-PAN was never downlinked. It will be lost.",
       confirm: "Delete Image",
       typed: "IMG-000001-PAN",
     });
-    expect(
-      deleteConfirmation([
-        { file_name: "IMG-000001-PAN" },
-        { file_name: "IMG-000002-ALL" },
-        { file_name: "IMG-000003-PAN" },
-      ]),
-    ).toMatchObject({ confirm: "Delete 3 Images", typed: "DELETE 3 IMAGES" });
+    expect(deleteConfirmation([down])).toMatchObject({
+      title: "Delete IMG-000002-ALL?",
+      typed: null,
+    });
   });
 
-  it("names an Image by the catalogue, or by its number when it isn't there", () => {
+  it("asks for the count, typed, for several when any would be lost", () => {
+    expect(deleteConfirmation([never, down])).toMatchObject({
+      confirm: "Delete 2 Images",
+      body: "1 of them came down; IMG-000001-PAN will be lost.",
+      typed: "DELETE 2 IMAGES",
+    });
+    expect(deleteConfirmation([down, down]).typed).toBeNull();
+  });
+
+  it("takes an Image the catalogue doesn't know as never downlinked", () => {
     const images = parseImages([IMAGE]);
 
-    expect([imageName(images, 1), imageName(images, 42)]).toEqual(["IMG-000001-PAN", "IMG-000042"]);
+    expect([catalogued(images, 1).file_name, catalogued(images, 42)]).toEqual([
+      "IMG-000001-PAN",
+      { file_name: "IMG-000042", state: "onboard" },
+    ]);
   });
 });
 
