@@ -2,8 +2,15 @@
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 
-from thrax.astro.frames import WGS84_EQUATORIAL_RADIUS_KM, WGS84_FLATTENING, GeodeticPosition
+from thrax.astro.frames import (
+    WGS84_EQUATORIAL_RADIUS_KM,
+    WGS84_FLATTENING,
+    GeodeticPosition,
+    teme_to_earth_fixed,
+)
+from thrax.astro.sun import sun_position
 from thrax.astro.vector import Vector
 
 _WGS84_ECCENTRICITY_SQUARED = WGS84_FLATTENING * (2 - WGS84_FLATTENING)
@@ -67,6 +74,11 @@ def look_angles(station: GeodeticPosition, spacecraft_earth_fixed_km: Vector) ->
         azimuth_deg=math.degrees(math.atan2(east, north)) % 360,
         range_km=range_km,
     )
+
+
+def sun_elevation_deg(place: GeodeticPosition, utc: datetime) -> float:
+    """Return how high the Sun is over `place` at `utc`, with no refraction; negative at night."""
+    return look_angles(place, teme_to_earth_fixed(sun_position(utc), utc)).elevation_deg
 
 
 def compass_point(azimuth_deg: float) -> str:

@@ -32,6 +32,10 @@ export type Image = {
   beyond_off_nadir_limit: boolean;
   /** Taken turning against its ADCS mode by more than 0.05 °/s, so the scene smeared. */
   blurred: boolean;
+  /** Not aimed at its ground: over 1° of pointing error, outside NADIR and TARGET, or at no ground. */
+  off_target: boolean;
+  /** Taken with the Sun under 10° over its footprint. */
+  too_dark: boolean;
 };
 
 /** The mission's Image catalogue, newest first. */
@@ -63,7 +67,9 @@ function isImage(value: unknown): value is Image {
     isTextOrNull(value.bucket_object) &&
     isNumberOrNull(value.rate_error_deg_s) &&
     typeof value.beyond_off_nadir_limit === "boolean" &&
-    typeof value.blurred === "boolean"
+    typeof value.blurred === "boolean" &&
+    typeof value.off_target === "boolean" &&
+    typeof value.too_dark === "boolean"
   );
 }
 

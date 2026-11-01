@@ -9,11 +9,10 @@ from datetime import datetime, timedelta
 
 from thrax.astro.eclipse import Eclipse, find_eclipses
 from thrax.astro.frames import WGS84_EQUATORIAL_RADIUS_KM, teme_to_earth_fixed
-from thrax.astro.look_angles import earth_fixed_position, look_angles
+from thrax.astro.look_angles import earth_fixed_position, sun_elevation_deg
 from thrax.astro.off_nadir import elevation_at_off_nadir_deg, off_nadir_deg
 from thrax.astro.passes import Pass, PassStation, find_passes
 from thrax.astro.propagation import Orbit
-from thrax.astro.sun import sun_position
 from thrax.flight_dynamics.targets import AreaOfInterest
 from thrax.ground_stations.catalogue import GroundStation
 
@@ -97,7 +96,7 @@ def opportunity(area: AreaOfInterest, window: Pass, orbit: Orbit) -> ImagingOppo
     """Return `window` over `area` as an Imaging Opportunity; None when the Sun is too low."""
     best = window.max_elevation_utc
     place = area.position()
-    sun = look_angles(place, teme_to_earth_fixed(sun_position(best), best)).elevation_deg
+    sun = sun_elevation_deg(place, best)
     if sun < SUNLIT_ABOVE_DEG:
         return None
     spacecraft = teme_to_earth_fixed(orbit.state_at(best).position_km, best)

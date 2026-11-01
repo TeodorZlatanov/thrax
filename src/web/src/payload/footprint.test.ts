@@ -25,6 +25,8 @@ const [IMAGE] = parseImages([
     rate_error_deg_s: 0.0125,
     beyond_off_nadir_limit: false,
     blurred: false,
+    off_target: false,
+    too_dark: false,
   },
 ]);
 

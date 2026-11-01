@@ -9,6 +9,8 @@ from typing import Literal
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, computed_field
 
+from thrax.astro.frames import GeodeticPosition
+from thrax.astro.look_angles import sun_elevation_deg
 from thrax.ops.logbook import LIVE
 from thrax.ops.scenario_runner import TRANSACTIONS_PER_RUN
 from thrax.ops.stations_client import StationsSource
@@ -34,6 +36,15 @@ OFF_NADIR_LIMIT_DEG = load_spacecraft_model().imager.off_nadir_limit_deg.value
 
 BLURRED_ABOVE_DEG_S = 0.05
 """Rate error that smears a scene: a Thrax assumption, as no published figure exists."""
+
+OFF_TARGET_ABOVE_DEG = 1.0
+"""Pointing error that may leave the place off the scene: a Thrax assumption."""
+
+AIMED_AT_THE_GROUND = ("NADIR", "TARGET")
+"""The ADCS modes that point the imager, -Z, at the ground; any other leaves an Image off target."""
+
+TOO_DARK_BELOW_DEG = 10.0
+"""The Sun's elevation over the footprint below which a scene is too dark to use."""
 
 LOOK_BACK = timedelta(days=7)
 """How far back each check reads: a capture's report comes down within a day or two of it."""
@@ -79,6 +90,32 @@ class Image(BaseModel):
     def blurred(self) -> bool:
         """Taken while the body turned against its ADCS mode, so the scene smeared."""
         return self.rate_error_deg_s is not None and self.rate_error_deg_s > BLURRED_ABOVE_DEG_S
+
+    @computed_field
+    @property
+    def off_target(self) -> bool:
+        """Not aimed at its ground: too far off, in a mode that doesn't aim, or at no ground.
+
+        An Image known only from a file list was never reported, so it isn't judged.
+        """
+        if self.adcs_mode is None:
+            return False
+        return (
+            self.latitude_deg is None
+            or self.adcs_mode not in AIMED_AT_THE_GROUND
+            or (self.pointing_error_deg or 0.0) > OFF_TARGET_ABOVE_DEG
+        )
+
+    @computed_field
+    @property
+    def too_dark(self) -> bool:
+        """Taken with the Sun too low over its footprint; an Image of no ground is off target."""
+        if self.latitude_deg is None or self.longitude_deg is None:
+            return False
+        footprint = GeodeticPosition(
+            latitude_deg=self.latitude_deg, longitude_deg=self.longitude_deg, altitude_km=0.0
+        )
+        return sun_elevation_deg(footprint, self.captured_at) < TOO_DARK_BELOW_DEG
 
 
 def file_name(number: int, bands: Bands) -> str:

@@ -48,6 +48,8 @@ export function stateChip(
 export function qualityChips(image: Image): string[] {
   return [
     ...(image.blurred ? ["Blurred"] : []),
+    ...(image.off_target ? ["Off target"] : []),
+    ...(image.too_dark ? ["Too dark"] : []),
     ...(image.beyond_off_nadir_limit ? ["Beyond limit"] : []),
   ];
 }

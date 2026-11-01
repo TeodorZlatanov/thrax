@@ -36,6 +36,8 @@ def capture_report(
     on_earth: bool = True,
     off_nadir_deg: float | None = 0.25,
     rate_error_deg_s: float | None = 0.0125,
+    adcs_mode: str = "NADIR",
+    pointing_error_deg: float = 0.5,
 ) -> tuple[ArchivedPacket, dict[str, object]]:
     """A capture report as Yamcs lists and extracts it; an older one lacks its last figures."""
     off_nadir = {} if off_nadir_deg is None else {"IMAGE_OFF_NADIR": off_nadir_deg}
@@ -52,8 +54,8 @@ def capture_report(
             "IMAGE_RANGE": 512.5 if on_earth else 0.0,
             "IMAGE_HEADING": 192.25 if on_earth else 0.0,
             "IMAGE_RATE": 0.0625,
-            "IMAGE_POINT_ERR": 0.5,
-            "IMAGE_ADCS_MODE": "NADIR",
+            "IMAGE_POINT_ERR": pointing_error_deg,
+            "IMAGE_ADCS_MODE": adcs_mode,
             **off_nadir,
             **rate_error,
         },
@@ -135,6 +137,8 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "rate_error_deg_s": 0.0125,
         "beyond_off_nadir_limit": False,
         "blurred": False,
+        "off_target": False,
+        "too_dark": False,
     }
     assert again == images
     assert yamcs.extracted == 2
@@ -176,6 +180,52 @@ def test_an_image_taken_turning_faster_than_its_mode_wants_is_blurred(database_u
         (2, 0.8, True),
         (1, 0.0499, False),
     ]
+
+
+def test_an_image_not_aimed_at_its_ground_is_off_target(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=5), pointing_error_deg=0.9),
+            capture_report(2, NOW - timedelta(hours=4), adcs_mode="TARGET", pointing_error_deg=0.2),
+            capture_report(3, NOW - timedelta(hours=3), pointing_error_deg=1.5),
+            capture_report(4, NOW - timedelta(hours=2), adcs_mode="SUN", pointing_error_deg=0.1),
+            capture_report(5, NOW - timedelta(hours=1), on_earth=False),
+        ]
+    }
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 5)
+
+    assert {image["number"]: image["off_target"] for image in images} == {
+        1: False,
+        2: False,
+        3: True,
+        4: True,
+        5: True,
+    }
+
+
+def test_an_image_whose_footprint_was_in_darkness_is_too_dark(database_url, yamcs):
+    # Over Sofia on 31 Oct the Sun is 33° up at 10:00 UTC, 8° at 14:30, and set by 22:00.
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, datetime(2026, 10, 31, 10, tzinfo=UTC)),
+            capture_report(2, datetime(2026, 10, 31, 14, 30, tzinfo=UTC)),
+            capture_report(3, datetime(2026, 10, 30, 22, tzinfo=UTC)),
+            capture_report(4, datetime(2026, 10, 30, 21, tzinfo=UTC), on_earth=False),
+        ]
+    }
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 4)
+
+    # Image 4 saw no ground: off target says so, not too dark.
+    assert {image["number"]: image["too_dark"] for image in images} == {
+        1: False,
+        2: True,
+        3: True,
+        4: False,
+    }
 
 
 def test_an_image_pointed_off_the_earth_has_no_footprint(database_url, yamcs):
@@ -317,6 +367,8 @@ def test_a_whole_file_list_adds_a_missed_image_and_marks_a_vanished_one_deleted(
         "2026-10-31T13:30:00Z",
     )
     assert by_number[3]["latitude_deg"] is None
+    # A file list says nothing of how an Image was taken, so it is judged on nothing.
+    assert [by_number[3][flag] for flag in ("blurred", "off_target", "too_dark")] == [False] * 3
     assert store["file_list_at"] == "2026-10-31T14:20:00Z"
 
 

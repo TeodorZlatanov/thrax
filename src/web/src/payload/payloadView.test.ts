@@ -37,6 +37,8 @@ const IMAGE = {
   rate_error_deg_s: 0.0125,
   beyond_off_nadir_limit: false,
   blurred: false,
+  off_target: false,
+  too_dark: false,
 };
 
 describe("the Image catalogue", () => {
@@ -203,5 +205,13 @@ describe("an Image's quality chips", () => {
     const [image] = parseImages([{ ...IMAGE, blurred: true, beyond_off_nadir_limit: true }]);
 
     expect(qualityChips(image)).toEqual(["Blurred", "Beyond limit"]);
+  });
+
+  it("name all four in order", () => {
+    const [image] = parseImages([
+      { ...IMAGE, blurred: true, off_target: true, too_dark: true, beyond_off_nadir_limit: true },
+    ]);
+
+    expect(qualityChips(image)).toEqual(["Blurred", "Off target", "Too dark", "Beyond limit"]);
   });
 });
