@@ -11,6 +11,7 @@ import {
   catalogued,
   imagesToday,
   sizeText,
+  qualityChips,
   stateChip,
   storeView,
 } from "./payloadView";
@@ -33,7 +34,9 @@ const IMAGE = {
   downlinked_at: null,
   bucket_object: null,
   off_nadir_deg: 0.25,
+  rate_error_deg_s: 0.0125,
   beyond_off_nadir_limit: false,
+  blurred: false,
 };
 
 describe("the Image catalogue", () => {
@@ -186,5 +189,19 @@ describe("File Downlinks", () => {
     });
     expect(stateChip(arrived, going)).toEqual({ text: "Downlinked", tone: "nominal" });
     expect(() => parseFileDownlinks([{ id: "x" }])).toThrow("Not File Downlinks");
+  });
+});
+
+describe("an Image's quality chips", () => {
+  it("are none for an Image with nothing wrong", () => {
+    const [image] = parseImages([IMAGE]);
+
+    expect(qualityChips(image)).toEqual([]);
+  });
+
+  it("name each flag the ops service set, Blurred first", () => {
+    const [image] = parseImages([{ ...IMAGE, blurred: true, beyond_off_nadir_limit: true }]);
+
+    expect(qualityChips(image)).toEqual(["Blurred", "Beyond limit"]);
   });
 });

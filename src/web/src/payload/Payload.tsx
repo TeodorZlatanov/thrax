@@ -28,6 +28,7 @@ import {
   downlinkRows,
   footprintText,
   sizeText,
+  qualityChips,
   stateChip,
   storeView,
 } from "./payloadView";
@@ -231,9 +232,11 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
                       <span className={`chip ${stateChip(image, inDownlink).tone}`}>
                         {stateChip(image, inDownlink).text}
                       </span>
-                      {image.beyond_off_nadir_limit && (
-                        <span className="chip warning">Beyond limit</span>
-                      )}
+                      {qualityChips(image).map((flag) => (
+                        <span key={flag} className="chip warning">
+                          {flag}
+                        </span>
+                      ))}
                     </span>
                   </td>
                 </tr>

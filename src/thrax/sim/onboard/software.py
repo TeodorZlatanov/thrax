@@ -29,6 +29,7 @@ from thrax.sim.onboard.adcs import (
     AdcsFigures,
     AdcsMode,
     AttitudeReadings,
+    commanded_rate_rad_s,
     decide,
     pointing_error_rad,
     sun_angle_rad,
@@ -52,6 +53,7 @@ from thrax.sim.onboard.payload import (
     file_list_reports,
     file_name,
     off_nadir_deg,
+    rate_error_deg_s,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
@@ -687,6 +689,10 @@ class OnboardSoftware:
                 pointing_error_deg=self._pointing_error_deg(readings),
                 adcs_mode=state.adcs_mode,
                 off_nadir_deg=off_nadir_deg(readings.nadir_direction),
+                rate_error_deg_s=rate_error_deg_s(
+                    readings.body_rate_rad_s,
+                    commanded_rate_rad_s(state.adcs_mode, readings, self._target_sight(readings)),
+                ),
             )
             self._state = replace(state, next_image_number=state.next_image_number + 1)
             self._capturing = (record, utc + timedelta(seconds=CAPTURE_S), held)

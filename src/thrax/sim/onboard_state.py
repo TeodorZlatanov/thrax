@@ -218,6 +218,7 @@ def _image_from(saved: dict) -> ImageRecord:
         pointing_error_deg=float(saved["pointing_error_deg"]),
         adcs_mode=AdcsMode[saved["adcs_mode"]],
         off_nadir_deg=float(saved.get("off_nadir_deg", 0.0)),
+        rate_error_deg_s=float(saved.get("rate_error_deg_s", 0.0)),
     )
 
 
@@ -232,6 +233,7 @@ def _image_to(image: ImageRecord) -> dict[str, object]:
         "pointing_error_deg": image.pointing_error_deg,
         "adcs_mode": image.adcs_mode.name,
         "off_nadir_deg": image.off_nadir_deg,
+        "rate_error_deg_s": image.rate_error_deg_s,
     }
 
 

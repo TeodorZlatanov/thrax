@@ -9,7 +9,7 @@ from typing import Protocol
 
 from thrax.sim.ccsds import gps_seconds
 from thrax.sim.onboard.adcs import AdcsMode
-from thrax.sim.rotation import Vec3, angle_between
+from thrax.sim.rotation import Vec3, angle_between, subtract
 
 IMAGER_AXIS: Vec3 = (0.0, 0.0, -1.0)
 
@@ -28,7 +28,7 @@ FILE_LIST_PART_SIZE = 16
 CAPTURE_S = 3
 """How long a scene takes: the ground track crosses the 19.4 km swath in about 2.75 s at 7 km/s."""
 
-_CAPTURE_REPORT = struct.Struct(">IBIBffffffBf")
+_CAPTURE_REPORT = struct.Struct(">IBIBffffffBff")
 _FILE_LIST_HEAD = struct.Struct(">BBB")
 _FILE_LIST_ENTRY = struct.Struct(">IBII")
 
@@ -119,6 +119,8 @@ class ImageRecord:
     adcs_mode: AdcsMode
     off_nadir_deg: float = 0.0
     """The angle between -Z and straight down at capture."""
+    rate_error_deg_s: float = 0.0
+    """How fast the body turned against the rate its ADCS mode commands: the scene's smear."""
 
 
 def file_name(number: int, bands: Bands) -> str:
@@ -145,6 +147,7 @@ def capture_report(record: ImageRecord) -> bytes:
         record.pointing_error_deg,
         record.adcs_mode,
         record.off_nadir_deg,
+        record.rate_error_deg_s,
     )
 
 
@@ -180,3 +183,8 @@ def off_nadir_deg(nadir_direction: Vec3 | None) -> float:
 def body_rate_deg_s(rate_rad_s: tuple[float, float, float]) -> float:
     """The body rate's size in °/s, as the capture report gives it."""
     return math.degrees(math.sqrt(sum(each**2 for each in rate_rad_s)))
+
+
+def rate_error_deg_s(rate_rad_s: Vec3, commanded_rad_s: Vec3) -> float:
+    """The size in °/s of the body rate less the rate its ADCS mode commands."""
+    return body_rate_deg_s(subtract(rate_rad_s, commanded_rad_s))

@@ -44,6 +44,14 @@ export function stateChip(
   return { text: "Onboard", tone: "info" };
 }
 
+/** What is wrong with an Image, as chips beside its state; none for a clean one. */
+export function qualityChips(image: Image): string[] {
+  return [
+    ...(image.blurred ? ["Blurred"] : []),
+    ...(image.beyond_off_nadir_limit ? ["Beyond limit"] : []),
+  ];
+}
+
 const DOWNLINK_WORDS: Record<FileDownlink["state"], string> = {
   queued: "Queued",
   sending: "Sending",

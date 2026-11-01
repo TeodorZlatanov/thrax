@@ -35,9 +35,11 @@ def capture_report(
     bands: str = "PAN",
     on_earth: bool = True,
     off_nadir_deg: float | None = 0.25,
+    rate_error_deg_s: float | None = 0.0125,
 ) -> tuple[ArchivedPacket, dict[str, object]]:
-    """A capture report as Yamcs lists and extracts it; no `off_nadir_deg` for an older one."""
+    """A capture report as Yamcs lists and extracts it; an older one lacks its last figures."""
     off_nadir = {} if off_nadir_deg is None else {"IMAGE_OFF_NADIR": off_nadir_deg}
+    rate_error = {} if rate_error_deg_s is None else {"IMAGE_RATE_ERR": rate_error_deg_s}
     return (
         ArchivedPacket(generated_at=at, sequence_number=1000 + number),
         {
@@ -53,6 +55,7 @@ def capture_report(
             "IMAGE_POINT_ERR": 0.5,
             "IMAGE_ADCS_MODE": "NADIR",
             **off_nadir,
+            **rate_error,
         },
     )
 
@@ -129,7 +132,9 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "downlinked_at": None,
         "bucket_object": None,
         "off_nadir_deg": 0.25,
+        "rate_error_deg_s": 0.0125,
         "beyond_off_nadir_limit": False,
+        "blurred": False,
     }
     assert again == images
     assert yamcs.extracted == 2
@@ -151,6 +156,26 @@ def test_an_image_taken_beyond_30_degrees_off_nadir_is_flagged(database_url, yam
         (image["number"], image["off_nadir_deg"], image["beyond_off_nadir_limit"])
         for image in images
     ] == [(3, None, False), (2, 35.5, True), (1, 29.9, False)]
+
+
+def test_an_image_taken_turning_faster_than_its_mode_wants_is_blurred(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=2), rate_error_deg_s=0.0499),
+            capture_report(2, NOW - timedelta(hours=1), rate_error_deg_s=0.8),
+            capture_report(3, NOW, rate_error_deg_s=None),
+        ]
+    }
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 3)
+
+    # Image 3's report is from before the rate error: it can't be judged blurred.
+    assert [(image["number"], image["rate_error_deg_s"], image["blurred"]) for image in images] == [
+        (3, None, False),
+        (2, 0.8, True),
+        (1, 0.0499, False),
+    ]
 
 
 def test_an_image_pointed_off_the_earth_has_no_footprint(database_url, yamcs):

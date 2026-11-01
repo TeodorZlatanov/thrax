@@ -240,6 +240,26 @@ def pointing_error_rad(
     return sun_angle_rad(readings)
 
 
+def commanded_rate_rad_s(
+    mode: AdcsMode, readings: AttitudeReadings, target: TargetSight | None = None
+) -> Vec3:
+    """Return the rate, in the body frame, the mode turns the body at once settled on its target.
+
+    TARGET turns with its line of sight. NADIR turns once an orbit, as TARGET does while its point
+    is below the horizon. Every other mode holds still, as does NADIR with no orbit.
+    """
+    if mode is AdcsMode.TARGET and target is not None:
+        return target.rate_rad_s
+    if mode in (AdcsMode.NADIR, AdcsMode.TARGET):
+        axes = target_axes(
+            mode, readings.sun_direction, readings.nadir_direction, readings.velocity_direction
+        )
+        if axes is not None:
+            # The nadir frame turns about the orbit normal, which is its +Y.
+            return scale(axes[1], readings.orbit_rate_rad_s)
+    return ZERO
+
+
 def sun_angle_rad(readings: AttitudeReadings) -> float:
     """Return the angle between +Z, the solar arrays' normal, and the Sun."""
     return angle_between(Z_AXIS, readings.sun_direction)
@@ -299,11 +319,8 @@ def _point(
         aim = scale(error, NATURAL_FREQUENCY_RAD_S / (2 * DAMPING_RATIO))
         if norm(aim) > SLEW_RATE_RAD_S:
             aim = scale(unit(aim), SLEW_RATE_RAD_S)
-    if mode is AdcsMode.TARGET and target is not None and axes is not None:
-        aim = add(aim, target.rate_rad_s)
-    elif mode in (AdcsMode.NADIR, AdcsMode.TARGET) and axes is not None:
-        # The nadir frame turns once an orbit about the orbit normal, which is its +Y.
-        aim = add(aim, scale(axes[1], readings.orbit_rate_rad_s))
+    if axes is not None:
+        aim = add(aim, commanded_rate_rad_s(mode, readings, target))
     inertia = figures.inertia_kg_m2
     gain = 2 * DAMPING_RATIO * NATURAL_FREQUENCY_RAD_S
     wanted = scale(multiply(inertia, subtract(aim, rate)), gain)

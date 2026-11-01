@@ -130,7 +130,7 @@ def test_the_schema_upgrades_an_empty_database_and_leaves_an_upgraded_one_alone(
     with psycopg.connect(database_url) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()
         count = connection.execute("SELECT count(*) FROM logbook_entry").fetchone()
-    assert version == ("0015",)
+    assert version == ("0016",)
     assert count == (1,)
 
 

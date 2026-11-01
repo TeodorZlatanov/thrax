@@ -22,7 +22,9 @@ const [IMAGE] = parseImages([
     downlinked_at: null,
     bucket_object: null,
     off_nadir_deg: 0.25,
+    rate_error_deg_s: 0.0125,
     beyond_off_nadir_limit: false,
+    blurred: false,
   },
 ]);
 

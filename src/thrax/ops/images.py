@@ -32,6 +32,9 @@ GPS_MINUS_UTC_S = 18
 
 OFF_NADIR_LIMIT_DEG = load_spacecraft_model().imager.off_nadir_limit_deg.value
 
+BLURRED_ABOVE_DEG_S = 0.05
+"""Rate error that smears a scene: a Thrax assumption, as no published figure exists."""
+
 LOOK_BACK = timedelta(days=7)
 """How far back each check reads: a capture's report comes down within a day or two of it."""
 
@@ -62,12 +65,20 @@ class Image(BaseModel):
     """Where the received file is kept: `bucket/IMG-000042-PAN`."""
     off_nadir_deg: float | None = None
     """The angle between -Z and straight down; none from a file list or an older report."""
+    rate_error_deg_s: float | None = None
+    """The body rate less the rate its ADCS mode commands; none from a file list or older report."""
 
     @computed_field
     @property
     def beyond_off_nadir_limit(self) -> bool:
         """Taken further off nadir than Imaging Opportunities go: allowed, but too oblique."""
         return self.off_nadir_deg is not None and self.off_nadir_deg > OFF_NADIR_LIMIT_DEG
+
+    @computed_field
+    @property
+    def blurred(self) -> bool:
+        """Taken while the body turned against its ADCS mode, so the scene smeared."""
+        return self.rate_error_deg_s is not None and self.rate_error_deg_s > BLURRED_ABOVE_DEG_S
 
 
 def file_name(number: int, bands: Bands) -> str:
@@ -102,6 +113,9 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
         off_nadir_deg=(
             float(str(values["IMAGE_OFF_NADIR"])) if "IMAGE_OFF_NADIR" in values else None
         ),
+        rate_error_deg_s=(
+            float(str(values["IMAGE_RATE_ERR"])) if "IMAGE_RATE_ERR" in values else None
+        ),
         state="onboard",
         deleted_at=None,
     )
@@ -110,7 +124,7 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
 _COLUMNS = (
     "number, file_name, captured_at, size_bytes, bands, latitude_deg, longitude_deg,"
     " slant_range_km, heading_deg, body_rate_deg_s, pointing_error_deg, adcs_mode, state,"
-    " deleted_at, downlinked_at, bucket_object, off_nadir_deg"
+    " deleted_at, downlinked_at, bucket_object, off_nadir_deg, rate_error_deg_s"
 )
 
 
@@ -301,9 +315,12 @@ class Images:
         with self._pool.connection() as connection:
             connection.execute(
                 f"INSERT INTO image (mission, {_COLUMNS}) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                f"VALUES (%s, {', '.join(['%s'] * len(Image.model_fields))}) "
                 "ON CONFLICT (mission, number) DO NOTHING",
-                (self.mission, *image.model_dump(exclude={"beyond_off_nadir_limit"}).values()),
+                (
+                    self.mission,
+                    *image.model_dump(exclude=set(Image.model_computed_fields)).values(),
+                ),
             )
 
     def mark_deleted(self, number: int, at: datetime) -> None:

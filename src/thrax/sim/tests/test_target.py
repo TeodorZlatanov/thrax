@@ -193,3 +193,48 @@ def test_the_target_is_saved_and_loaded(tmp_path):
     assert (loaded.adcs_mode, loaded.target) == (AdcsMode.TARGET, target)
     saved = json.loads((tmp_path / STATE_FILE_NAME).read_text())
     assert saved["software"]["target"] == {"latitude_deg": 42.6977, "longitude_deg": 23.3219}
+
+
+def captured_image(flight: Flight):
+    """Send IMG_CAPTURE now, fly until its scene is kept, and return the Image."""
+    flight.software.receive(IMG_CAPTURE_PAN, NOW + timedelta(seconds=flight.seconds))
+    flight.fly(5)
+    return flight.software.state.payload_store[-1]
+
+
+def test_a_settled_nadir_capture_reports_little_rate_error(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR))
+    flight.fly(120)
+
+    image = captured_image(flight)
+
+    # NADIR turns once an orbit, 0.063 °/s, which is what it commands: no error.
+    assert image.body_rate_deg_s > 0.06
+    assert image.rate_error_deg_s < 0.05
+
+
+def test_a_settled_target_capture_reports_little_rate_error(tmp_path):
+    target = below(240, east_deg=2.0)
+    flight = Flight(
+        tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.TARGET, target=target)
+    )
+    flight.fly_until(lambda f: target_error_deg(f, target) < 0.2, at_most=300)
+    flight.fly(30)
+
+    image = captured_image(flight)
+
+    assert image.body_rate_deg_s > 0.3
+    assert image.rate_error_deg_s < 0.05
+
+
+def test_a_capture_mid_slew_reports_the_slew_as_rate_error(tmp_path):
+    flight = Flight(
+        tmp_path,
+        pointed(AdcsMode.NADIR, turned_by_deg=60.0),
+        SoftwareState(adcs_mode=AdcsMode.NADIR),
+    )
+    flight.fly(20)
+
+    image = captured_image(flight)
+
+    assert image.rate_error_deg_s > 0.5

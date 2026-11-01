@@ -26,8 +26,12 @@ export type Image = {
   bucket_object: string | null;
   /** The angle between -Z and straight down; null from a file list or an older report. */
   off_nadir_deg: number | null;
+  /** The body rate less the rate its ADCS mode commands; null from a file list or an older report. */
+  rate_error_deg_s: number | null;
   /** Taken further off nadir than Imaging Opportunities go (30°): allowed, but too oblique. */
   beyond_off_nadir_limit: boolean;
+  /** Taken turning against its ADCS mode by more than 0.05 °/s, so the scene smeared. */
+  blurred: boolean;
 };
 
 /** The mission's Image catalogue, newest first. */
@@ -56,7 +60,10 @@ function isImage(value: unknown): value is Image {
     (value.state === "onboard" || value.state === "downlinked" || value.state === "deleted") &&
     isTextOrNull(value.deleted_at) &&
     isTextOrNull(value.downlinked_at) &&
-    isTextOrNull(value.bucket_object)
+    isTextOrNull(value.bucket_object) &&
+    isNumberOrNull(value.rate_error_deg_s) &&
+    typeof value.beyond_off_nadir_limit === "boolean" &&
+    typeof value.blurred === "boolean"
   );
 }
 

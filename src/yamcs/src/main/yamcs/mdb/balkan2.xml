@@ -536,6 +536,7 @@
       <Parameter name="IMAGE_POINT_ERR" parameterTypeRef="image_degrees" shortDescription="Pointing error at capture" />
       <Parameter name="IMAGE_ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode at capture" />
       <Parameter name="IMAGE_OFF_NADIR" parameterTypeRef="image_degrees" shortDescription="Off-nadir angle at capture" />
+      <Parameter name="IMAGE_RATE_ERR" parameterTypeRef="image_rate" shortDescription="Body rate less the rate its ADCS mode commands, at capture" />
       <!-- Service 128, the file list: up to 16 Images a part. -->
       <Parameter name="FILE_LIST_PART" parameterTypeRef="uint8" shortDescription="File list part" />
       <Parameter name="FILE_LIST_PARTS" parameterTypeRef="uint8" shortDescription="File list parts" />
@@ -756,6 +757,7 @@
           <ParameterRefEntry parameterRef="IMAGE_POINT_ERR" />
           <ParameterRefEntry parameterRef="IMAGE_ADCS_MODE" />
           <ParameterRefEntry parameterRef="IMAGE_OFF_NADIR" />
+          <ParameterRefEntry parameterRef="IMAGE_RATE_ERR" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
