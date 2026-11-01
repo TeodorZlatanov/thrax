@@ -32,12 +32,12 @@
 }
 
 .globe-controls button {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: var(--radius-button);
   background: none;
-  font-size: 18px;
+  font-size: 16px;
   cursor: pointer;
   transition: background var(--duration-hover);
 }
@@ -60,17 +60,16 @@
   color: var(--accent);
 }
 
-/* The bottom row: readouts on the left, the look-ahead slider centred in the space left before
-   the zoom control (62 px wide) and the pass panel on the right. */
+/* One narrow column at the bottom left, kept off the globe: the look-ahead slider, the data
+   badges, then the orbit card. */
 .orbit-tracking-bottom {
   position: absolute;
   left: var(--space-6);
-  right: calc(var(--space-6) + var(--pass-panel-width) + var(--space-4) + 62px + var(--space-4));
   bottom: var(--space-6);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: end;
-  gap: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
   pointer-events: none;
 }
 
@@ -80,43 +79,28 @@
 
 .orbit-tracking-badges {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .orbit-tracking-readouts {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
-}
-
-/* Below 1500 px the readouts and the slider don't fit side by side next to the pass panel, so
-   the slider moves above the readouts. */
-@media (max-width: 1500px) {
-  .orbit-tracking-bottom {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-  }
-
-  .orbit-tracking-bottom .look-ahead {
-    order: -1;
-    justify-self: start;
-    align-items: flex-start;
-  }
+  gap: var(--space-2);
 }
 
 /* The mock's orbit card; labels use muted, not faint, per the design brief. */
 .orbit-card {
-  padding: var(--space-4) 20px;
+  padding: 10px 14px;
   background: rgba(6, 22, 54, 0.55);
 }
 
 .orbit-card dl {
   display: grid;
   grid-template-columns: repeat(5, auto);
-  gap: var(--space-3) 28px;
+  gap: 2px 14px;
 }
 
 .orbit-card dt {
@@ -127,13 +111,14 @@
 }
 
 .orbit-card dd {
-  font-size: 15px;
+  font-size: 13px;
+  white-space: nowrap;
   font-weight: 500;
 }
 
 .orbit-card-status {
-  margin-top: var(--space-3);
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -149,12 +134,12 @@
 .orbit-data-badge {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  max-width: 560px;
-  padding: 10px 14px;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  white-space: nowrap;
   background: var(--surface-strong);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .orbit-data-badge .status-dot {
@@ -327,9 +312,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: 6px 10px;
   border-radius: var(--radius-button);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: background var(--duration-hover);
@@ -465,12 +450,11 @@
   }
 }
 
-/* The look-ahead slider, under the globe in the middle. */
+/* The look-ahead slider, at the top of the bottom-left column. */
 .look-ahead {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-self: center;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 
@@ -488,8 +472,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 10px var(--space-4);
-  font-size: 12px;
+  padding: 6px 12px;
+  font-size: 11px;
 }
 
 .look-ahead-control label {
@@ -501,12 +485,12 @@
 }
 
 .look-ahead-control input {
-  width: 180px;
+  width: 150px;
   accent-color: var(--accent-deep);
   cursor: pointer;
 }
 
 .look-ahead-value {
-  min-width: 86px;
+  min-width: 72px;
   text-align: right;
 }

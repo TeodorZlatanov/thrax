@@ -251,6 +251,7 @@ export function OrbitTracking({
       />
       <NotesButton screen="orbit-tracking" className="notes-button" />
       <div className="orbit-tracking-bottom">
+        <LookAheadSlider minutes={lookAheadMinutes} onChange={changeLookAhead} />
         <div className="orbit-tracking-readouts">
           <div className="orbit-tracking-badges">
             <OrbitDataBadge current={elementSet} />
@@ -258,7 +259,6 @@ export function OrbitTracking({
           </div>
           {state && <OrbitCard state={state} stale={stale} />}
         </div>
-        <LookAheadSlider minutes={lookAheadMinutes} onChange={changeLookAhead} />
       </div>
     </div>
   );

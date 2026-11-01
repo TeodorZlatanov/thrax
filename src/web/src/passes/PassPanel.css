@@ -8,7 +8,7 @@
   width: var(--pass-panel-width);
   display: flex;
   flex-direction: column;
-  padding: var(--space-4);
+  padding: var(--space-3) 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface-strong);
@@ -23,8 +23,8 @@
 }
 
 .pass-panel h2 {
-  margin: var(--space-3) 0;
-  font-size: 20px;
+  margin: var(--space-2) 0;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -64,13 +64,13 @@
 }
 
 .pass-filter {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
 }
 
 /* The pass cards: the current pass in the mock's green, the next AOS in its idle style. */
 .pass-card {
-  margin-bottom: var(--space-3);
-  padding: 14px;
+  margin-bottom: var(--space-2);
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: rgba(255, 255, 255, 0.04);
@@ -113,14 +113,15 @@
 }
 
 .pass-card-state {
+  white-space: nowrap;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .pass-card-title {
-  margin: 6px 0 10px;
-  font-size: 18px;
+  margin: 4px 0 8px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -143,7 +144,7 @@
 }
 
 .pass-row {
-  padding: var(--space-3) 0;
+  padding: 10px 0;
   border-top: 1px solid var(--divider);
 }
 
@@ -330,4 +331,10 @@
   .pass-row.skeleton span {
     animation: none;
   }
+}
+
+/* A long station name wraps; the chip beside it stays on one line. */
+.pass-row-head .chip {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
