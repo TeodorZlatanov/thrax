@@ -27,6 +27,7 @@ const [IMAGE] = parseImages([
     blurred: false,
     off_target: false,
     too_dark: false,
+    cloud_cover_pct: null,
   },
 ]);
 

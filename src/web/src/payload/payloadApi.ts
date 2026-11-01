@@ -36,6 +36,8 @@ export type Image = {
   off_target: boolean;
   /** Taken with the Sun under 10° over its footprint. */
   too_dark: boolean;
+  /** The real cloud cover in % over the footprint at its hour; null until Open-Meteo has said. */
+  cloud_cover_pct: number | null;
 };
 
 /** The mission's Image catalogue, newest first. */
@@ -69,7 +71,8 @@ function isImage(value: unknown): value is Image {
     typeof value.beyond_off_nadir_limit === "boolean" &&
     typeof value.blurred === "boolean" &&
     typeof value.off_target === "boolean" &&
-    typeof value.too_dark === "boolean"
+    typeof value.too_dark === "boolean" &&
+    isNumberOrNull(value.cloud_cover_pct)
   );
 }
 

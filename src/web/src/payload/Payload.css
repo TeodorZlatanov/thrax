@@ -166,6 +166,12 @@
   gap: var(--space-1);
 }
 
+/* The cloud cover leads the Quality cell, in the table's figures. */
+.cloud-cover {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .area-rows,
 .opportunity-rows,
 .area-problems {

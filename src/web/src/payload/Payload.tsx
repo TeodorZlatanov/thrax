@@ -28,6 +28,7 @@ import {
   downlinkRows,
   footprintText,
   sizeText,
+  cloudCoverText,
   qualityChips,
   stateChip,
   storeView,
@@ -188,6 +189,7 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
                 <th scope="col">Bands</th>
                 <th scope="col">Size</th>
                 <th scope="col">Footprint</th>
+                <th scope="col">Quality</th>
                 <th scope="col">State</th>
               </tr>
             </thead>
@@ -229,14 +231,25 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
                   <td className="mono">{footprintText(image)}</td>
                   <td>
                     <span className="image-chips">
-                      <span className={`chip ${stateChip(image, inDownlink).tone}`}>
-                        {stateChip(image, inDownlink).text}
-                      </span>
+                      {cloudCoverText(image) !== "" && (
+                        <span
+                          className={
+                            image.cloud_cover_pct === null ? "cloud-cover muted" : "cloud-cover"
+                          }
+                        >
+                          {cloudCoverText(image)}
+                        </span>
+                      )}
                       {qualityChips(image).map((flag) => (
                         <span key={flag} className="chip warning">
                           {flag}
                         </span>
                       ))}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`chip ${stateChip(image, inDownlink).tone}`}>
+                      {stateChip(image, inDownlink).text}
                     </span>
                   </td>
                 </tr>

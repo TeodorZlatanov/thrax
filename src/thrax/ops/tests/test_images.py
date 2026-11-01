@@ -135,6 +135,7 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "bucket_object": None,
         "off_nadir_deg": 0.25,
         "rate_error_deg_s": 0.0125,
+        "cloud_cover_pct": None,
         "beyond_off_nadir_limit": False,
         "blurred": False,
         "off_target": False,

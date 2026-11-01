@@ -2,8 +2,9 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
+from thrax.ops.cloud_cover import Place
 from thrax.ops.flight_dynamics_client import (
     AreaOfInterest,
     ElementSetAge,
@@ -252,3 +253,18 @@ class FakeScenarioServices:
         """Move the run's clock on, as the Simulator would."""
         assert self.clock_now is not None
         self.clock_now = replace(self.clock_now, utc=self.clock_now.utc + by)
+
+
+class FakeCloudCover:
+    """Open-Meteo, with the hourly cloud cover a test sets for each place and day.
+
+    A place and day it has no answer for is answered as Open-Meteo can't be reached.
+    """
+
+    def __init__(self) -> None:
+        self.answers: dict[tuple[Place, date], dict[datetime, float]] = {}
+        self.asked: list[tuple[Place, date]] = []
+
+    def hourly_cloud_cover(self, place: Place, day: date) -> dict[datetime, float] | None:
+        self.asked.append((place, day))
+        return self.answers.get((place, day))

@@ -11,6 +11,7 @@ import {
   catalogued,
   imagesToday,
   sizeText,
+  cloudCoverText,
   qualityChips,
   stateChip,
   storeView,
@@ -39,6 +40,7 @@ const IMAGE = {
   blurred: false,
   off_target: false,
   too_dark: false,
+  cloud_cover_pct: null,
 };
 
 describe("the Image catalogue", () => {
@@ -213,5 +215,25 @@ describe("an Image's quality chips", () => {
     ]);
 
     expect(qualityChips(image)).toEqual(["Blurred", "Off target", "Too dark", "Beyond limit"]);
+  });
+});
+
+describe("an Image's cloud cover", () => {
+  it("reads as a whole percentage once Open-Meteo has said", () => {
+    const [image] = parseImages([{ ...IMAGE, cloud_cover_pct: 34.4 }]);
+
+    expect(cloudCoverText(image)).toBe("34% cloud");
+  });
+
+  it("is unknown until then, never an invented number", () => {
+    const [image] = parseImages([IMAGE]);
+
+    expect(cloudCoverText(image)).toBe("Cloud cover unknown");
+  });
+
+  it("is nothing for an Image of no ground", () => {
+    const [image] = parseImages([{ ...IMAGE, latitude_deg: null, longitude_deg: null }]);
+
+    expect(cloudCoverText(image)).toBe("");
   });
 });

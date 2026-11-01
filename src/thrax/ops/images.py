@@ -78,6 +78,8 @@ class Image(BaseModel):
     """The angle between -Z and straight down; none from a file list or an older report."""
     rate_error_deg_s: float | None = None
     """The body rate less the rate its ADCS mode commands; none from a file list or older report."""
+    cloud_cover_pct: float | None = None
+    """The real cloud cover over the footprint at its hour; none until Open-Meteo has said."""
 
     @computed_field
     @property
@@ -161,7 +163,7 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
 _COLUMNS = (
     "number, file_name, captured_at, size_bytes, bands, latitude_deg, longitude_deg,"
     " slant_range_km, heading_deg, body_rate_deg_s, pointing_error_deg, adcs_mode, state,"
-    " deleted_at, downlinked_at, bucket_object, off_nadir_deg, rate_error_deg_s"
+    " deleted_at, downlinked_at, bucket_object, off_nadir_deg, rate_error_deg_s, cloud_cover_pct"
 )
 
 
@@ -376,6 +378,15 @@ class Images:
                 "UPDATE image SET state = 'downlinked', downlinked_at = %s, bucket_object = %s "
                 "WHERE mission = %s AND number = %s AND state = 'onboard'",
                 (at, bucket_object, self.mission, number),
+            )
+
+    def set_cloud_cover(self, number: int, cover_pct: float) -> None:
+        """Keep Image `number`'s cloud cover; the weather it saw doesn't change, so once."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "UPDATE image SET cloud_cover_pct = %s "
+                "WHERE mission = %s AND number = %s AND cloud_cover_pct IS NULL",
+                (cover_pct, self.mission, number),
             )
 
     def check_against(self, listed: FileList) -> None:

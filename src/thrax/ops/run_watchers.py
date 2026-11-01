@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from thrax.ops.alarm_entries import AlarmWatcher
+from thrax.ops.cloud_cover import CloudCoverCache, CloudCoverSource, CloudCoverWatcher
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource
@@ -38,8 +39,13 @@ class RunWatchers:
         now: Callable[[], datetime],
         images: Images,
         plans: ImagingPlanStore,
+        cloud_cover: tuple[CloudCoverCache, CloudCoverSource, Callable[[], datetime]] | None,
     ) -> None:
-        """Watch run `mission`'s services, writing to its `logbook`, `images` and `plans`."""
+        """Watch run `mission`'s services, writing to its `logbook`, `images` and `plans`.
+
+        `cloud_cover` is the cache, Open-Meteo and the wall clock its Images' weather comes from;
+        None leaves their cloud cover unknown.
+        """
         self.mission = mission
         passes = PassWatcher(stations, logbook)
         events = EventWatcher(stations, flight_dynamics, yamcs, now)
@@ -57,6 +63,8 @@ class RunWatchers:
             CaptureWatcher(plans, images, now).check,
             DownlinkResumer(yamcs, stations, now, mission).check,
         ]
+        if cloud_cover is not None:
+            self._checks.append(CloudCoverWatcher(images, *cloud_cover).check)
 
     def check(self) -> None:
         """Run every check once; one that fails is logged and the rest still run."""

@@ -44,7 +44,17 @@ export function stateChip(
   return { text: "Onboard", tone: "info" };
 }
 
-/** What is wrong with an Image, as chips beside its state; none for a clean one. */
+/**
+ * An Image's cloud cover: "34% cloud", "Cloud cover unknown" until Open-Meteo has said, or
+ * nothing for an Image of no ground, which has no weather to ask about.
+ */
+export function cloudCoverText(image: Image): string {
+  if (image.latitude_deg === null) return "";
+  if (image.cloud_cover_pct === null) return "Cloud cover unknown";
+  return `${Math.round(image.cloud_cover_pct)}% cloud`;
+}
+
+/** What is wrong with an Image, as chips; none for a clean one. */
 export function qualityChips(image: Image): string[] {
   return [
     ...(image.blurred ? ["Blurred"] : []),

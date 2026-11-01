@@ -29,6 +29,13 @@ from thrax.ops.anomalies import (
     NewView,
 )
 from thrax.ops.checks import read_check
+from thrax.ops.cloud_cover import (
+    OPEN_METEO_URL,
+    CloudCoverCache,
+    CloudCoverSource,
+    CloudCoverWatcher,
+    OpenMeteoClient,
+)
 from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.database import upgrade_schema
 from thrax.ops.debriefs import (
@@ -135,6 +142,7 @@ RUN_CHECKS_EVERY_S = 2.0
 OFFSET_EVERY_S = 5.0
 # A capture report waits for a Pass anyway, so a look every half minute is prompt enough.
 IMAGES_EVERY_S = 30.0
+CLOUD_COVER_EVERY_S = 60.0
 # A paused File Downlink loses the Pass's seconds until it resumes, so look often.
 RESUME_EVERY_S = 3.0
 
@@ -345,6 +353,9 @@ def create_app(
     offset_every_s: float = OFFSET_EVERY_S,
     images_every_s: float = IMAGES_EVERY_S,
     resume_every_s: float = RESUME_EVERY_S,
+    cloud_cover: CloudCoverSource | None = None,
+    cloud_cover_every_s: float = CLOUD_COVER_EVERY_S,
+    wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
@@ -370,6 +381,8 @@ def create_app(
     It sets ONBOARD_OFFSET in `yamcs` from each new Housekeeping packet every `offset_every_s`,
     and adds each Image a capture report tells of to the catalogue every `images_every_s`. Every
     `resume_every_s` it resumes the paused File Downlinks while an S-band station is in contact.
+    Every `cloud_cover_every_s` it gives each mission's Images their cloud cover from
+    `cloud_cover` (none: they stay unknown), asking only for hours over by `wall_clock`.
 
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
     drawing their Faults with `draws` (none: seeded from the system), and
@@ -392,6 +405,8 @@ def create_app(
     images = ImageWatcher(yamcs, Images(pool), now)
     resumer = DownlinkResumer(yamcs, stations, now)
     captures = CaptureWatcher(ImagingPlanStore(pool), Images(pool), now)
+    weather = None if cloud_cover is None else (CloudCoverCache(pool), cloud_cover, wall_clock)
+    live_weather = None if weather is None else CloudCoverWatcher(Images(pool), *weather)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -460,6 +475,7 @@ def create_app(
                 now=runner.scenario_now,
                 images=Images(pool, mission),
                 plans=ImagingPlanStore(pool, mission),
+                cloud_cover=weather,
             )
         run_watchers.check()
 
@@ -519,6 +535,8 @@ def create_app(
             asyncio.create_task(_every(resume_every_s, resumer.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
+        if live_weather is not None:
+            watchers.append(asyncio.create_task(_every(cloud_cover_every_s, live_weather.check)))
         try:
             yield
         finally:
@@ -1233,6 +1251,7 @@ app = create_app(
         os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
     ),
     yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+    cloud_cover=OpenMeteoClient(os.environ.get("THRAX_OPEN_METEO_URL", OPEN_METEO_URL)),
     scenario_yamcs=YamcsClient(
         os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
         instance=SCENARIO_YAMCS_INSTANCE,
