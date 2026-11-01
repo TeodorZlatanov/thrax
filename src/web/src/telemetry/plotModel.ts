@@ -93,9 +93,10 @@ export const WINDOW_MS = 24 * 3600 * 1000;
 export const GAP_MS = 5000;
 const MINUTE_MS = 60_000;
 /** The tick steps a window can take, the smallest that keeps it to `MAX_TIME_TICKS` ticks. */
-const TIME_TICK_STEPS_MS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map(
+const TIME_TICK_STEPS_MS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320].map(
   (minutes) => minutes * MINUTE_MS,
 );
+const DAY_MS = 1440 * MINUTE_MS;
 const MAX_TIME_TICKS = 8;
 
 const LABEL_CHAR_PX = 7;
@@ -178,6 +179,16 @@ export function timeTicksMs(startMs: number, endMs: number): number[] {
     ticks.push(tick);
   }
   return ticks;
+}
+
+/**
+ * A tick's label: its UTC time, or its day ("30 Oct") at midnight in a window longer than a day,
+ * where a time alone would repeat.
+ */
+function timeTickLabel(tickMs: number, windowMs: number): string {
+  const at = new Date(tickMs);
+  if (windowMs <= DAY_MS || tickMs % DAY_MS !== 0) return at.toISOString().slice(11, 16);
+  return `${at.getUTCDate()} ${at.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}`;
 }
 
 /** How much longer than the steps beside it a step must be to be a gap. */
@@ -300,7 +311,7 @@ export function plotModel({
     area,
     timeTicks: timeTicksMs(startMs, endMs).map((tick) => ({
       at: x(tick),
-      label: new Date(tick).toISOString().slice(11, 16),
+      label: timeTickLabel(tick, endMs - startMs),
     })),
     valueTicks: labels.map(({ value, label }) => ({ at: y(value), label })),
     samples: plotted,

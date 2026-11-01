@@ -473,3 +473,42 @@ describe("the plot over a chosen window", () => {
     );
   });
 });
+
+describe("time ticks over days", () => {
+  it("steps by days over a two-week window, labelled with the day, at most eight", () => {
+    const start = Date.parse("2026-10-18T18:00:00Z");
+    const end = Date.parse("2026-11-01T18:00:00Z");
+
+    const model = plotModel({ samples: [], startMs: start, endMs: end, width: 800, height: 120 });
+
+    expect(model.timeTicks.length).toBeLessThanOrEqual(8);
+    // Two-day steps fall on whole steps since 1970, as every step does: the even days.
+    expect(model.timeTicks.map((tick) => tick.label)).toEqual([
+      "20 Oct",
+      "22 Oct",
+      "24 Oct",
+      "26 Oct",
+      "28 Oct",
+      "30 Oct",
+      "1 Nov",
+    ]);
+  });
+});
+
+describe("time ticks over a few days", () => {
+  it("names the day at midnight, and the time between", () => {
+    const start = Date.parse("2026-10-30T00:00:00Z");
+    const end = Date.parse("2026-11-01T19:00:00Z");
+
+    const model = plotModel({ samples: [], startMs: start, endMs: end, width: 800, height: 120 });
+
+    expect(model.timeTicks.map((tick) => tick.label)).toEqual([
+      "30 Oct",
+      "12:00",
+      "31 Oct",
+      "12:00",
+      "1 Nov",
+      "12:00",
+    ]);
+  });
+});

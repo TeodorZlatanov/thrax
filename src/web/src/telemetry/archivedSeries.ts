@@ -56,9 +56,13 @@ export function parseArchivePage(body: unknown): ArchivePage {
   return { samples, states, next: typeof token === "string" && token !== "" ? token : null };
 }
 
-/** The archive URL for one page of `name`'s raw values between two times, oldest first. */
-export function archivePageUrl(
-  addresses: MissionAddresses,
+/**
+ * The archive URL for one page of a parameter's raw values between two times, oldest first, in
+ * any Yamcs instance: `spaceSystem` is its XTCE space system, BALKAN2 or CATSAT.
+ */
+export function parameterPageUrl(
+  instance: string,
+  spaceSystem: string,
   name: string,
   startMs: number,
   stopMs: number,
@@ -71,12 +75,24 @@ export function archivePageUrl(
     order: "asc",
   });
   if (next !== null) query.set("next", next);
-  return `/yamcs/api/archive/${addresses.yamcsInstance}/parameters/BALKAN2/${encodeURIComponent(name)}?${query}`;
+  return `/yamcs/api/archive/${instance}/parameters/${spaceSystem}/${encodeURIComponent(name)}?${query}`;
+}
+
+/** The archive URL for one page of BALKAN-2-SIM's `name` between two times, oldest first. */
+export function archivePageUrl(
+  addresses: MissionAddresses,
+  name: string,
+  startMs: number,
+  stopMs: number,
+  next: string | null,
+): string {
+  return parameterPageUrl(addresses.yamcsInstance, "BALKAN2", name, startMs, stopMs, next);
 }
 
 /**
- * Read every raw value of `name` between two times, page by page until Yamcs gives no
- * continuation token, which means the window is covered. `getJson` throws on a failed request.
+ * Read every raw value of BALKAN-2-SIM's `name` between two times, page by page until Yamcs
+ * gives no continuation token, which means the window is covered. `getJson` throws on a failed
+ * request.
  */
 export async function fetchArchivedSeries(
   addresses: MissionAddresses,
@@ -85,13 +101,24 @@ export async function fetchArchivedSeries(
   stopMs: number,
   getJson: (url: string) => Promise<unknown>,
 ): Promise<ArchivedSeries> {
+  return fetchSeries(
+    name,
+    (next) => archivePageUrl(addresses, name, startMs, stopMs, next),
+    getJson,
+  );
+}
+
+/** Read every page of `name` that `pageUrl` gives, following Yamcs's continuation tokens. */
+export async function fetchSeries(
+  name: string,
+  pageUrl: (next: string | null) => string,
+  getJson: (url: string) => Promise<unknown>,
+): Promise<ArchivedSeries> {
   const samples: PlotSample[] = [];
   const states = new Map<number, string>();
   let next: string | null = null;
   for (let page = 0; page < MAX_ARCHIVE_PAGES; page++) {
-    const answer = parseArchivePage(
-      await getJson(archivePageUrl(addresses, name, startMs, stopMs, next)),
-    );
+    const answer = parseArchivePage(await getJson(pageUrl(next)));
     for (const sample of answer.samples) {
       // A recorded minute that also came down live is archived twice, with the same values.
       if (sample.timeMs !== samples.at(-1)?.timeMs) samples.push(sample);

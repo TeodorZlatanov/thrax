@@ -54,7 +54,7 @@ function cardLabel(parameter: ParameterInfo): string {
 }
 
 /** The axes, behind everything else. */
-function PlotAxes({ model }: { model: PlotModel }) {
+export function PlotAxes({ model }: { model: PlotModel }) {
   const { area } = model;
   return (
     <g className="plot-axes">
@@ -74,7 +74,7 @@ function PlotAxes({ model }: { model: PlotModel }) {
       ))}
       {model.timeTicks.map((tick) => (
         <text
-          key={tick.label}
+          key={tick.at}
           className="plot-tick"
           x={tick.at}
           y={area.bottom + 16}
