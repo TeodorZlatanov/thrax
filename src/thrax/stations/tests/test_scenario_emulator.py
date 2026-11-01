@@ -58,11 +58,14 @@ def test_a_reset_forgets_the_links_and_empties_the_pass_log(tmp_path):
         before = client.get("/contact").json()
         reset = client.post("/instructor/reset")
         after = client.get("/contact").json()
+        # Checked before the emulator stops: overhead Plana, a reading after the reset opens a
+        # Pass, and stopping logs it as cut.
+        emptied = not (tmp_path / "pass-log.jsonl").exists()
 
     assert reset.status_code == 204
     assert before["prime"] == "plana"
     assert after["last_passes"] == []
-    assert not (tmp_path / "pass-log.jsonl").exists()
+    assert emptied
 
 
 def test_the_live_emulator_has_no_reset(tmp_path):
