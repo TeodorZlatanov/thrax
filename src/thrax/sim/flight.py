@@ -4,7 +4,12 @@ from datetime import datetime, timedelta
 
 from thrax.sim.attitude import AttitudeFigures, adcs_figures
 from thrax.sim.onboard.payload import ImagerFigures
-from thrax.sim.onboard.software import OnboardSoftware, SafeModeFigures, ThermostatFigures
+from thrax.sim.onboard.software import (
+    OnboardSoftware,
+    SafeModeFigures,
+    SbandFigures,
+    ThermostatFigures,
+)
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
@@ -44,6 +49,7 @@ def onboard_software_from(
             off_above_c=model.thermal.heater_off_above_c.value,
         ),
         imager=imager_figures(model),
+        sband=sband_figures(model),
         state=state.software,
     )
 
@@ -56,3 +62,8 @@ def imager_figures(model: SpacecraftModel) -> ImagerFigures:
         bands=round(imager.bands.value),
         store_bytes=round(imager.payload_store_gb.value * 1e9),
     )
+
+
+def sband_figures(model: SpacecraftModel) -> SbandFigures:
+    """Return the S-band transmitter as the Onboard Software knows it."""
+    return SbandFigures(timeout=timedelta(minutes=model.sband.timeout_minutes.value))

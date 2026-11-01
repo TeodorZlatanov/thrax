@@ -28,6 +28,7 @@ class Loads:
     transmitter_on: bool
     heater_on: bool = False
     imager_capturing: bool = False
+    sband_on: bool = False
     wheel_speed_rad_s: Vec3 = ZERO
     dipole_am2: Vec3 = ZERO
 
@@ -48,6 +49,8 @@ class SubsystemLoads:
     """The EPS, the idle payload and the other electronics: what safe mode sheds."""
     imager_w: float = 0.0
     """The imager's draw while capturing, above its idle draw."""
+    sband_w: float = 0.0
+    """The S-band transmitter's draw while on, above its idle draw."""
 
     @property
     def bus_load_w(self) -> float:
@@ -59,6 +62,7 @@ class SubsystemLoads:
             + self.heater_w
             + self.rest_of_platform_w
             + self.imager_w
+            + self.sband_w
         )
 
 
@@ -79,6 +83,7 @@ class PowerFigures:
     rest_of_platform_draw_w: float
     rest_of_platform_draw_safe_mode_w: float
     imager_capturing_draw_w: float
+    sband_transmitter_draw_w: float
     battery_capacity_wh: float
     cell_voltage_by_state_of_charge: tuple[float, ...]
     """Rested cell voltage at 0%, 10%, ... 100% State of charge."""
@@ -107,6 +112,7 @@ class PowerFigures:
             if loads.platform_safe
             else self.rest_of_platform_draw_w,
             imager_w=self.imager_capturing_draw_w if loads.imager_capturing else 0.0,
+            sband_w=self.sband_transmitter_draw_w if loads.sband_on else 0.0,
         )
 
     def load_w(self, loads: Loads) -> float:
@@ -128,6 +134,7 @@ class PowerFigures:
             rest_of_platform_draw_w=model.rest_of_platform_draw.watts,
             rest_of_platform_draw_safe_mode_w=model.rest_of_platform_draw_safe_mode.watts,
             imager_capturing_draw_w=model.imager_capturing_draw.watts,
+            sband_transmitter_draw_w=model.sband_transmitter_draw.watts,
             battery_capacity_wh=model.battery.capacity_wh,
             cell_voltage_by_state_of_charge=model.cell_voltage.volts_by_state_of_charge,
             cells_in_series=model.battery.cells_in_series,
@@ -149,6 +156,7 @@ class PowerReadings:
     adcs_load_w: float
     uhf_radio_load_w: float
     heater_load_w: float
+    sband_load_w: float
 
 
 def advance(
@@ -249,4 +257,5 @@ def readings(
         adcs_load_w=subsystems.adcs_w,
         uhf_radio_load_w=subsystems.uhf_radio_w,
         heater_load_w=subsystems.heater_w,
+        sband_load_w=subsystems.sband_w,
     )

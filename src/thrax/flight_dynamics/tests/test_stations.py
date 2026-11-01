@@ -285,3 +285,27 @@ def test_a_station_must_say_whether_it_transmits(tmp_path):
 
     with pytest.raises(StationCatalogueError, match=r"Svalbard.*uhf_transmit"):
         load_station_catalogue(catalogue_with(tmp_path, drop_transmit))
+
+
+def test_four_stations_receive_s_band_each_with_its_g_over_t_and_its_source():
+    stations = {station.id: station for station in load_station_catalogue()}
+
+    with_sband = {
+        station_id: station.sband_receive.g_over_t.db_per_k
+        for station_id, station in stations.items()
+        if station.sband_receive is not None
+    }
+
+    assert with_sband == {
+        "plana": 14.5,
+        "svalbard": 13.5,
+        "punta-arenas": 13.5,
+        "hartebeesthoek": 22.4,
+    }
+    assert not stations["dubbo"].has_sband
+    assert not stations["satnogs-4111"].has_sband
+    assert all(
+        station.sband_receive.g_over_t.source.name
+        for station in stations.values()
+        if station.sband_receive is not None
+    )

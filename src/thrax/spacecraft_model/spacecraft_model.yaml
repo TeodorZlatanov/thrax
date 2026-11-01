@@ -48,6 +48,12 @@ power:
     source:
       name: "Simera Sense MultiScape100 CIS: 7.0 W imaging, less the 3.25 W idle in the rest of the platform"
       url: https://simera-sense.com/products/multiscape100/
+  # The S-band transmitter draws 1 W idle, inside the rest of the platform, and 9 W on.
+  sband_transmitter_draw:
+    watts: 8.0
+    source:
+      name: "EnduroSat S-band transmitter, older datasheet: 9 W DC transmitting, less a 1 W idle (Thrax estimate) in the rest of the platform"
+      url: https://www.satcatalog.com/component/s-band-transmitter/
   rest_of_platform_draw_safe_mode:
     watts: 3.9
     source:
@@ -275,3 +281,54 @@ imager:
     source:
       name: "Simera Sense MultiScape100 CIS: 128 GB of EDAC-protected NAND for its Images"
       url: https://simera-sense.com/products/multiscape100/
+# The S-band transmitter (milestone 7): transmit only, for File Downlinks. Its figures are from
+# EnduroSat's older high-rate transmitter page, which the current site no longer shows.
+sband:
+  frequency_mhz:
+    value: 2250
+    source:
+      name: "EnduroSat S-band transmitter, older datasheet: 2200 to 2290 MHz; the band's middle"
+      url: https://www.satcatalog.com/component/s-band-transmitter/
+  data_rate_bps:
+    value: 2000000
+    source:
+      name: "Thrax choice inside EnduroSat's up to 20 Mbit/s: QPSK at 2 Mbit/s, which the stack carries"
+  transmit_power_dbm:
+    value: 33
+    source:
+      name: "EnduroSat S-band transmitter, older datasheet: 2 W RF"
+      url: https://ntnu.no/wiki/x/7gI1Bw
+  antenna_gain_dbi:
+    value: 5
+    source:
+      name: "EnduroSat S-band Wideband patch antenna: 5 dBi or more, RHCP, on -Z (Thrax assumption: its face)"
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  beamwidth_deg:
+    value: 70
+    source:
+      name: "EnduroSat S-band Wideband patch antenna: 70 degree half-power beamwidth"
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  timeout_minutes:
+    value: 15
+    source:
+      name: "Thrax assumption: the transmitter switches itself off after 15 minutes on, to protect the battery"
+  polarisation_loss_db:
+    value: 0.5
+    source:
+      name: "Thrax assumption: circular at both ends"
+  atmospheric_loss_db:
+    value: 0.5
+    source:
+      name: "Thrax assumption: S-band through the atmosphere at low elevation"
+  pointing_and_cable_loss_db:
+    value: 1.0
+    source:
+      name: "Thrax assumption: the dish's pointing and the cables"
+  required_eb_n0_db:
+    value: 9.6
+    source:
+      name: "Textbook QPSK with coherent detection: 9.6 dB for a bit error rate of 1e-5"
+  implementation_loss_db:
+    value: 1.0
+    source:
+      name: "Thrax assumption, as on UHF"

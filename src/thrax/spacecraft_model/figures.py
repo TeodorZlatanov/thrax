@@ -58,6 +58,8 @@ class PowerModel(_Strict):
     rest_of_platform_draw_safe_mode: Watts
     imager_capturing_draw: Watts
     """On top of the imager's idle draw, which is inside the rest of the platform."""
+    sband_transmitter_draw: Watts
+    """On top of the S-band transmitter's idle draw, which is inside the rest of the platform."""
     battery: Battery
     cell_voltage: CellVoltage
 
@@ -201,6 +203,24 @@ class ImagerModel(_Strict):
     payload_store_gb: Figure
 
 
+class SbandModel(_Strict):
+    """The S-band transmitter and the losses along its link, shared by every S-band station."""
+
+    frequency_mhz: Figure
+    data_rate_bps: Figure
+    transmit_power_dbm: Figure
+    antenna_gain_dbi: Figure
+    """The patch's gain along -Z, its boresight."""
+    beamwidth_deg: Figure
+    """The patch's half-power beamwidth: 3 dB down at half this off boresight."""
+    timeout_minutes: Figure
+    polarisation_loss_db: Figure
+    atmospheric_loss_db: Figure
+    pointing_and_cable_loss_db: Figure
+    required_eb_n0_db: Figure
+    implementation_loss_db: Figure
+
+
 class SpacecraftModel(_Strict):
     """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
 
@@ -212,6 +232,7 @@ class SpacecraftModel(_Strict):
     attitude: AttitudeModel
     thermal: ThermalModel
     imager: ImagerModel
+    sband: SbandModel
 
 
 def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:

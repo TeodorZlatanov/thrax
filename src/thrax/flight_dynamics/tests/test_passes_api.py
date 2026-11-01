@@ -288,3 +288,13 @@ def test_a_pass_overlapping_a_window_at_all_carries_the_first_one_it_overlaps(tm
     assert plana_later["next_pass"]["maintenance"]["reason"] == "Rotator check"
     others = [each for each in answer["passes"] if each["station_id"] != "plana"]
     assert all(each["maintenance"] is None for each in others)
+
+
+def test_a_pass_at_a_station_that_receives_s_band_is_an_s_band_pass(tmp_path):
+    with flight_dynamics(tmp_path, FakeSimClock(AN_HOUR_AFTER_EPOCH)) as client:
+        answer = passes_when_ready(client)
+
+    sband = {each["station_id"]: each["sband"] for each in answer["passes"]}
+    assert sband.get("plana", True) is True
+    assert sband.get("dubbo", False) is False
+    assert set(sband.values()) == {True, False}

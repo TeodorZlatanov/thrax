@@ -123,10 +123,14 @@ class Housekeeping:
     payload_fill_pct: float = 0.0
     payload_files: int = 0
     """Images in the Payload Store."""
+    sband_transmitter: TransmitterState = TransmitterState.OFF
+    sband_load_w: float = 0.0
 
 
 # Big-endian: structure ID, then the parameters in the order of the table in the spec.
-_SOURCE_DATA = struct.Struct(">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH")
+_SOURCE_DATA = struct.Struct(
+    ">BHHhHHHBIBhIBIBBH" + "BhhhhhhhhhhHH" + "HHHH" + "hhhhBB" + "BIHH" + "BH"
+)
 SOURCE_DATA_LENGTH = _SOURCE_DATA.size
 
 SOURCE_DATA_LENGTH_BEFORE_ATTITUDE = 34
@@ -141,11 +145,15 @@ SOURCE_DATA_LENGTH_BEFORE_THERMAL = 67
 SOURCE_DATA_LENGTH_BEFORE_PAYLOAD = 77
 """The source data before the payload, up to the heater: a 98-octet packet."""
 
+SOURCE_DATA_LENGTH_BEFORE_SBAND = 86
+"""The source data before S-band, up to the Payload Store's file count: a 107-octet packet."""
+
 EARLIER_SOURCE_DATA_LENGTHS = (
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     SOURCE_DATA_LENGTH_BEFORE_LOADS,
     SOURCE_DATA_LENGTH_BEFORE_THERMAL,
     SOURCE_DATA_LENGTH_BEFORE_PAYLOAD,
+    SOURCE_DATA_LENGTH_BEFORE_SBAND,
 )
 """The layouts an Onboard store saved before the current one may still hold."""
 
@@ -196,6 +204,8 @@ def source_data(sample: Housekeeping) -> bytes:
         sample.payload_used_mb,
         _raw(sample.payload_fill_pct, 0.01),
         sample.payload_files,
+        sample.sband_transmitter,
+        _raw(sample.sband_load_w, 0.01),
     )
 
 
@@ -251,6 +261,8 @@ def from_source_data(data: bytes) -> Housekeeping:
         payload_used_mb,
         payload_fill,
         payload_files,
+        sband_transmitter,
+        sband_load,
     ) = _SOURCE_DATA.unpack(data)
     return Housekeeping(
         state_of_charge_pct=state_of_charge * 0.01,
@@ -294,6 +306,8 @@ def from_source_data(data: bytes) -> Housekeeping:
         payload_used_mb=payload_used_mb,
         payload_fill_pct=payload_fill * 0.01,
         payload_files=payload_files,
+        sband_transmitter=TransmitterState(sband_transmitter),
+        sband_load_w=sband_load * 0.01,
     )
 
 

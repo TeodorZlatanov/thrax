@@ -236,6 +236,8 @@ class PassSummary(BaseModel):
     sunlit_at_aos: bool
     illumination_changes: list[IlluminationChangeModel]
     maintenance: MaintenanceWindow | None
+    sband: bool
+    """An S-band Pass: its station can receive S-band, so an Image can come down."""
 
 
 class StationNextPass(BaseModel):
@@ -307,6 +309,7 @@ def _pass_summary(station_pass: StationPass, prediction: Prediction) -> PassSumm
             IlluminationChangeModel(utc=change.utc, sunlit=change.sunlit) for change in changes
         ],
         maintenance=window_overlapping(station_pass.station, found.aos, found.los),
+        sband=station_pass.station.has_sband,
     )
 
 

@@ -205,6 +205,8 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("HEATER", {"mode": "OFF"}, 8, 1, bytes([0, 5, 2])),
         ("IMG_CAPTURE", {"bands": "PAN"}, 8, 1, bytes([0, 6, 1])),
         ("IMG_CAPTURE", {"bands": "ALL"}, 8, 1, bytes([0, 6, 2])),
+        ("SBAND_TX", {"state": "ON"}, 8, 1, bytes([0, 9, 1])),
+        ("SBAND_TX", {"state": "OFF"}, 8, 1, bytes([0, 9, 2])),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(

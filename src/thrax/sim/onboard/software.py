@@ -106,6 +106,7 @@ TX_ON_FUNCTION = 2
 TX_OFF_FUNCTION = 3
 ADCS_MODE_FUNCTION = 4
 HEATER_FUNCTION = 5
+SBAND_FUNCTION = 9
 TIME_SERVICE = 9
 SET_ONBOARD_TIME = 128
 """A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
@@ -201,6 +202,11 @@ class Readings(AttitudeReadings, Protocol):
         ...
 
     @property
+    def sband_load_w(self) -> float:
+        """The S-band transmitter's load above its idle draw."""
+        ...
+
+    @property
     def heater_load_w(self) -> float:
         """The battery heater's draw."""
         ...
@@ -255,6 +261,21 @@ class SafeModeFigures:
     """Below this, it enters safe mode."""
     watchdog: timedelta
     """This long without a valid Command, it enters safe mode."""
+
+
+class SbandSwitch(IntEnum):
+    """SBAND_TX's argument."""
+
+    ON = 1
+    OFF = 2
+
+
+@dataclass(frozen=True)
+class SbandFigures:
+    """What the Onboard Software knows of the S-band transmitter, from the spacecraft model file."""
+
+    timeout: timedelta
+    """How long it stays on before switching itself off."""
 
 
 @dataclass(frozen=True)
@@ -350,6 +371,8 @@ class SoftwareState:
     """Seconds each wheel has been commanded to turn but stayed stopped."""
     heater_mode: HeaterMode = HeaterMode.AUTO
     heater_on: bool = False
+    sband_on_since: datetime | None = None
+    """When the S-band transmitter was switched on; None while it is off."""
     payload_store: tuple[ImageRecord, ...] = ()
     """The Images onboard, oldest first."""
     next_image_number: int = 1
@@ -374,6 +397,7 @@ class OnboardSoftware:
         adcs: AdcsFigures,
         thermostat: ThermostatFigures,
         imager: ImagerFigures,
+        sband: SbandFigures,
         state: SoftwareState | None = None,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
@@ -388,6 +412,7 @@ class OnboardSoftware:
         self._adcs = adcs
         self._thermostat = thermostat
         self._imager = imager
+        self._sband = sband
         self._adcs_command = AdcsCommand()
         self._state = state or SoftwareState()
         self._outbox: deque[Report] = deque()
@@ -428,6 +453,11 @@ class OnboardSoftware:
     def heater_on(self) -> bool:
         """Whether the battery heater is on."""
         return self._state.heater_on
+
+    @property
+    def sband_on(self) -> bool:
+        """Whether the S-band transmitter is on, drawing its power."""
+        return self._state.sband_on_since is not None
 
     @property
     def payload_used_bytes(self) -> int:
@@ -491,6 +521,7 @@ class OnboardSoftware:
         self.run_thermostat(utc, readings.battery_temperature_c)
         self._control_attitude(utc, readings)
         self._run_imager(utc, readings)
+        self._time_out_sband(utc)
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
             self.record(utc, readings)
@@ -550,6 +581,13 @@ class OnboardSoftware:
             )
         self._state = replace(state, adcs_mode=decision.mode, momentum_dumping=decision.dumping)
         self._adcs_command = decision.command
+
+    def _time_out_sband(self, utc: datetime) -> None:
+        """Switch the S-band transmitter off once it has been on for its timeout."""
+        since = self._state.sband_on_since
+        if since is not None and utc - since >= self._sband.timeout:
+            logger.info("The S-band transmitter timed out at %s", utc.isoformat())
+            self._state = replace(self._state, sband_on_since=None)
 
     def _run_imager(self, utc: datetime, readings: Readings) -> None:
         """Start a wanted capture with this second's readings, and store a finished one.
@@ -643,6 +681,10 @@ class OnboardSoftware:
                 payload_used_mb=self.payload_used_bytes // 1_000_000,
                 payload_fill_pct=100 * self.payload_used_bytes / self._imager.store_bytes,
                 payload_files=len(state.payload_store),
+                sband_transmitter=TransmitterState.ON
+                if state.sband_on_since is not None
+                else TransmitterState.OFF,
+                sband_load_w=readings.sband_load_w,
             ),
             self.onboard_time(utc),
         )
@@ -773,6 +815,8 @@ class OnboardSoftware:
             safe_reason=reason,
             safe_since=utc,
             transmitter_on=True,
+            # Safe mode sheds the S-band transmitter's 9 W.
+            sband_on_since=None,
             schedule_state=ScheduleState.SUSPENDED,
             interval_before_safe_s=state.interval_s,
             interval_s=SAFE_MODE_INTERVAL_S,
@@ -969,6 +1013,8 @@ class OnboardSoftware:
             return self._accept_adcs_mode(arguments)
         if function == HEATER_FUNCTION:
             return self._accept_heater(arguments)
+        if function == SBAND_FUNCTION:
+            return self._accept_sband(arguments)
         if function == IMG_CAPTURE_FUNCTION:
             return self._accept_capture(arguments)
         if function == PAYLOAD_LIST_FUNCTION:
@@ -978,6 +1024,22 @@ class OnboardSoftware:
         if function == PAYLOAD_DELETE_FUNCTION:
             return self._accept_payload_delete(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
+
+    def _accept_sband(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check SBAND_TX: ON waits for NOMINAL, as safe mode keeps the S-band transmitter off.
+
+        ON while already on starts its timeout again.
+        """
+        if len(arguments) != 1 or arguments[0] not in iter(SbandSwitch):
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        on = arguments[0] == SbandSwitch.ON
+        if on:
+            self._refuse_in_safe_mode()
+
+        def switch(utc: datetime) -> None:
+            self._state = replace(self._state, sband_on_since=utc if on else None)
+
+        return switch
 
     def _list_payload(self, utc: datetime) -> None:
         """Send the file list, in as many reports as it takes."""

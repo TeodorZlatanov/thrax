@@ -127,6 +127,19 @@ class UhfTransmit(_Strict):
     antenna_gain: AntennaGain
 
 
+class GOverT(_Strict):
+    """A receiving system's figure of merit: its gain over its noise temperature, in dB/K."""
+
+    db_per_k: float = Field(ge=-40, le=60)
+    source: Provenance
+
+
+class SbandReceive(_Strict):
+    """The station's S-band receiver; the link's losses are the spacecraft model's, shared."""
+
+    g_over_t: GOverT
+
+
 def _in_utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC)
 
@@ -161,6 +174,8 @@ class GroundStation(_Strict):
     uhf_receive: UhfReceive
     uhf_transmit: UhfTransmit | None
     """None for a receive-only station."""
+    sband_receive: SbandReceive | None
+    """None for a station that can't receive S-band."""
     maintenance_windows: list[MaintenanceWindow]
 
     @model_validator(mode="after")
@@ -178,6 +193,11 @@ class GroundStation(_Strict):
     def can_transmit(self) -> bool:
         """Whether the station can send Commands up: only a station with a transmitter can."""
         return self.uhf_transmit is not None
+
+    @property
+    def has_sband(self) -> bool:
+        """Whether the station can receive S-band, so an Image can come down in its Passes."""
+        return self.sband_receive is not None
 
     def position(self) -> GeodeticPosition:
         """Return the antenna's position in the form the `astro` maths takes."""

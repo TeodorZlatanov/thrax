@@ -205,10 +205,11 @@ export function subsystemCards(
     },
     {
       id: "COMMS",
-      what: "UHF Radio",
-      chip: chipOf(["TX_STATE", "TX_POWER", "HK_COUNT"]),
+      what: "UHF and S-band Radios",
+      chip: chipOf(["TX_STATE", "TX_POWER", "HK_COUNT", "SBAND_TX", "SBAND_P"]),
       rows: [
         { label: "Transmitter", value: text(snapshot, "TX_STATE") },
+        { label: "S-band transmitter", value: text(snapshot, "SBAND_TX") },
         { label: "Transmit power", value: fixed(power, 1, "dBm") },
         { label: "Packets sent", value: packets === null ? null : packets.toLocaleString("en") },
         link.row,

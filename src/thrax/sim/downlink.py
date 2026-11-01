@@ -101,6 +101,7 @@ def loads_of(onboard_software: OnboardSoftware) -> Loads:
         transmitter_on=onboard_software.transmitter_on,
         heater_on=onboard_software.heater_on,
         imager_capturing=onboard_software.imager_capturing,
+        sband_on=onboard_software.sband_on,
     )
 
 

@@ -77,6 +77,8 @@ export const PARAMETERS: readonly ParameterInfo[] = [
   { name: "TX_STATE", label: "Transmitter", group: "Link", unit: "", decimals: 0 },
   { name: "TX_POWER", label: "Transmit power", group: "Link", unit: "dBm", decimals: 1 },
   { name: "HK_COUNT", label: "Packets sent", group: "Link", unit: "", decimals: 0 },
+  { name: "SBAND_TX", label: "S-band transmitter", group: "Link", unit: "", decimals: 0 },
+  { name: "SBAND_P", label: "S-band load", group: "Link", unit: "W", decimals: 2 },
 ];
 
 /** The four gauges at the top of the screen, each with its scale and the decimals that fit it. */

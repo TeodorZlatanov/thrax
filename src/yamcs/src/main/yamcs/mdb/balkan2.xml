@@ -499,6 +499,8 @@
       <Parameter name="PAYLOAD_USED_MB" parameterTypeRef="payload_used" shortDescription="Payload Store used" />
       <Parameter name="PAYLOAD_FILL_PCT" parameterTypeRef="payload_fill" shortDescription="Payload Store fill" />
       <Parameter name="PAYLOAD_FILES" parameterTypeRef="uint16" shortDescription="Images in the Payload Store" />
+      <Parameter name="SBAND_TX" parameterTypeRef="transmitter_state" shortDescription="S-band transmitter" />
+      <Parameter name="SBAND_P" parameterTypeRef="power" shortDescription="S-band transmitter load" />
 
       <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
            sequence count say which Command a report is about. -->
@@ -626,6 +628,8 @@
           <ParameterRefEntry parameterRef="PAYLOAD_USED_MB" />
           <ParameterRefEntry parameterRef="PAYLOAD_FILL_PCT" />
           <ParameterRefEntry parameterRef="PAYLOAD_FILES" />
+          <ParameterRefEntry parameterRef="SBAND_TX" />
+          <ParameterRefEntry parameterRef="SBAND_P" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -863,6 +867,13 @@
           <ValidRange minInclusive="1" maxInclusive="999999" />
         </ValidRangeSet>
       </IntegerArgumentType>
+      <EnumeratedArgumentType name="sband_switch">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="ON" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
       <EnumeratedArgumentType name="image_bands">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -1120,6 +1131,25 @@
         <CommandContainer name="IMG_CAPTURE">
           <EntryList>
             <ArgumentRefEntry argumentRef="bands" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="SBAND_TX" shortDescription="Switch the S-band transmitter ON for File Downlinks, or OFF. ON draws 9 W and switches itself off after 15 minutes.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">S-BAND</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="9" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="state" argumentTypeRef="sband_switch" />
+        </ArgumentList>
+        <CommandContainer name="SBAND_TX">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="state" />
           </EntryList>
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>

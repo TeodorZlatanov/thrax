@@ -82,6 +82,7 @@ class SensorReadings:
     adcs_load_w: float
     uhf_radio_load_w: float
     heater_load_w: float
+    sband_load_w: float
     body_rate_rad_s: Vec3
     magnetic_field_t: Vec3
     sun_direction: Vec3
@@ -296,9 +297,13 @@ class Spacecraft:
         generation = figures.generation_w(_sun_angle_rad(attitude, utc))
         return surroundings, Heating(
             solar_input_w=generation if surroundings.sunlit else 0.0,
-            onboard_computer_w=subsystems.onboard_computer_w,
+            # The S-band transmitter sits on the onboard computer's board, so its heat is there.
+            onboard_computer_w=subsystems.onboard_computer_w + subsystems.sband_w,
             heater_w=subsystems.heater_w,
-            rest_w=subsystems.bus_load_w - subsystems.onboard_computer_w - subsystems.heater_w,
+            rest_w=subsystems.bus_load_w
+            - subsystems.onboard_computer_w
+            - subsystems.sband_w
+            - subsystems.heater_w,
         )
 
     def _propagated(self, start: datetime, end: datetime) -> AttitudeState:
@@ -349,6 +354,7 @@ class Spacecraft:
             adcs_load_w=power.adcs_load_w,
             uhf_radio_load_w=power.uhf_radio_load_w,
             heater_load_w=power.heater_load_w,
+            sband_load_w=power.sband_load_w,
             body_rate_rad_s=attitude.body_rate_rad_s,
             magnetic_field_t=field,
             sun_direction=sun,

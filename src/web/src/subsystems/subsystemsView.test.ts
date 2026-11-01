@@ -147,6 +147,7 @@ describe("the subsystem cards", () => {
   it("give COMMS the Link margin during a pass, and none between passes", () => {
     expect(card("COMMS").rows).toEqual([
       { label: "Transmitter", value: "ON" },
+      { label: "S-band transmitter", value: null },
       { label: "Transmit power", value: "30.0 dBm" },
       { label: "Packets sent", value: "1,234,567" },
       { label: "Link margin", value: "12.3 dB" },
@@ -154,7 +155,7 @@ describe("the subsystem cards", () => {
     expect(card("COMMS").progress).toBeCloseTo(12.34 / 20);
 
     const between = card("COMMS", SNAPSHOT, BETWEEN_PASSES);
-    expect(between.rows[3]).toEqual({ label: "Link margin", value: "Between passes" });
+    expect(between.rows[4]).toEqual({ label: "Link margin", value: "Between passes" });
     expect(between.progress).toBeNull();
   });
 
@@ -174,12 +175,12 @@ describe("the subsystem cards", () => {
     const comms = (contact: Contact) =>
       subsystemCards(SNAPSHOT, null, contact, logged).find((c) => c.id === "COMMS");
 
-    expect(comms(BETWEEN_PASSES)?.rows[3]).toEqual({
+    expect(comms(BETWEEN_PASSES)?.rows[4]).toEqual({
       label: "Last Pass margin",
       value: "17.1 dB · Svalbard",
     });
     expect(comms(BETWEEN_PASSES)?.progress).toBeCloseTo(17.06 / 20);
-    expect(comms(IN_CONTACT)?.rows[3]).toEqual({ label: "Link margin", value: "12.3 dB" });
+    expect(comms(IN_CONTACT)?.rows[4]).toEqual({ label: "Link margin", value: "12.3 dB" });
   });
 
   it("give TCS three temperatures and the heater, the battery's range as its bar", () => {
