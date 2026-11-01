@@ -1,0 +1,39 @@
+# The thrax-replay instance (D35): CatSat's Frames from SatNOGS, for the open CatSat stretch, sent by the replay service.
+# It decodes through CatSat's own spacecraft database and has no TC link at all: nothing can be sent
+# to a replayed spacecraft. Opening a stretch clears what the last one left.
+services:
+  - class: org.yamcs.archive.XtceTmRecorder
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: realtime
+      type: replay-realtime
+  - class: org.yamcs.parameterarchive.ParameterArchive
+    args:
+      realtimeFiller:
+        enabled: true
+
+dataLinks:
+  # One UDP datagram is one CatSat Frame as SatNOGS kept it, behind 8 octets of SatNOGS's
+  # reception time in milliseconds since 1970. CatSat speaks CSP, not CCSDS, so the datagram is the
+  # packet: the CatSat preprocessor takes off the prefix and times the packet from its beacon.
+  - name: CATSAT_IN
+    class: org.yamcs.tctm.UdpTmDataLink
+    port: 10040
+    stream: tm_realtime
+    maxLength: 512
+    packetPreprocessorClassName: org.thrax.yamcs.CatSatPacketPreprocessor
+
+mdb:
+  - type: xtce
+    spec: mdb/catsat.xml
+
+streamConfig:
+  tm:
+    - name: tm_realtime
+      processor: realtime
+  invalidTm: invalid_tm_stream
+  event: [events_realtime]
+  param: [pp_realtime, sys_param, proc_param]

@@ -1,0 +1,72 @@
+"""Real CatSat Frames as SatNOGS kept them, recorded on 2026-11-01 for the Replay tests.
+
+SatNOGS's data are CC BY-SA 4.0. Each is one beacon, keyed by its beacon type, with the SatNOGS
+observation that heard it and the second SatNOGS received it, from the name of its data file.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+
+@dataclass(frozen=True)
+class RecordedFrame:
+    """One CatSat Frame as SatNOGS kept it, and when and in which observation it was heard."""
+
+    frame: bytes
+    received_at: datetime
+    observation: int
+
+
+CATSAT_FRAMES: dict[int, RecordedFrame] = {
+    1: RecordedFrame(
+        frame=bytes.fromhex(
+            "83e78001010102029a76ee6ae6e5aa0001017f13016ae6e5aaaa6b6ae6e5aa00013fc10015000043"
+            "90f2076ae6e5aa00050197000100000000fbc36ae6e5aa000800008f92033fa0ffac4f056ae6e5aa"
+            "00090056000a0007000600050006001100520006be66a63b4be3f9b8"
+        ),
+        received_at=datetime(2026, 11, 1, 7, 9, 30, tzinfo=UTC),
+        observation=15335097,
+    ),
+    2: RecordedFrame(
+        frame=bytes.fromhex(
+            "83e78001010202029a4f056ae6e5aa000a0004000902d100070104000c00060007000696f76ae6e5"
+            "aa000b04cb096c00b604c40989050a76ee6ae6e5aa0004162e6ae6e5aa606c6ae6e5aa00043f4760"
+            "00c11a3c803de260004a9f720a4947df494a78ac70c588542fc510472c45bccde093766ae6e5aa00"
+            "040200fdfd01fd010001eabd3332608dc224"
+        ),
+        received_at=datetime(2026, 11, 1, 7, 9, 31, tzinfo=UTC),
+        observation=15335097,
+    ),
+    3: RecordedFrame(
+        frame=bytes.fromhex(
+            "83e78001010301029a76ee6ae525e50001010191000000000000000200069cddaa6b6ae525e50001"
+            "0000000000000015001500150582c76ae525e5000141e10000418b00004186000041890000418300"
+            "00416200007ebd6ae525e50005000000000000e0896ae525e500051a0ee9e800002580f2076ae525"
+            "e5000501a4ff8a0c46020001ff8c0ddb6c6ae525e500051a0ee9e800000960c4dad978ef1be724"
+        ),
+        received_at=datetime(2026, 10, 30, 23, 19, 3, tzinfo=UTC),
+        observation=15323519,
+    ),
+    5: RecordedFrame(
+        frame=bytes.fromhex(
+            "83e78001010501029a4f056ae525ad000a000000000d1913a313ac00000170000000000195000001"
+            "010100000000000000010000122600069d1c0001000000000004000c0007000000030000000096f7"
+            "6ae525ad000b020904040083020a040d021c0a0a09fe0a0309f50a230a233fa901b001aa01af020a"
+            "800a800a800a800a800a800000000100002b6500069d1d0001fb945df00ce561a7"
+        ),
+        received_at=datetime(2026, 10, 30, 23, 18, 8, tzinfo=UTC),
+        observation=15323519,
+    ),
+    11: RecordedFrame(
+        frame=bytes.fromhex(
+            "89e78001010b01029a606c6ae482880004c31879eb430774f043a46d494195800001000000000000"
+            "0000000000003f80000040000000000000003bfffe00010000ffff0002fffdbda64000bdec2000bd"
+            "ec800041e2c800010000000000000000000000000000000000000000000000000000000000000000"
+            "00000000000000000000000000000000000000000000000000000000000000004152800000000000"
+            "00ca5c17aa4a82343d4a60586dc4beb58445840556c5c6fddc0000000001040400000000ba25fe83"
+            "9ac7efa7"
+        ),
+        received_at=datetime(2026, 10, 30, 11, 42, 5, tzinfo=UTC),
+        observation=15318639,
+    ),
+}

@@ -17,6 +17,7 @@ When the toolbox isn't `none`, every command below runs through it, and installi
 | Import contracts | `./manage.py run lint-imports` | The service boundaries from `pyproject.toml` |
 | Test, everything | `./manage.py run pytest -q` and `./manage.py pnpm --filter thrax-web test` | A few seconds each. Every toolbox command starts PostgreSQL first: the `ops` tests use its `thrax_test` database, emptied before each test |
 | Test against the real Yamcs | `./manage.py test-yamcs` | Needs the stack up. Runs in Yamcs's own network namespace (the `yamcs-tests` service). Sends encoded Frames to Yamcs's `thrax-test` instance and reads them back from it, and sends Commands through it and catches their TC Frames on `localhost:10019`, so the app's `thrax` instance never sees either. `./manage.py check` leaves these out |
+| Test the Yamcs extensions | `./manage.py test-yamcs-java` | Maven runs the JUnit tests of Thrax's Java in `src/yamcs/src/` (from milestone 8, the CatSat preprocessor), in the Yamcs image. `./manage.py check` leaves them out |
 | Test, one file | `./manage.py run pytest src/thrax/sim/tests/test_clock.py` or `./manage.py run sh -c 'cd src/web && pnpm exec vitest run src/clock/formatSimClock.test.ts'` | |
 | Build | `./manage.py pnpm --filter thrax-web build` | The Python services run from source |
 | Database schema (the ops service) | `./manage.py run alembic upgrade head`, `./manage.py run alembic revision -m "…"` | Alembic migrations in `src/thrax/ops/migrations/versions/`. The `ops` service upgrades to head itself at start. Alembic reads the database from `THRAX_DATABASE_URL` |
@@ -42,6 +43,8 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 | 10032 | Yamcs, `thrax-scenario-test` instance | S-band Frames from `./manage.py test-yamcs` |
 | 10033 | Yamcs, `thrax-scenario` instance | S-band Frames from the Scenario's Ground Station Emulator |
 | 10034 | Ground Station Emulator, both | Every S-band Frame BALKAN-2-SIM sends, from the Simulator |
+| 10040 | Yamcs, `thrax-replay` instance | An opened CatSat stretch's Frames, from the `replay` service, each behind 8 octets of its SatNOGS reception time |
+| 10041 | Yamcs, `thrax-replay-test` instance | CatSat Frames from `./manage.py test-yamcs` |
 
 ## Gotchas
 

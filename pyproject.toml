@@ -27,6 +27,7 @@ dev = [
   "ppigrf>=2.1.0",
   "pytest>=9.1.1",
   "ruff>=0.17.2",
+  "satnogs-decoders>=1.131.0",
   "skyfield>=1.55",
   "ty>=0.0.91",
   "types-pyyaml>=6.0.12.20260906",
@@ -75,7 +76,7 @@ root_package = "thrax"
 [[tool.importlinter.contracts]]
 name = "Services are independent"
 type = "independence"
-modules = ["thrax.sim", "thrax.flight_dynamics", "thrax.stations", "thrax.ops"]
+modules = ["thrax.sim", "thrax.flight_dynamics", "thrax.stations", "thrax.ops", "thrax.replay"]
 
 # astro is the shared maths, element_sets, ground_stations and spacecraft_model are shared data,
 # and links is how Frames travel. None of them knows anything about the services that use them.
@@ -89,7 +90,13 @@ source_modules = [
   "thrax.spacecraft_model",
   "thrax.links",
 ]
-forbidden_modules = ["thrax.sim", "thrax.flight_dynamics", "thrax.stations", "thrax.ops"]
+forbidden_modules = [
+  "thrax.sim",
+  "thrax.flight_dynamics",
+  "thrax.stations",
+  "thrax.ops",
+  "thrax.replay",
+]
 
 # The Onboard Software sees the physics only through readings handed to it, as real onboard software
 # can't reach into the hardware (blueprint tech.md). The Simulator's app wires the two together.

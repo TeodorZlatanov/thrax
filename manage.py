@@ -14,6 +14,7 @@ host needs nothing but python3 and Docker.
     ./manage.py format              format everything (ruff, oxfmt)
     ./manage.py check               format check, lint, typecheck, import contracts, tests
     ./manage.py test-yamcs          the tests that need the running Yamcs (start it with up)
+    ./manage.py test-yamcs-java     the Java tests of Thrax's Yamcs extensions, run by Maven
     ./manage.py hooks               turn on the git hooks in .githooks/ (once per clone)
 """
 
@@ -87,6 +88,19 @@ def main(argv: list[str]) -> int:
         case "test-yamcs":
             return compose(
                 "run", "--rm", "--no-deps", "yamcs-tests", "pytest", "-m", "yamcs", *args
+            )
+        case "test-yamcs-java":
+            return compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "yamcs",
+                "mvn",
+                "--batch-mode",
+                "--no-transfer-progress",
+                "-Dmaven.repo.local=/var/cache/maven",
+                "test",
+                *args,
             )
         case "hooks":
             return subprocess.call(["git", "config", "core.hooksPath", ".githooks"], cwd=ROOT)

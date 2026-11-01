@@ -13,11 +13,14 @@ dataDir: /var/lib/yamcs
 # thrax is the Live Mission's and thrax-scenario a Scenario run's. thrax-test and
 # thrax-scenario-test are only for `./manage.py test-yamcs`, so test Frames never reach the app's
 # realtime values or archive; thrax-scenario-test runs on simulation time, as thrax-scenario does.
+# thrax-replay holds the open CatSat Replay (from milestone 8), and thrax-replay-test is its tests'.
 instances:
   - thrax
   - thrax-scenario
   - thrax-test
   - thrax-scenario-test
+  - thrax-replay
+  - thrax-replay-test
 
 # Each instance's CFDP service lands the File Downlinks it receives in its own bucket. A bucket
 # holds 100 MB by default, less than one ALL Image (200 MB), so each is given room.

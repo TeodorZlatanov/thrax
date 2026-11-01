@@ -103,4 +103,20 @@ def test_a_scenario_realtime_processor_is_realtime_without_persisted_values():
 def test_the_server_runs_every_instance():
     server = yaml.safe_load((YAMCS_ETC / "yamcs.yaml").read_text())
 
-    assert server["instances"] == ["thrax", "thrax-scenario", "thrax-test", "thrax-scenario-test"]
+    assert server["instances"] == [
+        "thrax",
+        "thrax-scenario",
+        "thrax-test",
+        "thrax-scenario-test",
+        "thrax-replay",
+        "thrax-replay-test",
+    ]
+
+
+def test_the_replay_instances_decode_catsat_and_can_send_nothing():
+    for name in ("thrax-replay", "thrax-replay-test"):
+        instance = yaml.safe_load((YAMCS_ETC / f"yamcs.{name}.yaml").read_text())
+
+        assert [link["class"] for link in instance["dataLinks"]] == ["org.yamcs.tctm.UdpTmDataLink"]
+        assert instance["mdb"] == [{"type": "xtce", "spec": "mdb/catsat.xml"}]
+        assert "tc" not in instance["streamConfig"]

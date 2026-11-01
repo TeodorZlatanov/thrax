@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  CatSat's spacecraft database (D33): how Yamcs decodes the CatSat Frames a Replay plays.
+
+  CatSat (NORAD 60246) is a GomSpace-built CubeSat whose beacons SatNOGS's stations hear. Each Frame
+  is one CSP packet: a 4-octet CSP header, then the beacon header (protocol version, beacon type,
+  version, satellite id), then the beacon's elements, each an element header (checksum, Unix
+  seconds, source) and its fields. The layout follows CatSat's Kaitai definition in
+  satnogs-decoders; the replay yamcs tests check every value against it. Only 36 parameters from
+  six beacon types are decoded. Offsets are in bits from the start of the CSP packet: the
+  preprocessor has already taken off the reception-time prefix.
+-->
+<SpaceSystem name="CATSAT" xmlns="http://www.omg.org/spec/XTCE/20180204"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.omg.org/spec/XTCE/20180204 https://www.omg.org/spec/XTCE/20180204/SpaceSystem.xsd">
+  <Header validationStatus="Working" version="1.0" />
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType name="uint8" signed="false">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="int8" signed="true">
+        <IntegerDataEncoding sizeInBits="8" encoding="twosComplement" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint16" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint32" signed="false">
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <FloatParameterType name="float32" sizeInBits="32">
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <FloatParameterType name="millivolt_u16" sizeInBits="64">
+        <UnitSet><Unit>V</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <IntegerParameterType name="milliamp_s16" signed="true">
+        <UnitSet><Unit>mA</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement" />
+      </IntegerParameterType>
+      <IntegerParameterType name="celsius_s16" signed="true">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement" />
+      </IntegerParameterType>
+      <FloatParameterType name="tenth_celsius_s16" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.1" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="celsius_f32" sizeInBits="32">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <EnumeratedParameterType name="mppt_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="TRACKING" />
+          <Enumeration value="2" label="FIXED" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+    </ParameterTypeSet>
+
+    <ParameterSet>
+      <!-- The CSP header and the beacon header, shared by every beacon. -->
+      <Parameter name="CSP_HEADER" parameterTypeRef="uint32" shortDescription="CSP header" />
+      <Parameter name="PROTOCOL_VERSION" parameterTypeRef="uint8" shortDescription="Beacon protocol version" />
+      <Parameter name="BEACON_TYPE" parameterTypeRef="uint8" shortDescription="Beacon type" />
+      <Parameter name="BEACON_VERSION" parameterTypeRef="uint8" shortDescription="Beacon version" />
+      <Parameter name="SATELLITE_ID" parameterTypeRef="uint16" shortDescription="Satellite id, 0x029A for CatSat" />
+
+      <!-- Beacon type 1, critical 1. -->
+      <Parameter name="OBC_TEMP_MCU" parameterTypeRef="tenth_celsius_s16" shortDescription="Onboard computer MCU temperature" />
+      <Parameter name="OBC_BOOT_CNT" parameterTypeRef="uint16" shortDescription="Onboard computer boot count" />
+      <Parameter name="OBC_CLOCK" parameterTypeRef="uint32" shortDescription="Onboard computer clock, Unix seconds" />
+      <Parameter name="BPX_VBATT" parameterTypeRef="millivolt_u16" shortDescription="BPX battery voltage" />
+      <Parameter name="BPX_TEMP" parameterTypeRef="celsius_s16" shortDescription="BPX battery temperature 1" />
+      <Parameter name="P60_BOOT_CNT" parameterTypeRef="uint32" shortDescription="P60 power unit boot count" />
+      <Parameter name="P60_BATT_MODE" parameterTypeRef="uint8" shortDescription="P60 battery mode" />
+      <Parameter name="P60_BATT_V" parameterTypeRef="millivolt_u16" shortDescription="P60 battery voltage" />
+      <Parameter name="P60_BATT_C" parameterTypeRef="milliamp_s16" shortDescription="P60 battery current, positive charging" />
+
+      <!-- Beacon type 2, critical 2. -->
+      <Parameter name="ADCS_BOOT_CNT" parameterTypeRef="uint16" shortDescription="ADCS boot count" />
+      <Parameter name="ACS_MODE" parameterTypeRef="int8" shortDescription="Attitude control mode" />
+
+      <!-- Beacon type 3, onboard computer. -->
+      <Parameter name="BATT_TEMP_2" parameterTypeRef="celsius_s16" shortDescription="BPX battery temperature 2" />
+      <Parameter name="BATT_TEMP_3" parameterTypeRef="celsius_s16" shortDescription="BPX battery temperature 3" />
+      <Parameter name="BATT_TEMP_4" parameterTypeRef="celsius_s16" shortDescription="BPX battery temperature 4" />
+      <Parameter name="MET_CAM_TEMP" parameterTypeRef="celsius_f32" shortDescription="Meteor camera temperature" />
+      <Parameter name="HD_CAM_TEMP" parameterTypeRef="celsius_f32" shortDescription="HD camera temperature" />
+
+      <!-- Beacon type 5, PDU 2 and ACU. -->
+      <Parameter name="ACU_CIN_0" parameterTypeRef="milliamp_s16" shortDescription="Solar input 0 current" />
+      <Parameter name="ACU_CIN_1" parameterTypeRef="milliamp_s16" shortDescription="Solar input 1 current" />
+      <Parameter name="ACU_CIN_2" parameterTypeRef="milliamp_s16" shortDescription="Solar input 2 current" />
+      <Parameter name="ACU_CIN_3" parameterTypeRef="milliamp_s16" shortDescription="Solar input 3 current" />
+      <Parameter name="ACU_CIN_4" parameterTypeRef="milliamp_s16" shortDescription="Solar input 4 current" />
+      <Parameter name="ACU_CIN_5" parameterTypeRef="milliamp_s16" shortDescription="Solar input 5 current" />
+      <Parameter name="ACU_VIN_0" parameterTypeRef="millivolt_u16" shortDescription="Solar input 0 voltage" />
+      <Parameter name="ACU_VIN_1" parameterTypeRef="millivolt_u16" shortDescription="Solar input 1 voltage" />
+      <Parameter name="ACU_VIN_2" parameterTypeRef="millivolt_u16" shortDescription="Solar input 2 voltage" />
+      <Parameter name="ACU_VIN_3" parameterTypeRef="millivolt_u16" shortDescription="Solar input 3 voltage" />
+      <Parameter name="ACU_VIN_4" parameterTypeRef="millivolt_u16" shortDescription="Solar input 4 voltage" />
+      <Parameter name="ACU_VIN_5" parameterTypeRef="millivolt_u16" shortDescription="Solar input 5 voltage" />
+      <Parameter name="ACU_MPPT_MODE" parameterTypeRef="mppt_mode" shortDescription="Solar MPPT mode" />
+
+      <!-- Beacon type 7, ADCS 0. -->
+      <Parameter name="BDOT_RATE_1" parameterTypeRef="float32" shortDescription="B-dot rate, first filter" />
+      <Parameter name="BDOT_RATE_2" parameterTypeRef="float32" shortDescription="B-dot rate, second filter" />
+
+      <!-- Beacon type 11, ADCS 1. -->
+      <Parameter name="SUNS_XNEG" parameterTypeRef="float32" shortDescription="Sun sensor X-" />
+      <Parameter name="SUNS_YNEG" parameterTypeRef="float32" shortDescription="Sun sensor Y-" />
+      <Parameter name="SUNS_XPOS" parameterTypeRef="float32" shortDescription="Sun sensor X+" />
+      <Parameter name="SUNS_YPOS" parameterTypeRef="float32" shortDescription="Sun sensor Y+" />
+      <Parameter name="SUNS_ZPOS" parameterTypeRef="float32" shortDescription="Sun sensor Z+" />
+    </ParameterSet>
+
+    <ContainerSet>
+      <SequenceContainer name="beacon" abstract="true">
+        <EntryList>
+          <ParameterRefEntry parameterRef="CSP_HEADER" />
+          <ParameterRefEntry parameterRef="PROTOCOL_VERSION" />
+          <ParameterRefEntry parameterRef="BEACON_TYPE" />
+          <ParameterRefEntry parameterRef="BEACON_VERSION" />
+          <ParameterRefEntry parameterRef="SATELLITE_ID" />
+        </EntryList>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_1">
+        <EntryList>
+          <ParameterRefEntry parameterRef="OBC_TEMP_MCU">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>136</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="OBC_BOOT_CNT">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>152</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="OBC_CLOCK">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>168</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="BPX_VBATT">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>264</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="BPX_TEMP">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>280</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="P60_BOOT_CNT">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>520</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="P60_BATT_MODE">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>552</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="P60_BATT_V">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>560</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="P60_BATT_C">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>576</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="1" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_2">
+        <EntryList>
+          <ParameterRefEntry parameterRef="ADCS_BOOT_CNT">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>504</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACS_MODE">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>968</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="2" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_3">
+        <EntryList>
+          <ParameterRefEntry parameterRef="BATT_TEMP_2">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>368</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="BATT_TEMP_3">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>384</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="BATT_TEMP_4">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>400</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="MET_CAM_TEMP">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>488</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="HD_CAM_TEMP">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>520</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="3" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_5">
+        <EntryList>
+          <ParameterRefEntry parameterRef="ACU_CIN_0">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>688</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_CIN_1">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>704</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_CIN_2">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>720</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_CIN_3">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>736</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_CIN_4">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>752</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_CIN_5">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>768</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_0">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>784</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_1">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>800</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_2">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>816</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_3">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>832</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_4">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>848</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_VIN_5">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>864</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="ACU_MPPT_MODE">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>944</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="5" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_7">
+        <EntryList>
+          <ParameterRefEntry parameterRef="BDOT_RATE_1">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>392</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="BDOT_RATE_2">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>424</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="7" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="beacon_11">
+        <EntryList>
+          <ParameterRefEntry parameterRef="SUNS_XNEG">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>272</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="SUNS_YNEG">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>304</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="SUNS_XPOS">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>368</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="SUNS_YPOS">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>400</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="SUNS_ZPOS">
+            <LocationInContainerInBits referenceLocation="containerStart"><FixedValue>432</FixedValue></LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="beacon">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="SATELLITE_ID" comparisonOperator="==" value="666" />
+              <Comparison parameterRef="BEACON_TYPE" comparisonOperator="==" value="11" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+</SpaceSystem>
