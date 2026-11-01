@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from thrax.ops.logbook import LIVE
 from thrax.ops.scenario_runner import TRANSACTIONS_PER_RUN
@@ -19,6 +19,7 @@ from thrax.ops.yamcs_client import (
     ReceivedValue,
     YamcsSource,
 )
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,8 @@ FILE_LIST = "/BALKAN2/file_list"
 GPS_EPOCH = datetime(1980, 1, 6, tzinfo=UTC)
 GPS_MINUS_UTC_S = 18
 """Leap seconds between GPS time and UTC, unchanged since 2017: the file list's times are GPS."""
+
+OFF_NADIR_LIMIT_DEG = load_spacecraft_model().imager.off_nadir_limit_deg.value
 
 LOOK_BACK = timedelta(days=7)
 """How far back each check reads: a capture's report comes down within a day or two of it."""
@@ -57,6 +60,14 @@ class Image(BaseModel):
     downlinked_at: datetime | None = None
     bucket_object: str | None = None
     """Where the received file is kept: `bucket/IMG-000042-PAN`."""
+    off_nadir_deg: float | None = None
+    """The angle between -Z and straight down; none from a file list or an older report."""
+
+    @computed_field
+    @property
+    def beyond_off_nadir_limit(self) -> bool:
+        """Taken further off nadir than Imaging Opportunities go: allowed, but too oblique."""
+        return self.off_nadir_deg is not None and self.off_nadir_deg > OFF_NADIR_LIMIT_DEG
 
 
 def file_name(number: int, bands: Bands) -> str:
@@ -88,6 +99,9 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
         body_rate_deg_s=float(str(values["IMAGE_RATE"])),
         pointing_error_deg=float(str(values["IMAGE_POINT_ERR"])),
         adcs_mode=str(values["IMAGE_ADCS_MODE"]),
+        off_nadir_deg=(
+            float(str(values["IMAGE_OFF_NADIR"])) if "IMAGE_OFF_NADIR" in values else None
+        ),
         state="onboard",
         deleted_at=None,
     )
@@ -96,7 +110,7 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
 _COLUMNS = (
     "number, file_name, captured_at, size_bytes, bands, latitude_deg, longitude_deg,"
     " slant_range_km, heading_deg, body_rate_deg_s, pointing_error_deg, adcs_mode, state,"
-    " deleted_at, downlinked_at, bucket_object"
+    " deleted_at, downlinked_at, bucket_object, off_nadir_deg"
 )
 
 
@@ -287,9 +301,9 @@ class Images:
         with self._pool.connection() as connection:
             connection.execute(
                 f"INSERT INTO image (mission, {_COLUMNS}) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (mission, number) DO NOTHING",
-                (self.mission, *image.model_dump().values()),
+                (self.mission, *image.model_dump(exclude={"beyond_off_nadir_limit"}).values()),
             )
 
     def mark_deleted(self, number: int, at: datetime) -> None:

@@ -32,7 +32,7 @@ export function argumentProblem(argument: CommandArgument, value: string): strin
   const number = Number(value.trim());
   const valid =
     value.trim() !== "" &&
-    Number.isInteger(number) &&
+    (argument.kind === "decimal" ? Number.isFinite(number) : Number.isInteger(number)) &&
     number >= argument.min &&
     number <= argument.max;
   const unit = argument.unit ? ` ${argument.unit}` : "";

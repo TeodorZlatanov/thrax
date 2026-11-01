@@ -9,6 +9,9 @@ from typing import Protocol
 
 from thrax.sim.ccsds import gps_seconds
 from thrax.sim.onboard.adcs import AdcsMode
+from thrax.sim.rotation import Vec3, angle_between
+
+IMAGER_AXIS: Vec3 = (0.0, 0.0, -1.0)
 
 PAYLOAD_SERVICE = 128
 """A Thrax-defined service, the first mission-specific one: PUS-C has no imager service."""
@@ -25,7 +28,7 @@ FILE_LIST_PART_SIZE = 16
 CAPTURE_S = 3
 """How long a scene takes: the ground track crosses the 19.4 km swath in about 2.75 s at 7 km/s."""
 
-_CAPTURE_REPORT = struct.Struct(">IBIBffffffB")
+_CAPTURE_REPORT = struct.Struct(">IBIBffffffBf")
 _FILE_LIST_HEAD = struct.Struct(">BBB")
 _FILE_LIST_ENTRY = struct.Struct(">IBII")
 
@@ -114,6 +117,8 @@ class ImageRecord:
     body_rate_deg_s: float
     pointing_error_deg: float
     adcs_mode: AdcsMode
+    off_nadir_deg: float = 0.0
+    """The angle between -Z and straight down at capture."""
 
 
 def file_name(number: int, bands: Bands) -> str:
@@ -139,6 +144,7 @@ def capture_report(record: ImageRecord) -> bytes:
         record.body_rate_deg_s,
         record.pointing_error_deg,
         record.adcs_mode,
+        record.off_nadir_deg,
     )
 
 
@@ -162,6 +168,13 @@ def file_list_reports(store: tuple[ImageRecord, ...]) -> list[bytes]:
         )
         for number, images in enumerate(parts, start=1)
     ]
+
+
+def off_nadir_deg(nadir_direction: Vec3 | None) -> float:
+    """The angle between the imager's axis, -Z, and straight down; zero without an orbit."""
+    if nadir_direction is None:
+        return 0.0
+    return math.degrees(angle_between(IMAGER_AXIS, nadir_direction))
 
 
 def body_rate_deg_s(rate_rad_s: tuple[float, float, float]) -> float:

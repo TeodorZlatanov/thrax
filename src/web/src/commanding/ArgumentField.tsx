@@ -43,7 +43,13 @@ export function ArgumentField({ argument, value, problem, onChange, onLeave }: A
           <input
             id={id}
             className={problem ? "field-input mono invalid" : "field-input mono"}
-            inputMode={argument.kind === "integer" ? "numeric" : undefined}
+            inputMode={
+              argument.kind === "integer"
+                ? "numeric"
+                : argument.kind === "decimal"
+                  ? "decimal"
+                  : undefined
+            }
             value={value}
             aria-invalid={problem !== null}
             aria-describedby={[help ? `${id}-help` : "", problem ? problemId : ""].join(" ").trim()}

@@ -9,6 +9,8 @@ export const YAMCS_API = "/yamcs/api";
 export type CommandArgument =
   | { name: string; kind: "enumeration"; choices: string[] }
   | { name: string; kind: "integer"; min: number; max: number; unit: string }
+  /** A number with a fractional part, such as ADCS_TARGET's latitude. */
+  | { name: string; kind: "decimal"; min: number; max: number; unit: string }
   /** A time, typed as "2026-10-30 03:00:00", as packet times show it. */
   | { name: string; kind: "time" };
 
@@ -131,11 +133,15 @@ function parseArgument(argument: unknown): CommandArgument {
     );
     return { name, kind: "enumeration", choices };
   }
-  if (type.engType === "integer" && typeof type.rangeMin === "number") {
-    if (typeof type.rangeMax !== "number") fail("integer range");
+  if (
+    (type.engType === "integer" || type.engType === "float") &&
+    typeof type.rangeMin === "number"
+  ) {
+    if (typeof type.rangeMax !== "number") fail(`${type.engType} range`);
     const units = Array.isArray(type.unitSet) ? type.unitSet : [];
     const unit = isRecord(units[0]) && typeof units[0].unit === "string" ? units[0].unit : "";
-    return { name, kind: "integer", min: type.rangeMin, max: type.rangeMax, unit };
+    const kind = type.engType === "integer" ? "integer" : "decimal";
+    return { name, kind, min: type.rangeMin, max: type.rangeMax, unit };
   }
   if (type.engType === "time") return { name, kind: "time" };
   return fail(`argument type ${String(type.engType)}`);
@@ -375,7 +381,7 @@ export async function issueCommand(
   return body.id;
 }
 
-/** The Operator's values as Yamcs takes them: numbers for integers, labels for enumerations. */
+/** The Operator's values as Yamcs takes them: numbers for numbers, labels for enumerations. */
 /** A time argument as Yamcs reads it, "2026-10-30T03:00:00Z", or the text as typed if it isn't one. */
 function timeArgument(text: string): string {
   const ms = parseTimeText(text);
@@ -389,7 +395,9 @@ export function commandArgs(
   return Object.fromEntries(
     command.arguments.map((argument) => {
       const value = values[argument.name] ?? "";
-      if (argument.kind === "integer") return [argument.name, Number(value)];
+      if (argument.kind === "integer" || argument.kind === "decimal") {
+        return [argument.name, Number(value)];
+      }
       if (argument.kind === "time") return [argument.name, timeArgument(value)];
       return [argument.name, value];
     }),

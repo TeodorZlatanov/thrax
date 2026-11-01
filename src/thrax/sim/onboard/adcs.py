@@ -1,8 +1,8 @@
 """The ADCS: the Onboard Software's attitude control, run once a second from perfect sensors.
 
-DETUMBLE slows the body with the magnetorquers by B-dot. SUN and NADIR point it with the wheels by
-a PD law, and dump the wheels' momentum with the magnetorquers when one fills. The gains and the
-reasons for them are in `docs/notes/wheel-momentum.md`.
+DETUMBLE slows the body with the magnetorquers by B-dot. SUN, NADIR and TARGET point it with the
+wheels by a PD law, and dump the wheels' momentum with the magnetorquers when one fills. The gains
+and the reasons for them are in `docs/notes/wheel-momentum.md`.
 """
 
 import math
@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Protocol
 
+from thrax.sim.onboard.target import TargetSight
 from thrax.sim.rotation import (
     X_AXIS,
     Z_AXIS,
@@ -46,6 +47,8 @@ class AdcsMode(IntEnum):
     DETUMBLE = 1
     SUN = 2
     NADIR = 3
+    TARGET = 4
+    """The imager at a point on the ground, following it; NADIR while it is below the horizon."""
 
 
 class AttitudeReadings(Protocol):
@@ -136,13 +139,15 @@ def decide(
     readings: AttitudeReadings,
     figures: AdcsFigures,
     unresponsive: tuple[bool, bool, bool] = (False, False, False),
+    target: TargetSight | None = None,
 ) -> AdcsDecision:
     """Decide this second's mode and actuator commands from the sensors.
 
     Above the detumble rate, from any mode, it enters DETUMBLE; in DETUMBLE below the hand-over
-    rate, it goes to SUN. In SUN, on the axis of a wheel marked `unresponsive`, the magnetorquers
-    steer as well, as far as the field allows. The wheel is still commanded, so one that answers
-    again is seen to, and the fallback ends.
+    rate, it goes to SUN. TARGET aims at `target`, the line of sight to its point. In SUN, on the
+    axis of a wheel marked `unresponsive`, the magnetorquers steer as well, as far as the field
+    allows. The wheel is still commanded, so one that answers again is seen to, and the fallback
+    ends.
     """
     rate = norm(readings.body_rate_rad_s)
     if rate > figures.detumble_above_rad_s:
@@ -155,11 +160,11 @@ def decide(
     share = fullest / figures.wheel_momentum_nms
     dumping = share > figures.dump_above or (dumping and share >= figures.dump_until)
     dipole = _dump(readings, figures) if dumping else ZERO
-    torque = _point(mode, readings, figures, dipole)
+    torque = _point(mode, readings, figures, dipole, target)
     # SUN is the safe pointing: only it is held on fewer than three wheels. NADIR needs all three.
     if mode is AdcsMode.SUN and any(unresponsive):
         dipole = _steer_with_magnetorquers(torque, unresponsive, dipole, readings, figures)
-        torque = _point(mode, readings, figures, dipole)
+        torque = _point(mode, readings, figures, dipole, target)
     return AdcsDecision(mode, dumping, AdcsCommand((torque[0], torque[1], torque[2]), dipole))
 
 
@@ -190,19 +195,27 @@ def _steer_with_magnetorquers(
 
 
 def target_axes(
-    mode: AdcsMode, sun: Vec3, nadir: Vec3 | None, velocity: Vec3 | None
+    mode: AdcsMode,
+    sun: Vec3,
+    nadir: Vec3 | None,
+    velocity: Vec3 | None,
+    target: Vec3 | None = None,
 ) -> tuple[Vec3, Vec3, Vec3] | None:
     """Return where the body's X, Y and Z axes should point in `mode`, in the readings' frame.
 
     SUN puts +Z at the Sun and +X as near the orbit normal as it can go. NADIR puts -Z at the
-    nadir and +X along the velocity. Without an orbit SUN picks any +X, and NADIR has no target.
+    nadir and +X along the velocity. TARGET puts -Z at `target` and +X as near the velocity as it
+    can go, or is NADIR without one. Without an orbit SUN picks any +X, and NADIR has no target.
     In DETUMBLE nothing is pointed.
     """
-    if mode is AdcsMode.SUN:
+    if mode is AdcsMode.TARGET and target is not None and velocity is not None:
+        z = scale(target, -1)
+        x = _perpendicular(velocity, z)
+    elif mode is AdcsMode.SUN:
         z = sun
         normal = cross(velocity, nadir) if velocity is not None and nadir is not None else None
         x = _perpendicular(normal, z)
-    elif mode is AdcsMode.NADIR and nadir is not None and velocity is not None:
+    elif mode in (AdcsMode.NADIR, AdcsMode.TARGET) and nadir is not None and velocity is not None:
         z = scale(nadir, -1)
         x = _perpendicular(velocity, z)
     else:
@@ -210,13 +223,18 @@ def target_axes(
     return x, cross(z, x), z
 
 
-def pointing_error_rad(mode: AdcsMode, readings: AttitudeReadings) -> float:
+def pointing_error_rad(
+    mode: AdcsMode, readings: AttitudeReadings, target: TargetSight | None = None
+) -> float:
     """Return the angle between the mode's pointing axis and its target.
 
     +Z and the Sun in SUN, as in DETUMBLE, where it is reported but nothing is pointed. -Z and the
-    nadir in NADIR; with no orbit to give the nadir, it is zero.
+    nadir in NADIR; with no orbit to give the nadir, it is zero. -Z and the line of sight in
+    TARGET, or the nadir while the point is below the horizon.
     """
-    if mode is AdcsMode.NADIR:
+    if mode is AdcsMode.TARGET and target is not None:
+        return angle_between(scale(Z_AXIS, -1), target.direction)
+    if mode in (AdcsMode.NADIR, AdcsMode.TARGET):
         nadir = readings.nadir_direction
         return 0.0 if nadir is None else angle_between(scale(Z_AXIS, -1), nadir)
     return sun_angle_rad(readings)
@@ -257,7 +275,13 @@ def _dump(readings: AttitudeReadings, figures: AdcsFigures) -> Vec3:
     return dipole if largest <= figures.dipole_am2 else scale(dipole, figures.dipole_am2 / largest)
 
 
-def _point(mode: AdcsMode, readings: AttitudeReadings, figures: AdcsFigures, dipole: Vec3) -> Vec3:
+def _point(
+    mode: AdcsMode,
+    readings: AttitudeReadings,
+    figures: AdcsFigures,
+    dipole: Vec3,
+    target: TargetSight | None,
+) -> Vec3:
     """Return the wheel torques that turn the body onto its target by a PD law.
 
     The rate it aims for is the target's own turning plus a share of the error, capped at the
@@ -265,8 +289,9 @@ def _point(mode: AdcsMode, readings: AttitudeReadings, figures: AdcsFigures, dip
     magnetorquers' own are cancelled, which perfect sensors allow.
     """
     rate = readings.body_rate_rad_s
+    sight = None if target is None else target.direction
     axes = target_axes(
-        mode, readings.sun_direction, readings.nadir_direction, readings.velocity_direction
+        mode, readings.sun_direction, readings.nadir_direction, readings.velocity_direction, sight
     )
     aim = ZERO
     if axes is not None:
@@ -274,12 +299,17 @@ def _point(mode: AdcsMode, readings: AttitudeReadings, figures: AdcsFigures, dip
         aim = scale(error, NATURAL_FREQUENCY_RAD_S / (2 * DAMPING_RATIO))
         if norm(aim) > SLEW_RATE_RAD_S:
             aim = scale(unit(aim), SLEW_RATE_RAD_S)
-    if mode is AdcsMode.NADIR and axes is not None:
+    if mode is AdcsMode.TARGET and target is not None and axes is not None:
+        aim = add(aim, target.rate_rad_s)
+    elif mode in (AdcsMode.NADIR, AdcsMode.TARGET) and axes is not None:
         # The nadir frame turns once an orbit about the orbit normal, which is its +Y.
         aim = add(aim, scale(axes[1], readings.orbit_rate_rad_s))
     inertia = figures.inertia_kg_m2
     gain = 2 * DAMPING_RATIO * NATURAL_FREQUENCY_RAD_S
     wanted = scale(multiply(inertia, subtract(aim, rate)), gain)
+    if mode is AdcsMode.TARGET and target is not None:
+        # Following a point, the aim speeds up through the pass; a PD law alone lags it by 2°.
+        wanted = add(wanted, multiply(inertia, target.acceleration_rad_s2))
     momentum = add(
         multiply(inertia, rate), scale(readings.wheel_speed_rad_s, figures.wheel_inertia_kg_m2)
     )

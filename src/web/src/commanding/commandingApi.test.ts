@@ -128,6 +128,29 @@ describe("Yamcs's Command list", () => {
     expect(commandArgs(interval, { interval: "10" })).toEqual({ interval: 10 });
   });
 
+  it("reads a float argument as a decimal with its range, and sends it as a number", () => {
+    const [target] = parseCommandList({
+      commands: [
+        {
+          name: "ADCS_TARGET",
+          qualifiedName: "/BALKAN2/ADCS_TARGET",
+          ancillaryData: { "Thrax:Group": { value: "ADCS" } },
+          argument: [
+            {
+              name: "latitude",
+              type: { engType: "float", rangeMin: -90, rangeMax: 90, unitSet: [{ unit: "deg" }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(target.arguments).toEqual([
+      { name: "latitude", kind: "decimal", min: -90, max: 90, unit: "deg" },
+    ]);
+    expect(commandArgs(target, { latitude: "42.6977" })).toEqual({ latitude: 42.6977 });
+  });
+
   it("reads a time argument, and sends it as Yamcs reads a time", () => {
     const [dump] = parseCommandList({
       commands: [

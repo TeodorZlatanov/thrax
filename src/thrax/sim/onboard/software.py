@@ -2,6 +2,7 @@
 
 import logging
 import math
+import struct
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -50,6 +51,7 @@ from thrax.sim.onboard.payload import (
     capture_report,
     file_list_reports,
     file_name,
+    off_nadir_deg,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
@@ -75,6 +77,7 @@ from thrax.sim.onboard.store import (
     decode_span,
     decode_up_to,
 )
+from thrax.sim.onboard.target import GroundTarget, NavigationReadings, TargetSight, target_sight
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
     DroppedFrame,
@@ -111,6 +114,10 @@ ADCS_MODE_FUNCTION = 4
 HEATER_FUNCTION = 5
 SBAND_FUNCTION = 9
 FS_DOWNLINK_FUNCTION = 10
+ADCS_TARGET_FUNCTION = 11
+MICRODEGREES = 1e-6
+"""`ADCS_TARGET`'s latitude and longitude go up as signed micro-degrees: about 0.1 m."""
+_TARGET_ARGUMENTS = struct.Struct(">ii")
 DOWNLINK_QUEUE_SIZE = 16
 """FS_DOWNLINKs that may wait onboard behind the one under way."""
 TIME_SERVICE = 9
@@ -134,7 +141,7 @@ _TM_HEADERS_LENGTH = 6 + 13 + 2
 logger = logging.getLogger(__name__)
 
 
-class Readings(AttitudeReadings, Protocol):
+class Readings(AttitudeReadings, NavigationReadings, Protocol):
     """What the sensors read, as the Onboard Software sees them: it can't reach further."""
 
     @property
@@ -373,6 +380,8 @@ class SoftwareState:
     clock_offset_s: float = 0.0
     """How far the onboard clock was ahead of the Sim Clock when it was last set."""
     adcs_mode: AdcsMode = AdcsMode.SUN
+    target: GroundTarget | None = None
+    """Where `ADCS_TARGET` last pointed the imager; TARGET's point."""
     momentum_dumping: bool = False
     """Whether the magnetorquers are dumping the wheels' momentum."""
     wheel_unanswered_s: tuple[int, int, int] = (0, 0, 0)
@@ -585,6 +594,7 @@ class OnboardSoftware:
             readings,
             self._adcs,
             (unresponsive[0], unresponsive[1], unresponsive[2]),
+            self._target_sight(readings),
         )
         state = replace(state, wheel_unanswered_s=(unanswered[0], unanswered[1], unanswered[2]))
         if decision.mode is not state.adcs_mode:
@@ -646,6 +656,17 @@ class OnboardSoftware:
             logger.info("The S-band transmitter timed out at %s", utc.isoformat())
             self._state = replace(self._state, sband_on_since=None)
 
+    def _target_sight(self, readings: Readings) -> TargetSight | None:
+        """The line of sight to TARGET's point; None in any other mode, or below its horizon."""
+        state = self._state
+        if state.adcs_mode is not AdcsMode.TARGET or state.target is None:
+            return None
+        return target_sight(state.target, readings)
+
+    def _pointing_error_deg(self, readings: Readings) -> float:
+        error = pointing_error_rad(self._state.adcs_mode, readings, self._target_sight(readings))
+        return math.degrees(error)
+
     def _run_imager(self, utc: datetime, readings: Readings) -> None:
         """Start a wanted capture with this second's readings, and store a finished one.
 
@@ -663,8 +684,9 @@ class OnboardSoftware:
                 size_bytes=self._imager.image_bytes(bands),
                 sight=None if sight is None else SeenGround.of(sight),
                 body_rate_deg_s=body_rate_deg_s(readings.body_rate_rad_s),
-                pointing_error_deg=math.degrees(pointing_error_rad(state.adcs_mode, readings)),
+                pointing_error_deg=self._pointing_error_deg(readings),
                 adcs_mode=state.adcs_mode,
+                off_nadir_deg=off_nadir_deg(readings.nadir_direction),
             )
             self._state = replace(state, next_image_number=state.next_image_number + 1)
             self._capturing = (record, utc + timedelta(seconds=CAPTURE_S), held)
@@ -722,7 +744,7 @@ class OnboardSoftware:
                     readings.wheel_speed_rad_s[1] * RPM_PER_RAD_S,
                     readings.wheel_speed_rad_s[2] * RPM_PER_RAD_S,
                 ),
-                pointing_error_deg=math.degrees(pointing_error_rad(state.adcs_mode, readings)),
+                pointing_error_deg=self._pointing_error_deg(readings),
                 sun_angle_deg=math.degrees(sun_angle_rad(readings)),
                 onboard_computer_load_w=readings.onboard_computer_load_w,
                 adcs_load_w=readings.adcs_load_w,
@@ -1085,6 +1107,8 @@ class OnboardSoftware:
             return self._set(transmitter_on=False)
         if function == ADCS_MODE_FUNCTION:
             return self._accept_adcs_mode(arguments)
+        if function == ADCS_TARGET_FUNCTION:
+            return self._accept_adcs_target(arguments)
         if function == HEATER_FUNCTION:
             return self._accept_heater(arguments)
         if function == SBAND_FUNCTION:
@@ -1176,12 +1200,34 @@ class OnboardSoftware:
 
     def _accept_adcs_mode(self, arguments: bytes) -> Callable[[datetime], None]:
         """Check ADCS_MODE: NADIR waits for NOMINAL, as safe mode keeps the arrays on the Sun."""
-        if len(arguments) != 1 or arguments[0] not in iter(AdcsMode):
+        # TARGET needs its point, so only ADCS_TARGET sets it.
+        if (
+            len(arguments) != 1
+            or arguments[0] not in iter(AdcsMode)
+            or arguments[0] == AdcsMode.TARGET
+        ):
             raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
         mode = AdcsMode(arguments[0])
         if mode is AdcsMode.NADIR:
             self._refuse_in_safe_mode()
         return self._set(adcs_mode=mode)
+
+    def _accept_adcs_target(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check ADCS_TARGET: a point on the Earth, waiting for NOMINAL as NADIR does."""
+        if len(arguments) != _TARGET_ARGUMENTS.size:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        latitude, longitude = (
+            value * MICRODEGREES for value in _TARGET_ARGUMENTS.unpack(arguments)
+        )
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        self._refuse_in_safe_mode()
+        target = GroundTarget(latitude, longitude)
+
+        def run(_: datetime) -> None:
+            self._state = replace(self._state, adcs_mode=AdcsMode.TARGET, target=target)
+
+        return run
 
     def _accept_heater(self, arguments: bytes) -> Callable[[datetime], None]:
         """Check HEATER: OFF waits for NOMINAL, as safe mode keeps the battery warm."""

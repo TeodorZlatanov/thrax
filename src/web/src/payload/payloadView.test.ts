@@ -32,6 +32,8 @@ const IMAGE = {
   deleted_at: null,
   downlinked_at: null,
   bucket_object: null,
+  off_nadir_deg: 0.25,
+  beyond_off_nadir_limit: false,
 };
 
 describe("the Image catalogue", () => {

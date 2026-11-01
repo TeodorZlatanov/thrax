@@ -6,7 +6,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
-from thrax.astro.frames import teme_state_to_earth_fixed, teme_to_earth_fixed
+from thrax.astro.frames import (
+    greenwich_mean_sidereal_time,
+    teme_state_to_earth_fixed,
+    teme_to_earth_fixed,
+)
 from thrax.astro.ground_point import ground_point
 from thrax.astro.magnetic_field import dipole_field
 from thrax.astro.propagation import PropagationError, TemeState
@@ -94,6 +98,11 @@ class SensorReadings:
     temperatures: Temperatures
     imager_sight: ImagerSight | None
     """None when -Z misses the Earth, or there is no orbit."""
+    position_km: Vec3 | None = None
+    """The GPS's position in TEME; None without an orbit."""
+    velocity_km_per_s: Vec3 | None = None
+    sidereal_angle_rad: float = 0.0
+    """Greenwich mean sidereal time: how far the Earth has turned from TEME's X."""
 
     @property
     def battery_temperature_c(self) -> float:
@@ -334,7 +343,7 @@ class Spacecraft:
         sun = to_body(q, unit(_tuple(sun_position(utc))))
         true_state = self.true_state(utc)
         field, nadir, velocity, orbit_rate = ZERO, None, None, 0.0
-        sight = None
+        sight, position, moving = None, None, None
         if true_state is not None:
             sight = imager_sight(true_state, q, utc)
             position = _tuple(true_state.position_km)
@@ -365,6 +374,9 @@ class Spacecraft:
             wheel_speed_rad_s=attitude.wheel_speed_rad_s,
             temperatures=self._state.temperatures,
             imager_sight=sight,
+            position_km=position,
+            velocity_km_per_s=moving,
+            sidereal_angle_rad=greenwich_mean_sidereal_time(utc),
         )
 
     def imager_axis(self) -> Vec3:

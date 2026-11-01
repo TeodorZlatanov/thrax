@@ -201,6 +201,8 @@ class ImagerModel(_Strict):
     image_mb_per_band: Figure
     """One square scene of one band; an Image of every band is this times the bands."""
     payload_store_gb: Figure
+    off_nadir_limit_deg: Figure
+    """Imaging Opportunities are predicted inside it; an Image taken beyond it is flagged."""
 
 
 class SbandModel(_Strict):

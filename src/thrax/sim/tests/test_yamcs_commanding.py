@@ -207,6 +207,25 @@ def test_set_mode_decodes_onboard_to_the_mode_sent(uplink, mode, expected):
         ("IMG_CAPTURE", {"bands": "ALL"}, 8, 1, bytes([0, 6, 2])),
         ("SBAND_TX", {"state": "ON"}, 8, 1, bytes([0, 9, 1])),
         ("SBAND_TX", {"state": "OFF"}, 8, 1, bytes([0, 9, 2])),
+        # Sofia, as signed micro-degrees: 42697700 and 23321900.
+        (
+            "ADCS_TARGET",
+            {"latitude": 42.6977, "longitude": 23.3219},
+            8,
+            1,
+            bytes([0, 11])
+            + (42_697_700).to_bytes(4, signed=True)
+            + (23_321_900).to_bytes(4, signed=True),
+        ),
+        (
+            "ADCS_TARGET",
+            {"latitude": -33.9249, "longitude": -70.8733},
+            8,
+            1,
+            bytes([0, 11])
+            + (-33_924_900).to_bytes(4, signed=True)
+            + (-70_873_300).to_bytes(4, signed=True),
+        ),
     ],
 )
 def test_each_command_decodes_onboard_to_what_was_sent(
@@ -236,7 +255,18 @@ def test_yamcs_refuses_an_interval_out_of_range(interval):
     assert "not in the range [1,60]" in response.json()["msg"]
 
 
-@pytest.mark.parametrize("mode", ["0", "4", "SPIN"])
+@pytest.mark.parametrize(("latitude", "longitude"), [(90.5, 0), (0, 180.5)])
+def test_yamcs_refuses_a_target_off_the_earth(latitude, longitude):
+    response = httpx2.post(
+        f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/ADCS_TARGET",
+        json={"args": {"latitude": latitude, "longitude": longitude}},
+        timeout=10,
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("mode", ["0", "4", "TARGET", "SPIN"])
 def test_yamcs_refuses_an_adcs_mode_it_doesnt_know(mode):
     response = httpx2.post(
         f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/commands/BALKAN2/ADCS_MODE",

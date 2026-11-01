@@ -24,6 +24,10 @@ export type Image = {
   downlinked_at: string | null;
   /** Where the received file is kept: `bucket/IMG-000042-PAN`. */
   bucket_object: string | null;
+  /** The angle between -Z and straight down; null from a file list or an older report. */
+  off_nadir_deg: number | null;
+  /** Taken further off nadir than Imaging Opportunities go (30°): allowed, but too oblique. */
+  beyond_off_nadir_limit: boolean;
 };
 
 /** The mission's Image catalogue, newest first. */

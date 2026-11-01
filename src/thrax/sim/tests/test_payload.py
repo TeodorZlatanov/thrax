@@ -41,7 +41,7 @@ from thrax.spacecraft_model.figures import load_spacecraft_model
 
 AT = datetime(2026, 10, 31, 14, 2, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
-CAPTURE_REPORT_LAYOUT = struct.Struct(">IBIBffffffB")
+CAPTURE_REPORT_LAYOUT = struct.Struct(">IBIBffffffBf")
 
 
 class Sofia:
@@ -57,6 +57,7 @@ class LookingDown(Charged):
     """Readings with -Z on the ground, turning slowly."""
 
     imager_sight = Sofia()
+    nadir_direction = (0.0, 0.0, -1.0)
     body_rate_rad_s = (0.0, 0.0011, 0.0)
 
 
@@ -84,11 +85,12 @@ def test_img_capture_pan_keeps_a_25_mb_image_where_minus_z_looked_and_reports_it
     assert (image.number, image.bands, image.size_bytes) == (1, Bands.PAN, 25_000_000)
     assert image.sight is not None and image.sight.latitude_deg == pytest.approx(42.70)
     [report] = capture_reports(software)
-    taken_at, number, bands, size, on_earth, lat, lon, slant, heading, rate, _, mode = report
+    taken_at, number, bands, size, on_earth, lat, lon, slant, heading, rate, _, mode, off = report
     assert (taken_at, number, bands, size, on_earth) == (AT + SECOND, 1, 1, 25_000_000, 1)
     assert (lat, lon, slant, heading) == pytest.approx((42.70, 23.32, 512.0, 192.5), abs=1e-3)
     assert rate == pytest.approx(0.063, abs=1e-3)
     assert mode == AdcsMode.SUN
+    assert off == pytest.approx(0.0)
 
 
 def test_img_capture_all_is_200_mb_and_each_image_takes_the_next_number():
@@ -128,7 +130,7 @@ def test_a_capture_pointed_off_the_earth_is_kept_with_no_footprint():
 
     [image] = software.state.payload_store
     assert image.sight is None
-    [(_, _, _, _, on_earth, lat, lon, slant, heading, _, _, _)] = capture_reports(software)
+    [(_, _, _, _, on_earth, lat, lon, slant, heading, _, _, _, _)] = capture_reports(software)
     assert (on_earth, lat, lon, slant, heading) == (0, 0, 0, 0, 0)
 
 

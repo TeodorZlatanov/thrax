@@ -267,6 +267,7 @@ def test_wheel_speed_limits(moment, offset_s, rpm, limit_state):
         (64, AdcsMode.SUN, "WARNING"),
         (65, AdcsMode.NADIR, "WARNING"),
         (66, AdcsMode.DETUMBLE, None),
+        (68, AdcsMode.TARGET, "WARNING"),
     ],
 )
 def test_the_pointing_error_warns_above_5_degrees_unless_detumbling(

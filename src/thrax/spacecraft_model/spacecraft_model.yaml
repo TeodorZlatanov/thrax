@@ -281,6 +281,10 @@ imager:
     source:
       name: "Simera Sense MultiScape100 CIS: 128 GB of EDAC-protected NAND for its Images"
       url: https://simera-sense.com/products/multiscape100/
+  off_nadir_limit_deg:
+    value: 30
+    source:
+      name: "Thrax assumption: past it an Image is too oblique to use; Stage 27 works out its ground sample distance"
 # The S-band transmitter (milestone 7): transmit only, for File Downlinks. Its figures are from
 # EnduroSat's older high-rate transmitter page, which the current site no longer shows.
 sband:

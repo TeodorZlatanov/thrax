@@ -11,6 +11,7 @@ from thrax.sim.onboard.software import (
     SoftwareState,
     ThermostatFigures,
 )
+from thrax.sim.rotation import Vec3
 from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -78,6 +79,9 @@ class AtRest:
     heater_load_w = 0.0
     imager_sight = None
     sband_load_w = 0.0
+    position_km: Vec3 | None = None
+    velocity_km_per_s: Vec3 | None = None
+    sidereal_angle_rad = 0.0
 
 
 class Charged(AtRest):

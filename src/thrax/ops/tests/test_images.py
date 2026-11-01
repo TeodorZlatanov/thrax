@@ -29,9 +29,15 @@ SCENARIO_NOW = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
 
 
 def capture_report(
-    number: int, at: datetime, *, bands: str = "PAN", on_earth: bool = True
+    number: int,
+    at: datetime,
+    *,
+    bands: str = "PAN",
+    on_earth: bool = True,
+    off_nadir_deg: float | None = 0.25,
 ) -> tuple[ArchivedPacket, dict[str, object]]:
-    """A capture report as Yamcs lists and extracts it."""
+    """A capture report as Yamcs lists and extracts it; no `off_nadir_deg` for an older one."""
+    off_nadir = {} if off_nadir_deg is None else {"IMAGE_OFF_NADIR": off_nadir_deg}
     return (
         ArchivedPacket(generated_at=at, sequence_number=1000 + number),
         {
@@ -46,6 +52,7 @@ def capture_report(
             "IMAGE_RATE": 0.0625,
             "IMAGE_POINT_ERR": 0.5,
             "IMAGE_ADCS_MODE": "NADIR",
+            **off_nadir,
         },
     )
 
@@ -121,9 +128,29 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "deleted_at": None,
         "downlinked_at": None,
         "bucket_object": None,
+        "off_nadir_deg": 0.25,
+        "beyond_off_nadir_limit": False,
     }
     assert again == images
     assert yamcs.extracted == 2
+
+
+def test_an_image_taken_beyond_30_degrees_off_nadir_is_flagged(database_url, yamcs):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=2), off_nadir_deg=29.9),
+            capture_report(2, NOW - timedelta(hours=1), off_nadir_deg=35.5),
+            capture_report(3, NOW, off_nadir_deg=None),
+        ]
+    }
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 3)
+
+    assert [
+        (image["number"], image["off_nadir_deg"], image["beyond_off_nadir_limit"])
+        for image in images
+    ] == [(3, None, False), (2, 35.5, True), (1, 29.9, False)]
 
 
 def test_an_image_pointed_off_the_earth_has_no_footprint(database_url, yamcs):
@@ -245,8 +272,13 @@ def test_a_whole_file_list_adds_a_missed_image_and_marks_a_vanished_one_deleted(
     }
 
     with ops(database_url, yamcs) as client:
-        images = images_once(client, 3)
-        store = client.get("/payload-store").json()
+        images_once(client, 3)
+        # The file list is kept after the Images it adds; read both once it is.
+        deadline = time.monotonic() + 3
+        while (store := client.get("/payload-store").json())["file_list_at"] is None:
+            assert time.monotonic() < deadline, "the file list was never kept"
+            time.sleep(0.02)
+        images = client.get("/images").json()
 
     by_number = {image["number"]: image for image in images}
     assert (by_number[1]["state"], by_number[1]["deleted_at"]) == (

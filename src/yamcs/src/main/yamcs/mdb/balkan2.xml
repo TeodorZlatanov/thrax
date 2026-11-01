@@ -173,6 +173,7 @@
           <Enumeration value="1" label="DETUMBLE" />
           <Enumeration value="2" label="SUN" />
           <Enumeration value="3" label="NADIR" />
+          <Enumeration value="4" label="TARGET" />
         </EnumerationList>
       </EnumeratedParameterType>
       <FloatParameterType name="quaternion_component" sizeInBits="64">
@@ -534,6 +535,7 @@
       <Parameter name="IMAGE_RATE" parameterTypeRef="image_rate" shortDescription="Body rate at capture" />
       <Parameter name="IMAGE_POINT_ERR" parameterTypeRef="image_degrees" shortDescription="Pointing error at capture" />
       <Parameter name="IMAGE_ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode at capture" />
+      <Parameter name="IMAGE_OFF_NADIR" parameterTypeRef="image_degrees" shortDescription="Off-nadir angle at capture" />
       <!-- Service 128, the file list: up to 16 Images a part. -->
       <Parameter name="FILE_LIST_PART" parameterTypeRef="uint8" shortDescription="File list part" />
       <Parameter name="FILE_LIST_PARTS" parameterTypeRef="uint8" shortDescription="File list parts" />
@@ -753,6 +755,7 @@
           <ParameterRefEntry parameterRef="IMAGE_RATE" />
           <ParameterRefEntry parameterRef="IMAGE_POINT_ERR" />
           <ParameterRefEntry parameterRef="IMAGE_ADCS_MODE" />
+          <ParameterRefEntry parameterRef="IMAGE_OFF_NADIR" />
         </EntryList>
         <BaseContainer containerRef="pus_tm">
           <RestrictionCriteria>
@@ -858,6 +861,30 @@
           <Enumeration value="3" label="NADIR" />
         </EnumerationList>
       </EnumeratedArgumentType>
+      <!-- ADCS_TARGET's point, in signed micro-degrees. A command argument's calibrator runs from
+           engineering to raw, the other way to a parameter's. -->
+      <FloatArgumentType name="target_latitude" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="1000000" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="-90" maxInclusive="90" />
+        </ValidRangeSet>
+      </FloatArgumentType>
+      <FloatArgumentType name="target_longitude" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="1000000" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="-180" maxInclusive="180" />
+        </ValidRangeSet>
+      </FloatArgumentType>
       <EnumeratedArgumentType name="heater_mode">
         <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
         <EnumerationList>
@@ -1100,6 +1127,28 @@
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>
       </MetaCommand>
+      <MetaCommand name="ADCS_TARGET" shortDescription="Point the imager (-Z) at a place on the ground and follow it as the spacecraft passes: the ADCS goes to TARGET.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ADCS</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="latitude" argumentTypeRef="target_latitude" />
+          <Argument name="longitude" argumentTypeRef="target_longitude" />
+        </ArgumentList>
+        <CommandContainer name="ADCS_TARGET">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="latitude" />
+            <ArgumentRefEntry argumentRef="longitude" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
       <MetaCommand name="HEATER" shortDescription="Let the thermostat run the battery heater (AUTO), or keep it off (OFF).">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">THERMAL</AncillaryData>

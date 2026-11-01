@@ -24,6 +24,7 @@ from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import Bands, ImageRecord, SeenGround
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
+from thrax.sim.onboard.target import GroundTarget
 from thrax.sim.thermal import Temperatures
 
 STATE_FILE_NAME = "onboard-state.json"
@@ -193,6 +194,7 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         clock_offset_s=float(saved.get("clock_offset_s", 0.0)),
         # A file from before attitude starts tumbling, so the ADCS starts in DETUMBLE.
         adcs_mode=AdcsMode[saved.get("adcs_mode", AdcsMode.DETUMBLE.name)],
+        target=None if saved.get("target") is None else GroundTarget(**saved["target"]),
         momentum_dumping=bool(saved.get("momentum_dumping", False)),
         heater_mode=HeaterMode[saved.get("heater_mode", HeaterMode.AUTO.name)],
         heater_on=bool(saved.get("heater_on", False)),
@@ -215,6 +217,7 @@ def _image_from(saved: dict) -> ImageRecord:
         body_rate_deg_s=float(saved["body_rate_deg_s"]),
         pointing_error_deg=float(saved["pointing_error_deg"]),
         adcs_mode=AdcsMode[saved["adcs_mode"]],
+        off_nadir_deg=float(saved.get("off_nadir_deg", 0.0)),
     )
 
 
@@ -228,6 +231,7 @@ def _image_to(image: ImageRecord) -> dict[str, object]:
         "body_rate_deg_s": image.body_rate_deg_s,
         "pointing_error_deg": image.pointing_error_deg,
         "adcs_mode": image.adcs_mode.name,
+        "off_nadir_deg": image.off_nadir_deg,
     }
 
 
@@ -262,6 +266,7 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "clock_set_at": software.clock_set_at.isoformat() if software.clock_set_at else None,
         "clock_offset_s": software.clock_offset_s,
         "adcs_mode": software.adcs_mode.name,
+        "target": None if software.target is None else asdict(software.target),
         "momentum_dumping": software.momentum_dumping,
         "heater_mode": software.heater_mode.name,
         "heater_on": software.heater_on,

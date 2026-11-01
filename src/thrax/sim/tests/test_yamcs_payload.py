@@ -64,7 +64,8 @@ def test_a_capture_report_decodes_into_the_images_figures(captured_at):
             ),
             body_rate_deg_s=0.0625,
             pointing_error_deg=0.5,
-            adcs_mode=AdcsMode.NADIR,
+            adcs_mode=AdcsMode.TARGET,
+            off_nadir_deg=21.5,
         )
     )
 
@@ -82,6 +83,7 @@ def test_a_capture_report_decodes_into_the_images_figures(captured_at):
             "IMAGE_RATE",
             "IMAGE_POINT_ERR",
             "IMAGE_ADCS_MODE",
+            "IMAGE_OFF_NADIR",
         )
         if (sample := archived(name, captured_at)) is not None
     }
@@ -96,7 +98,8 @@ def test_a_capture_report_decodes_into_the_images_figures(captured_at):
         "IMAGE_HEADING": pytest.approx(192.25),
         "IMAGE_RATE": pytest.approx(0.0625),
         "IMAGE_POINT_ERR": pytest.approx(0.5),
-        "IMAGE_ADCS_MODE": "NADIR",
+        "IMAGE_ADCS_MODE": "TARGET",
+        "IMAGE_OFF_NADIR": pytest.approx(21.5),
     }
 
 

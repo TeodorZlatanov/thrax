@@ -49,6 +49,23 @@ describe("a Command's form", () => {
     expect(argumentProblem(INTERVAL, " 1 ")).toBeNull();
   });
 
+  it("takes a decimal in its range, and names the range otherwise", () => {
+    const latitude: CommandArgument = {
+      name: "latitude",
+      kind: "decimal",
+      min: -90,
+      max: 90,
+      unit: "deg",
+    };
+    expect(argumentHelp(latitude)).toBe("-90 to 90 deg");
+    for (const value of ["42.6977", "-90", " 0.5 "]) {
+      expect(argumentProblem(latitude, value)).toBeNull();
+    }
+    for (const value of ["90.1", "", "north", "Infinity"]) {
+      expect(argumentProblem(latitude, value)).toBe("Enter a value from -90 to 90 deg");
+    }
+  });
+
   it("asks for a Mode until one is chosen", () => {
     expect(argumentProblem(MODE, "")).toBe("Enter a Mode");
     expect(argumentProblem(MODE, "SAFE")).toBeNull();

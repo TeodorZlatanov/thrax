@@ -54,6 +54,8 @@ def test_a_capture_report_lists_and_extracts_into_its_image():
         "NADIR",
     )
     assert (image.latitude_deg, image.longitude_deg) == pytest.approx((42.7, 23.32), abs=1e-4)
+    # Recorded before the report carried the off-nadir angle: the shorter layout still reads.
+    assert image.off_nadir_deg is None
 
 
 def test_a_file_list_extracts_into_its_images():
