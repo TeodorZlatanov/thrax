@@ -48,6 +48,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
   "ground-stations": [
     { id: "link-budget", plannedTitle: "Link budget" },
     { id: "range-rate-and-doppler", plannedTitle: "Range rate and Doppler shift" },
+    { id: "sband-data-volume", plannedTitle: "How much an S-band Pass brings down" },
   ],
   commanding: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],
   "onboard-schedule": [

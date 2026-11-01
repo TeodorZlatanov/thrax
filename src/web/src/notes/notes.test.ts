@@ -44,10 +44,11 @@ describe("the notes on the Onboard Schedule", () => {
 });
 
 describe("the notes on Ground Stations", () => {
-  it("lists the link budget note, then the range rate and Doppler note", () => {
+  it("lists the link budget, range rate and Doppler, and S-band data volume notes", () => {
     expect(noteEntries(files, "ground-stations").map((note) => note.id)).toEqual([
       "link-budget",
       "range-rate-and-doppler",
+      "sband-data-volume",
     ]);
   });
 });
