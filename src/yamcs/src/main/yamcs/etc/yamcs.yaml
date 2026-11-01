@@ -19,5 +19,17 @@ instances:
   - thrax-test
   - thrax-scenario-test
 
+# Each instance's CFDP service lands the File Downlinks it receives in its own bucket. A bucket
+# holds 100 MB by default, less than one ALL Image (200 MB), so each is given room.
+buckets:
+  - name: payload
+    maxSize: 2000000000
+  - name: payload-scenario
+    maxSize: 1000000000
+  - name: payload-test
+    maxSize: 500000000
+  - name: payload-scenario-test
+    maxSize: 500000000
+
 yamcs-web:
   tag: "Thrax · BALKAN-2-SIM"

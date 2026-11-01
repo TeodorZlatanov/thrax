@@ -364,3 +364,14 @@ def test_a_downlink_paused_between_passes_resumes_without_sending_again_what_cam
     assert len(unheard) == 4
     assert sorted(set(resent)) == [3000, 4000, 5000]
     assert bucket_once(file_name(number, Bands.PAN)) == image_bytes(number, 0, size)
+
+
+@pytest.mark.parametrize(
+    "bucket", ["payload", "payload-scenario", "payload-test", "payload-scenario-test"]
+)
+def test_each_payload_bucket_has_room_for_an_all_image(bucket):
+    # A bucket holds 100 MB unless told otherwise, and an ALL Image is 200 MB.
+    response = httpx2.get(f"{YAMCS_URL}/api/storage/buckets/{bucket}", timeout=10)
+    response.raise_for_status()
+
+    assert int(response.json()["maxSize"]) >= 2 * 200_000_000
