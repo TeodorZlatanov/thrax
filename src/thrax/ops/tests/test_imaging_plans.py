@@ -9,7 +9,13 @@ from fastapi.testclient import TestClient
 from thrax.ops.app import create_app
 from thrax.ops.flight_dynamics_client import AreaOfInterest, ImagingOpportunity
 from thrax.ops.images import CAPTURE_REPORT
-from thrax.ops.tests.fakes import FakeFlightDynamics, FakeStations, FakeYamcs, NoStations
+from thrax.ops.tests.fakes import (
+    FakeFlightDynamics,
+    FakeScenarioServices,
+    FakeStations,
+    FakeYamcs,
+    NoStations,
+)
 from thrax.ops.tests.test_images import capture_report
 from thrax.ops.yamcs_client import ReceivedValue
 
@@ -300,3 +306,45 @@ def test_a_capture_with_no_report_12_hours_on_is_missed(database_url, yamcs, fli
 
     assert still == [("waiting", None)]
     assert found == [("missed", None)]
+
+
+def test_a_runs_plans_come_from_its_own_opportunities_and_leave_the_live_ones(
+    database_url, yamcs, flight_dynamics
+):
+    run_flight_dynamics = FakeFlightDynamics()
+    run_flight_dynamics.areas = [CAPE_TOWN]
+    in_the_run = opportunity(CAPE_TOWN, datetime(2026, 10, 30, 1, 20, tzinfo=UTC))
+    run_flight_dynamics.opportunities = [in_the_run]
+    app = create_app(
+        database_url=database_url,
+        stations=NoStations(),
+        flight_dynamics=flight_dynamics,
+        yamcs=yamcs,
+        now=lambda: NOW,
+        scenario_services=FakeScenarioServices(),
+        scenario_yamcs=FakeYamcs(lambda: datetime(2026, 10, 29, 23, 46, tzinfo=UTC)),
+        scenario_stations=FakeStations(),
+        scenario_flight_dynamics=run_flight_dynamics,
+        scenario_every_s=3600,
+    )
+
+    with TestClient(app) as client:
+        add(client, SOFIA_AT_9)
+        mission = str(client.post("/scenario-runs", json={"scenario_id": "quiet-day"}).json()["id"])
+        live_only = client.post(
+            "/imaging-plans/draft/captures",
+            params={"mission": mission},
+            json={"opportunity_id": SOFIA_AT_9.id, "bands": "PAN"},
+        )
+        added = client.post(
+            "/imaging-plans/draft/captures",
+            params={"mission": mission},
+            json={"opportunity_id": in_the_run.id, "bands": "ALL"},
+        )
+        live = client.get("/imaging-plans").json()["draft"]
+
+    assert live_only.status_code == 404
+    run = added.json()["draft"]
+    assert [(each["area_id"], each["bands"]) for each in run["captures"]] == [("cape-town", "ALL")]
+    assert run["problems"] == []
+    assert [each["area_id"] for each in live["captures"]] == ["sofia"]
