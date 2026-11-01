@@ -1,0 +1,171 @@
+import { useState } from "react";
+
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { isLost, usePoll } from "../polling/usePoll";
+import type { Bands } from "./payloadApi";
+import { Skeleton } from "./Skeleton";
+import { opportunitiesUrl, parseOpportunities, parseTargets, targetsUrl } from "./targetsApi";
+import { areaRows, noOpportunityText } from "./targetsView";
+
+// The files are read once at start, and the opportunities change only with a new element set.
+const TARGETS_POLL_MS = 60_000;
+const OPPORTUNITIES_POLL_MS = 30_000;
+
+type AreasOfInterestCardProps = {
+  addresses: MissionAddresses;
+  nowMs: number;
+  /** The Imaging Opportunities the Draft already captures, by id. */
+  planned: ReadonlySet<string>;
+  /** Add a capture of an opportunity to the Draft; rejects with the reason it can't. */
+  onAdd: (opportunityId: string, bands: Bands) => Promise<void>;
+};
+
+/** S15's Areas of Interest card: each place, its next Imaging Opportunity, and the next 7 days. */
+export function AreasOfInterestCard({
+  addresses,
+  nowMs,
+  planned,
+  onAdd,
+}: AreasOfInterestCardProps) {
+  const targets = usePoll(targetsUrl(addresses), TARGETS_POLL_MS, parseTargets, {
+    refreshKey: addresses.mission,
+  });
+  const opportunities = usePoll(
+    opportunitiesUrl(addresses),
+    OPPORTUNITIES_POLL_MS,
+    parseOpportunities,
+    { refreshKey: addresses.mission },
+  );
+  const [open, setOpen] = useState<string | null>(null);
+  const [bands, setBands] = useState<Record<string, Bands>>({});
+  const [line, setLine] = useState<string | null>(null);
+
+  const add = async (opportunityId: string) => {
+    try {
+      await onAdd(opportunityId, bands[opportunityId] ?? "PAN");
+      setLine(null);
+    } catch (error) {
+      setLine((error as Error).message);
+    }
+  };
+  const lost = isLost(targets) || isLost(opportunities);
+
+  return (
+    <section
+      className={`glass card areas-of-interest${lost ? " greyed" : ""}`}
+      aria-labelledby="areas-title"
+    >
+      <div className="card-head">
+        <h3 id="areas-title">Areas of Interest</h3>
+      </div>
+      {targets.latest === null ? (
+        isLost(targets) ? (
+          <p className="muted" role="status">
+            Flight Dynamics isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <Skeleton rows={3} />
+        )
+      ) : (
+        <>
+          {targets.latest.areas.length === 0 && (
+            <p className="muted">No Areas of Interest. Add one in operations/targets/.</p>
+          )}
+          <ul className="area-rows">
+            {areaRows(targets.latest, opportunities.latest, nowMs).map((row) => {
+              const expanded = open === row.area.id;
+              return (
+                <li key={row.area.id}>
+                  <button
+                    type="button"
+                    className="area-row"
+                    aria-expanded={expanded}
+                    aria-controls={`opportunities-${row.area.id}`}
+                    onClick={() => setOpen(expanded ? null : row.area.id)}
+                  >
+                    <span className="area-name">
+                      {row.area.name}
+                      <span className="chip">Priority {row.area.priority}</span>
+                    </span>
+                    {row.next === null ? (
+                      <span className="muted">{noOpportunityText(opportunities.latest)}</span>
+                    ) : (
+                      <span className="area-next">
+                        <span className="mono">
+                          {row.next.when} · {row.next.countdown}
+                        </span>
+                        <span className="muted">
+                          {row.next.offNadir} · {row.next.sun}
+                        </span>
+                      </span>
+                    )}
+                  </button>
+                  {expanded && (
+                    <div id={`opportunities-${row.area.id}`} className="area-detail">
+                      {row.area.note && <p className="muted">{row.area.note}</p>}
+                      {row.opportunities.length === 0 ? (
+                        <p className="muted">{noOpportunityText(opportunities.latest)}</p>
+                      ) : (
+                        <ul className="opportunity-rows">
+                          {row.opportunities.map((each) => {
+                            const id = each.opportunity.id;
+                            return (
+                              <li key={id}>
+                                <span className="mono">{each.when}</span>
+                                <span className="muted">{each.countdown}</span>
+                                <span>{each.offNadir}</span>
+                                <span>{each.sun}</span>
+                                {planned.has(id) ? (
+                                  <span className="chip info">In the plan</span>
+                                ) : (
+                                  <span className="opportunity-add">
+                                    <select
+                                      className="field-input bands-select"
+                                      aria-label={`Bands for ${row.area.name} at ${each.when}`}
+                                      value={bands[id] ?? "PAN"}
+                                      onChange={(event) =>
+                                        setBands({ ...bands, [id]: event.target.value as Bands })
+                                      }
+                                    >
+                                      <option value="PAN">PAN</option>
+                                      <option value="ALL">ALL</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="button small"
+                                      onClick={() => void add(id)}
+                                    >
+                                      Add to plan
+                                    </button>
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {line && (
+            <p className="plan-blocked" role="status">
+              {line}
+            </p>
+          )}
+          {targets.latest.problems.length > 0 && (
+            <ul className="area-problems">
+              {targets.latest.problems.map((each) => (
+                <li key={each.file}>
+                  <span className="mono">{each.file}</span>: {each.problem}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

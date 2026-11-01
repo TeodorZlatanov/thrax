@@ -31,11 +31,22 @@ import {
   stateChip,
   storeView,
 } from "./payloadView";
+import { AreasOfInterestCard } from "./AreasOfInterestCard";
+import { ImagingPlanCard } from "./ImagingPlanCard";
+import { addCapture, type ImagingPlans, parsePlans, plansUrl } from "./plansApi";
+import { Skeleton } from "./Skeleton";
 import "./Payload.css";
 
 const IMAGES_POLL_MS = 10_000;
 const STORE_POLL_MS = 5000;
 const DOWNLINKS_POLL_MS = 2000;
+// A capture's outcome comes with its report at a Pass; the Draft changes only from here.
+const PLANS_POLL_MS = 10_000;
+
+/** The ids of the Imaging Opportunities the Draft captures. */
+function plannedOpportunities(plans: ImagingPlans | null): ReadonlySet<string> {
+  return new Set((plans?.draft.captures ?? []).map((capture) => capture.opportunity_id));
+}
 
 /** Lucide aperture, for the rail. */
 export function ApertureIcon() {
@@ -49,16 +60,6 @@ export function ApertureIcon() {
       <path d="M14.31 16H2.83" />
       <path d="m16.62 12-5.74 9.94" />
     </>
-  );
-}
-
-function Skeleton({ rows }: { rows: number }) {
-  return (
-    <div className="payload-skeleton" aria-busy="true">
-      {Array.from({ length: rows }, (_, row) => (
-        <span key={row} className="skeleton" />
-      ))}
-    </div>
   );
 }
 
@@ -226,8 +227,13 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
                   <td className="mono">{sizeText(image.size_bytes)}</td>
                   <td className="mono">{footprintText(image)}</td>
                   <td>
-                    <span className={`chip ${stateChip(image, inDownlink).tone}`}>
-                      {stateChip(image, inDownlink).text}
+                    <span className="image-chips">
+                      <span className={`chip ${stateChip(image, inDownlink).tone}`}>
+                        {stateChip(image, inDownlink).text}
+                      </span>
+                      {image.beyond_off_nadir_limit && (
+                        <span className="chip warning">Beyond limit</span>
+                      )}
                     </span>
                   </td>
                 </tr>
@@ -420,6 +426,10 @@ export function Payload({ passes, stations, contact, nowMs, onOpenImage }: Paylo
   const downlinks = usePoll(fileDownlinksUrl(addresses), DOWNLINKS_POLL_MS, parseFileDownlinks, {
     refreshKey: addresses.mission,
   });
+  const [plansVersion, setPlansVersion] = useState(0);
+  const plans = usePoll(plansUrl(addresses), PLANS_POLL_MS, parsePlans, {
+    refreshKey: `${addresses.mission}:${plansVersion}`,
+  });
   const view = commandingContactView({
     contact: contact.latest,
     contactLost: isLost(contact),
@@ -439,6 +449,27 @@ export function Payload({ passes, stations, contact, nowMs, onOpenImage }: Paylo
           <NotesButton screen="payload" className="screen-notes-button" />
         </div>
       </header>
+      <div className="payload-layout">
+        <AreasOfInterestCard
+          addresses={addresses}
+          nowMs={nowMs}
+          planned={plannedOpportunities(plans.latest)}
+          onAdd={async (opportunityId, bands) => {
+            try {
+              await addCapture(addresses, opportunityId, bands);
+            } finally {
+              setPlansVersion((version) => version + 1);
+            }
+          }}
+        />
+        <ImagingPlanCard
+          addresses={addresses}
+          plans={plans}
+          contact={view}
+          nowMs={nowMs}
+          onChanged={() => setPlansVersion((version) => version + 1)}
+        />
+      </div>
       <div className="payload-layout">
         <ImagesCard
           addresses={addresses}

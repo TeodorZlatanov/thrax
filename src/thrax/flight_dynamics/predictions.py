@@ -1,12 +1,20 @@
-"""The predictions (D4): passes over every station and eclipses, a day back and a week ahead."""
+"""The predictions (D4, D26): passes over every station, eclipses, and Imaging Opportunities.
+
+Passes and eclipses run from a day back to a week ahead, Imaging Opportunities from now.
+"""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from thrax.astro.eclipse import Eclipse, find_eclipses
+from thrax.astro.frames import WGS84_EQUATORIAL_RADIUS_KM, teme_to_earth_fixed
+from thrax.astro.look_angles import earth_fixed_position, look_angles
+from thrax.astro.off_nadir import elevation_at_off_nadir_deg, off_nadir_deg
 from thrax.astro.passes import Pass, PassStation, find_passes
 from thrax.astro.propagation import Orbit
+from thrax.astro.sun import sun_position
+from thrax.flight_dynamics.targets import AreaOfInterest
 from thrax.ground_stations.catalogue import GroundStation
 
 PREDICTION_SPAN = timedelta(days=7)
@@ -15,6 +23,9 @@ RECOMPUTE_WHEN_LEFT = timedelta(days=6)
 # an eclipse (about 35 minutes long) already under way at either edge of that day its real entry,
 # and a pass already in progress its real AOS.
 LOOK_BACK = timedelta(hours=25)
+
+SUNLIT_ABOVE_DEG = 10.0
+"""The Sun must be this high over an Area of Interest for an Image of it to be any use."""
 
 PassFinder = Callable[..., list[list[Pass]]]
 EclipseFinder = Callable[..., list[Eclipse]]
@@ -30,6 +41,22 @@ class StationPass:
 
 
 @dataclass(frozen=True)
+class ImagingOpportunity:
+    """A window in which an Area of Interest is within the off-nadir limit and sunlit.
+
+    The best moment is the window's least off-nadir angle, its highest elevation.
+    """
+
+    id: str
+    area: AreaOfInterest
+    start: datetime
+    end: datetime
+    best_at: datetime
+    off_nadir_deg: float
+    sun_elevation_deg: float
+
+
+@dataclass(frozen=True)
 class Prediction:
     """Every whole pass and eclipse between `start` and `end`, soonest first, from one element set.
 
@@ -41,6 +68,7 @@ class Prediction:
     end: datetime
     passes: Sequence[StationPass]
     eclipses: Sequence[Eclipse]
+    opportunities: Sequence[ImagingOpportunity] = ()
 
 
 @dataclass(frozen=True)
@@ -65,6 +93,25 @@ def illumination_over(
     return sunlit_at_start, sorted(changes, key=lambda change: change.utc)
 
 
+def opportunity(area: AreaOfInterest, window: Pass, orbit: Orbit) -> ImagingOpportunity | None:
+    """Return `window` over `area` as an Imaging Opportunity; None when the Sun is too low."""
+    best = window.max_elevation_utc
+    place = area.position()
+    sun = look_angles(place, teme_to_earth_fixed(sun_position(best), best)).elevation_deg
+    if sun < SUNLIT_ABOVE_DEG:
+        return None
+    spacecraft = teme_to_earth_fixed(orbit.state_at(best).position_km, best)
+    return ImagingOpportunity(
+        id=f"{area.id}-{best:%Y%m%dT%H%M%SZ}",
+        area=area,
+        start=window.aos,
+        end=window.los,
+        best_at=best,
+        off_nadir_deg=off_nadir_deg(spacecraft, earth_fixed_position(place)),
+        sun_elevation_deg=sun,
+    )
+
+
 def pass_id(station: GroundStation, aos: datetime) -> str:
     """Return the pass's id: its station and AOS, which a new element set moves by seconds."""
     return f"{station.id}-{aos:%Y%m%dT%H%M%SZ}"
@@ -81,11 +128,15 @@ class Predictions:
         self,
         stations: Sequence[GroundStation],
         *,
+        areas: Sequence[AreaOfInterest] = (),
+        off_nadir_limit_deg: float = 30.0,
         pass_finder: PassFinder = find_passes,
         eclipse_finder: EclipseFinder = find_eclipses,
     ) -> None:
-        """Predict for these stations, with the finders doing the searches (fakes in tests)."""
+        """Predict for these stations and Areas of Interest; tests hand in fake finders."""
         self._stations = list(stations)
+        self._areas = list(areas)
+        self._off_nadir_limit_deg = off_nadir_limit_deg
         self._pass_finder = pass_finder
         self._eclipse_finder = eclipse_finder
         self._latest: Prediction | None = None
@@ -109,18 +160,36 @@ class Predictions:
         ):
             return
         start, end = now - LOOK_BACK, now + PREDICTION_SPAN
+        # An Area of Interest is a station whose mask is the elevation of the off-nadir limit.
+        # The altitude is now's: over a week it changes by a few km, the mask by under 0.2°.
+        altitude = orbit.state_at(now).position_km.magnitude() - WGS84_EQUATORIAL_RADIUS_KM
+        limit = elevation_at_off_nadir_deg(
+            off_nadir_deg=self._off_nadir_limit_deg, altitude_km=altitude
+        )
         found = self._pass_finder(
             orbit,
             [
-                PassStation(station.position(), station.elevation_mask.degrees)
-                for station in self._stations
+                *(
+                    PassStation(station.position(), station.elevation_mask.degrees)
+                    for station in self._stations
+                ),
+                *(PassStation(area.position(), limit) for area in self._areas),
             ],
             start=start,
             end=end,
         )
+        station_found, area_found = found[: len(self._stations)], found[len(self._stations) :]
+        opportunities = [
+            each
+            for area, windows in zip(self._areas, area_found, strict=True)
+            for window in windows
+            if window.aos >= now
+            and not window.cut_at_end
+            and (each := opportunity(area, window, orbit)) is not None
+        ]
         passes = [
             StationPass(id=pass_id(station, each.aos), station=station, found=each)
-            for station, station_passes in zip(self._stations, found, strict=True)
+            for station, station_passes in zip(self._stations, station_found, strict=True)
             for each in station_passes
             if not (each.cut_at_start or each.cut_at_end)
         ]
@@ -134,4 +203,5 @@ class Predictions:
                 for eclipse in self._eclipse_finder(orbit, start=start, end=end)
                 if not (eclipse.cut_at_start or eclipse.cut_at_end)
             ],
+            opportunities=sorted(opportunities, key=lambda each: each.best_at),
         )

@@ -38,6 +38,7 @@ from thrax.flight_dynamics.celestrak import CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
 from thrax.flight_dynamics.predictions import (
     EclipseFinder,
+    ImagingOpportunity,
     PassFinder,
     Prediction,
     Predictions,
@@ -45,6 +46,7 @@ from thrax.flight_dynamics.predictions import (
     illumination_over,
 )
 from thrax.flight_dynamics.sim_clock import ClockSource, SimClockSource, SimulatorClock
+from thrax.flight_dynamics.targets import AreaOfInterest, TargetProblem, load_targets
 from thrax.ground_stations.catalogue import (
     STATION_CATALOGUE_FILE,
     GroundStation,
@@ -52,7 +54,10 @@ from thrax.ground_stations.catalogue import (
     load_station_catalogue,
 )
 from thrax.ground_stations.status import window_overlapping
+from thrax.spacecraft_model.figures import load_spacecraft_model
 
+TARGETS_DIRECTORY = Path(__file__).resolve().parents[3] / "operations" / "targets"
+OFF_NADIR_LIMIT_DEG = load_spacecraft_model().imager.off_nadir_limit_deg.value
 CHECK_EVERY = timedelta(minutes=5)
 LIST_SPAN = timedelta(hours=24)
 PASS_TRACK_STEP = timedelta(seconds=10)
@@ -257,6 +262,47 @@ class PassList(BaseModel):
     after_24_hours: list[StationNextPass]
 
 
+class Targets(BaseModel):
+    """The Areas of Interest read at start, and the files that aren't one."""
+
+    areas: list[AreaOfInterest]
+    problems: list[TargetProblem]
+
+
+class OpportunitySummary(BaseModel):
+    """One Imaging Opportunity: the window, its best moment, and how the place looks then."""
+
+    id: str
+    area_id: str
+    start: datetime
+    end: datetime
+    best_at: datetime
+    off_nadir_deg: float
+    sun_elevation_deg: float
+
+
+class OpportunityList(BaseModel):
+    """Every Imaging Opportunity still to end, in the 7 days ahead, soonest best moment first."""
+
+    kind: Literal["opportunities"] = "opportunities"
+    sim_clock_utc: datetime
+    element_set_epoch: datetime
+    off_nadir_limit_deg: float
+    opportunities: list[OpportunitySummary]
+
+
+def _opportunity_summary(each: ImagingOpportunity) -> OpportunitySummary:
+    return OpportunitySummary(
+        id=each.id,
+        area_id=each.area.id,
+        start=each.start,
+        end=each.end,
+        best_at=each.best_at,
+        off_nadir_deg=each.off_nadir_deg,
+        sun_elevation_deg=each.sun_elevation_deg,
+    )
+
+
 class SkyPathPoint(BaseModel):
     """Where the spacecraft is in the station's sky at that time; azimuth clockwise from north."""
 
@@ -336,6 +382,7 @@ def create_app(
     station_catalogue: Path = STATION_CATALOGUE_FILE,
     pass_finder: PassFinder = find_passes,
     eclipse_finder: EclipseFinder = find_eclipses,
+    targets_directory: Path = TARGETS_DIRECTORY,
     scenario: bool = False,
 ) -> FastAPI:
     """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
@@ -348,9 +395,15 @@ def create_app(
     `/instructor/` endpoint through which `ops` hands it the run's recorded element set.
     """
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
+    areas, target_problems = load_targets(targets_directory)
+    targets = Targets(areas=areas, problems=target_problems)
     orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
     predictions = Predictions(
-        stations.stations, pass_finder=pass_finder, eclipse_finder=eclipse_finder
+        stations.stations,
+        areas=areas,
+        off_nadir_limit_deg=OFF_NADIR_LIMIT_DEG,
+        pass_finder=pass_finder,
+        eclipse_finder=eclipse_finder,
     )
 
     @asynccontextmanager
@@ -408,6 +461,33 @@ def create_app(
     def ground_stations() -> StationCatalogue:
         """Return the ground stations with the source of every value."""
         return stations
+
+    @app.get("/targets")
+    def areas_of_interest() -> Targets:
+        """Return the Areas of Interest, by priority, and the files with a problem."""
+        return targets
+
+    @app.get("/imaging-opportunities")
+    def imaging_opportunities() -> OpportunityList | PredictionsComputing | NoOrbitData:
+        """Return the Imaging Opportunities that end after the Sim Clock time."""
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitData(
+                last_attempt=_last_attempt_model(attempt), next_fetch_at=next_fetch_at(attempt, now)
+            )
+        prediction = predictions.latest
+        if prediction is None:
+            return PredictionsComputing(sim_clock_utc=now)
+        return OpportunityList(
+            sim_clock_utc=now,
+            element_set_epoch=prediction.element_set_epoch,
+            off_nadir_limit_deg=OFF_NADIR_LIMIT_DEG,
+            opportunities=[
+                _opportunity_summary(each) for each in prediction.opportunities if each.end > now
+            ],
+        )
 
     @app.get("/element-set")
     def current_element_set() -> CurrentElementSet | NoOrbitData:

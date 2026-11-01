@@ -4,7 +4,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from thrax.ops.flight_dynamics_client import ElementSetAge, ElementSetInUse
+from thrax.ops.flight_dynamics_client import (
+    AreaOfInterest,
+    ElementSetAge,
+    ElementSetInUse,
+    ImagingOpportunity,
+)
 from thrax.ops.scenario_services import ScenarioServiceError, SimulatorClock
 from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.yamcs_client import (
@@ -45,12 +50,20 @@ class FakeFlightDynamics:
     def __init__(self) -> None:
         self.age: ElementSetAge | None = ElementSetAge(age_hours=20.0, staleness="nominal")
         self.in_use: ElementSetInUse | None = None
+        self.areas: list[AreaOfInterest] | None = []
+        self.opportunities: list[ImagingOpportunity] | None = []
 
     def element_set_age(self) -> ElementSetAge | None:
         return self.age
 
     def element_set_in_use(self) -> ElementSetInUse | None:
         return self.in_use
+
+    def areas_of_interest(self) -> list[AreaOfInterest] | None:
+        return self.areas
+
+    def imaging_opportunities(self) -> list[ImagingOpportunity] | None:
+        return self.opportunities
 
 
 class FakeYamcs:

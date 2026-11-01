@@ -1,0 +1,7 @@
+# A southern-hemisphere target, for practising plans that downlink at Hartebeesthoek.
+id: cape-town
+name: Cape Town
+latitude: -33.9249
+longitude: 18.4241
+priority: 2
+note: Table Bay and the city bowl.

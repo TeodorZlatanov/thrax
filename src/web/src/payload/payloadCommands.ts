@@ -32,3 +32,53 @@ export async function sendOrQueue(
   if (sendNow) await releaseCommand(addresses, id, "accept");
   return id;
 }
+
+/** The Commands an Imaging Plan puts in the Onboard Schedule, by name, as the form takes them. */
+export const PLAN_COMMANDS = {
+  ADCS_TARGET: {
+    qualifiedName: "/BALKAN2/ADCS_TARGET",
+    arguments: [
+      { name: "latitude", kind: "decimal", min: -90, max: 90, unit: "deg" },
+      { name: "longitude", kind: "decimal", min: -180, max: 180, unit: "deg" },
+    ] satisfies CommandArgument[],
+  },
+  IMG_CAPTURE: {
+    qualifiedName: "/BALKAN2/IMG_CAPTURE",
+    arguments: [
+      { name: "bands", kind: "enumeration", choices: ["PAN", "ALL"] },
+    ] satisfies CommandArgument[],
+  },
+  ADCS_MODE: {
+    qualifiedName: "/BALKAN2/ADCS_MODE",
+    arguments: [
+      { name: "mode", kind: "enumeration", choices: ["DETUMBLE", "SUN", "NADIR"] },
+    ] satisfies CommandArgument[],
+  },
+};
+
+/**
+ * Send a plan's Commands to the Onboard Schedule in order, each at its run time: now during
+ * contact, or left in the next-pass queue. Resolves with their ids; rejects at the first refusal.
+ */
+export async function sendPlanCommands(
+  addresses: MissionAddresses,
+  commands: readonly {
+    name: keyof typeof PLAN_COMMANDS;
+    args: Record<string, string>;
+    run_at: string;
+  }[],
+  sendNow: boolean,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const command of commands) {
+    const id = await issueCommand(
+      addresses,
+      PLAN_COMMANDS[command.name],
+      command.args,
+      Date.parse(command.run_at),
+    );
+    if (sendNow) await releaseCommand(addresses, id, "accept");
+    ids.push(id);
+  }
+  return ids;
+}
