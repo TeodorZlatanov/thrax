@@ -22,6 +22,8 @@ export type PassSummary = {
   illumination_changes: { utc: string; sunlit: boolean }[];
   /** The first maintenance window of the station's that the pass overlaps at all, or null. */
   maintenance: MaintenanceWindow | null;
+  /** An S-band Pass: its station can receive S-band; absent on answers from before S-band. */
+  sband?: boolean;
 };
 
 /** `GET /api/fd/passes`: the passes still to end within 24 hours of the Sim Clock time. */

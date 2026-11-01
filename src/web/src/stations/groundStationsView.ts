@@ -8,7 +8,7 @@ import {
   usablePasses,
 } from "../passes/passGreying";
 import { formatCountdown, formatPassTime, nextPass } from "../passes/passTimes";
-import type { Contact, StationLink } from "../telemetry/contactApi";
+import type { Contact, NoSband, StationLink } from "../telemetry/contactApi";
 import { stationStatus, stationStatusLine, type StationStatusKind } from "./stationStatus";
 
 /** Below this Link margin (dB) the link is in WARN. */
@@ -32,6 +32,10 @@ export type LiveLinkView = {
   frames: string;
   /** Null for a receive-only station. */
   uplink: { linkMargin: string; marginState: MarginState; commandFrames: string } | null;
+  /** S-band this Pass: its margin and Frames, or why none comes. */
+  sband:
+    | { kind: "heard"; linkMargin: string; marginState: MarginState; frames: string }
+    | { kind: "none"; text: string };
 };
 
 /** What a card shows of the link: live during contact, the last Pass's totals after LOS, or nothing. */
@@ -91,6 +95,8 @@ export type StationCardView = {
   uplink: boolean;
   /** The station has no transmitter, so the card says "Receive only". */
   receiveOnly: boolean;
+  /** The station can receive S-band: the S-BAND chip. */
+  sband: boolean;
   maintenance: MaintenanceLineView;
   nextPass: NextPassView;
   /** Flight Dynamics isn't answering, so the next pass is greyed and may be out of date. */
@@ -164,6 +170,28 @@ export function liveLinkView(link: StationLink): LiveLinkView {
       marginState: marginState(link.uplink.link_margin_db),
       commandFrames: `${link.uplink.command_frames_sent.toLocaleString("en-GB")} sent`,
     },
+    sband: sbandView(link),
+  };
+}
+
+const NO_SBAND: Record<NoSband, string> = {
+  "transmitter-off": "Transmitter off",
+  "below-margin": "Below the link margin",
+};
+
+/** A link's S-band this Pass: its margin and Frames, or why none comes. */
+export function sbandView(link: StationLink): LiveLinkView["sband"] {
+  const sband = link.sband;
+  if (!sband) return { kind: "none", text: "Not an S-band station" };
+  if (sband.no_sband !== null) {
+    const margin = `${formatWithMinus(sband.link_margin_db, 1)} dB`;
+    return { kind: "none", text: `${NO_SBAND[sband.no_sband]} · margin ${margin}` };
+  }
+  return {
+    kind: "heard",
+    linkMargin: `${formatWithMinus(sband.link_margin_db, 1)} dB`,
+    marginState: marginState(sband.link_margin_db),
+    frames: `${sband.frames_received.toLocaleString("en-GB")} received · ${sband.frames_lost.toLocaleString("en-GB")} lost`,
   };
 }
 
@@ -350,6 +378,7 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
       prime: knownContact?.prime === station.id,
       uplink: knownContact?.uplink_station === station.id,
       receiveOnly: station.uhf_transmit === null,
+      sband: Boolean(station.sband_receive),
       maintenance: maintenanceLineView(station, nowMs),
       nextPass: nextPassView(passes, station.id, nowMs, greying),
       predictionsPaused: passesLost,

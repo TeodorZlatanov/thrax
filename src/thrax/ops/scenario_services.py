@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+from urllib.parse import quote
 
 import httpx2
 
@@ -29,6 +30,10 @@ _RUN_TABLES = (
 )
 
 
+SCENARIO_BUCKET = "payload-scenario"
+"""Where a run's File Downlinks land: the thrax-scenario instance's CFDP bucket."""
+
+
 class ScenarioServiceError(Exception):
     """A Scenario service didn't answer, or refused; the run's start or change didn't happen."""
 
@@ -46,11 +51,16 @@ class ScenarioYamcs:
         base_url: str,
         *,
         instance: str = SCENARIO_YAMCS_INSTANCE,
+        bucket: str = SCENARIO_BUCKET,
         timeout_s: float = 10.0,
     ) -> None:
-        """Drive `instance` of the Yamcs at `base_url`, such as `http://yamcs:8090/yamcs`."""
+        """Drive `instance` of the Yamcs at `base_url`, such as `http://yamcs:8090/yamcs`.
+
+        Its File Downlinks land in `bucket`, which each run starts with empty.
+        """
         self._base_url = base_url.rstrip("/")
         self._instance = instance
+        self._bucket = bucket
         self._timeout_s = timeout_s
 
     def _post(self, path: str, body: dict | None = None) -> httpx2.Response:
@@ -100,9 +110,25 @@ class ScenarioYamcs:
                 f"archive/{self._instance}:executeSql", {"statement": f"delete from {table}"}
             )
         self._post(f"archive/{self._instance}/parameterArchive:purge")
+        self._empty_bucket()
         self._post(f"instances/{self._instance}:restart")
         self._wait_until_running()
         logger.info("Cleared Yamcs's %s for a new run", self._instance)
+
+    def _empty_bucket(self) -> None:
+        """Delete every file the last run brought down."""
+        objects = f"{self._base_url}/api/storage/buckets/{self._bucket}/objects"
+        try:
+            response = httpx2.get(objects, timeout=self._timeout_s)
+            response.raise_for_status()
+            for found in response.json().get("objects", []):
+                httpx2.delete(
+                    f"{objects}/{quote(found['name'], safe='')}", timeout=self._timeout_s
+                ).raise_for_status()
+        except (httpx2.HTTPError, ValueError, KeyError) as error:
+            raise ScenarioServiceError(
+                f"Yamcs's {self._bucket} bucket couldn't be emptied ({error})"
+            ) from error
 
     def _wait_until_running(self, wait_s: float = 30) -> None:
         deadline = time.monotonic() + wait_s

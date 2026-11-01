@@ -104,6 +104,8 @@ export type GroundStation = {
     transmit_power: { watts: number; source: Provenance };
     antenna_gain: { dbic: number; source: Provenance };
   } | null;
+  /** Null, or absent from a catalogue before S-band, for a station that can't receive S-band. */
+  sband_receive?: { g_over_t: { db_per_k: number; source: Provenance } } | null;
   maintenance_windows: MaintenanceWindow[];
 };
 

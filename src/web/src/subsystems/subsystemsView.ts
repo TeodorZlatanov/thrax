@@ -120,6 +120,7 @@ export function subsystemCards(
   offset: OnboardOffset | null,
   contact: Contact | null,
   lastPass: LoggedPass | null,
+  lastSbandPass: LoggedPass | null = null,
 ): SubsystemCard[] {
   const charge = number(snapshot, "BAT_SOC");
   const wheel = fastestWheelRpm(snapshot);
@@ -209,7 +210,18 @@ export function subsystemCards(
       chip: chipOf(["TX_STATE", "TX_POWER", "HK_COUNT", "SBAND_TX", "SBAND_P"]),
       rows: [
         { label: "Transmitter", value: text(snapshot, "TX_STATE") },
-        { label: "S-band transmitter", value: text(snapshot, "SBAND_TX") },
+        {
+          label: "S-band transmitter",
+          value:
+            [
+              text(snapshot, "SBAND_TX"),
+              typeof lastSbandPass?.best_sband_margin_db === "number"
+                ? `last Pass ${lastSbandPass.best_sband_margin_db.toFixed(1)} dB · ${lastSbandPass.station_name}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || null,
+        },
         { label: "Transmit power", value: fixed(power, 1, "dBm") },
         { label: "Packets sent", value: packets === null ? null : packets.toLocaleString("en") },
         link.row,

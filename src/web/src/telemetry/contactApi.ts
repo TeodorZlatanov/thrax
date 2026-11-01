@@ -8,6 +8,19 @@ export type UplinkLink = {
   command_frames_sent: number;
 };
 
+/** Why no S-band comes down in an S-band Pass: the transmitter seems off, or the margin is short. */
+export type NoSband = "transmitter-off" | "below-margin";
+
+/** An S-band station in contact: its S-band link, and the S-band Frames it heard this Pass. */
+export type SbandLink = {
+  eb_n0_db: number;
+  link_margin_db: number;
+  frames_received: number;
+  frames_lost: number;
+  /** Why none comes down, or null while S-band does. */
+  no_sband: NoSband | null;
+};
+
 /** A station in contact: its live links, and the Frames it has heard this Pass. */
 export type StationLink = {
   station_id: string;
@@ -26,6 +39,8 @@ export type StationLink = {
   frames_lost: number;
   /** Null for a receive-only station. */
   uplink: UplinkLink | null;
+  /** Null for a station that can't receive S-band; absent on answers from before S-band. */
+  sband?: SbandLink | null;
 };
 
 /** A station's last Pass, kept from its LOS until its next AOS. */

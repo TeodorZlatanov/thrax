@@ -88,6 +88,7 @@ def test_a_pass_is_logged_at_los_and_a_restarted_emulator_serves_it(tmp_path):
         "command_frames_sent": 1,
         "best_link_margin_db": pytest.approx(closest.budget.link_margin_db),
         "best_uplink_margin_db": pytest.approx(closest.uplink.budget.link_margin_db),
+        "best_sband_margin_db": None,
         "cut": False,
     }
 

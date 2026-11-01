@@ -190,7 +190,8 @@ export function Subsystems({ passes, stations, contact, nowMs, onOpen }: Subsyst
     postJson: BATCH_GET_BODY,
   });
   const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
-  const passLog = usePoll(`${passLogUrl(addresses)}?limit=1`, PASS_LOG_POLL_MS, parsePassLog);
+  // The last Pass for the radio's margin, and the last S-band Pass among the last ten.
+  const passLog = usePoll(`${passLogUrl(addresses)}?limit=10`, PASS_LOG_POLL_MS, parsePassLog);
   const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
   const archived = useArchivedValues(realtimeEmpty);
   const archivedAny = archived !== null && Object.keys(archived).length > 0;
@@ -216,6 +217,7 @@ export function Subsystems({ passes, stations, contact, nowMs, onOpen }: Subsyst
     offsetPoll.latest,
     knownContact,
     passLog.latest?.[0] ?? null,
+    passLog.latest?.find((each) => typeof each.best_sband_margin_db === "number") ?? null,
   );
   const sparklines = useSparklines(
     cards.map((card) => card.sparkline),

@@ -12,8 +12,14 @@ import { telemetryView } from "../telemetry/telemetryView";
 import { useArchivedValues } from "../telemetry/useArchivedValues";
 import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
 import { HandoverCard } from "../handover/HandoverCard";
-import { imagesUrl, parseImages } from "../payload/payloadApi";
-import { fillPercent, imagesToday } from "../payload/payloadView";
+import {
+  fileDownlinksUrl,
+  imagesUrl,
+  parseFileDownlinks,
+  parseImages,
+} from "../payload/payloadApi";
+import { fillPercent, imagesToday, sizeText } from "../payload/payloadView";
+import { downlinkedToday, inProgress, nextSbandPass } from "../payload/sband";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
 import {
@@ -217,6 +223,20 @@ export function MissionOverview({
   const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
     refreshKey: addresses.mission,
   });
+  const downlinksPoll = usePoll(fileDownlinksUrl(addresses), IMAGES_POLL_MS, parseFileDownlinks, {
+    refreshKey: addresses.mission,
+  });
+  const nextSband = nextSbandPass(passes.latest, stations, nowMs);
+  const sbandLine = [
+    downlinksPoll.latest === null ? null : `${inProgress(downlinksPoll.latest)} in progress`,
+    nextSband === null
+      ? "no S-band Pass in 24 h"
+      : nextSband.now
+        ? `S-band Pass now · ${nextSband.station}`
+        : `next ${nextSband.station} ${nextSband.countdown}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const fill =
     typeof snapshot.PAYLOAD_FILL_PCT?.value === "number" ? snapshot.PAYLOAD_FILL_PCT.value : null;
   const imager = snapshot.IMAGER_STATE?.value;
@@ -353,6 +373,27 @@ export function MissionOverview({
             }
             line={telemetryLine(today)}
             greyed={greyed}
+            onOpen={() => onOpen({ screen: "payload" })}
+          />
+        )}
+        {downlinksPoll.latest === null && !isLost(downlinksPoll) ? (
+          <SkeletonKpi />
+        ) : (
+          <KpiCard
+            label="S-band"
+            opens="Payload"
+            value={
+              downlinksPoll.latest === null ? (
+                "—"
+              ) : (
+                <>
+                  {sizeText(downlinkedToday(downlinksPoll.latest, nowMs))}
+                  <small> downlinked today</small>
+                </>
+              )
+            }
+            line={isLost(downlinksPoll) ? "Yamcs isn't responding. Retrying." : sbandLine}
+            greyed={isLost(downlinksPoll)}
             onOpen={() => onOpen({ screen: "payload" })}
           />
         )}

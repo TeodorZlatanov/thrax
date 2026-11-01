@@ -62,6 +62,8 @@ class SbandAnswer(BaseModel):
     link_margin_db: float
     frames_received: int
     frames_lost: int
+    no_sband: Literal["transmitter-off", "below-margin"] | None
+    """Why no S-band comes down, or None while it does."""
 
 
 class Link(BaseModel):
@@ -308,6 +310,7 @@ def create_app(
                         link_margin_db=link.sband.budget.link_margin_db,
                         frames_received=link.sband.frames_received,
                         frames_lost=link.sband.frames_lost,
+                        no_sband=link.sband.no_sband,
                     )
                     if link.sband
                     else None,

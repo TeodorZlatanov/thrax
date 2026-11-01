@@ -9,6 +9,7 @@ import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from thrax.astro.frames import teme_state_to_earth_fixed, teme_to_earth_fixed
 from thrax.astro.link_budget import (
@@ -81,6 +82,12 @@ class SbandRadio:
         return link_budget(range_km, transmitter, receiver, qpsk_frame_octets=SBAND_FRAME_OCTETS)
 
 
+type NoSband = Literal["transmitter-off", "below-margin"]
+
+SBAND_QUIET_FOR = timedelta(seconds=3)
+"""With no S-band Frame for this long in an S-band Pass, the transmitter is taken to be off."""
+
+
 @dataclass(frozen=True)
 class SbandLink:
     """An S-band station in contact: its S-band budget and the S-band Frames of this Pass."""
@@ -88,6 +95,9 @@ class SbandLink:
     budget: LinkBudget
     frames_received: int
     frames_lost: int
+    no_sband: NoSband | None
+    """Why no S-band comes down, or None while it does: the transmitter seems off, or the
+    margin is negative."""
 
 
 @dataclass(frozen=True)
@@ -146,6 +156,7 @@ class _PassCounts:
     command_frames_sent: int = 0
     sband_frames_received: int = 0
     sband_frames_lost: int = 0
+    best_sband_margin_db: float | None = None
 
 
 @dataclass(frozen=True)
@@ -234,6 +245,7 @@ class GroundStationEmulator:
         self._in_contact: list[_LiveLink] = []
         self._prime: _LiveLink | None = None
         self._sband_prime: _LiveLink | None = None
+        self._last_sband_frame: datetime | None = None
         self._passes: dict[str, _PassCounts] = {}
         self._last_passes: dict[str, LastPass] = {}
         self._last_forwarded: ForwardedFrame | None = None
@@ -324,13 +336,18 @@ class GroundStationEmulator:
     def _start_pass(self, seen: _LiveLink, utc: datetime) -> None:
         """Start a Pass at its first position, or raise its best margins at a later one."""
         uplink_margin = seen.uplink.link_margin_db if seen.uplink else None
+        sband_margin = seen.sband.link_margin_db if seen.sband else None
         counts = self._passes.get(seen.station.id)
         if counts is None:
             self._passes[seen.station.id] = _PassCounts(
-                utc, seen.budget.link_margin_db, uplink_margin
+                utc, seen.budget.link_margin_db, uplink_margin, best_sband_margin_db=sband_margin
             )
             self._last_passes.pop(seen.station.id, None)
             return
+        if sband_margin is not None:
+            counts.best_sband_margin_db = max(
+                counts.best_sband_margin_db or sband_margin, sband_margin
+            )
         counts.best_link_margin_db = max(counts.best_link_margin_db, seen.budget.link_margin_db)
         if uplink_margin is not None and counts.best_uplink_margin_db is not None:
             counts.best_uplink_margin_db = max(counts.best_uplink_margin_db, uplink_margin)
@@ -357,6 +374,7 @@ class GroundStationEmulator:
                 command_frames_sent=counts.command_frames_sent,
                 best_link_margin_db=counts.best_link_margin_db,
                 best_uplink_margin_db=counts.best_uplink_margin_db,
+                best_sband_margin_db=counts.best_sband_margin_db,
                 cut=cut,
             )
         )
@@ -392,12 +410,21 @@ class GroundStationEmulator:
                     seen.sband,
                     self._passes[seen.station.id].sband_frames_received,
                     self._passes[seen.station.id].sband_frames_lost,
+                    self._no_sband(seen.sband, now),
                 )
                 if seen.sband
                 else None,
             )
             for seen in self._in_contact
         ]
+
+    def _no_sband(self, budget: LinkBudget, now: datetime) -> NoSband | None:
+        if budget.link_margin_db < 0:
+            return "below-margin"
+        last = self._last_sband_frame
+        if last is None or now - last > SBAND_QUIET_FOR:
+            return "transmitter-off"
+        return None
 
     def prime(self, now: datetime) -> GroundStation | None:
         """Return the Prime station: the best Link margin in contact, ties to catalogue order."""
@@ -446,6 +473,7 @@ class GroundStationEmulator:
         Each S-band station in contact decides it by its own S-band budget, and only the Prime
         S-band station's go on to Yamcs.
         """
+        self._last_sband_frame = now
         prime = self._sband_prime
         if not self._fresh(now) or prime is None:
             return False

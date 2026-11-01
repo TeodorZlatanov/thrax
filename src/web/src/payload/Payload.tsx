@@ -20,6 +20,7 @@ import {
   payloadStoreUrl,
 } from "./payloadApi";
 import { FS_DOWNLINK, PAYLOAD_DELETE, PAYLOAD_LIST, sendOrQueue } from "./payloadCommands";
+import { type NextSbandPass, nextSbandPass, noSbandNow } from "./sband";
 import {
   capturedText,
   deleteConfirmation,
@@ -257,10 +258,15 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
   );
 }
 
-type FileDownlinksCardProps = { poll: Poll<FileDownlink[]> };
+type FileDownlinksCardProps = {
+  poll: Poll<FileDownlink[]>;
+  next: NextSbandPass | null;
+  /** Why no S-band comes down in the Pass going on, or null. */
+  noSband: string | null;
+};
 
 /** The File Downlinks card: each transfer's progress, what is still to come, and its state. */
-function FileDownlinksCard({ poll }: FileDownlinksCardProps) {
+function FileDownlinksCard({ poll, next, noSband }: FileDownlinksCardProps) {
   return (
     <section
       className={`glass card file-downlinks${isLost(poll) ? " greyed" : ""}`}
@@ -301,6 +307,23 @@ function FileDownlinksCard({ poll }: FileDownlinksCardProps) {
             </li>
           ))}
         </ul>
+      )}
+      <p className="downlink-pass">
+        {next === null ? (
+          "No S-band Pass in the next 24 hours"
+        ) : next.now ? (
+          <>S-band Pass now · {next.station}</>
+        ) : (
+          <>
+            Next S-band Pass · {next.station} <span className="mono">{next.aos}</span>,{" "}
+            {next.countdown}
+          </>
+        )}
+      </p>
+      {noSband && (
+        <p className="downlink-reason" role="status">
+          No S-band in this Pass: {noSband}
+        </p>
       )}
     </section>
   );
@@ -424,7 +447,11 @@ export function Payload({ passes, stations, contact, nowMs, onOpenImage }: Paylo
           onOpenImage={onOpenImage}
         />
         <div className="payload-side">
-          <FileDownlinksCard poll={downlinks} />
+          <FileDownlinksCard
+            poll={downlinks}
+            next={nextSbandPass(passes, stations, nowMs)}
+            noSband={noSbandNow(contact.latest)}
+          />
           <PayloadStoreCard addresses={addresses} contact={view} />
         </div>
       </div>

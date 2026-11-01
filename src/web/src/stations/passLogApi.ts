@@ -19,6 +19,8 @@ export type LoggedPass = {
   best_link_margin_db: number;
   /** Null for a receive-only station. */
   best_uplink_margin_db: number | null;
+  /** Null for a station without S-band; absent from a pass log from before S-band. */
+  best_sband_margin_db?: number | null;
   /** True when the emulator stopped during the Pass. */
   cut: boolean;
 };

@@ -113,3 +113,38 @@ def test_the_s_band_station_forwards_each_frame_it_decodes_and_counts_one_it_los
     assert (plana.sband.frames_received, plana.sband.frames_lost) == (1, 1)
     assert sband == [SBAND_FRAME]
     assert forwarded == []
+
+
+def test_an_s_band_pass_with_no_s_band_frame_says_the_transmitter_is_off():
+    built, _, _ = emulator()
+    state = overhead(PLANA, NOW)
+    built.update_position(NOW, state, down(state))
+
+    [plana] = [link for link in built.links(NOW) if link.station.id == "plana"]
+
+    assert plana.sband is not None
+    assert plana.sband.no_sband == "transmitter-off"
+
+
+def test_once_s_band_frames_come_there_is_no_reason_and_none_comes_back_for_3_s():
+    built, _, _ = emulator(0.5)
+    state = overhead(PLANA, NOW)
+    built.update_position(NOW, state, down(state))
+
+    built.receive_sband(SBAND_FRAME, NOW)
+    [heard] = [link for link in built.links(NOW) if link.station.id == "plana"]
+
+    assert heard.sband is not None
+    assert heard.sband.no_sband is None
+
+
+def test_a_negative_s_band_margin_says_so():
+    built, _, _ = emulator()
+    far = overhead(PLANA, NOW, altitude_km=6000)
+    built.update_position(NOW, far, up(far))
+
+    [plana] = [link for link in built.links(NOW) if link.station.id == "plana"]
+
+    assert plana.sband is not None
+    assert plana.sband.budget.link_margin_db < 0
+    assert plana.sband.no_sband == "below-margin"

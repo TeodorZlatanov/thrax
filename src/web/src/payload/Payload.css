@@ -146,3 +146,15 @@
 .downlink-left {
   font-size: 12px;
 }
+
+.downlink-pass {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.downlink-reason {
+  margin: var(--space-2) 0 0;
+  color: var(--warning);
+  font-size: 12px;
+}

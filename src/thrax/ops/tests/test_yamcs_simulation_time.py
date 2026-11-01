@@ -29,11 +29,12 @@ YAMCS_FRAMES = (os.environ.get("THRAX_YAMCS_HOST", "localhost"), 10023)
 COMMANDS_FROM_YAMCS = ("127.0.0.1", 10024)
 EPOCH = datetime(2026, 10, 28, 3, 0, tzinfo=UTC)
 WAIT_S = 20
+BUCKET = "payload-scenario-test"
 
 
 @pytest.fixture
 def yamcs() -> ScenarioYamcs:
-    return ScenarioYamcs(YAMCS_URL, instance=INSTANCE)
+    return ScenarioYamcs(YAMCS_URL, instance=INSTANCE, bucket=BUCKET)
 
 
 @pytest.fixture
@@ -148,7 +149,18 @@ def test_clearing_the_archive_leaves_nothing_of_the_last_run(yamcs, uplink):
         )
         return response.json() if response.is_success else {}
 
+    def objects() -> list:
+        response = httpx2.get(api(f"storage/buckets/{BUCKET}/objects"), timeout=10)
+        return response.json().get("objects", [])
+
+    httpx2.post(
+        api(f"storage/buckets/{BUCKET}/objects/IMG-000001-PAN"),
+        content=b"the last run's",
+        headers={"Content-Type": "application/octet-stream"},
+        timeout=10,
+    ).raise_for_status()
     assert wait_for(packets) and commands() and wait_for(lambda: realtime_soc().get("engValue"))
+    assert objects()
 
     yamcs.clear()
     running = wait_for(
@@ -158,6 +170,7 @@ def test_clearing_the_archive_leaves_nothing_of_the_last_run(yamcs, uplink):
 
     assert running
     assert packets() == []
+    assert objects() == []
     assert commands() == []
     assert "engValue" not in realtime_soc()
     archived = httpx2.get(

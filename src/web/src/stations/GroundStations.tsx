@@ -128,6 +128,19 @@ function LinkRows({ link }: { link: CardLinkView }) {
           <dd className="mono">{link.uplink.commandFrames}</dd>
         </>
       )}
+      {link.sband.kind === "heard" ? (
+        <>
+          <dt>S-band margin</dt>
+          <dd className={`mono margin ${link.sband.marginState}`}>{link.sband.linkMargin}</dd>
+          <dt>S-band Frames</dt>
+          <dd className="mono">{link.sband.frames}</dd>
+        </>
+      ) : (
+        <>
+          <dt>S-band</dt>
+          <dd>{link.sband.text}</dd>
+        </>
+      )}
     </>
   );
 }
@@ -184,6 +197,7 @@ function GroundStationCard({
         <div className="station-chips">
           {card.prime && <span className="chip info">PRIME</span>}
           {card.uplink && <span className="chip info">UPLINK</span>}
+          {card.sband && <span className="chip">S-BAND</span>}
           <StatusChip status={card.status} />
         </div>
       </div>

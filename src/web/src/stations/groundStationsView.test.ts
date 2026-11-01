@@ -10,9 +10,11 @@ import {
   liveLinkView,
   marginState,
   primeChangeNotice,
+  sbandView,
   skyPlotPassIds,
   type StationCardView,
 } from "./groundStationsView";
+import type { NoSband } from "../telemetry/contactApi";
 
 const NOW_MS = Date.parse("2026-10-29T09:52:00Z");
 const ONLINE = { emulatorLost: false };
@@ -178,6 +180,7 @@ describe("groundStationsView", () => {
       dopplerShift: "+7.81 kHz",
       frames: "312 received · 9 lost",
       uplink: { linkMargin: "21.8 dB", marginState: "ok", commandFrames: "2 sent" },
+      sband: { kind: "none", text: "Not an S-band station" },
     });
     expect(plana.prime).toBe(true);
     expect(plyachka.prime).toBe(false);
@@ -544,5 +547,54 @@ describe("primeChangeNotice", () => {
 
   it("gives no notice when contact ends", () => {
     expect(primeChangeNotice(CONTACT, { ...CONTACT, links: [], prime: null })).toBeNull();
+  });
+});
+
+describe("S-band on a station's card", () => {
+  const base = {
+    station_id: "hartebeesthoek",
+    station_name: "Hartebeesthoek",
+    elevation_deg: 40,
+    azimuth_deg: 10,
+    range_km: 700,
+    range_rate_km_s: 1,
+    doppler_shift_hz: 0,
+    path_loss_db: 140,
+    eb_n0_db: 20,
+    link_margin_db: 6,
+    frames_received: 10,
+    frames_lost: 0,
+    uplink: null,
+  };
+  const sband = (noSband: NoSband | null, marginDb = 18.4) => ({
+    eb_n0_db: 29,
+    link_margin_db: marginDb,
+    frames_received: 26_512,
+    frames_lost: 41,
+    no_sband: noSband,
+  });
+
+  it("gives its S-band margin and Frames while S-band comes down", () => {
+    expect(sbandView({ ...base, sband: sband(null) })).toEqual({
+      kind: "heard",
+      linkMargin: "18.4 dB",
+      marginState: "ok",
+      frames: "26,512 received · 41 lost",
+    });
+  });
+
+  it("says why none comes, with the margin", () => {
+    expect(sbandView({ ...base, sband: sband("transmitter-off") })).toEqual({
+      kind: "none",
+      text: "Transmitter off · margin 18.4 dB",
+    });
+    expect(sbandView({ ...base, sband: sband("below-margin", -2.04) })).toEqual({
+      kind: "none",
+      text: "Below the link margin · margin −2.0 dB",
+    });
+    expect(sbandView({ ...base, sband: null })).toEqual({
+      kind: "none",
+      text: "Not an S-band station",
+    });
   });
 });

@@ -27,6 +27,8 @@ class LoggedPass(BaseModel):
     best_link_margin_db: float
     best_uplink_margin_db: float | None
     """None for a receive-only station."""
+    best_sband_margin_db: float | None = None
+    """None for a station without S-band, and in a pass log from before S-band."""
     cut: bool
     """True when the emulator stopped during the Pass, so its LOS is the stop's."""
 
