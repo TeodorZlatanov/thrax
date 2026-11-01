@@ -162,9 +162,10 @@ class Transfer:
     """One File Downlink under way: what goes down next, and the ground's replies.
 
     The first PDUs out are Metadata, then the File Data in order, then EOF, sent again every 10 s
-    until its ACK comes, 5 times at most. A NAK puts the segments it asks for at the front, and
-    Finished is answered with its ACK, which ends it. One whose Finished never comes is cancelled
-    after 2 days.
+    until its ACK comes, 5 times at most. A NAK puts the segments it asks for at the front, each
+    once however often it is asked for before it goes: between Passes the ground asks again every
+    2 s while nothing can go down. Finished is answered with its ACK, which ends it. One whose
+    Finished never comes is cancelled after 2 days.
     """
 
     def __init__(
@@ -182,6 +183,9 @@ class Transfer:
         self._eof_tries = 0
         self._eof_acknowledged = False
         self._again: deque[bytes] = deque()
+        """Directives to send before anything else: Metadata again, an ACK, the cancelling EOF."""
+        self._wanted: dict[int, int] = {}
+        """The segments a NAK asked for, start to end, in the order asked; each one once."""
         self._finished_heard = False
         self.cancelled = False
 
@@ -212,6 +216,9 @@ class Transfer:
             return self._again.popleft()
         if self.cancelled:
             return None
+        if self._wanted:
+            start = next(iter(self._wanted))
+            return self._segment(start, self._wanted.pop(start))
         if not self._metadata_sent:
             self._metadata_sent = True
             return metadata(self.transaction, self.file_name, self.size)
@@ -235,12 +242,12 @@ class Transfer:
             for start, end in nak_segments(pdu.body):
                 if start == 0 and end == 0:
                     # A NAK for the Metadata: it didn't arrive.
-                    self._again.append(metadata(self.transaction, self.file_name, self.size))
+                    again = metadata(self.transaction, self.file_name, self.size)
+                    if again not in self._again:
+                        self._again.append(again)
                     continue
                 for offset in range(start, min(end, self.size), SEGMENT_OCTETS):
-                    self._again.append(
-                        self._segment(offset, min(offset + SEGMENT_OCTETS, end, self.size))
-                    )
+                    self._wanted.setdefault(offset, min(offset + SEGMENT_OCTETS, end, self.size))
         elif pdu.directive == ACK_DIRECTIVE and pdu.body[:1] and pdu.body[0] >> 4 == EOF_DIRECTIVE:
             self._eof_acknowledged = True
         elif pdu.directive == FINISHED_DIRECTIVE and not self._finished_heard:

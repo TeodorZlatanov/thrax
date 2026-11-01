@@ -134,3 +134,33 @@ def test_a_transfer_with_no_finished_in_2_days_ends_with_a_cancelling_eof():
     assert received(cancel).directive == 0x04
     assert received(cancel).body[0] >> 4 == 0b1111
     assert transfer.done
+
+
+def test_the_same_nak_heard_again_and_again_between_passes_sends_each_segment_once():
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 4 * SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
+    nak = directive(
+        TRANSACTION, NAK_DIRECTIVE, struct.pack(">IIIIII", 0, 4000, 1000, 2000, 3000, 4000)
+    )
+
+    # With S-band off nothing is taken, and the ground NAKs every 2 s for a whole Pass.
+    for _ in range(300):
+        transfer.hear(nak)
+    again = transfer.take(10_000, STARTED + timedelta(minutes=20))
+
+    # Then the EOF, as its next try is long due.
+    assert [received_kind(pdu) for pdu in again] == [1000, 3000, "eof"]
+
+
+def test_a_segment_naked_again_after_it_went_goes_again():
+    transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", 3 * SEGMENT_OCTETS, STARTED)
+    transfer.take(10, STARTED)
+    nak = directive(TRANSACTION, NAK_DIRECTIVE, struct.pack(">IIII", 0, 3000, 1000, 2000))
+
+    transfer.hear(nak)
+    first = transfer.take(10, STARTED + timedelta(seconds=1))
+    transfer.hear(nak)
+    second = transfer.take(10, STARTED + timedelta(seconds=3))
+
+    assert [received_kind(pdu) for pdu in first] == [1000]
+    assert [received_kind(pdu) for pdu in second] == [1000]
