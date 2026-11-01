@@ -31,6 +31,7 @@ import { showPassCard } from "../passes/passCard";
 import { PassStatusPill } from "../passes/PassStatusPill";
 import { parseContact } from "../telemetry/contactApi";
 import { useStations } from "../orbit/useStations";
+import { readRailExpanded, saveRailExpanded } from "./railPreference";
 import { isLost, usePoll } from "../polling/usePoll";
 import { usePredictionPoll } from "../polling/usePredictionPoll";
 import { type AosNotice, aosNoticeText, nextAosNotice } from "../commanding/aosNotice";
@@ -225,6 +226,7 @@ export function AppShell() {
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
   const [globeStationWanted, setGlobeStationWanted] = useState<string | null>(null);
   const [imageWanted, setImageWanted] = useState<number | null>(null);
+  const [railExpanded, setRailExpanded] = useState(readRailExpanded);
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
   // The day the Logbook was asked to open on, from S8's event log; null is today.
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
@@ -334,59 +336,98 @@ export function AppShell() {
 
   return (
     <>
-      <div className={scenarioRun ? "shell in-scenario" : "shell"} inert={noServiceAnswers}>
-        <nav className="rail" aria-label="Screens">
-          <div className="rail-logo" aria-label="THRAX">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            >
-              <path d="M12 2 3.5 7v10L12 22l8.5-5V7z" />
-              <path d="m3.5 7 8.5 5 8.5-5M12 12v10" />
-            </svg>
-          </div>
-          <hr />
-          {RAIL.map((entry) => (
-            <a
-              key={entry.screen}
-              href={SCREEN_PATHS[entry.screen]}
-              className={entry.screen === screen ? "rail-item active" : "rail-item"}
-              aria-current={entry.screen === screen ? "page" : undefined}
-              aria-label={entry.name}
-              title={entry.name}
-              onClick={(event) => {
-                // A new tab or window opens as the browser does it; a plain click stays here.
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-                event.preventDefault();
-                // The rail opens the Logbook on today, whatever day an event log entry chose.
-                if (entry.screen === "logbook") {
-                  setLogbookDayWanted(null);
-                  setHandoverWanted(null);
-                }
-                if (entry.screen === "procedures") setProcedureRunWanted(null);
-                if (entry.screen === "telemetry") setPlotRangeWanted(null);
-                if (entry.screen === "anomalies") setAnomalyWanted(null);
-                if (entry.screen === "debriefs") setDebriefWanted(null);
-                setPastRun(null);
-                openScreen(entry.screen);
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                aria-hidden="true"
+      <div
+        className={["shell", scenarioRun ? "in-scenario" : "", railExpanded ? "rail-expanded" : ""]
+          .filter(Boolean)
+          .join(" ")}
+        inert={noServiceAnswers}
+      >
+        <div className="rail-slot">
+          <nav className="rail" aria-label="Screens">
+            <div className="rail-head">
+              <div className="rail-logo" aria-label="THRAX">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 2 3.5 7v10L12 22l8.5-5V7z" />
+                  <path d="m3.5 7 8.5 5 8.5-5M12 12v10" />
+                </svg>
+              </div>
+              <span className="rail-wordmark" aria-hidden="true">
+                THRAX
+              </span>
+              <button
+                type="button"
+                className="rail-toggle"
+                aria-label={railExpanded ? "Collapse the rail" : "Expand the rail"}
+                title={railExpanded ? "Collapse the rail" : "Expand the rail"}
+                onClick={() => {
+                  saveRailExpanded(!railExpanded);
+                  setRailExpanded(!railExpanded);
+                }}
               >
-                {entry.icon}
-              </svg>
-            </a>
-          ))}
-        </nav>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {/* Lucide chevrons-left and chevrons-right. */}
+                  {railExpanded ? (
+                    <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
+                  ) : (
+                    <path d="m6 17 5-5-5-5M13 17l5-5-5-5" />
+                  )}
+                </svg>
+              </button>
+            </div>
+            <hr />
+            {RAIL.map((entry) => (
+              <a
+                key={entry.screen}
+                href={SCREEN_PATHS[entry.screen]}
+                className={entry.screen === screen ? "rail-item active" : "rail-item"}
+                aria-current={entry.screen === screen ? "page" : undefined}
+                onClick={(event) => {
+                  // A new tab or window opens as the browser does it; a plain click stays here.
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey)
+                    return;
+                  event.preventDefault();
+                  // The rail opens the Logbook on today, whatever day an event log entry chose.
+                  if (entry.screen === "logbook") {
+                    setLogbookDayWanted(null);
+                    setHandoverWanted(null);
+                  }
+                  if (entry.screen === "procedures") setProcedureRunWanted(null);
+                  if (entry.screen === "telemetry") setPlotRangeWanted(null);
+                  if (entry.screen === "anomalies") setAnomalyWanted(null);
+                  if (entry.screen === "debriefs") setDebriefWanted(null);
+                  setPastRun(null);
+                  openScreen(entry.screen);
+                }}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  {entry.icon}
+                </svg>
+                <span className="rail-label">{entry.name}</span>
+              </a>
+            ))}
+          </nav>
+        </div>
 
         {scenarioRun && <ScenarioBanner run={scenarioRun} clock={clock} />}
         <main className={screen === "orbit-tracking" ? "main" : "main dim"}>

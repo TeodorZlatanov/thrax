@@ -3,7 +3,7 @@
   grid-template-rows: 32px minmax(0, 1fr);
 }
 
-.shell.in-scenario .rail {
+.shell.in-scenario .rail-slot {
   grid-row: 1 / 3;
 }
 

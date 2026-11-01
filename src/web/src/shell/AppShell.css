@@ -1,78 +1,184 @@
 .shell {
+  /* Collapsed, the rail is the brief's 72 px of icons; expanded, it adds each screen's name. */
+  --rail-collapsed: 72px;
+  --rail-open: 224px;
+  --rail-item: 44px;
+  --rail-inset: calc((var(--rail-collapsed) - var(--rail-item)) / 2);
   display: grid;
-  grid-template-columns: 88px 1fr;
+  grid-template-columns: var(--rail-collapsed) 1fr;
   height: 100vh;
+  transition: grid-template-columns var(--duration-color) ease-out;
+}
+
+.shell.rail-expanded {
+  grid-template-columns: var(--rail-open) 1fr;
+}
+
+/* The slot keeps the grid column; the rail inside it widens over the screen on hover, so the
+   screen never moves under the pointer. */
+.rail-slot {
+  position: relative;
+  z-index: 10;
 }
 
 .rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--rail-collapsed);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 14px 0;
   background: linear-gradient(180deg, var(--rail-top), var(--rail-bottom));
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: var(--shadow-rail);
-  z-index: 10;
+  transition: width var(--duration-color) ease-out;
   /* With every milestone 5 screen the rail holds twelve entries; on a window too short even for
      the tighter entries below, it scrolls rather than hiding the last ones. */
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
 }
 
-/* Twelve 58 px entries need about 860 px; a shorter window gets 48 px ones, which fit 720 px. */
-@media (max-height: 880px) {
+.shell.rail-expanded .rail,
+.rail:hover,
+.rail:has(:focus-visible) {
+  width: var(--rail-open);
+}
+
+/* The names and the toggle fade, so a closing rail never shows them cut off. Collapsed, the
+   toggle is reached by opening the rail on hover. */
+.rail-label,
+.rail-wordmark,
+.rail-toggle {
+  opacity: 0;
+  transition: opacity var(--duration-hover) ease-out;
+}
+
+.shell.rail-expanded :is(.rail-label, .rail-wordmark, .rail-toggle),
+.rail:hover :is(.rail-label, .rail-wordmark, .rail-toggle),
+.rail:has(:focus-visible) :is(.rail-label, .rail-wordmark, .rail-toggle) {
+  opacity: 1;
+}
+
+/* A short wait before opening on hover, so crossing the rail on the way to the menu doesn't. */
+.shell:not(.rail-expanded) .rail:hover {
+  transition-delay: 120ms;
+}
+
+/* Twelve 44 px entries need about 700 px; a shorter window gets 38 px ones, which fit 620 px. */
+@media (max-height: 720px) {
+  .shell {
+    --rail-item: 38px;
+  }
+
   .rail {
     gap: 4px;
     padding: 10px 0;
   }
+}
 
-  .rail .rail-item {
-    flex-shrink: 0;
-    width: 48px;
-    height: 48px;
-  }
+.rail-head {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-3);
+  /* As wide as an item, so the toggle sits at the open rail's right edge, beside the wordmark. */
+  width: calc(100% - 2 * var(--rail-inset) - (var(--rail-item) - 40px) / 2);
+  margin-left: calc(var(--rail-inset) + (var(--rail-item) - 40px) / 2);
 }
 
 .rail-logo {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   color: #cfe3ff;
 }
 
 .rail-logo svg {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
+}
+
+.rail-wordmark {
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #cfe3ff;
 }
 
 .rail hr {
-  width: 46px;
-  margin: var(--space-2) 0;
+  flex-shrink: 0;
+  width: calc(100% - 2 * var(--rail-inset));
+  margin: var(--space-2) var(--rail-inset);
   border: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
-.rail-item {
+.rail-toggle {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
-  width: 58px;
-  height: 58px;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-button);
+  background: none;
+  color: #9fb4d0;
+  cursor: pointer;
+  transition:
+    opacity var(--duration-hover) ease-out,
+    background var(--duration-color),
+    color var(--duration-color);
+}
+
+.rail-toggle:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.rail-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.rail-item {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: calc(100% - 2 * var(--rail-inset));
+  height: var(--rail-item);
+  margin: 0 var(--rail-inset);
+  border: 0;
+  border-radius: 12px;
   background: none;
   color: #dbe7f7;
   cursor: pointer;
+  text-decoration: none;
   transition:
     background var(--duration-color),
     color var(--duration-color);
 }
 
 .rail-item svg {
-  width: 28px;
-  height: 28px;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  /* Centred in the item's square, where the collapsed rail shows it. */
+  margin: 0 calc((var(--rail-item) - 22px) / 2);
+}
+
+/* The name is faded and clipped, not hidden, so it still names the link when collapsed. */
+.rail-label {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .rail-item:hover {
