@@ -13,15 +13,15 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
 - `src/thrax/`: one Python package, one process per service (`python -m thrax.<service>`).
   - `astro`: shared orbit and physics maths
   - `element_sets`, `ground_stations` and `spacecraft_model`: shared data, the stored element sets (only Flight Dynamics writes them), the station catalogue and the spacecraft model figures
-  - `sim`: the Simulator, which owns the true position and the Sim Clock, and runs the Onboard Software (`sim.onboard`), kept from the physics by an import rule; from milestone 7 the Onboard Software holds the imager and its Payload Store
-  - `flight_dynamics`: pass and eclipse prediction
+  - `sim`: the Simulator, which owns the true position and the Sim Clock, and runs the Onboard Software (`sim.onboard`), kept from the physics by an import rule; from milestone 7 the Onboard Software holds the imager and its Payload Store, and the ADCS's TARGET mode
+  - `flight_dynamics`: pass and eclipse prediction; from milestone 7 it reads the Areas of Interest and predicts their Imaging Opportunities
   - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs
   - a Scenario run (from milestone 6) flies on a second set of the same three services, `scenario-sim`, `scenario-fd` and `scenario-stations` (`THRAX_SCENARIO=1`), and Yamcs's `thrax-scenario` instance; `ops` drives them through their `/instructor/` endpoints, which Caddy never routes. `scenario-sim` doesn't reload on a code change, since that would lose the run: restart it by hand
   - `links`: shared, the UDP link Frames travel on
-  - `ops`: the Logbook, the Procedure runs, the Anomalies and the signed handovers (from milestone 5), in PostgreSQL, its schema migrated by Alembic; it reads the Procedure files at start, checked against the spacecraft database, and posts the Yamcs events that raise alarms Yamcs can't raise itself; from milestone 6 it runs Scenarios, keeps every record by mission (`live` or a run's id), and measures and keeps each run's debrief; from milestone 7 it keeps each mission's Image catalogue, from the capture reports and file lists Yamcs decodes
+  - `ops`: the Logbook, the Procedure runs, the Anomalies and the signed handovers (from milestone 5), in PostgreSQL, its schema migrated by Alembic; it reads the Procedure files at start, checked against the spacecraft database, and posts the Yamcs events that raise alarms Yamcs can't raise itself; from milestone 6 it runs Scenarios, keeps every record by mission (`live` or a run's id), and measures and keeps each run's debrief; from milestone 7 it keeps each mission's Image catalogue, from the capture reports and file lists Yamcs decodes, and its Imaging Plans, whose Commands the browser sends
 - Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
 - `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
-- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), Scenarios in `operations/scenarios/` with their recorded element sets, read the same way, and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
+- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), Scenarios in `operations/scenarios/` with their recorded element sets, read the same way, Areas of Interest in `operations/targets/` (Flight Dynamics reads them at start, so restart `flight_dynamics` and `scenario-fd` after a change), and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
 
 ## Agent skills
 

@@ -36,7 +36,15 @@ def opportunities(tmp_path_factory) -> tuple[dict, dict]:
 def test_the_shipped_areas_of_interest_load_by_priority_with_no_problems(opportunities):
     _, targets = opportunities
 
-    assert [area["id"] for area in targets["areas"]] == ["sofia", "cape-town", "longyearbyen"]
+    assert [area["id"] for area in targets["areas"]] == [
+        "sofia",
+        "cape-town",
+        "chengdu",
+        "kathmandu",
+        "hobart",
+        "longyearbyen",
+        "melbourne",
+    ]
     assert targets["problems"] == []
     sofia = targets["areas"][0]
     assert (sofia["name"], sofia["latitude_deg"], sofia["priority"]) == ("Sofia", 42.6977, 1)
@@ -54,7 +62,7 @@ def test_each_opportunity_is_sunlit_and_within_30_degrees_by_skyfield(opportunit
 
     found = answer["opportunities"]
     assert answer["off_nadir_limit_deg"] == 30
-    assert {each["area_id"] for each in found} == {"sofia", "cape-town"}
+    assert {"sofia", "cape-town", "melbourne"} <= {each["area_id"] for each in found}
     for each in found:
         area = areas[each["area_id"]]
         place = wgs84.latlon(area["latitude_deg"], area["longitude_deg"])
