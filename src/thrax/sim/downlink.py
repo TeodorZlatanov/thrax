@@ -93,7 +93,9 @@ class Downlink:
         self._onboard_software.tick(now, self._spacecraft.readings())
         self._apply_switches()
         pdus = self._onboard_software.take_sband_pdus(SBAND_FRAMES_PER_SECOND, now)
-        self.sband_frames = [self._sband_frame(pdu) for pdu in pdus] if sband_heard else []
+        self.sband_frames = (
+            self._sband_second(pdus) if sband_heard and self._onboard_software.sband_on else []
+        )
         if not self._onboard_software.transmitter_on:
             return []
         room = FRAME_DATA_FIELD_LENGTH - SMALLEST_IDLE_PACKET
@@ -124,11 +126,25 @@ class Downlink:
         self._send(frame)
         return frame
 
-    def _sband_frame(self, pdu: bytes) -> bytes:
+    def _sband_second(self, pdus: Sequence[bytes]) -> list[bytes]:
+        """The second's S-band Frames: the PDUs, then idle Frames up to the S-band rate.
+
+        A transmitter that is on keeps its link full, as a real one does, so a station hears
+        S-band whenever it can, whether or not a File Downlink has anything left to send.
+        """
+        frames = [self._sband_frame(pdu) for pdu in pdus]
+        idle = [self._sband_frame(None) for _ in range(SBAND_FRAMES_PER_SECOND - len(frames))]
+        return frames + idle
+
+    def _sband_frame(self, pdu: bytes | None) -> bytes:
+        """A Frame carrying `pdu`, or with None only the idle packet, which Yamcs discards."""
         self._sband_count += 1
         count = self._sband_count
+        packets = (
+            [] if pdu is None else [space_packet(CFDP_APID, count, pdu, secondary_header=False)]
+        )
         return tm_frame(
-            [space_packet(CFDP_APID, count, pdu, secondary_header=False)],
+            packets,
             master_count=count,
             virtual_count=count,
             virtual_channel=SBAND_CHANNEL,

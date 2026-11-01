@@ -95,6 +95,18 @@ class SbandDownlink:
         )
         self._socket.sendto(frame, SBAND_FRAMES)
 
+    def send_idle(self) -> None:
+        """Send a Frame with only the idle packet, as the transmitter does with nothing to say."""
+        self._count += 1
+        frame = tm_frame(
+            [],
+            master_count=self._count,
+            virtual_count=self._count,
+            virtual_channel=SBAND_CHANNEL,
+            frame_length=SBAND_FRAME_LENGTH,
+        )
+        self._socket.sendto(frame, SBAND_FRAMES)
+
     def close(self) -> None:
         self._socket.close()
 
@@ -210,10 +222,23 @@ def test_a_transfer_whose_pdus_stop_is_suspended_and_completes_once_resumed(
     assert bucket_object(name) == content
 
 
-def link_frames_in() -> int:
-    response = httpx2.get(f"{YAMCS_URL}/api/links/{YAMCS_INSTANCE}/SBAND_FRAME_IN.vc2", timeout=10)
+def link_frames_in(link: str = "SBAND_FRAME_IN.vc2") -> int:
+    """What a link has taken in: Frames for the Frame link, packets for its S-band channel."""
+    response = httpx2.get(f"{YAMCS_URL}/api/links/{YAMCS_INSTANCE}/{link}", timeout=10)
     response.raise_for_status()
     return int(response.json().get("dataInCount", 0))
+
+
+def test_idle_s_band_frames_are_taken_and_carry_no_packet_on(sband):
+    frames_before = link_frames_in("SBAND_FRAME_IN")
+    packets_before = link_frames_in()
+
+    for _ in range(50):
+        sband.send_idle()
+    time.sleep(2)
+
+    assert link_frames_in("SBAND_FRAME_IN") - frames_before == 50
+    assert link_frames_in() == packets_before
 
 
 def test_the_s_band_link_takes_225_frames_a_second_paced_as_the_simulator_sends_them(
