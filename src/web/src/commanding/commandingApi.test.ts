@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   commandArgs,
   historyUrl,
+  issueCommand,
   parseCommandHistory,
   parseCommandList,
   parseQueue,
@@ -327,5 +328,26 @@ describe("Yamcs's archived PUS 1 reports", () => {
       "name=%2FBALKAN2%2Fverification_report&name=%2FBALKAN2%2Facceptance_failure",
     );
     expect(url).toContain("start=2026-10-28T14%3A12%3A00.000Z&limit=1000");
+  });
+});
+
+describe("issuing Commands", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("gives each Command its own sequence number, as a paused clock gives them one time", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(() => Promise.resolve(Response.json({ id: "1-origin-1" })));
+    const ping = { qualifiedName: "/BALKAN2/PING", arguments: [] };
+
+    await issueCommand(LIVE_ADDRESSES, ping, {});
+    await issueCommand(LIVE_ADDRESSES, ping, {});
+
+    const numbers = fetch.mock.calls.map(
+      ([, init]) => (JSON.parse(String(init?.body)) as { sequenceNumber: number }).sequenceNumber,
+    );
+    expect(numbers[1]).toBe(numbers[0] + 1);
   });
 });

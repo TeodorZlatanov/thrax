@@ -349,6 +349,14 @@ export async function releaseCommand(
   if (!response.ok) throw new Error(await yamcsReason(response));
 }
 
+let sequenceNumber = Date.now() % 1_000_000_000;
+
+/** The next Command's sequence number: counting up from the page's load, so two tabs rarely meet. */
+function nextSequenceNumber(): number {
+  sequenceNumber = (sequenceNumber + 1) % 2_000_000_000;
+  return sequenceNumber;
+}
+
 /**
  * Issue a Command through Yamcs's realtime processor, where it waits in the next-pass queue;
  * resolves with its command id. Rejects with Yamcs's own reason when it refuses the Command.
@@ -359,7 +367,12 @@ export async function issueCommand(
   values: Readonly<Record<string, string>>,
   runAtMs: number | null = null,
 ): Promise<string> {
-  const request: Record<string, unknown> = { args: commandArgs(command, values) };
+  // Yamcs names a Command by its generation time, origin and sequence number. A paused Scenario
+  // clock gives Commands sent together one time, so each takes its own number from here.
+  const request: Record<string, unknown> = {
+    args: commandArgs(command, values),
+    sequenceNumber: nextSequenceNumber(),
+  };
   // Yamcs wraps a Command with this option in a TC[11,4] insert for the Onboard Schedule. A
   // TIMESTAMP value would be Yamcs's own time, 37 leap seconds off, so the time goes as UTC text.
   if (runAtMs !== null) {
