@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { Select } from "../controls/Select";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
   DEBRIEFS_URL,
@@ -273,7 +274,6 @@ export function Debriefs({
   /** Open a timeline row's record, in the run's own records. */
   onOpen: (runId: number, opens: Opens) => void;
 }) {
-  const filterId = useId();
   const runs = usePoll(DEBRIEFS_URL, RUNS_POLL_MS, parseDebriefRuns);
   const [scenario, setScenario] = useState("");
   const [chosen, setChosen] = useState<number | null>(initialRunId);
@@ -299,24 +299,16 @@ export function Debriefs({
           <div className="card-head">
             <h3 id="runs-title">Runs</h3>
             {all.length > 0 && (
-              <>
-                <label className="visually-hidden" htmlFor={filterId}>
-                  Scenario
-                </label>
-                <select
-                  id={filterId}
-                  className="field-input"
-                  value={scenario}
-                  onChange={(event) => setScenario(event.target.value)}
-                >
-                  <option value="">Every Scenario</option>
-                  {scenarioChoices(all).map((each) => (
-                    <option key={each.id} value={each.id}>
-                      {each.title}
-                    </option>
-                  ))}
-                </select>
-              </>
+              <Select
+                label="Scenario"
+                labelDisplay="hidden"
+                value={scenario}
+                options={[
+                  { value: "", label: "Every Scenario" },
+                  ...scenarioChoices(all).map((each) => ({ value: each.id, label: each.title })),
+                ]}
+                onChange={setScenario}
+              />
             )}
           </div>
           {runs.latest === null ? (

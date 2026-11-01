@@ -110,8 +110,9 @@
   font-size: 12px;
 }
 
-.payload-side {
+.payload-column {
   display: grid;
+  align-content: start;
   gap: var(--space-4);
 }
 

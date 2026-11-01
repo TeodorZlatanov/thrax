@@ -449,35 +449,37 @@ export function Payload({ passes, stations, contact, nowMs, onOpenImage }: Paylo
           <NotesButton screen="payload" className="screen-notes-button" />
         </div>
       </header>
+      {/* Two columns, each stacking its cards, so a tall card on one side leaves no gap on the
+          other. */}
       <div className="payload-layout">
-        <AreasOfInterestCard
-          addresses={addresses}
-          nowMs={nowMs}
-          planned={plannedOpportunities(plans.latest)}
-          onAdd={async (opportunityId, bands) => {
-            try {
-              await addCapture(addresses, opportunityId, bands);
-            } finally {
-              setPlansVersion((version) => version + 1);
-            }
-          }}
-        />
-        <ImagingPlanCard
-          addresses={addresses}
-          plans={plans}
-          contact={view}
-          nowMs={nowMs}
-          onChanged={() => setPlansVersion((version) => version + 1)}
-        />
-      </div>
-      <div className="payload-layout">
-        <ImagesCard
-          addresses={addresses}
-          contact={view}
-          inDownlink={downlinking(downlinks.latest ?? [])}
-          onOpenImage={onOpenImage}
-        />
-        <div className="payload-side">
+        <div className="payload-column">
+          <AreasOfInterestCard
+            addresses={addresses}
+            nowMs={nowMs}
+            planned={plannedOpportunities(plans.latest)}
+            onAdd={async (opportunityId, bands) => {
+              try {
+                await addCapture(addresses, opportunityId, bands);
+              } finally {
+                setPlansVersion((version) => version + 1);
+              }
+            }}
+          />
+          <ImagesCard
+            addresses={addresses}
+            contact={view}
+            inDownlink={downlinking(downlinks.latest ?? [])}
+            onOpenImage={onOpenImage}
+          />
+        </div>
+        <div className="payload-column">
+          <ImagingPlanCard
+            addresses={addresses}
+            plans={plans}
+            contact={view}
+            nowMs={nowMs}
+            onChanged={() => setPlansVersion((version) => version + 1)}
+          />
           <FileDownlinksCard
             poll={downlinks}
             next={nextSbandPass(passes, stations, nowMs)}

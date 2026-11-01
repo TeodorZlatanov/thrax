@@ -11,6 +11,8 @@ type SelectProps<T extends string> = {
   value: T;
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
+  /** "hidden" keeps the label for screen readers only, where a heading beside it says enough. */
+  labelDisplay?: "shown" | "hidden";
 };
 
 type Placement = { top: number; left: number; minWidth: number; above: boolean };
@@ -42,7 +44,13 @@ function placeList(trigger: DOMRect, list: { width: number; height: number }): P
  * keyboard behaviour of the WAI-ARIA select-only combobox. Focus stays on the button while the
  * list is open. The list is portalled to the body so a panel's overflow can't clip it.
  */
-export function Select<T extends string>({ label, value, options, onChange }: SelectProps<T>) {
+export function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  labelDisplay = "shown",
+}: SelectProps<T>) {
   const id = useId();
   const labelId = `${id}-label`;
   const listId = `${id}-list`;
@@ -148,7 +156,7 @@ export function Select<T extends string>({ label, value, options, onChange }: Se
 
   return (
     <div className="select-field">
-      <span id={labelId} className="select-label">
+      <span id={labelId} className={labelDisplay === "shown" ? "select-label" : "visually-hidden"}>
         {label}
       </span>
       <button
