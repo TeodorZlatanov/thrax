@@ -76,6 +76,10 @@ _Avoid_: spin rate, angular rate (in prose), tumble rate
 The angle between the axis the ADCS mode points and its target: +Z and the Sun in SUN, −Z and the Earth below in NADIR.
 _Avoid_: attitude error, off-pointing, accuracy
 
+**Rate error**:
+The body rate less the rate the ADCS mode commands: the orbit rate in NADIR, the line of sight's in TARGET, none otherwise. What smears a scene, so an Image taken with more than 0.05 °/s of it is Blurred.
+_Avoid_: residual rate, jitter
+
 **Reaction wheel**:
 One of three flywheels, one along each body axis, that the ADCS speeds up or slows down to turn the spacecraft the other way. Each holds 16.2 mNms at 6,000 rpm.
 _Avoid_: momentum wheel, RW (in prose), flywheel

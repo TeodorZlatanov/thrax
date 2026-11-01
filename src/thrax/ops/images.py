@@ -84,8 +84,15 @@ class Image(BaseModel):
     @computed_field
     @property
     def beyond_off_nadir_limit(self) -> bool:
-        """Taken further off nadir than Imaging Opportunities go: allowed, but too oblique."""
-        return self.off_nadir_deg is not None and self.off_nadir_deg > OFF_NADIR_LIMIT_DEG
+        """Taken further off nadir than Imaging Opportunities go: allowed, but too oblique.
+
+        An Image of no ground is far past the limit, but off target already says so.
+        """
+        return (
+            self.latitude_deg is not None
+            and self.off_nadir_deg is not None
+            and self.off_nadir_deg > OFF_NADIR_LIMIT_DEG
+        )
 
     @computed_field
     @property
