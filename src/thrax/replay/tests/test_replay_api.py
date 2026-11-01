@@ -11,10 +11,31 @@ from fastapi.testclient import TestClient
 
 from thrax.replay.app import create_app
 from thrax.replay.celestrak import CatSatElementSets
+from thrax.replay.opening import ReplayArchiveUnavailable
 from thrax.replay.satnogs import SatnogsDb
 from thrax.replay.tests.recorded_catsat import CATSAT_ELEMENT_SET, CATSAT_FRAMES
 
 NOW = datetime(2026, 11, 1, 18, tzinfo=UTC)
+
+
+class FakeArchive:
+    """Replay's Yamcs instance: records clearing and the Frames sent, or fails as a test sets."""
+
+    def __init__(self, failing: bool = False) -> None:
+        self.failing = failing
+        self.calls: list[str] = []
+        self.sent: list[bytes] = []
+
+    def clear(self) -> None:
+        if self.failing:
+            raise ReplayArchiveUnavailable("Yamcs can't be reached")
+        self.calls.append("clear")
+
+    def send(self, frames, pause) -> None:
+        self.calls.append("send")
+        self.sent.extend(frame.frame for frame in frames)
+
+
 NEXT_PAGE = "https://satnogs.test/api/telemetry/?cursor=page2"
 
 
@@ -51,9 +72,15 @@ def celestrak(answer: httpx2.Response) -> CatSatElementSets:
     )
 
 
-def replay(tmp_path, satnogs: FakeSatnogs | None, element_set: httpx2.Response | None = None):
+def replay(
+    tmp_path,
+    satnogs: FakeSatnogs | None,
+    element_set: httpx2.Response | None = None,
+    archive: FakeArchive | None = None,
+):
     pauses: list[float] = []
     app = create_app(
+        archive=archive or FakeArchive(),
         store_folder=tmp_path,
         telemetry=None
         if satnogs is None
@@ -152,6 +179,7 @@ def test_a_timeout_on_the_first_page_keeps_nothing_and_says_why(tmp_path):
         raise httpx2.ReadTimeout("no answer", request=request)
 
     app = create_app(
+        archive=FakeArchive(),
         store_folder=tmp_path,
         telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(too_slow)),
         element_sets=celestrak(httpx2.Response(200, json=[CATSAT_ELEMENT_SET])),
@@ -200,6 +228,7 @@ def test_a_second_fetch_while_one_runs_is_refused(tmp_path):
         released.wait(5)
 
     app = create_app(
+        archive=FakeArchive(),
         store_folder=tmp_path,
         telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(satnogs)),
         element_sets=celestrak(httpx2.Response(200, json=[CATSAT_ELEMENT_SET])),
@@ -221,3 +250,69 @@ def test_a_second_fetch_while_one_runs_is_refused(tmp_path):
     assert progress["next_request_at"] == (NOW + timedelta(seconds=10)).isoformat().replace(
         "+00:00", "Z"
     )
+
+
+def opened(client: TestClient, stretch_id: str) -> dict:
+    """Open a stretch and return the progress once it has ended."""
+    assert client.post(f"/stretches/{stretch_id}/open").status_code == 202
+    deadline = time.monotonic() + 5
+    while (progress := client.get("/open").json())["state"] == "opening":
+        assert time.monotonic() < deadline, "the stretch never opened"
+        time.sleep(0.02)
+    return progress
+
+
+def test_opening_a_stretch_clears_replays_instance_then_sends_its_frames_in_order(tmp_path):
+    archive = FakeArchive()
+    client, _ = replay(
+        tmp_path, FakeSatnogs([page([record(3), record(1), record(2)])]), archive=archive
+    )
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    progress = opened(client, stretch["id"])
+
+    assert progress == {
+        "state": "open",
+        "stretch_id": stretch["id"],
+        "sent": 3,
+        "total": 3,
+        "reason": None,
+    }
+    assert archive.calls == ["clear", "send"]
+    assert archive.sent == sorted(
+        archive.sent,
+        key=lambda frame: next(r.received_at for r in CATSAT_FRAMES.values() if r.frame == frame),
+    )
+
+
+def test_a_stretch_that_cant_be_opened_says_why(tmp_path):
+    client, _ = replay(
+        tmp_path, FakeSatnogs([page([record(1)])]), archive=FakeArchive(failing=True)
+    )
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    progress = opened(client, stretch["id"])
+
+    assert (progress["state"], progress["reason"]) == ("failed", "Yamcs can't be reached")
+    assert client.post("/stretches/catsat-nothing/open").status_code == 404
+
+
+def test_the_timeline_groups_frames_by_observation_and_counts_what_wont_decode(tmp_path):
+    undecoded = record(2) | {"frame": "83E780010111" + record(2)["frame"][12:]}
+    short = record(1, observation=15323519) | {"frame": "83E78001"}
+    satnogs = FakeSatnogs(
+        [page([record(1), record(2), undecoded, short, record(3, observation=15323519)])]
+    )
+    client, _ = replay(tmp_path, satnogs)
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    answer = client.get(f"/stretches/{stretch['id']}/timeline").json()
+
+    assert [(each["observation_id"], each["frames"]) for each in answer["heard"]] == [
+        (15323519, 2),
+        (15335097, 3),
+    ]
+    assert (answer["not_decoded"], answer["unreadable"]) == (1, 1)

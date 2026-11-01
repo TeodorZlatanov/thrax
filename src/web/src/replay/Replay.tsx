@@ -2,21 +2,29 @@ import { useEffect, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Skeleton } from "../payload/Skeleton";
-import { isLost, usePoll } from "../polling/usePoll";
+import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import { FIRST_PLOTS } from "./catsatParameters";
 import {
   deleteStretch,
+  type OpenProgress,
+  openStretch,
   parseFetchProgress,
+  parseOpenProgress,
   parseReplayStatus,
   parseStretches,
+  parseTimeline,
   REPLAY_URL,
   startFetch,
+  type FetchProgress,
   type Stretch,
 } from "./replayApi";
-import { fetchLine, stretchRow } from "./replayView";
+import { ReplayPlot } from "./ReplayPlot";
+import { fetchLine, openLine, stretchRow, timelineView } from "./replayView";
 import "./Replay.css";
 
 const STRETCHES_POLL_MS = 10_000;
 const FETCH_POLL_MS = 2_000;
+const OPEN_POLL_MS = 1_000;
 
 /** Lucide `history`, as the design brief gives it for Replay. */
 export function HistoryIcon() {
@@ -41,6 +49,18 @@ function useWallClock(): number {
 
 /** S16, the Replay screen: real spacecraft's recorded telemetry, read-only. */
 export function Replay() {
+  const [deletions, setDeletions] = useState(0);
+  const progress = usePoll(`${REPLAY_URL}/fetch`, FETCH_POLL_MS, parseFetchProgress);
+  // A fetch that ends adds a stretch, and a deletion removes one: either reads the list again.
+  const stretches = usePoll(`${REPLAY_URL}/stretches`, STRETCHES_POLL_MS, parseStretches, {
+    refreshKey: `${progress.latest?.state}-${progress.latest?.stretch_id}-${deletions}`,
+  });
+  const open = usePoll(`${REPLAY_URL}/open`, OPEN_POLL_MS, parseOpenProgress);
+  const openStretchRecord =
+    open.latest?.state === "open"
+      ? (stretches.latest?.find((each) => each.id === open.latest?.stretch_id) ?? null)
+      : null;
+
   return (
     <section className="screen replay" aria-labelledby="replay-title">
       <header className="screen-head">
@@ -49,29 +69,128 @@ export function Replay() {
             <h1 id="replay-title">Replay</h1>
             <span className="chip">READ-ONLY</span>
           </div>
-          <p className="screen-line">Nothing open</p>
+          <p className="screen-line">{openLine(open.latest, stretches.latest ?? [])}</p>
         </div>
         {/* The "?" comes with S16's first note, decoding a CatSat beacon by hand (Stage 29). */}
       </header>
       <div className="replay-layout">
-        <SourcesCard />
+        <SourcesCard
+          stretches={stretches}
+          progress={progress}
+          open={open.latest}
+          onDeleted={() => setDeletions((each) => each + 1)}
+        />
+        <div className="replay-column">
+          {openStretchRecord !== null && open.latest !== null && (
+            <>
+              <TimelineCard stretch={openStretchRecord} />
+              <PlotsCard stretch={openStretchRecord} openKey={`${open.latest.stretch_id}`} />
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
 }
 
-function SourcesCard() {
-  const [deletions, setDeletions] = useState(0);
+function TimelineCard({ stretch }: { stretch: Stretch }) {
+  const timeline = usePoll(
+    `${REPLAY_URL}/stretches/${encodeURIComponent(stretch.id)}/timeline`,
+    STRETCHES_POLL_MS,
+    parseTimeline,
+  );
+  const view =
+    timeline.latest === null ? null : timelineView(timeline.latest, stretch.start, stretch.end);
+  return (
+    <section
+      className={`glass card replay-timeline${isLost(timeline) ? " greyed" : ""}`}
+      aria-labelledby="replay-timeline-title"
+    >
+      <div className="card-head">
+        <h3 id="replay-timeline-title">Timeline</h3>
+        <span className="muted">{stretchRow(stretch).span}</span>
+      </div>
+      {view === null ? (
+        isLost(timeline) ? (
+          <p className="muted" role="status">
+            The replay service isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <Skeleton rows={1} />
+        )
+      ) : (
+        <>
+          <div className="replay-timeline-strip" role="list" aria-label="When anyone heard CatSat">
+            {view.bars.map((bar) => (
+              <span
+                key={bar.key}
+                role="listitem"
+                className="replay-timeline-bar"
+                style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%` }}
+                title={bar.label}
+                aria-label={bar.label}
+              />
+            ))}
+          </div>
+          <p className="muted replay-timeline-note">
+            {view.bars.length} {view.bars.length === 1 ? "observation" : "observations"}
+            {view.note !== null && ` · ${view.note}`}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function PlotsCard({ stretch, openKey }: { stretch: Stretch; openKey: string }) {
+  const [parameters, setParameters] = useState<string[]>([...FIRST_PLOTS]);
+  const startMs = Date.parse(stretch.start);
+  const endMs = Date.parse(stretch.end);
+  return (
+    <section className="glass card replay-plots" aria-labelledby="replay-plots-title">
+      <div className="card-head">
+        <h3 id="replay-plots-title">Plots</h3>
+        <span className="muted">The whole stretch, at CatSat&apos;s onboard time</span>
+      </div>
+      {parameters.map((parameter, index) => (
+        <ReplayPlot
+          key={index}
+          parameter={parameter}
+          onParameterChange={(name) =>
+            setParameters((current) => current.map((each, at) => (at === index ? name : each)))
+          }
+          startMs={startMs}
+          endMs={endMs}
+          readKey={openKey}
+        />
+      ))}
+    </section>
+  );
+}
+
+type SourcesCardProps = {
+  stretches: Poll<Stretch[]>;
+  progress: Poll<FetchProgress>;
+  open: OpenProgress | null;
+  onDeleted: () => void;
+};
+
+function SourcesCard({ stretches, progress, open, onDeleted }: SourcesCardProps) {
   const status = usePoll(`${REPLAY_URL}/status`, STRETCHES_POLL_MS, parseReplayStatus);
-  const progress = usePoll(`${REPLAY_URL}/fetch`, FETCH_POLL_MS, parseFetchProgress);
-  // A fetch that ends adds a stretch, and a deletion removes one: either reads the list again.
-  const stretches = usePoll(`${REPLAY_URL}/stretches`, STRETCHES_POLL_MS, parseStretches, {
-    refreshKey: `${progress.latest?.state}-${progress.latest?.stretch_id}-${deletions}`,
-  });
   const nowMs = useWallClock();
   const [problem, setProblem] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Stretch | null>(null);
   const fetching = progress.latest?.state === "fetching";
+  const opening = open?.state === "opening";
+
+  const openNow = async (stretch: Stretch) => {
+    setProblem(null);
+    try {
+      await openStretch(stretch.id);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
 
   const fetchNow = async () => {
     setProblem(null);
@@ -118,9 +237,27 @@ function SourcesCard() {
                   </span>
                   {row.partial !== null && <span className="replay-partial">{row.partial}</span>}
                 </div>
-                <button type="button" className="button small" onClick={() => setDeleting(stretch)}>
-                  Delete
-                </button>
+                <span className="replay-stretch-actions">
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={opening}
+                    aria-pressed={open?.stretch_id === stretch.id && open.state === "open"}
+                    onClick={() => void openNow(stretch)}
+                  >
+                    {open?.stretch_id === stretch.id && open.state === "open"
+                      ? "Open again"
+                      : "Open"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={opening && open?.stretch_id === stretch.id}
+                    onClick={() => setDeleting(stretch)}
+                  >
+                    Delete
+                  </button>
+                </span>
               </li>
             );
           })}
@@ -160,7 +297,7 @@ function SourcesCard() {
             setDeleting(null);
             try {
               await deleteStretch(stretch.id);
-              setDeletions((each) => each + 1);
+              onDeleted();
             } catch (error) {
               setProblem((error as Error).message);
             }

@@ -97,3 +97,70 @@ export async function deleteStretch(id: string): Promise<void> {
   });
   if (!response.ok) throw new Error("Couldn't delete the stretch. Try again.");
 }
+
+/** One SatNOGS observation of a stretch. */
+export type Heard = {
+  observation_id: number | null;
+  observer: string;
+  start: string;
+  end: string;
+  frames: number;
+};
+
+/** A stretch's timeline, and its Frames the database won't decode. */
+export type Timeline = { heard: Heard[]; not_decoded: number; unreadable: number };
+
+/** Which stretch is open, or opening, and how far its Frames have gone to Yamcs. */
+export type OpenProgress = {
+  state: "none" | "opening" | "open" | "failed";
+  stretch_id: string | null;
+  sent: number;
+  total: number;
+  reason: string | null;
+};
+
+/** Check the replay service's answer for a stretch's timeline. */
+export function parseTimeline(body: unknown): Timeline {
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.heard) ||
+    typeof body.not_decoded !== "number" ||
+    typeof body.unreadable !== "number" ||
+    !body.heard.every(
+      (each) =>
+        isRecord(each) &&
+        typeof each.observer === "string" &&
+        typeof each.start === "string" &&
+        typeof each.end === "string" &&
+        typeof each.frames === "number",
+    )
+  ) {
+    throw new Error("Not a timeline");
+  }
+  return body as Timeline;
+}
+
+/** Check the replay service's answer for what is open. */
+export function parseOpenProgress(body: unknown): OpenProgress {
+  if (
+    !isRecord(body) ||
+    !["none", "opening", "open", "failed"].includes(String(body.state)) ||
+    !isTextOrNull(body.stretch_id) ||
+    typeof body.sent !== "number" ||
+    typeof body.total !== "number"
+  ) {
+    throw new Error("Not what is open");
+  }
+  return body as OpenProgress;
+}
+
+/** Open a kept stretch; throws the service's reason when it refuses. */
+export async function openStretch(id: string): Promise<void> {
+  const response = await fetch(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}/open`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error("Couldn't open the stretch. Try again.");
+}
+
+/** The replayed archive is the thrax-replay instance's, under CatSat's space system. */
+export const REPLAY_INSTANCE = "thrax-replay";

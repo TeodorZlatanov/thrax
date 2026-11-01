@@ -12,8 +12,10 @@ from pydantic import BaseModel
 
 from thrax.replay.celestrak import CatSatElementSets
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
+from thrax.replay.opening import Opening, OpenProgress, ReplayArchive, YamcsReplayArchive
 from thrax.replay.satnogs import SatnogsDb
 from thrax.replay.stretches import Stretch, StretchStore
+from thrax.replay.timeline import Timeline, timeline
 
 
 class ReplayStatus(BaseModel):
@@ -27,13 +29,15 @@ def create_app(
     store_folder: Path,
     telemetry: TelemetrySource | None,
     element_sets: ElementSetSource,
+    archive: ReplayArchive,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     pause: Callable[[float], None] | None = None,
 ) -> FastAPI:
     """Build the replay service, keeping stretches in `store_folder`.
 
     `telemetry` is SatNOGS DB with the operator's token; None while no token is set, so no fetch
-    can start. `pause` waits between SatNOGS requests; tests hand in one that returns at once.
+    can start. An opened stretch goes into `archive`, Replay's Yamcs instance. `pause` waits
+    between SatNOGS requests and between bursts of Frames; tests hand in one that returns at once.
     """
     store = StretchStore(store_folder)
     fetch = (
@@ -41,6 +45,7 @@ def create_app(
         if telemetry is None
         else Fetch(telemetry, element_sets, store, now, pause or time.sleep)
     )
+    opening = Opening(store, archive, pause or time.sleep)
     app = FastAPI(title="Thrax Replay")
 
     @app.get("/health")
@@ -63,6 +68,28 @@ def create_app(
         """Delete a kept stretch and its Frames."""
         if not store.delete(stretch_id):
             raise HTTPException(404, f"No stretch {stretch_id}")
+
+    @app.get("/stretches/{stretch_id}/timeline")
+    def stretch_timeline(stretch_id: str) -> Timeline:
+        """Return when anyone heard CatSat in the stretch, and what won't be decoded."""
+        if store.get(stretch_id) is None:
+            raise HTTPException(404, f"No stretch {stretch_id}")
+        return timeline(store.frames(stretch_id))
+
+    @app.post("/stretches/{stretch_id}/open", status_code=202)
+    def open_stretch(stretch_id: str) -> OpenProgress:
+        """Open a kept stretch: clear Replay's Yamcs instance, then send it the Frames."""
+        if store.get(stretch_id) is None:
+            raise HTTPException(404, f"No stretch {stretch_id}")
+        if not opening.claim(stretch_id):
+            raise HTTPException(409, "A stretch is already opening")
+        Thread(target=opening.run, name="stretch-open", daemon=True).start()
+        return opening.progress
+
+    @app.get("/open")
+    def open_progress() -> OpenProgress:
+        """Return which stretch is open, or opening, and how far its Frames have gone."""
+        return opening.progress
 
     @app.get("/fetch")
     def fetch_progress() -> FetchProgress:
@@ -89,4 +116,12 @@ app = create_app(
     store_folder=Path(os.environ.get("THRAX_REPLAY_DATA", "/var/lib/thrax/replay-data")),
     telemetry=SatnogsDb(_token) if _token else None,
     element_sets=CatSatElementSets(),
+    archive=YamcsReplayArchive(
+        os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
+        os.environ.get("THRAX_REPLAY_INSTANCE", "thrax-replay"),
+        (
+            os.environ.get("THRAX_YAMCS_HOST", "yamcs"),
+            int(os.environ.get("THRAX_REPLAY_PORT", "10040")),
+        ),
+    ),
 )

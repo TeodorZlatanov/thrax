@@ -18,6 +18,8 @@ import pytest
 from satnogsdecoders import decoder
 from satnogsdecoders.decoder.catsat import Catsat
 
+from thrax.replay.opening import YamcsReplayArchive
+from thrax.replay.satnogs import HeardFrame
 from thrax.replay.tests.recorded_catsat import CATSAT_FRAMES, RecordedFrame
 
 pytestmark = pytest.mark.yamcs
@@ -169,3 +171,23 @@ def test_the_instance_has_no_command_link():
     response.raise_for_status()
 
     assert [link["type"] for link in response.json()["links"]] == ["org.yamcs.tctm.UdpTmDataLink"]
+
+
+def test_opening_a_stretch_clears_the_instance_and_lands_every_frame_in_its_archive():
+    archive = YamcsReplayArchive(YAMCS_URL, INSTANCE, CATSAT_IN)
+    frames = [
+        HeardFrame(
+            frame=recorded.frame,
+            received_at=recorded.received_at,
+            observation_id=recorded.observation,
+            observer="KB9JHU-EM69uf",
+        )
+        for recorded in sorted(CATSAT_FRAMES.values(), key=lambda each: each.received_at)
+    ]
+
+    archive.clear()
+    archive.send(frames, time.sleep)
+
+    for recorded in frames:
+        beacon_type = recorded.frame[5]
+        archived(f"/CATSAT/beacon_{beacon_type}", onboard_time(recorded.frame))

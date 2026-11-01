@@ -1,4 +1,4 @@
-import type { FetchProgress, Stretch } from "./replayApi";
+import type { FetchProgress, OpenProgress, Stretch, Timeline } from "./replayApi";
 
 /** One kept stretch as the Sources card lists it. */
 export type StretchRow = {
@@ -65,4 +65,59 @@ export function fetchLine(progress: FetchProgress, nowMs: number): string | null
         ? `Stopped: ${progress.reason} · ${frames} kept as a partial stretch`
         : `Stopped: ${progress.reason}`;
   }
+}
+
+/** S16's header line: what is open, what is opening, or "Nothing open". */
+export function openLine(open: OpenProgress | null, stretches: readonly Stretch[]): string {
+  const stretch = stretches.find((each) => each.id === open?.stretch_id);
+  if (open === null || open.state === "none" || stretch === undefined) return "Nothing open";
+  const row = stretchRow(stretch);
+  switch (open.state) {
+    case "opening":
+      return `Opening CatSat · ${row.span} · ${open.sent.toLocaleString("en-GB")} of ${open.total.toLocaleString("en-GB")} Frames sent`;
+    case "failed":
+      return `CatSat · ${row.span} couldn't be opened: ${open.reason}`;
+    default:
+      return `CatSat · ${row.span} · ${row.frames}`;
+  }
+}
+
+/** One bar of the timeline: where it sits on the stretch, as fractions of it, and what it says. */
+export type TimelineBar = { key: string; left: number; width: number; label: string };
+
+/** Bars this narrow, a fraction of the stretch, would vanish; each is drawn at least this wide. */
+const NARROWEST_BAR = 0.002;
+
+/** The timeline's bars across the stretch, and the line under it on what won't decode. */
+export function timelineView(
+  timeline: Timeline,
+  startIso: string,
+  endIso: string,
+): { bars: TimelineBar[]; note: string | null } {
+  const startMs = Date.parse(startIso);
+  const spanMs = Math.max(1, Date.parse(endIso) - startMs);
+  const bars = timeline.heard.map((each) => {
+    const left = (Date.parse(each.start) - startMs) / spanMs;
+    const width = Math.max(NARROWEST_BAR, (Date.parse(each.end) - Date.parse(each.start)) / spanMs);
+    const station = each.observer.split("-")[0] || each.observer;
+    const day = new Date(each.start).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+    return {
+      key: `${each.observation_id}-${each.observer}-${each.start}`,
+      left: Math.min(Math.max(left, 0), 1),
+      width,
+      label: `${station} · ${day} ${each.start.slice(11, 16)} UTC · ${each.frames} ${each.frames === 1 ? "Frame" : "Frames"}`,
+    };
+  });
+  const parts = [];
+  if (timeline.not_decoded > 0)
+    parts.push(
+      `${timeline.not_decoded.toLocaleString("en-GB")} Frames of beacon types not decoded`,
+    );
+  if (timeline.unreadable > 0)
+    parts.push(`${timeline.unreadable.toLocaleString("en-GB")} Frames couldn't be decoded`);
+  return { bars, note: parts.length === 0 ? null : parts.join(" · ") };
 }

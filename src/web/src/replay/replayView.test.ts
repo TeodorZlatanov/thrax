@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { parseFetchProgress, parseStretches } from "./replayApi";
-import { fetchLine, stretchRow } from "./replayView";
+import { CATSAT_PARAMETERS, parameterOptions } from "./catsatParameters";
+import { parseFetchProgress, parseOpenProgress, parseStretches, parseTimeline } from "./replayApi";
+import { fetchLine, openLine, stretchRow, timelineView } from "./replayView";
 
 const STRETCH = {
   id: "catsat-20261101T180000Z",
@@ -97,5 +98,81 @@ describe("the fetch's progress line", () => {
     expect(
       fetchLine(parseFetchProgress({ ...PROGRESS, state: "idle", pages: 0, frames: 0 }), now),
     ).toBe(null);
+  });
+});
+
+describe("what is open", () => {
+  const [stretch] = parseStretches([STRETCH]);
+  const open = { state: "open", stretch_id: stretch.id, sent: 1412, total: 1412, reason: null };
+
+  it("names the open stretch in the header", () => {
+    expect(openLine(parseOpenProgress(open), [stretch])).toBe(
+      "CatSat · 18 Oct to 1 Nov 2026 · 1,412 Frames",
+    );
+  });
+
+  it("counts the Frames sent while it opens, and says why it couldn't", () => {
+    expect(openLine(parseOpenProgress({ ...open, state: "opening", sent: 300 }), [stretch])).toBe(
+      "Opening CatSat · 18 Oct to 1 Nov 2026 · 300 of 1,412 Frames sent",
+    );
+    expect(
+      openLine(parseOpenProgress({ ...open, state: "failed", reason: "Yamcs can't be reached" }), [
+        stretch,
+      ]),
+    ).toBe("CatSat · 18 Oct to 1 Nov 2026 couldn't be opened: Yamcs can't be reached");
+  });
+
+  it("is nothing open before any", () => {
+    expect(
+      openLine(parseOpenProgress({ ...open, state: "none", stretch_id: null }), [stretch]),
+    ).toBe("Nothing open");
+  });
+});
+
+describe("the timeline", () => {
+  const timeline = parseTimeline({
+    heard: [
+      {
+        observation_id: 15335097,
+        observer: "KB9JHU-EM69uf",
+        start: "2026-10-25T18:00:00Z",
+        end: "2026-10-25T18:00:30Z",
+        frames: 3,
+      },
+    ],
+    not_decoded: 212,
+    unreadable: 3,
+  });
+
+  it("places each observation on the stretch, named by its station", () => {
+    const { bars } = timelineView(timeline, "2026-10-18T18:00:00Z", "2026-11-01T18:00:00Z");
+
+    expect(bars).toEqual([
+      {
+        key: "15335097-KB9JHU-EM69uf-2026-10-25T18:00:00Z",
+        left: 0.5,
+        width: 0.002,
+        label: "KB9JHU · 25 Oct 18:00 UTC · 3 Frames",
+      },
+    ]);
+  });
+
+  it("counts what won't decode", () => {
+    expect(timelineView(timeline, "2026-10-18T18:00:00Z", "2026-11-01T18:00:00Z").note).toBe(
+      "212 Frames of beacon types not decoded · 3 Frames couldn't be decoded",
+    );
+  });
+});
+
+describe("CatSat's parameters", () => {
+  it("are 36, each led by its group in the picker", () => {
+    expect(CATSAT_PARAMETERS).toHaveLength(36);
+    expect(parameterOptions()[0]).toEqual({
+      value: "P60_BATT_V",
+      label: "Power · Battery voltage (P60)",
+    });
+    expect(new Set(CATSAT_PARAMETERS.map((each) => each.group))).toEqual(
+      new Set(["Power", "ADCS", "Thermal and OBC"]),
+    );
   });
 });

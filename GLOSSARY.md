@@ -347,3 +347,15 @@ _Avoid_: incident, problem, issue
 **Replay**:
 Playing recorded telemetry from a real spacecraft back through the platform for analysis practice. Commands cannot be sent during Replay.
 _Avoid_: playback, historical mode
+
+**Replay stretch**:
+A span of a real spacecraft's Frames fetched once and kept for Replay: from milestone 8, the last 14 days of CatSat's Frames from SatNOGS, with CatSat's element set from that fetch. A stretch is partial when its fetch stopped early.
+_Avoid_: dataset, recording, dump (a Dump is BALKAN-2-SIM's Onboard store coming down)
+
+**CSP**:
+CubeSat Space Protocol, the packet protocol CatSat's GomSpace equipment speaks in place of CCSDS: a 4-octet header, then the payload. Thrax decodes it only in Replay.
+_Avoid_: CCSDS packet (it isn't one)
+
+**Beacon**:
+One of CatSat's periodic CSP packets of housekeeping, told apart by its beacon type. Each starts with an element header holding CatSat's onboard time in Unix seconds.
+_Avoid_: Housekeeping (BALKAN-2-SIM's), telemetry packet
