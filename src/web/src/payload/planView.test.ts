@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { captureRows, outcomeChip, spaceLine, uplinkBlocked, uplinkConfirmation } from "./planView";
+import {
+  captureRows,
+  nextCapture,
+  plannedCaptureMarks,
+  outcomeChip,
+  spaceLine,
+  uplinkBlocked,
+  uplinkConfirmation,
+} from "./planView";
 import type { DraftPlan, PlannedCapture } from "./plansApi";
 
 const NOW = Date.parse("2026-10-31T08:00:00Z");
@@ -89,5 +97,29 @@ describe("the Imaging Plan card", () => {
       tone: "nominal",
     });
     expect(outcomeChip({ ...one, outcome: "missed" })).toEqual({ text: "Missed", tone: "warning" });
+  });
+});
+
+describe("the PAYLOAD card's next capture", () => {
+  it("names the soonest waiting capture still to come", () => {
+    const [sofia, cape] = DRAFT.captures;
+    const plans = {
+      draft: { ...DRAFT, captures: [] },
+      uplinked: [
+        { ...DRAFT, state: "uplinked" as const, captures: [cape] },
+        {
+          ...DRAFT,
+          state: "uplinked" as const,
+          captures: [{ ...sofia, outcome: "captured" as const }],
+        },
+      ],
+    };
+
+    expect(nextCapture(plans, NOW)).toBe("Next capture CAPE TOWN in 1:16:00");
+    expect(nextCapture(plans, Date.parse("2026-10-31T09:20:00Z"))).toBeNull();
+    expect(nextCapture(null, NOW)).toBeNull();
+    expect(plannedCaptureMarks(plans, NOW)).toEqual([
+      { longitudeDeg: 23.3219, latitudeDeg: 42.6977, label: "CAPE TOWN 09:16" },
+    ]);
   });
 });

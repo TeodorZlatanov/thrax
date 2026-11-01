@@ -19,6 +19,8 @@ import {
   parseImages,
 } from "../payload/payloadApi";
 import { fillPercent, imagesToday, sizeText } from "../payload/payloadView";
+import { nextCapture } from "../payload/planView";
+import { parsePlans, plansUrl } from "../payload/plansApi";
 import { downlinkedToday, inProgress, nextSbandPass } from "../payload/sband";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { parseSafeModeStarts, safeModeEntries, safeSinceRangesUrl } from "./overviewApi";
@@ -226,6 +228,9 @@ export function MissionOverview({
   const downlinksPoll = usePoll(fileDownlinksUrl(addresses), IMAGES_POLL_MS, parseFileDownlinks, {
     refreshKey: addresses.mission,
   });
+  const plansPoll = usePoll(plansUrl(addresses), IMAGES_POLL_MS, parsePlans, {
+    refreshKey: addresses.mission,
+  });
   const nextSband = nextSbandPass(passes.latest, stations, nowMs);
   const sbandLine = [
     downlinksPoll.latest === null ? null : `${inProgress(downlinksPoll.latest)} in progress`,
@@ -371,7 +376,9 @@ export function MissionOverview({
                 </>
               )
             }
-            line={telemetryLine(today)}
+            line={telemetryLine(
+              [today, nextCapture(plansPoll.latest, nowMs)].filter(Boolean).join(" · "),
+            )}
             greyed={greyed}
             onOpen={() => onOpen({ screen: "payload" })}
           />

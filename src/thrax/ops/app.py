@@ -67,6 +67,7 @@ from thrax.ops.images import (
 )
 from thrax.ops.imaging_plans import (
     STORE_BYTES,
+    CaptureWatcher,
     DraftPlan,
     ImagingPlans,
     ImagingPlanStore,
@@ -390,6 +391,7 @@ def create_app(
     offsets = OffsetWatcher(yamcs)
     images = ImageWatcher(yamcs, Images(pool), now)
     resumer = DownlinkResumer(yamcs, stations, now)
+    captures = CaptureWatcher(ImagingPlanStore(pool), Images(pool), now)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -457,6 +459,7 @@ def create_app(
                 yamcs=run_yamcs,
                 now=runner.scenario_now,
                 images=Images(pool, mission),
+                plans=ImagingPlanStore(pool, mission),
             )
         run_watchers.check()
 
@@ -512,6 +515,7 @@ def create_app(
             asyncio.create_task(_every(scenario_every_s, runner.watch)),
             asyncio.create_task(_every(offset_every_s, offsets.check)),
             asyncio.create_task(_every(images_every_s, images.check)),
+            asyncio.create_task(_every(images_every_s, captures.check)),
             asyncio.create_task(_every(resume_every_s, resumer.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]

@@ -13,6 +13,7 @@ from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource
 from thrax.ops.images import DownlinkResumer, Images, ImageWatcher
+from thrax.ops.imaging_plans import CaptureWatcher, ImagingPlanStore
 from thrax.ops.logbook import Logbook
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
@@ -36,8 +37,9 @@ class RunWatchers:
         yamcs: YamcsSource,
         now: Callable[[], datetime],
         images: Images,
+        plans: ImagingPlanStore,
     ) -> None:
-        """Watch run `mission`'s services, writing to its `logbook` and `images` at its `now`."""
+        """Watch run `mission`'s services, writing to its `logbook`, `images` and `plans`."""
         self.mission = mission
         passes = PassWatcher(stations, logbook)
         events = EventWatcher(stations, flight_dynamics, yamcs, now)
@@ -52,6 +54,7 @@ class RunWatchers:
             events.check_element_set,
             OffsetWatcher(yamcs).check,
             ImageWatcher(yamcs, images, now).check,
+            CaptureWatcher(plans, images, now).check,
             DownlinkResumer(yamcs, stations, now, mission).check,
         ]
 

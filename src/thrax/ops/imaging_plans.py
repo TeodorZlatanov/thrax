@@ -5,6 +5,7 @@ the Payload Store, the Onboard Schedule and Flight Dynamics' windows as they are
 no Commands: the browser sends them and hands back their ids, and the plan becomes uplinked.
 """
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import Literal
@@ -13,6 +14,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
 from thrax.ops.flight_dynamics_client import AreaOfInterest, ImagingOpportunity
+from thrax.ops.images import Images
 from thrax.ops.logbook import LIVE
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -30,6 +32,10 @@ LEAD_TIME = timedelta(minutes=2)
 """A plan's first Command must be at least this far off, to reach the spacecraft in time."""
 SCHEDULE_CAPACITY = 16
 """Entries the Onboard Schedule holds."""
+MATCHED_WITHIN = timedelta(seconds=10)
+"""A capture report this close to a capture's time is its Image: the onboard clock drifts less."""
+MISSED_AFTER = timedelta(hours=12)
+"""A capture with no report this long after its time is missed: held reports come down sooner."""
 
 _IMAGER = load_spacecraft_model().imager
 BAND_BYTES = int(_IMAGER.image_mb_per_band.value) * 1_000_000
@@ -399,3 +405,36 @@ class ImagingPlanStore:
 def _capture(row: tuple) -> PlannedCapture:
     fields = list(PlannedCapture.model_fields)
     return PlannedCapture(**dict(zip(fields, row, strict=True)))
+
+
+class CaptureWatcher:
+    """Settles each uplinked capture: captured by its capture report's Image, or missed."""
+
+    def __init__(
+        self, plans: ImagingPlanStore, images: Images, now: Callable[[], datetime]
+    ) -> None:
+        """Watch `plans`' waiting captures against `images`, on the mission's clock `now`."""
+        self._plans = plans
+        self._images = images
+        self._now = now
+
+    def check(self) -> None:
+        """Mark each waiting capture whose Image has come, or whose time is long past."""
+        waiting = self._plans.waiting()
+        if not waiting:
+            return
+        reported = [image for image in self._images.all() if image.adcs_mode is not None]
+        now = self._now()
+        for capture in waiting:
+            image = next(
+                (
+                    each
+                    for each in reported
+                    if abs(each.captured_at - capture.capture_at) <= MATCHED_WITHIN
+                ),
+                None,
+            )
+            if image is not None:
+                self._plans.settle(capture.id, "captured", image.number)
+            elif now - capture.capture_at > MISSED_AFTER:
+                self._plans.settle(capture.id, "missed")

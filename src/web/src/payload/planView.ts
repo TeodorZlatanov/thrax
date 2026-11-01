@@ -1,6 +1,6 @@
-import { formatPassTime } from "../passes/passTimes";
+import { formatCountdown, formatPassTime } from "../passes/passTimes";
 import { sizeText } from "./payloadView";
-import type { DraftPlan, PlannedCapture } from "./plansApi";
+import type { DraftPlan, ImagingPlans, PlannedCapture } from "./plansApi";
 
 /** One capture as the Imaging Plan card lists it. */
 export type CaptureRow = {
@@ -70,4 +70,30 @@ export function outcomeChip(capture: PlannedCapture): { text: string; tone: stri
   }
   if (capture.outcome === "missed") return { text: "Missed", tone: "warning" };
   return { text: "Waiting", tone: "info" };
+}
+
+/** The soonest uplinked capture still to come: "Next capture SOFIA in 2:14:05"; null with none. */
+export function nextCapture(plans: ImagingPlans | null, nowMs: number): string | null {
+  const next = (plans?.uplinked ?? [])
+    .flatMap((plan) => plan.captures)
+    .filter((capture) => capture.outcome === "waiting" && Date.parse(capture.capture_at) > nowMs)
+    .sort((a, b) => Date.parse(a.capture_at) - Date.parse(b.capture_at))[0];
+  if (next === undefined) return null;
+  const countdown = formatCountdown(Date.parse(next.capture_at) - nowMs);
+  return `Next capture ${next.area_name.toUpperCase()} in ${countdown}`;
+}
+
+/** Each uplinked capture still to come, as the globe marks it: "SOFIA 08:38". */
+export function plannedCaptureMarks(
+  plans: ImagingPlans | null,
+  nowMs: number,
+): { longitudeDeg: number; latitudeDeg: number; label: string }[] {
+  return (plans?.uplinked ?? [])
+    .flatMap((plan) => plan.captures)
+    .filter((capture) => capture.outcome === "waiting" && Date.parse(capture.capture_at) > nowMs)
+    .map((capture) => ({
+      longitudeDeg: capture.longitude_deg,
+      latitudeDeg: capture.latitude_deg,
+      label: `${capture.area_name.toUpperCase()} ${capture.capture_at.slice(11, 16)}`,
+    }));
 }

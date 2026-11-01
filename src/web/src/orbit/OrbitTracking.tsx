@@ -18,6 +18,8 @@ import { passesInProgress } from "../passes/passTimes";
 import { stationNextPassLine } from "../passes/stationNextPass";
 import { recentFootprints } from "../payload/footprint";
 import { imagesUrl, parseImages } from "../payload/payloadApi";
+import { plannedCaptureMarks } from "../payload/planView";
+import { parsePlans, plansUrl } from "../payload/plansApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseElementSet, parseSpacecraftState, parseTrack } from "./flightDynamicsApi";
 import { readFollowPreference, saveFollowPreference } from "./followPreference";
@@ -72,6 +74,9 @@ export function OrbitTracking({
   const addresses = useMissionAddresses();
   const { flightDynamics } = addresses;
   const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
+    refreshKey: addresses.mission,
+  });
+  const plansPoll = usePoll(plansUrl(addresses), IMAGES_POLL_MS, parsePlans, {
     refreshKey: addresses.mission,
   });
   // The Image last asked for from S15 stays the bright one until another is.
@@ -225,6 +230,7 @@ export function OrbitTracking({
         onStationShown={onStationShown}
         onOpenGroundStations={onOpenGroundStations}
         footprints={footprints}
+        plannedCaptures={plannedCaptureMarks(plansPoll.latest, nowMs)}
         imageToShow={requested}
         onImageShown={onImageShown}
       />

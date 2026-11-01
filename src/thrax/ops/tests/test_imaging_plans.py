@@ -1,5 +1,6 @@
 """Imaging Plans: a Draft built from Imaging Opportunities, its Commands, and why it can't fly."""
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,7 +8,9 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.flight_dynamics_client import AreaOfInterest, ImagingOpportunity
+from thrax.ops.images import CAPTURE_REPORT
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeStations, FakeYamcs, NoStations
+from thrax.ops.tests.test_images import capture_report
 from thrax.ops.yamcs_client import ReceivedValue
 
 NOW = datetime(2026, 10, 31, 8, 0, tzinfo=UTC)
@@ -50,14 +53,25 @@ def yamcs() -> FakeYamcs:
     return fake
 
 
-def ops(database_url, yamcs, flight_dynamics) -> TestClient:
+class Clock:
+    """The Live Mission's clock, which a test moves on."""
+
+    def __init__(self) -> None:
+        self.utc = NOW
+
+    def __call__(self) -> datetime:
+        return self.utc
+
+
+def ops(database_url, yamcs, flight_dynamics, clock=None) -> TestClient:
     return TestClient(
         create_app(
             database_url=database_url,
             stations=NoStations(),
             flight_dynamics=flight_dynamics,
             yamcs=yamcs,
-            now=lambda: NOW,
+            now=clock or (lambda: NOW),
+            images_every_s=0.02,
             scenario_stations=FakeStations(),
             scenario_flight_dynamics=FakeFlightDynamics(),
             scenario_every_s=3600,
@@ -244,3 +258,45 @@ def test_a_runs_draft_is_its_own_and_the_live_one_stays(database_url, yamcs, fli
 
     assert ended.status_code == 409
     assert len(live["draft"]["captures"]) == 1
+
+
+def outcomes_once(client: TestClient, wanted: list[str]) -> list[tuple[str, int | None]]:
+    """The uplinked plan's captures' outcomes, once they are `wanted` or 3 s have passed."""
+    deadline = time.monotonic() + 3
+    while True:
+        [plan] = client.get("/imaging-plans").json()["uplinked"]
+        found = [(each["outcome"], each["image_number"]) for each in plan["captures"]]
+        if [outcome for outcome, _ in found] == wanted or time.monotonic() > deadline:
+            return found
+        time.sleep(0.02)
+
+
+def test_a_capture_turns_captured_by_the_image_its_report_brought(
+    database_url, yamcs, flight_dynamics
+):
+    with ops(database_url, yamcs, flight_dynamics) as client:
+        add(client, SOFIA_AT_9)
+        add(client, CAPE_TOWN_AT_10)
+        client.post("/imaging-plans/draft/uplinked", json={"command_ids": [*"abcde"]})
+        # Sofia's report comes down, timed 1 s after the capture by the onboard clock.
+        yamcs.packets = {
+            CAPTURE_REPORT: [capture_report(7, SOFIA_AT_9.best_at + timedelta(seconds=1))]
+        }
+        found = outcomes_once(client, ["captured", "waiting"])
+
+    assert found == [("captured", 7), ("waiting", None)]
+
+
+def test_a_capture_with_no_report_12_hours_on_is_missed(database_url, yamcs, flight_dynamics):
+    clock = Clock()
+
+    with ops(database_url, yamcs, flight_dynamics, clock) as client:
+        add(client, SOFIA_AT_9)
+        client.post("/imaging-plans/draft/uplinked", json={"command_ids": [*"abc"]})
+        clock.utc = SOFIA_AT_9.best_at + timedelta(hours=11)
+        still = outcomes_once(client, ["missed"])
+        clock.utc = SOFIA_AT_9.best_at + timedelta(hours=12, seconds=1)
+        found = outcomes_once(client, ["missed"])
+
+    assert still == [("waiting", None)]
+    assert found == [("missed", None)]

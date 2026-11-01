@@ -4,6 +4,7 @@ import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
 import {
   type GlobeFootprint,
+  type GlobePlannedCapture,
   type GlobeSelectedPass,
   type GlobeSun,
   drawGlobe,
@@ -56,6 +57,7 @@ type GlobeProps = {
   onOpenGroundStations: (stationId: string) => void;
   /** The Images of the last 24 hours, the one asked for from S15 drawn brighter. */
   footprints: readonly GlobeFootprint[];
+  plannedCaptures: readonly GlobePlannedCapture[];
   /** An Image to turn to, asked for from S15: its number and its centre as [lon, lat]. */
   imageToShow: { number: number; centre: [number, number] } | null;
   onImageShown: () => void;
@@ -105,6 +107,7 @@ export function Globe({
   onStationShown,
   onOpenGroundStations,
   footprints,
+  plannedCaptures,
   imageToShow,
   onImageShown,
 }: GlobeProps) {
@@ -234,6 +237,7 @@ export function Globe({
       contacts,
       selectedPass,
       footprints,
+      plannedCaptures,
     };
     drawGlobe(context, size, globeView, scene);
   }, [
@@ -252,6 +256,7 @@ export function Globe({
     contacts,
     selectedPass,
     footprints,
+    plannedCaptures,
   ]);
 
   useEffect(() => {

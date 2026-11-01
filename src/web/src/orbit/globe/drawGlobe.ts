@@ -63,7 +63,12 @@ export type GlobeScene = {
   selectedPass: GlobeSelectedPass | null;
   /** The Images of the last 24 hours, the one chosen on S15 drawn brighter. */
   footprints: readonly GlobeFootprint[];
+  /** The uplinked captures still to come, at their Areas of Interest. */
+  plannedCaptures: readonly GlobePlannedCapture[];
 };
+
+/** A capture still to come: where, and its label, "SOFIA 08:38". */
+export type GlobePlannedCapture = { longitudeDeg: number; latitudeDeg: number; label: string };
 
 /** An Image's footprint as the globe draws it: its outline as [lon, lat], and whether it is chosen. */
 export type GlobeFootprint = {
@@ -556,6 +561,29 @@ export function drawGlobe(
     drawStations(context, stations, scene.stationStatuses, scene.selectedPass?.stationId ?? null);
     drawContactLines(context, view, scene);
   }
+  if (layers.plannedCaptures) drawPlannedCaptures(context, view, scene.plannedCaptures);
   if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);
   if (scene.spacecraft && spacecraft) drawSpacecraft(context, spacecraft, scene.spacecraft);
+}
+
+/** A ring at each planned capture in Text muted, dashed as it isn't taken yet, with its label. */
+function drawPlannedCaptures(
+  context: CanvasRenderingContext2D,
+  view: GlobeView,
+  captures: readonly GlobePlannedCapture[],
+) {
+  context.font = STATION_LABEL_FONT;
+  context.strokeStyle = "rgba(225, 242, 255, 0.55)";
+  context.fillStyle = "rgba(225, 242, 255, 0.55)";
+  context.lineWidth = 1.2;
+  context.setLineDash([2, 2]);
+  for (const each of captures) {
+    const point = projectAboveEarth(each.longitudeDeg, each.latitudeDeg, 1, view);
+    if (!stationIsShown(point.facing)) continue;
+    context.beginPath();
+    context.arc(point.x, point.y, 6, 0, 2 * Math.PI);
+    context.stroke();
+    context.fillText(each.label, point.x + 10, point.y + 3);
+  }
+  context.setLineDash([]);
 }
