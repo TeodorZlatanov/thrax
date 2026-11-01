@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { parseImages } from "./payloadApi";
+import { parseFileDownlinks, parseImages } from "./payloadApi";
 import {
   capturedText,
   deleteConfirmation,
+  downlinking,
+  downlinkRows,
   fillPercent,
   footprintText,
   imageName,
   imagesToday,
   sizeText,
-  stateText,
+  stateChip,
   storeView,
 } from "./payloadView";
 
@@ -28,6 +30,8 @@ const IMAGE = {
   adcs_mode: "NADIR",
   state: "onboard",
   deleted_at: null,
+  downlinked_at: null,
+  bucket_object: null,
 };
 
 describe("the Image catalogue", () => {
@@ -53,7 +57,10 @@ describe("the Image catalogue", () => {
     expect(footprintText(image)).toBe("42.70° N 23.32° E");
     expect(footprintText(southWest)).toBe("33.90° S 70.60° W");
     expect(footprintText(offEarth)).toBe("Off the Earth");
-    expect([stateText(image), stateText(offEarth)]).toEqual(["Onboard", "Deleted"]);
+    expect([stateChip(image, new Set()).text, stateChip(offEarth, new Set()).text]).toEqual([
+      "Onboard",
+      "Deleted",
+    ]);
   });
 });
 
@@ -113,5 +120,57 @@ describe("deleting Images", () => {
     const images = parseImages([IMAGE]);
 
     expect([imageName(images, 1), imageName(images, 42)]).toEqual(["IMG-000001-PAN", "IMG-000042"]);
+  });
+});
+
+describe("File Downlinks", () => {
+  const downlinks = parseFileDownlinks([
+    {
+      id: "7",
+      file_name: "IMG-000002-ALL",
+      number: 2,
+      state: "paused",
+      bytes_received: 120_000_000,
+      bytes_total: 200_000_000,
+      started_at: "2026-10-31T14:10:00Z",
+    },
+    {
+      id: "6",
+      file_name: "IMG-000001-PAN",
+      number: 1,
+      state: "completed",
+      bytes_received: 25_000_000,
+      bytes_total: 25_000_000,
+      started_at: "2026-10-31T14:05:00Z",
+    },
+  ]);
+
+  it("show each transfer's progress, what is still to come, and its state", () => {
+    expect(downlinkRows(downlinks)).toEqual([
+      {
+        id: "7",
+        file: "IMG-000002-ALL",
+        fraction: 0.6,
+        remaining: "80 MB to come",
+        state: "Paused until the next S-band Pass",
+      },
+      { id: "6", file: "IMG-000001-PAN", fraction: 1, remaining: "25 MB", state: "Completed" },
+    ]);
+  });
+
+  it("mark an Image downlinking while its transfer goes on, and downlinked once it came", () => {
+    const [image] = parseImages([IMAGE]);
+    const [arrived] = parseImages([
+      { ...IMAGE, state: "downlinked", downlinked_at: "2026-10-31T14:06:00Z" },
+    ]);
+    const going = downlinking(downlinks);
+
+    expect([...going]).toEqual([2]);
+    expect(stateChip({ ...image, number: 2 }, going)).toEqual({
+      text: "Downlinking",
+      tone: "info",
+    });
+    expect(stateChip(arrived, going)).toEqual({ text: "Downlinked", tone: "nominal" });
+    expect(() => parseFileDownlinks([{ id: "x" }])).toThrow("Not File Downlinks");
   });
 });

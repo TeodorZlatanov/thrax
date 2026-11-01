@@ -367,6 +367,10 @@ class Spacecraft:
             imager_sight=sight,
         )
 
+    def imager_axis(self) -> Vec3:
+        """Where -Z points at the last `advance_to`, in TEME: the imager's and S-band's axis."""
+        return to_inertial(self._state.attitude.quaternion, IMAGER_AXIS)
+
     def power_readings(self) -> PowerReadings:
         """Return the power sensors' readings at the time of the last `advance_to`.
 

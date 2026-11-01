@@ -15,12 +15,12 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from thrax.element_sets.store import ElementSetStore
-from thrax.links.udp import UdpFrameLink
+from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
 from thrax.sim.attitude import tumbling
 from thrax.sim.catch_up import catch_up
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
-from thrax.sim.downlink import Downlink, FrameLink
+from thrax.sim.downlink import Downlink, FrameLink, send_paced
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
@@ -49,6 +49,8 @@ class Position(BaseModel):
     utc: datetime
     teme_km: tuple[float, float, float]
     teme_km_per_s: tuple[float, float, float]
+    imager_axis_teme: tuple[float, float, float]
+    """Where -Z, the imager's and the S-band patch's axis, points, as a unit vector."""
 
 
 class NoOrbitData(BaseModel):
@@ -75,6 +77,7 @@ def create_app(
     orbit_data_folder: Path,
     now: Callable[[], datetime],
     frame_link: FrameLink | None = None,
+    sband_link: FrameLink | None = None,
     commands_port: int | None = None,
     spacecraft_model: SpacecraftModel | None = None,
     save_every: timedelta = SAVE_EVERY,
@@ -85,9 +88,9 @@ def create_app(
     It flies the newest element set in `orbit_data_folder`, which it only reads. On start it
     reads the saved state, carries the clock on at the current time and works the battery forward
     through the time it was off. While running it sends one Frame on each whole `transmit_every`
-    through `frame_link` (none: the Frames go nowhere), hands each Command Frame that arrives on
-    UDP `commands_port` to the Onboard Software (none: no listener), and saves the state every
-    `save_every` and once more on shutdown.
+    through `frame_link` (none: the Frames go nowhere) and S-band's through `sband_link`, hands
+    each Command Frame that arrives on UDP `commands_port` to the Onboard Software (none: no
+    listener), and saves the state every `save_every` and once more on shutdown.
     """
     clock = SimClock(utc_now=now)
     store = ClockStateStore(state_folder)
@@ -135,6 +138,9 @@ def create_app(
             spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None
         )
 
+        # The S-band sends still spreading their Frames across a second.
+        pacing: set[asyncio.Task] = set()
+
         async def transmit_every_tick() -> None:
             interval = transmit_every.total_seconds()
             while True:
@@ -142,6 +148,11 @@ def create_app(
                 # The sleep ends a little after the tick; the packet is stamped with the tick.
                 tick = round(clock.now().timestamp() / interval) * interval
                 downlink.transmit(datetime.fromtimestamp(tick, UTC))
+                if sband_link and downlink.sband_frames:
+                    pacing.add(
+                        asyncio.create_task(send_paced(downlink.sband_frames, sband_link.send))
+                    )
+                    pacing.difference_update({task for task in pacing if task.done()})
 
         async def save_periodically() -> None:
             while True:
@@ -155,6 +166,8 @@ def create_app(
 
         if frame_link:
             frame_link.start()
+        if sband_link:
+            sband_link.start()
         uplink = None
         if commands_port is not None:
             uplink, _receiver = await asyncio.get_running_loop().create_datagram_endpoint(
@@ -176,6 +189,8 @@ def create_app(
                 uplink.close()
             if frame_link:
                 frame_link.stop()
+            if sband_link:
+                sband_link.stop()
             store.save(replace(state, saved_at=clock.now()))
             save_onboard_state()
 
@@ -203,6 +218,7 @@ def create_app(
             utc=current,
             teme_km=(position.x, position.y, position.z),
             teme_km_per_s=(velocity.x, velocity.y, velocity.z),
+            imager_axis_teme=spacecraft.imager_axis(),
         )
 
     return app
@@ -216,6 +232,12 @@ app = create_app(
     frame_link=UdpFrameLink(
         os.environ.get("THRAX_FRAMES_HOST", "stations"),
         int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
+    ),
+    # S-band's Frames, the File Downlink's, to the same emulator on a stream of their own.
+    sband_link=UdpFrameLink(
+        os.environ.get("THRAX_FRAMES_HOST", "stations"),
+        int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
+        wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
     ),
     # Command Frames from the Ground Station Emulator's uplink station.
     commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10020")),

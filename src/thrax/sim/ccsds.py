@@ -5,6 +5,7 @@ secondary header: ECSS-E-ST-70-41C. The layouts are derived field by field in
 `docs/notes/frame-decoding.md`.
 """
 
+import binascii
 import struct
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -48,15 +49,11 @@ _SEQUENCE_COUNT_MODULUS = 1 << 14
 def crc16_ccitt(data: bytes) -> int:
     """Return the CRC-16-CCITT of `data` (polynomial 0x1021, initial value 0xFFFF).
 
-    Both the Frame error control field and the PUS packet error control use it.
+    Both the Frame error control field and the PUS packet error control use it. `crc_hqx` is the
+    same CRC, shifted a bit at a time as `docs/notes/command-packet.md` works it, done in C: S-band
+    sends 224 Frames of 1115 octets a second, too many for a loop in Python.
     """
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
-            crc &= 0xFFFF
-    return crc
+    return binascii.crc_hqx(data, 0xFFFF)
 
 
 def gps_seconds(utc: datetime) -> int:

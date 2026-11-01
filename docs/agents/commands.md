@@ -41,6 +41,7 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 | 10031 | Yamcs, `thrax-test` instance | S-band Frames from `./manage.py test-yamcs` |
 | 10032 | Yamcs, `thrax-scenario-test` instance | S-band Frames from `./manage.py test-yamcs` |
 | 10033 | Yamcs, `thrax-scenario` instance | S-band Frames from the Scenario's Ground Station Emulator |
+| 10034 | Ground Station Emulator, both | Every S-band Frame BALKAN-2-SIM sends, from the Simulator |
 
 ## Gotchas
 

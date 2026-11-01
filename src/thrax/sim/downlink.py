@@ -1,15 +1,20 @@
 """BALKAN-2-SIM's transmitter: a Frame a second of what the Onboard Software has waiting."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Protocol
 
 from thrax.sim.attitude import Actuators
 from thrax.sim.ccsds import (
+    CFDP_APID,
     DUMP_CHANNEL,
     FRAME_DATA_FIELD_LENGTH,
     LIVE_CHANNEL,
+    SBAND_CHANNEL,
+    SBAND_FRAME_LENGTH,
     SMALLEST_IDLE_PACKET,
+    space_packet,
     tm_frame,
 )
 from thrax.sim.onboard.software import OnboardSoftware, Outgoing
@@ -32,6 +37,22 @@ class FrameLink(Protocol):
         ...
 
 
+SBAND_FRAMES_PER_SECOND = 224
+"""2 Mbit/s in 1115-octet Frames, one CFDP PDU each."""
+SBAND_SLICES = 8
+"""A second's S-band Frames go in this many slices across it: in one burst of 250 kB, Yamcs's
+receive buffer overflows now and then."""
+
+
+async def send_paced(frames: Sequence[bytes], send: Callable[[bytes], object]) -> None:
+    """Send `frames` spread across the next second, in `SBAND_SLICES` slices."""
+    size = -(-len(frames) // SBAND_SLICES)
+    for start in range(0, len(frames), size):
+        for frame in frames[start : start + size]:
+            send(frame)
+        await asyncio.sleep(1 / SBAND_SLICES)
+
+
 class Downlink:
     """Each second, brings the spacecraft to now, ticks the Onboard Software, and sends Frames.
 
@@ -48,17 +69,31 @@ class Downlink:
         onboard_software: OnboardSoftware,
         send: Callable[[bytes], object],
     ) -> None:
-        """Downlink what `onboard_software` has waiting on `spacecraft` through `send`."""
+        """Downlink what `onboard_software` has waiting on `spacecraft` through `send`.
+
+        S-band's Frames, the File Downlink's, wait in `sband_frames` for the caller to send
+        across the second.
+        """
         self._spacecraft = spacecraft
         self._onboard_software = onboard_software
         self._send = send
+        self._sband_count = 0
+        self.sband_frames: list[bytes] = []
+        """This second's S-band Frames, made by the last `transmit`."""
 
-    def transmit(self, now: datetime) -> list[bytes]:
-        """Bring everything to `now`, send this second's Frames and return them, live first."""
+    def transmit(self, now: datetime, *, sband_heard: bool = True) -> list[bytes]:
+        """Bring everything to `now`, send this second's UHF Frames and return them.
+
+        The second's S-band Frames are left in `sband_frames`. With `sband_heard` false, as when
+        a run's clock runs fast between Passes, the S-band PDUs go as if sent and lost, without
+        building Frames nobody could hear.
+        """
         self._spacecraft.advance_to(now)
         self._apply_switches()
         self._onboard_software.tick(now, self._spacecraft.readings())
         self._apply_switches()
+        pdus = self._onboard_software.take_sband_pdus(SBAND_FRAMES_PER_SECOND)
+        self.sband_frames = [self._sband_frame(pdu) for pdu in pdus] if sband_heard else []
         if not self._onboard_software.transmitter_on:
             return []
         room = FRAME_DATA_FIELD_LENGTH - SMALLEST_IDLE_PACKET
@@ -88,6 +123,17 @@ class Downlink:
         self._spacecraft.count_downlink(len(packets), dumped=channel == DUMP_CHANNEL)
         self._send(frame)
         return frame
+
+    def _sband_frame(self, pdu: bytes) -> bytes:
+        self._sband_count += 1
+        count = self._sband_count
+        return tm_frame(
+            [space_packet(CFDP_APID, count, pdu, secondary_header=False)],
+            master_count=count,
+            virtual_count=count,
+            virtual_channel=SBAND_CHANNEL,
+            frame_length=SBAND_FRAME_LENGTH,
+        )
 
     def _apply_switches(self) -> None:
         self._spacecraft.switch(loads_of(self._onboard_software))

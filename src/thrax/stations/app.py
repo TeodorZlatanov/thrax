@@ -20,9 +20,9 @@ from thrax.ground_stations.catalogue import (
     load_station_catalogue,
 )
 from thrax.ground_stations.status import InMaintenance, station_status
-from thrax.links.udp import UdpFrameLink
+from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
 from thrax.spacecraft_model.figures import load_spacecraft_model
-from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
+from thrax.stations.emulator import GroundStationEmulator, SbandRadio, UplinkRadio
 from thrax.stations.outages import ScheduledOutage, StationOutage
 from thrax.stations.pass_log import MOST_PASSES, LoggedPass, PassLog
 from thrax.stations.scenario_time import ScenarioTime
@@ -55,6 +55,15 @@ class UplinkAnswer(BaseModel):
     command_frames_sent: int
 
 
+class SbandAnswer(BaseModel):
+    """An S-band station's S-band link in contact, and the S-band Frames it heard this Pass."""
+
+    eb_n0_db: float
+    link_margin_db: float
+    frames_received: int
+    frames_lost: int
+
+
 class Link(BaseModel):
     """A station in contact, its live link and the Frames it has heard this Pass."""
 
@@ -76,6 +85,8 @@ class Link(BaseModel):
     frames_lost: int
     uplink: UplinkAnswer | None
     """None for a receive-only station."""
+    sband: SbandAnswer | None
+    """None for a station that can't receive S-band."""
 
 
 class LastPassTotals(BaseModel):
@@ -178,6 +189,9 @@ def create_app(
     simulator_link: FrameLink,
     commands_port: int | None,
     pass_log: PassLog,
+    sband_radio: SbandRadio | None = None,
+    yamcs_sband_link: FrameLink | None = None,
+    sband_frames_port: int | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     position_every_s: float = POSITION_EVERY_S,
     refresh_time: Callable[[], None] | None = None,
@@ -191,9 +205,13 @@ def create_app(
     station gets through go to `simulator_link`. `draws` decides which Frames are lost. Each
     finished Pass goes into `pass_log`, and so does each Pass in progress when the app stops.
 
-    `refresh_time`, when given, reads the clock behind `now` again before each position. The
-    `scenario` form, a Scenario run's, adds the `/instructor/` reset that `ops` calls at each run's
-    start.
+    S-band's Frames arrive on UDP `sband_frames_port`, are decided by `sband_radio`'s budget, and
+    go to `yamcs_sband_link`.
+
+    `refresh_time`, when given, reads the clock behind `now` again before each position.
+
+    The `scenario` form, a Scenario run's, adds the `/instructor/` reset that `ops` calls at each
+    run's start.
     """
     emulator = GroundStationEmulator(
         stations,
@@ -203,6 +221,8 @@ def create_app(
         uplink_radio=uplink_radio,
         send_up=simulator_link.send,
         log_pass=pass_log.append,
+        sband=sband_radio,
+        forward_sband=yamcs_sband_link.send if yamcs_sband_link else lambda _: None,
     )
 
     async def follow_the_spacecraft() -> None:
@@ -213,16 +233,22 @@ def create_app(
             if reading is None:
                 emulator.update_position(now(), None)
             else:
-                emulator.update_position(reading.utc, reading.teme)
+                emulator.update_position(reading.utc, reading.teme, reading.imager_axis)
             await asyncio.sleep(position_every_s)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yamcs_link.start()
         simulator_link.start()
+        if yamcs_sband_link:
+            yamcs_sband_link.start()
         transports = []
         loop = asyncio.get_running_loop()
-        for port, receive in [(frames_port, emulator.receive), (commands_port, emulator.uplink)]:
+        for port, receive in [
+            (frames_port, emulator.receive),
+            (commands_port, emulator.uplink),
+            (sband_frames_port, emulator.receive_sband),
+        ]:
             if port is not None:
                 transport, _ = await loop.create_datagram_endpoint(
                     lambda receive=receive: _FrameReceiver(lambda frame: receive(frame, now())),
@@ -241,6 +267,8 @@ def create_app(
             emulator.cut_every_pass()
             simulator_link.stop()
             yamcs_link.stop()
+            if yamcs_sband_link:
+                yamcs_sband_link.stop()
 
     app = FastAPI(title="Thrax Ground Station Emulator", lifespan=lifespan)
 
@@ -274,6 +302,14 @@ def create_app(
                         command_frames_sent=link.uplink.command_frames_sent,
                     )
                     if link.uplink
+                    else None,
+                    sband=SbandAnswer(
+                        eb_n0_db=link.sband.budget.eb_n0_db,
+                        link_margin_db=link.sband.budget.link_margin_db,
+                        frames_received=link.sband.frames_received,
+                        frames_lost=link.sband.frames_lost,
+                    )
+                    if link.sband
                     else None,
                 )
                 for link in emulator.links(current)
@@ -381,6 +417,25 @@ app = create_app(
         int(os.environ.get("THRAX_SIM_COMMANDS_PORT", "10020")),
     ),
     commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
+    sband_radio=SbandRadio(
+        frequency_mhz=spacecraft_model.sband.frequency_mhz.value,
+        power_dbm=spacecraft_model.sband.transmit_power_dbm.value,
+        data_rate_bps=spacecraft_model.sband.data_rate_bps.value,
+        boresight_gain_dbi=spacecraft_model.sband.antenna_gain_dbi.value,
+        beamwidth_deg=spacecraft_model.sband.beamwidth_deg.value,
+        losses_db=spacecraft_model.sband.polarisation_loss_db.value
+        + spacecraft_model.sband.atmospheric_loss_db.value
+        + spacecraft_model.sband.pointing_and_cable_loss_db.value,
+        required_eb_n0_db=spacecraft_model.sband.required_eb_n0_db.value,
+        implementation_loss_db=spacecraft_model.sband.implementation_loss_db.value,
+    ),
+    # Yamcs's S-band link, which hands the File Downlink's PDUs to its CFDP service.
+    yamcs_sband_link=UdpFrameLink(
+        os.environ.get("THRAX_YAMCS_HOST", "yamcs"),
+        int(os.environ.get("THRAX_YAMCS_SBAND_PORT", "10030")),
+        wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
+    ),
+    sband_frames_port=int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
     pass_log=PassLog(Path(os.environ.get("THRAX_STATIONS_STATE", "/var/lib/thrax/stations-state"))),
     now=_scenario_time.now if _scenario_time else lambda: datetime.now(UTC),
     refresh_time=_scenario_time.refresh if _scenario_time else None,

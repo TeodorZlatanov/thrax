@@ -9,7 +9,7 @@ control field and no segment header. Packet: CCSDS 133.0-B-2 with a PUS-C TC sec
 import struct
 from dataclasses import dataclass
 
-from thrax.sim.ccsds import SPACECRAFT_ID, crc16_ccitt
+from thrax.sim.ccsds import CFDP_APID, SPACECRAFT_ID, crc16_ccitt
 from thrax.sim.housekeeping import HOUSEKEEPING_APID
 
 COMMAND_APID = HOUSEKEEPING_APID
@@ -42,12 +42,47 @@ class Telecommand:
     application_data: bytes
 
 
+@dataclass(frozen=True)
+class GroundPdu:
+    """A CFDP PDU the ground's CFDP service sent up, for the File Downlink under way."""
+
+    pdu: bytes
+
+
+def decode_uplink_frame(frame: bytes) -> Telecommand | GroundPdu:
+    """Return what a TC Frame carries: a Command, or a CFDP PDU on its own APID.
+
+    Raises DroppedFrame when anything in the Frame or its packet is wrong.
+    """
+    packet = _frame_data(frame)
+    if len(packet) >= 2 and int.from_bytes(packet[:2]) & 0x7FF == CFDP_APID:
+        return _decode_cfdp_packet(packet)
+    return decode_tc_packet(packet)
+
+
+def _decode_cfdp_packet(packet: bytes) -> GroundPdu:
+    """A CFDP packet: no secondary header, and a CRC that Yamcs's postprocessor added."""
+    if len(packet) < _PACKET_HEADER.size + _CRC_LENGTH:
+        raise DroppedFrame(f"a {len(packet)}-octet packet is shorter than its header")
+    _, _, data_length = _PACKET_HEADER.unpack_from(packet)
+    if data_length + 1 + _PACKET_HEADER.size != len(packet):
+        raise DroppedFrame("the CFDP packet's length field doesn't match the Frame")
+    if crc16_ccitt(packet[:-_CRC_LENGTH]) != int.from_bytes(packet[-_CRC_LENGTH:]):
+        raise DroppedFrame("the CFDP packet's CRC is wrong")
+    return GroundPdu(pdu=packet[_PACKET_HEADER.size : -_CRC_LENGTH])
+
+
 def decode_tc_frame(frame: bytes) -> Telecommand:
     """Return the one Command a TC Frame carries.
 
     Raises DroppedFrame when anything in the Frame or its packet is wrong, so a corrupted or
     misdirected Command can never run.
     """
+    return decode_tc_packet(_frame_data(frame))
+
+
+def _frame_data(frame: bytes) -> bytes:
+    """Check a TC Frame and return its data field; raises DroppedFrame."""
     if len(frame) < _FRAME_HEADER.size + _CRC_LENGTH:
         raise DroppedFrame(f"a {len(frame)}-octet Frame is shorter than its header")
     identification, channel_and_length, _sequence_number = _FRAME_HEADER.unpack_from(frame)
@@ -69,7 +104,7 @@ def decode_tc_frame(frame: bytes) -> Telecommand:
         raise DroppedFrame(f"the length field says {frame_length} octets, {len(frame)} arrived")
     if crc16_ccitt(frame[:-_CRC_LENGTH]) != int.from_bytes(frame[-_CRC_LENGTH:]):
         raise DroppedFrame("the Frame's CRC is wrong")
-    return decode_tc_packet(frame[_FRAME_HEADER.size : -_CRC_LENGTH])
+    return frame[_FRAME_HEADER.size : -_CRC_LENGTH]
 
 
 def decode_tc_packet(packet: bytes) -> Telecommand:

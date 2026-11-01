@@ -4,26 +4,33 @@ Down, a station passes the Frames it decodes to Yamcs. Up, the uplink station se
 Frames to the spacecraft.
 """
 
+import math
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from thrax.astro.frames import teme_state_to_earth_fixed
+from thrax.astro.frames import teme_state_to_earth_fixed, teme_to_earth_fixed
 from thrax.astro.link_budget import (
     LinkBudget,
     Receiver,
     Transmitter,
     frame_loss_probability,
     link_budget,
+    patch_gain_dbi,
 )
-from thrax.astro.look_angles import LookAngles, look_angles
+from thrax.astro.look_angles import LookAngles, earth_fixed_position, look_angles
 from thrax.astro.propagation import TemeState
 from thrax.astro.range_rate import doppler_shift, range_rate
+from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import GroundStation
 from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.stations.outages import Outages
 from thrax.stations.pass_log import LoggedPass
+
+SBAND_FRAME_OCTETS = 1115
+SBAND_REFERENCE_NOISE_K = 150.0
+"""A station's S-band noise temperature, which with its G/T sets its gain; only G/T matters."""
 
 POSITION_GOOD_FOR = timedelta(seconds=3)
 """How long a position stays usable; after that, with no newer one, nothing is forwarded."""
@@ -37,6 +44,50 @@ class UplinkRadio:
     data_rate_bps: float
     spacecraft_antenna_gain_dbi: float
     spacecraft_noise_temperature_k: float
+
+
+@dataclass(frozen=True)
+class SbandRadio:
+    """BALKAN-2-SIM's S-band transmitter, and the losses its link has at every station."""
+
+    frequency_mhz: float
+    power_dbm: float
+    data_rate_bps: float
+    boresight_gain_dbi: float
+    beamwidth_deg: float
+    losses_db: float
+    required_eb_n0_db: float
+    implementation_loss_db: float
+
+    def budget(self, range_km: float, off_boresight_deg: float, g_over_t_db_k: float) -> LinkBudget:
+        """The S-band budget to a station `range_km` away, `off_boresight_deg` from -Z."""
+        transmitter = Transmitter(
+            frequency_mhz=self.frequency_mhz,
+            power_dbm=self.power_dbm,
+            antenna_gain_dbi=patch_gain_dbi(
+                off_boresight_deg,
+                boresight_dbi=self.boresight_gain_dbi,
+                beamwidth_deg=self.beamwidth_deg,
+            ),
+            data_rate_bps=self.data_rate_bps,
+        )
+        receiver = Receiver(
+            antenna_gain_dbic=g_over_t_db_k + 10 * math.log10(SBAND_REFERENCE_NOISE_K),
+            system_noise_temperature_k=SBAND_REFERENCE_NOISE_K,
+            losses_db=self.losses_db,
+            required_eb_n0_db=self.required_eb_n0_db,
+            implementation_loss_db=self.implementation_loss_db,
+        )
+        return link_budget(range_km, transmitter, receiver, qpsk_frame_octets=SBAND_FRAME_OCTETS)
+
+
+@dataclass(frozen=True)
+class SbandLink:
+    """An S-band station in contact: its S-band budget and the S-band Frames of this Pass."""
+
+    budget: LinkBudget
+    frames_received: int
+    frames_lost: int
 
 
 @dataclass(frozen=True)
@@ -62,6 +113,8 @@ class StationLink:
     frames_lost: int
     uplink: Uplink | None
     """None for a receive-only station."""
+    sband: SbandLink | None
+    """None for a station that can't receive S-band."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +144,8 @@ class _PassCounts:
     frames_received: int = 0
     frames_lost: int = 0
     command_frames_sent: int = 0
+    sband_frames_received: int = 0
+    sband_frames_lost: int = 0
 
 
 @dataclass(frozen=True)
@@ -101,6 +156,7 @@ class _LiveLink:
     doppler_shift_hz: float
     budget: LinkBudget
     uplink: LinkBudget | None
+    sband: LinkBudget | None
 
 
 @dataclass(frozen=True)
@@ -132,11 +188,14 @@ class GroundStationEmulator:
         uplink_radio: UplinkRadio,
         send_up: Callable[[bytes], object],
         log_pass: Callable[[LoggedPass], object],
+        sband: SbandRadio | None = None,
+        forward_sband: Callable[[bytes], object] = lambda _: None,
     ) -> None:
         """Watch `stations` for `transmitter`, and pass the Prime station's Frames to `forward`.
 
         Command Frames that reach the spacecraft go to `send_up`. Each Pass goes to `log_pass` at
-        its LOS. `draws` decides each Frame's fate, either way; production seeds it from the
+        its LOS. The Prime S-band station's S-band Frames, decided by `sband`'s budget, go to
+        `forward_sband`. `draws` decides each Frame's fate, either way; production seeds it from the
         system, tests fake it.
         """
         self._stations = stations
@@ -145,6 +204,8 @@ class GroundStationEmulator:
         self._draws = draws
         self._send_up = send_up
         self._log_pass = log_pass
+        self._sband = sband
+        self._forward_sband = forward_sband
         self._uplink_figures = {
             station.id: _UplinkFigures(
                 station.uplink_transmitter(
@@ -172,12 +233,18 @@ class GroundStationEmulator:
         """Unlike `_position_at`, kept when a reading has no position: a cut Pass ends here."""
         self._in_contact: list[_LiveLink] = []
         self._prime: _LiveLink | None = None
+        self._sband_prime: _LiveLink | None = None
         self._passes: dict[str, _PassCounts] = {}
         self._last_passes: dict[str, LastPass] = {}
         self._last_forwarded: ForwardedFrame | None = None
 
-    def update_position(self, utc: datetime, teme: TemeState | None) -> None:
+    def update_position(
+        self, utc: datetime, teme: TemeState | None, imager_axis: Vector | None = None
+    ) -> None:
         """Take the spacecraft's true position and velocity at `utc`; None when there is none.
+
+        `imager_axis` is where -Z points in TEME, which sets the S-band patch's gain to each
+        station; unknown, the patch is taken as pointing away.
 
         A station's Pass starts at the first position above its mask and ends at the first one
         below it, or the first in a maintenance window. With no position, nothing is in contact
@@ -185,9 +252,10 @@ class GroundStationEmulator:
         """
         if teme is None:
             self._position_at, self._in_contact = None, []
-            self._prime, self._uplink_station = None, None
+            self._prime, self._uplink_station, self._sband_prime = None, None, None
             return
         earth_fixed = teme_state_to_earth_fixed(teme, utc)
+        axis = None if imager_axis is None else teme_to_earth_fixed(imager_axis, utc)
         in_contact = []
         for station in self._stations:
             angles = look_angles(station.position(), earth_fixed.position_km)
@@ -208,6 +276,7 @@ class GroundStationEmulator:
                         link_budget(angles.range_km, uplink.transmitter, uplink.receiver)
                         if uplink
                         else None,
+                        self._sband_budget(station, earth_fixed.position_km, axis, angles),
                     )
                 )
                 self._start_pass(in_contact[-1], utc)
@@ -221,6 +290,35 @@ class GroundStationEmulator:
             (seen for seen in in_contact if seen.uplink is not None),
             key=lambda seen: seen.uplink.link_margin_db if seen.uplink else 0,
             default=None,
+        )
+        self._sband_prime = max(
+            (seen for seen in in_contact if seen.sband is not None),
+            key=lambda seen: seen.sband.link_margin_db if seen.sband else 0,
+            default=None,
+        )
+
+    def _sband_budget(
+        self,
+        station: GroundStation,
+        spacecraft_km: Vector,
+        axis: Vector | None,
+        angles: LookAngles,
+    ) -> LinkBudget | None:
+        """The S-band budget to `station`, or None when it or BALKAN-2-SIM has no S-band."""
+        if self._sband is None or station.sband_receive is None:
+            return None
+        off_boresight_deg = 180.0
+        if axis is not None:
+            ground = earth_fixed_position(station.position())
+            toward = Vector(
+                ground.x - spacecraft_km.x, ground.y - spacecraft_km.y, ground.z - spacecraft_km.z
+            )
+            cosine = (axis.x * toward.x + axis.y * toward.y + axis.z * toward.z) / (
+                axis.magnitude() * toward.magnitude()
+            )
+            off_boresight_deg = math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+        return self._sband.budget(
+            angles.range_km, off_boresight_deg, station.sband_receive.g_over_t.db_per_k
         )
 
     def _start_pass(self, seen: _LiveLink, utc: datetime) -> None:
@@ -290,6 +388,13 @@ class GroundStationEmulator:
                 uplink=Uplink(seen.uplink, self._passes[seen.station.id].command_frames_sent)
                 if seen.uplink
                 else None,
+                sband=SbandLink(
+                    seen.sband,
+                    self._passes[seen.station.id].sband_frames_received,
+                    self._passes[seen.station.id].sband_frames_lost,
+                )
+                if seen.sband
+                else None,
             )
             for seen in self._in_contact
         ]
@@ -334,6 +439,31 @@ class GroundStationEmulator:
         self._forward(frame)
         self._last_forwarded = ForwardedFrame(utc=now, station=prime.station)
         return True
+
+    def receive_sband(self, frame: bytes, now: datetime) -> bool:
+        """Take an S-band Frame; return whether the Prime S-band station decoded it.
+
+        Each S-band station in contact decides it by its own S-band budget, and only the Prime
+        S-band station's go on to Yamcs.
+        """
+        prime = self._sband_prime
+        if not self._fresh(now) or prime is None:
+            return False
+        prime_decoded = False
+        for seen in self._in_contact:
+            if seen.sband is None:
+                continue
+            decoded = self._draws.random() >= seen.sband.frame_loss_probability
+            counts = self._passes[seen.station.id]
+            if decoded:
+                counts.sband_frames_received += 1
+            else:
+                counts.sband_frames_lost += 1
+            if seen is prime:
+                prime_decoded = decoded
+        if prime_decoded:
+            self._forward_sband(frame)
+        return prime_decoded
 
     def uplink(self, frame: bytes, now: datetime) -> bool:
         """Take a Command Frame from Yamcs; return whether it reached the spacecraft.

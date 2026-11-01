@@ -8,6 +8,8 @@ from thrax.astro.link_budget import (
     frame_loss_probability,
     free_space_path_loss_db,
     link_budget,
+    patch_gain_dbi,
+    qpsk_frame_loss_probability,
 )
 
 # BALKAN-2-SIM's radio and a Yagi station, as plain numbers so this test stays inside `astro`.
@@ -116,3 +118,28 @@ def test_a_longer_frame_is_more_likely_to_be_lost():
 
     assert 0 < short < long
     assert long == pytest.approx(1 - (1 - short) ** (256 / 20), rel=1e-6)
+
+
+def test_coherent_qpsk_loses_a_bit_in_100_000_at_9_6_db():
+    # A 1-octet Frame's loss is nearly 8 bits' error rate.
+    loss = qpsk_frame_loss_probability(9.6, 0.0, frame_octets=1)
+
+    assert loss / 8 == pytest.approx(1.0e-5, rel=0.1)
+
+
+def test_a_longer_qpsk_frame_is_lost_more_often():
+    short = qpsk_frame_loss_probability(10.6, 1.0, frame_octets=256)
+    long = qpsk_frame_loss_probability(10.6, 1.0, frame_octets=1115)
+
+    assert long > short
+
+
+@pytest.mark.parametrize(
+    ("off_boresight_deg", "gain_dbi"), [(0, 5.0), (35, 2.0), (70, -7.0), (90, -10.0), (180, -10.0)]
+)
+def test_the_patch_is_3_db_down_at_half_its_beamwidth_and_never_below_minus_10(
+    off_boresight_deg, gain_dbi
+):
+    gain = patch_gain_dbi(off_boresight_deg, boresight_dbi=5.0, beamwidth_deg=70.0)
+
+    assert gain == pytest.approx(gain_dbi)

@@ -97,6 +97,16 @@ class NoScenarioServices:
         self._fail()
 
 
+TRANSACTIONS_PER_RUN = 100_000
+"""Each run's File Downlinks number their CFDP transactions from a block of its own, so the
+thrax-scenario instance, which keeps every run's transfers, can tell one run's from another's."""
+
+
+def first_transaction(run_id: int) -> int:
+    """The first CFDP transaction number of run `run_id`'s File Downlinks."""
+    return run_id * TRANSACTIONS_PER_RUN
+
+
 def start_payload(scenario: Scenario) -> dict:
     """The start the Scenario services load, from a runnable Scenario."""
     start = scenario.start
@@ -164,7 +174,8 @@ class ScenarioRunner:
             raise RunInProgress(active)
         assert scenario.start is not None and scenario.version is not None
         assert scenario.length_hours is not None
-        payload = start_payload(scenario)
+        run_id = self._runs.reserve_id()
+        payload = {**start_payload(scenario), "first_transaction": first_transaction(run_id)}
         drawn = [
             (self._runs.next_fault_id(), choice, onset)
             for choice, onset in draw_faults(
@@ -187,6 +198,7 @@ class ScenarioRunner:
                 self._services.end()
             raise ServicesDown(SERVICES_DOWN) from error
         run = self._runs.start(
+            run_id=run_id,
             scenario_id=scenario.id,
             scenario_version=scenario.version,
             scenario=RunScenario(

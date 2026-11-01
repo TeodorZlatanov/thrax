@@ -10,6 +10,8 @@ from dataclasses import dataclass
 BOLTZMANN_J_PER_K = 1.380649e-23
 DOWNLINK_FRAME_OCTETS = 256
 """A Telemetry Frame's length; one wrong bit loses the whole Frame, so a longer one is lost more."""
+PATCH_FLOOR_DBI = -10.0
+"""A patch's gain far off boresight, where its back lobes take over (Thrax assumption)."""
 
 
 @dataclass(frozen=True)
@@ -75,8 +77,41 @@ def frame_loss_probability(
     return -math.expm1(frame_octets * 8 * math.log1p(-bit_error_rate))
 
 
-def link_budget(range_km: float, transmitter: Transmitter, receiver: Receiver) -> LinkBudget:
-    """Return the link budget between two radios `range_km` apart, for a Telemetry Frame."""
+def qpsk_frame_loss_probability(
+    eb_n0_db: float, implementation_loss_db: float, *, frame_octets: int
+) -> float:
+    """Return the probability that at least one bit of a QPSK `frame_octets` Frame is wrong.
+
+    The bit error rate is coherent QPSK's, ½ erfc(√x), with x the Eb/N0 less the implementation
+    loss, as a ratio: 1e-5 at 9.6 dB.
+    """
+    x = 10 ** ((eb_n0_db - implementation_loss_db) / 10)
+    bit_error_rate = 0.5 * math.erfc(math.sqrt(x))
+    return -math.expm1(frame_octets * 8 * math.log1p(-bit_error_rate))
+
+
+def patch_gain_dbi(
+    off_boresight_deg: float, *, boresight_dbi: float, beamwidth_deg: float
+) -> float:
+    """Return a patch antenna's gain `off_boresight_deg` from its boresight, in dBi.
+
+    The textbook parabolic beam: 3 dB down at half the beamwidth, 12(θ/beamwidth)² dB down at θ,
+    and no lower than -10 dBi, where the pattern's back lobes take over (Thrax assumption).
+    """
+    return max(boresight_dbi - 12 * (off_boresight_deg / beamwidth_deg) ** 2, PATCH_FLOOR_DBI)
+
+
+def link_budget(
+    range_km: float,
+    transmitter: Transmitter,
+    receiver: Receiver,
+    *,
+    qpsk_frame_octets: int | None = None,
+) -> LinkBudget:
+    """Return the link budget between two radios `range_km` apart, for a Telemetry Frame.
+
+    With `qpsk_frame_octets`, the Frames are S-band's: QPSK, that many octets long.
+    """
     eirp_dbw = transmitter.power_dbm - 30 + transmitter.antenna_gain_dbi
     path_loss_db = free_space_path_loss_db(range_km, transmitter.frequency_mhz)
     received_power_dbw = eirp_dbw - path_loss_db - receiver.losses_db + receiver.antenna_gain_dbic
@@ -92,5 +127,9 @@ def link_budget(range_km: float, transmitter: Transmitter, receiver: Receiver) -
         carrier_to_noise_density_db_hz=carrier_to_noise_density_db_hz,
         eb_n0_db=eb_n0_db,
         link_margin_db=eb_n0_db - (receiver.required_eb_n0_db + receiver.implementation_loss_db),
-        frame_loss_probability=frame_loss_probability(eb_n0_db, receiver.implementation_loss_db),
+        frame_loss_probability=frame_loss_probability(eb_n0_db, receiver.implementation_loss_db)
+        if qpsk_frame_octets is None
+        else qpsk_frame_loss_probability(
+            eb_n0_db, receiver.implementation_loss_db, frame_octets=qpsk_frame_octets
+        ),
     )

@@ -10,25 +10,31 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import {
+  type FileDownlink,
+  fileDownlinksUrl,
   type Image,
   imagesUrl,
+  parseFileDownlinks,
   parseImages,
   parsePayloadStore,
   payloadStoreUrl,
 } from "./payloadApi";
-import { PAYLOAD_DELETE, PAYLOAD_LIST, sendOrQueue } from "./payloadCommands";
+import { FS_DOWNLINK, PAYLOAD_DELETE, PAYLOAD_LIST, sendOrQueue } from "./payloadCommands";
 import {
   capturedText,
   deleteConfirmation,
+  downlinking,
+  downlinkRows,
   footprintText,
   sizeText,
-  stateText,
+  stateChip,
   storeView,
 } from "./payloadView";
 import "./Payload.css";
 
 const IMAGES_POLL_MS = 10_000;
 const STORE_POLL_MS = 5000;
+const DOWNLINKS_POLL_MS = 2000;
 
 /** Lucide aperture, for the rail. */
 export function ApertureIcon() {
@@ -65,20 +71,37 @@ function sentLine(contact: CommandingContactView, what: string): string {
 type ImagesCardProps = {
   addresses: MissionAddresses;
   contact: CommandingContactView;
+  /** The Images in a File Downlink still going. */
+  inDownlink: ReadonlySet<number>;
   onOpenImage: (image: Image) => void;
 };
 
-/** The Images card: the mission's catalogue, newest first, with Delete for chosen Images. */
-function ImagesCard({ addresses, contact, onOpenImage }: ImagesCardProps) {
+/** The Images card: the catalogue, newest first, with Downlink and Delete for chosen Images. */
+function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardProps) {
   const images = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
     refreshKey: addresses.mission,
   });
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [line, setLine] = useState<string | null>(null);
-  const onboard = (images.latest ?? []).filter((image) => image.state === "onboard");
+  const onboard = (images.latest ?? []).filter((image) => image.state !== "deleted");
   const chosenImages = onboard.filter((image) => chosen.has(image.number));
   const confirmation = deleteConfirmation(chosenImages);
+
+  const toDownlink = chosenImages.filter((image) => !inDownlink.has(image.number));
+
+  const downlink = async () => {
+    const sendNow = contact.sendBlocked === null;
+    try {
+      for (const image of toDownlink) {
+        await sendOrQueue(addresses, FS_DOWNLINK, { image_number: String(image.number) }, sendNow);
+      }
+      setLine(sentLine(contact, toDownlink.length === 1 ? "FS_DOWNLINK" : "Each FS_DOWNLINK"));
+      setChosen(new Set());
+    } catch (error) {
+      setLine((error as Error).message);
+    }
+  };
 
   const remove = async () => {
     setConfirming(false);
@@ -108,6 +131,14 @@ function ImagesCard({ addresses, contact, onOpenImage }: ImagesCardProps) {
     >
       <div className="card-head">
         <h3 id="images-title">Images</h3>
+        <button
+          type="button"
+          className="button small"
+          disabled={toDownlink.length === 0}
+          onClick={() => void downlink()}
+        >
+          Downlink{toDownlink.length > 1 ? ` ${toDownlink.length}` : ""}
+        </button>
         <button
           type="button"
           className="button small"
@@ -152,7 +183,7 @@ function ImagesCard({ addresses, contact, onOpenImage }: ImagesCardProps) {
               {images.latest.map((image) => (
                 <tr key={image.number}>
                   <td>
-                    {image.state === "onboard" && (
+                    {image.state !== "deleted" && (
                       <input
                         type="checkbox"
                         aria-label={`Choose ${image.file_name}`}
@@ -185,8 +216,8 @@ function ImagesCard({ addresses, contact, onOpenImage }: ImagesCardProps) {
                   <td className="mono">{sizeText(image.size_bytes)}</td>
                   <td className="mono">{footprintText(image)}</td>
                   <td>
-                    <span className={`chip${image.state === "onboard" ? " info" : ""}`}>
-                      {stateText(image)}
+                    <span className={`chip ${stateChip(image, inDownlink).tone}`}>
+                      {stateChip(image, inDownlink).text}
                     </span>
                   </td>
                 </tr>
@@ -212,6 +243,55 @@ function ImagesCard({ addresses, contact, onOpenImage }: ImagesCardProps) {
             </ul>
           )}
         </ConfirmDialog>
+      )}
+    </section>
+  );
+}
+
+type FileDownlinksCardProps = { poll: Poll<FileDownlink[]> };
+
+/** The File Downlinks card: each transfer's progress, what is still to come, and its state. */
+function FileDownlinksCard({ poll }: FileDownlinksCardProps) {
+  return (
+    <section
+      className={`glass card file-downlinks${isLost(poll) ? " greyed" : ""}`}
+      aria-labelledby="file-downlinks-title"
+    >
+      <div className="card-head">
+        <h3 id="file-downlinks-title">File Downlinks</h3>
+      </div>
+      {poll.latest === null ? (
+        isLost(poll) ? (
+          <p className="muted" role="status">
+            Yamcs isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <Skeleton rows={2} />
+        )
+      ) : poll.latest.length === 0 ? (
+        <p className="muted">No File Downlinks yet. Choose Images and click Downlink.</p>
+      ) : (
+        <ul className="downlink-rows">
+          {downlinkRows(poll.latest).map((row) => (
+            <li key={row.id}>
+              <span className="downlink-head">
+                <span className="mono">{row.file}</span>
+                <span className="muted">{row.state}</span>
+              </span>
+              <span
+                className="progress-bar"
+                role="meter"
+                aria-label={`${row.file} received`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(row.fraction * 100)}
+              >
+                <i style={{ width: `${row.fraction * 100}%` }} />
+              </span>
+              <span className="muted mono downlink-left">{row.remaining}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -305,6 +385,9 @@ type PayloadProps = {
 /** S15, Payload: the Images onboard and on the ground, and the Payload Store. */
 export function Payload({ passes, stations, contact, nowMs, onOpenImage }: PayloadProps) {
   const addresses = useMissionAddresses();
+  const downlinks = usePoll(fileDownlinksUrl(addresses), DOWNLINKS_POLL_MS, parseFileDownlinks, {
+    refreshKey: addresses.mission,
+  });
   const view = commandingContactView({
     contact: contact.latest,
     contactLost: isLost(contact),
@@ -325,8 +408,16 @@ export function Payload({ passes, stations, contact, nowMs, onOpenImage }: Paylo
         </div>
       </header>
       <div className="payload-layout">
-        <ImagesCard addresses={addresses} contact={view} onOpenImage={onOpenImage} />
-        <PayloadStoreCard addresses={addresses} contact={view} />
+        <ImagesCard
+          addresses={addresses}
+          contact={view}
+          inDownlink={downlinking(downlinks.latest ?? [])}
+          onOpenImage={onOpenImage}
+        />
+        <div className="payload-side">
+          <FileDownlinksCard poll={downlinks} />
+          <PayloadStoreCard addresses={addresses} contact={view} />
+        </div>
       </div>
     </section>
   );

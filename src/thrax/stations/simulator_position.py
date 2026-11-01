@@ -16,6 +16,8 @@ class PositionReading:
 
     utc: datetime
     teme: TemeState | None
+    imager_axis: Vector | None = None
+    """Where -Z points in TEME; None from a Simulator that doesn't say."""
 
 
 class SimulatorPosition:
@@ -45,10 +47,13 @@ class SimulatorPosition:
                 return PositionReading(utc=utc, teme=None)
             x, y, z = (float(value) for value in answer["teme_km"])
             vx, vy, vz = (float(value) for value in answer["teme_km_per_s"])
+            axis = answer.get("imager_axis_teme")
+            imager_axis = None if axis is None else Vector(*(float(value) for value in axis))
         except httpx2.HTTPError, ValueError, KeyError, TypeError:
             self._next_try = time.monotonic() + self._retry_after_s
             return None
         return PositionReading(
             utc=utc,
             teme=TemeState(position_km=Vector(x, y, z), velocity_km_per_s=Vector(vx, vy, vz)),
+            imager_axis=imager_axis,
         )

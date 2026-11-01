@@ -32,6 +32,7 @@ from thrax.sim.onboard.adcs import (
     pointing_error_rad,
     sun_angle_rad,
 )
+from thrax.sim.onboard.cfdp import NotADirective, Transfer, received
 from thrax.sim.onboard.payload import (
     CAPTURE_REPORT,
     CAPTURE_S,
@@ -48,6 +49,7 @@ from thrax.sim.onboard.payload import (
     body_rate_deg_s,
     capture_report,
     file_list_reports,
+    file_name,
 )
 from thrax.sim.onboard.schedule import (
     CAPACITY,
@@ -76,9 +78,10 @@ from thrax.sim.onboard.store import (
 from thrax.sim.onboard.telecommand import (
     COMMAND_APID,
     DroppedFrame,
+    GroundPdu,
     Telecommand,
-    decode_tc_frame,
     decode_tc_packet,
+    decode_uplink_frame,
 )
 
 OUTBOX_SIZE = 256
@@ -107,6 +110,7 @@ TX_OFF_FUNCTION = 3
 ADCS_MODE_FUNCTION = 4
 HEATER_FUNCTION = 5
 SBAND_FUNCTION = 9
+FS_DOWNLINK_FUNCTION = 10
 TIME_SERVICE = 9
 SET_ONBOARD_TIME = 128
 """A Thrax-defined subtype, the first mission-specific one: PUS-C has no set-time Command."""
@@ -373,6 +377,10 @@ class SoftwareState:
     heater_on: bool = False
     sband_on_since: datetime | None = None
     """When the S-band transmitter was switched on; None while it is off."""
+    downlink_queue: tuple[int, ...] = ()
+    """The Images FS_DOWNLINK asked for that haven't started, oldest first."""
+    next_transaction: int = 1
+    """The next File Downlink's CFDP transaction number, never reused."""
     payload_store: tuple[ImageRecord, ...] = ()
     """The Images onboard, oldest first."""
     next_image_number: int = 1
@@ -423,6 +431,8 @@ class OnboardSoftware:
         self._holding = False
         # The running Dump's packets still to go down, oldest first.
         self._dumping: deque[HousekeepingDue] = deque()
+        # The File Downlink under way. A restart loses it; the ground's transfer then stalls.
+        self._transfer: Transfer | None = None
         # IMG_CAPTURE ran: the bands, and whether its report waits for the ground like an entry's.
         self._capture_wanted: tuple[Bands, bool] | None = None
         # The scene being taken, when it ends, and whether its report is held. A restart loses
@@ -522,6 +532,7 @@ class OnboardSoftware:
         self._control_attitude(utc, readings)
         self._run_imager(utc, readings)
         self._time_out_sband(utc)
+        self._start_next_downlink()
         second = int(utc.timestamp())
         if second % RECORD_EVERY_S == 0:
             self.record(utc, readings)
@@ -581,6 +592,33 @@ class OnboardSoftware:
             )
         self._state = replace(state, adcs_mode=decision.mode, momentum_dumping=decision.dumping)
         self._adcs_command = decision.command
+
+    def _start_next_downlink(self) -> None:
+        """Start the oldest waiting File Downlink once none is under way."""
+        state = self._state
+        if self._transfer is not None or not state.downlink_queue:
+            return
+        number, *rest = state.downlink_queue
+        image = next((each for each in state.payload_store if each.number == number), None)
+        self._state = replace(
+            state, downlink_queue=tuple(rest), next_transaction=state.next_transaction + 1
+        )
+        if image is None:
+            return
+        self._transfer = Transfer(
+            state.next_transaction, number, file_name(number, image.bands), image.size_bytes
+        )
+
+    def take_sband_pdus(self, most: int) -> list[bytes]:
+        """Remove and return up to `most` CFDP PDUs to go down this second; none with S-band off."""
+        transfer = self._transfer
+        if transfer is None or not self.sband_on:
+            return []
+        pdus = transfer.take(most)
+        if transfer.done:
+            logger.info("File Downlink of Image %d finished", transfer.number)
+            self._transfer = None
+        return pdus
 
     def _time_out_sband(self, utc: datetime) -> None:
         """Switch the S-band transmitter off once it has been on for its timeout."""
@@ -719,11 +757,17 @@ class OnboardSoftware:
         return taken + reports
 
     def receive(self, frame: bytes, utc: datetime) -> None:
-        """Take one TC Frame that reached the spacecraft at `utc`, and run its Command."""
+        """Take one TC Frame that reached the spacecraft at `utc`, and run its Command.
+
+        A CFDP PDU goes to the File Downlink under way instead, with no reports.
+        """
         try:
-            command = decode_tc_frame(frame)
+            command = decode_uplink_frame(frame)
         except DroppedFrame as reason:
             logger.info("Dropped an uplink Frame: %s", reason)
+            return
+        if isinstance(command, GroundPdu):
+            self._hear_ground(command.pdu)
             return
         try:
             run = self._accept(command, utc)
@@ -738,6 +782,16 @@ class OnboardSoftware:
         if was_on and not self._state.transmitter_on:
             self._last_before_off = completion
         self._release_held_reports()
+
+    def _hear_ground(self, pdu: bytes) -> None:
+        try:
+            heard = received(pdu)
+        except NotADirective as reason:
+            logger.info("Dropped a CFDP PDU from the ground: %s", reason)
+            return
+        transfer = self._transfer
+        if transfer is not None and heard.transaction == transfer.transaction:
+            transfer.hear(heard)
 
     def run_due_entries(self, utc: datetime) -> None:
         """Run, in time order, every Onboard Schedule entry whose release time has come by `utc`.
@@ -1023,6 +1077,8 @@ class OnboardSoftware:
             return self._list_payload
         if function == PAYLOAD_DELETE_FUNCTION:
             return self._accept_payload_delete(arguments)
+        if function == FS_DOWNLINK_FUNCTION:
+            return self._accept_downlink(arguments)
         raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
 
     def _accept_sband(self, arguments: bytes) -> Callable[[datetime], None]:
@@ -1059,6 +1115,20 @@ class OnboardSoftware:
             self._state = replace(self._state, payload_store=kept)
 
         return delete
+
+    def _accept_downlink(self, arguments: bytes) -> Callable[[datetime], None]:
+        """Check FS_DOWNLINK of one Image by number; it waits behind any asked for before it."""
+        if len(arguments) != 4:
+            raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
+        number = int.from_bytes(arguments)
+        if all(image.number != number for image in self._state.payload_store):
+            raise CommandRefused(FailureReason.NO_SUCH_IMAGE)
+
+        def queue(_: datetime) -> None:
+            state = self._state
+            self._state = replace(state, downlink_queue=(*state.downlink_queue, number))
+
+        return queue
 
     def _accept_capture(self, arguments: bytes) -> Callable[[datetime], None]:
         """Check IMG_CAPTURE; the scene starts at the next tick, which has the readings.

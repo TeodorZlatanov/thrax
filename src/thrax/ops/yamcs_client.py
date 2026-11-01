@@ -109,6 +109,24 @@ class ArchivedPacket(BaseModel):
     """Yamcs's own number for it, which with its time picks it out."""
 
 
+type TransferState = Literal["QUEUED", "RUNNING", "PAUSED", "CANCELLING", "COMPLETED", "FAILED"]
+
+
+class FileTransfer(BaseModel):
+    """One CFDP transfer as Yamcs's file transfer service keeps it."""
+
+    id: str
+    state: TransferState
+    bucket: str
+    object_name: str
+    """The file's name, the Image's name: IMG-000042-PAN."""
+    total_size: int
+    size_transferred: int
+    created_at: datetime
+    transaction: int
+    """The CFDP transaction number BALKAN-2-SIM gave it."""
+
+
 class YamcsSource(Protocol):
     """Yamcs as the ops service sees it, or a fake in tests."""
 
@@ -154,6 +172,14 @@ class YamcsSource(Protocol):
 
     def extract(self, name: str, packet: ArchivedPacket) -> dict[str, object] | None:
         """Return `packet`'s values by parameter, decoded by Yamcs; None if it can't be read."""
+        ...
+
+    def file_transfers(self, start: datetime) -> list[FileTransfer] | None:
+        """Return the File Downlinks created since `start`; None if Yamcs can't be read."""
+        ...
+
+    def resume_transfer(self, transfer_id: str) -> bool:
+        """Resume a paused File Downlink; return whether Yamcs took it."""
         ...
 
 
@@ -495,6 +521,44 @@ class YamcsClient:
         except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
             logger.warning("Yamcs can't extract a %s packet (%s)", name, error)
             return None
+
+    def file_transfers(self, start: datetime) -> list[FileTransfer] | None:
+        """Return the File Downlinks created since `start`; None if Yamcs can't be read."""
+        url = f"{self._base_url}/api/filetransfer/{self._instance}/cfdp/transfers"
+        try:
+            response = httpx2.get(
+                url,
+                params={"start": start.isoformat().replace("+00:00", "Z"), "limit": 500},
+                timeout=self._timeout_s,
+            )
+            response.raise_for_status()
+            return [
+                FileTransfer(
+                    id=entry["id"],
+                    state=entry["state"],
+                    bucket=entry.get("bucket", ""),
+                    object_name=entry.get("objectName", ""),
+                    total_size=int(entry.get("totalSize", 0)),
+                    size_transferred=int(entry.get("sizeTransferred", 0)),
+                    created_at=datetime.fromisoformat(entry["creationTime"]),
+                    transaction=int(entry["transactionId"]["sequenceNumber"]),
+                )
+                for entry in response.json().get("transfers", [])
+                if entry.get("direction") == "DOWNLOAD"
+            ]
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's file transfers can't be read (%s)", error)
+            return None
+
+    def resume_transfer(self, transfer_id: str) -> bool:
+        """Resume a paused File Downlink; return whether Yamcs took it."""
+        url = f"{self._base_url}/api/filetransfer/{self._instance}/cfdp/transfers/{transfer_id}"
+        try:
+            httpx2.post(f"{url}:resume", timeout=self._timeout_s).raise_for_status()
+        except httpx2.HTTPError as error:
+            logger.warning("Yamcs didn't resume File Downlink %s (%s)", transfer_id, error)
+            return False
+        return True
 
     def received_value(self, parameter: str) -> ReceivedValue | None:
         """Return `parameter`'s newest realtime value; None if it has none or can't be read.

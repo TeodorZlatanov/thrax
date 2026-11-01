@@ -19,6 +19,8 @@ const [IMAGE] = parseImages([
     adcs_mode: "NADIR",
     state: "onboard",
     deleted_at: null,
+    downlinked_at: null,
+    bucket_object: null,
   },
 ]);
 

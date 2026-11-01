@@ -50,9 +50,14 @@ services:
       incomingBucket: payload-test
       entityIdLength: 2
       sequenceNrLength: 4
-      maxPduSize: 512
+      # NAKs go up over UHF in TC Frames of 1024 octets at most; a 1000-octet NAK asks for up to
+      # 123 segments, and one goes every 2 s while gaps remain.
+      maxPduSize: 1000
+      nakTimeout: 2000
       inactivityTimeout: 20000
       immediateNak: true
+      # An ALL Image is 200 MB, past the service's 100 MB default.
+      maxFileSize: 250000000
       allowDownloadOverwrites: true
       localEntities:
         - name: ground

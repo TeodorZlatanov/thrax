@@ -199,6 +199,8 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         payload_store=tuple(_image_from(image) for image in saved.get("payload_store", [])),
         next_image_number=int(saved.get("next_image_number", 1)),
         sband_on_since=_time(saved.get("sband_on_since")),
+        downlink_queue=tuple(int(number) for number in saved.get("downlink_queue", [])),
+        next_transaction=int(saved.get("next_transaction", 1)),
     )
 
 
@@ -266,6 +268,8 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "payload_store": [_image_to(image) for image in software.payload_store],
         "next_image_number": software.next_image_number,
         "sband_on_since": software.sband_on_since.isoformat() if software.sband_on_since else None,
+        "downlink_queue": list(software.downlink_queue),
+        "next_transaction": software.next_transaction,
     }
 
 

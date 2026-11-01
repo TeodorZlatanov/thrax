@@ -1154,6 +1154,25 @@
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>
       </MetaCommand>
+      <MetaCommand name="FS_DOWNLINK" shortDescription="Send one Image down over S-band by CFDP, after any asked for before it. It needs the S-band transmitter on and an S-band Pass.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">S-BAND</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="10" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="image_number" argumentTypeRef="image_number" />
+        </ArgumentList>
+        <CommandContainer name="FS_DOWNLINK">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="image_number" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
       <MetaCommand name="PAYLOAD_LIST" shortDescription="Ask for the list of Images in the Payload Store; it comes down in parts of 16.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>

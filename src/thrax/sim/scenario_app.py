@@ -19,11 +19,11 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 
-from thrax.links.udp import UdpFrameLink
+from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
 from thrax.sim.app import TRANSMIT_EVERY, CommandReceiver, NoOrbitData, Position
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.clock_state import LIVE_MISSION_START
-from thrax.sim.downlink import Downlink, FrameLink
+from thrax.sim.downlink import Downlink, FrameLink, send_paced
 from thrax.sim.faults import ClockJump, FaultEffects, FaultSettings, ScheduledFault, in_force
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import HeaterMode, OnboardMode, SafeReason
@@ -53,6 +53,8 @@ class StartState(BaseModel):
     mode: Literal["NOMINAL", "SAFE"]
     adcs_mode: Literal["DETUMBLE", "SUN", "NADIR"]
     heater: Literal["AUTO", "OFF"]
+    first_transaction: Annotated[int, Field(ge=1, lt=1 << 31)] = 1
+    """The run's first File Downlink's CFDP transaction number: `ops` gives each run a block."""
 
 
 class ClockChange(BaseModel):
@@ -185,6 +187,7 @@ def start_state(start: StartState, model: SpacecraftModel) -> OnboardState:
             clock_set_at=epoch,
             adcs_mode=AdcsMode[start.adcs_mode],
             heater_mode=HeaterMode[start.heater],
+            next_transaction=start.first_transaction,
         ),
         attitude=AttitudeState(),
         temperatures=Temperatures.all_at(model.thermal.starting_temperature_c.value),
@@ -192,12 +195,19 @@ def start_state(start: StartState, model: SpacecraftModel) -> OnboardState:
 
 
 async def _transmit_on_scenario_ticks(
-    clock: ScenarioClock, downlink: Downlink, faults: RunFaults, interval: timedelta
+    clock: ScenarioClock,
+    downlink: Downlink,
+    faults: RunFaults,
+    interval: timedelta,
+    send_sband: Callable[[bytes], object] | None,
 ) -> None:
     """Send the Frames of each whole `interval` of Scenario time, at whatever speed is in force.
 
-    The Faults due by each tick come in before its Frames, at their own times.
+    The Faults due by each tick come in before its Frames, at their own times. S-band's Frames go
+    through `send_sband`, spread across the second.
     """
+    # The S-band sends still spreading their Frames across a second.
+    pacing: set[asyncio.Task] = set()
     step = timedelta(seconds=interval.total_seconds())
     start = clock.now()
     tick = datetime.fromtimestamp(
@@ -214,7 +224,11 @@ async def _transmit_on_scenario_ticks(
             continue
         # Every tick is sent in turn, even when a late wake-up finds several due at 60x.
         faults.bring_in(tick)
-        downlink.transmit(tick)
+        # Faster than 1x no station is in contact, so S-band's Frames needn't be built.
+        downlink.transmit(tick, sband_heard=clock.reading().speed_in_force <= 1)
+        if send_sband and downlink.sband_frames:
+            pacing.add(asyncio.create_task(send_paced(downlink.sband_frames, send_sband)))
+            pacing.difference_update({task for task in pacing if task.done()})
         tick += step
         await asyncio.sleep(0)
 
@@ -223,6 +237,7 @@ def create_scenario_app(
     *,
     now: Callable[[], datetime],
     frame_link: FrameLink | None = None,
+    sband_link: FrameLink | None = None,
     commands_port: int | None = None,
     spacecraft_model: SpacecraftModel | None = None,
     transmit_every: timedelta = TRANSMIT_EVERY,
@@ -230,8 +245,8 @@ def create_scenario_app(
     """Build an idle Scenario Simulator, reading real UTC from `now`.
 
     Once loaded, it sends one Frame on each whole `transmit_every` of Scenario time through
-    `frame_link`, and hands each Command Frame that arrives on UDP `commands_port` to the run's
-    Onboard Software.
+    `frame_link`, S-band's through `sband_link`, and hands each Command Frame that arrives on
+    UDP `commands_port` to the run's Onboard Software.
     """
     model = spacecraft_model or load_spacecraft_model()
     run: _Run | None = None
@@ -251,6 +266,8 @@ def create_scenario_app(
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         if frame_link:
             frame_link.start()
+        if sband_link:
+            sband_link.start()
         uplink = None
         if commands_port is not None:
             uplink, _receiver = await asyncio.get_running_loop().create_datagram_endpoint(
@@ -268,6 +285,8 @@ def create_scenario_app(
                 uplink.close()
             if frame_link:
                 frame_link.stop()
+            if sband_link:
+                sband_link.stop()
 
     app = FastAPI(title="Thrax Scenario Simulator", lifespan=lifespan)
 
@@ -305,6 +324,7 @@ def create_scenario_app(
             utc=current,
             teme_km=(position.x, position.y, position.z),
             teme_km_per_s=(velocity.x, velocity.y, velocity.z),
+            imager_axis_teme=run.spacecraft.imager_axis(),
         )
 
     @app.post("/instructor/load", status_code=204)
@@ -337,7 +357,9 @@ def create_scenario_app(
             faults=faults,
         )
         run.transmitting = asyncio.create_task(
-            _transmit_on_scenario_ticks(clock, downlink, faults, transmit_every)
+            _transmit_on_scenario_ticks(
+                clock, downlink, faults, transmit_every, sband_link.send if sband_link else None
+            )
         )
         logger.info("Loaded a run at %s", state.at.isoformat())
 
@@ -396,6 +418,12 @@ app = create_scenario_app(
     frame_link=UdpFrameLink(
         os.environ.get("THRAX_FRAMES_HOST", "scenario-stations"),
         int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
+    ),
+    # S-band's Frames, the File Downlink's, to the same emulator on a stream of their own.
+    sband_link=UdpFrameLink(
+        os.environ.get("THRAX_FRAMES_HOST", "scenario-stations"),
+        int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
+        wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
     ),
     commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10020")),
 )

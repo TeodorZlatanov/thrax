@@ -391,6 +391,7 @@ def test_contact_reports_each_link_the_prime_station_and_the_last_frame(tmp_path
         "frames_received",
         "frames_lost",
         "uplink",
+        "sband",
     }
     assert set(plana["uplink"]) == {"eb_n0_db", "link_margin_db", "command_frames_sent"}
     assert contact["links"][1]["uplink"] is None

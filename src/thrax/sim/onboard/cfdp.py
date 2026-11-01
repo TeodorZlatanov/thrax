@@ -6,6 +6,7 @@ with no CRC and file sizes in 4 octets.
 """
 
 import struct
+from collections import deque
 from dataclasses import dataclass
 
 ENTITY_ID_LENGTH = 2
@@ -115,3 +116,99 @@ def nak_segments(body: bytes) -> list[tuple[int, int]]:
     return [
         struct.unpack(">II", pairs[at : at + 8]) for at in range(0, len(pairs) - len(pairs) % 8, 8)
     ]
+
+
+def _content_word(number: int) -> bytes:
+    """The 4 octets Image `number`'s file repeats: its bytes are a pattern, not pixels."""
+    return struct.pack(">I", (number * 0x9E3779B1 + 0x5BD1E995) % (1 << 32))
+
+
+def image_bytes(number: int, offset: int, length: int) -> bytes:
+    """Octets `offset` to `offset + length` of Image `number`'s file, made from its number.
+
+    The same Image always gives the same bytes, so its checksum and its NAKed segments are real.
+    """
+    word = _content_word(number)
+    start = offset % 4
+    repeated = word * ((start + length) // 4 + 1)
+    return repeated[start : start + length]
+
+
+def image_checksum(number: int, size: int) -> int:
+    """The modular checksum of Image `number`'s `size`-octet file, without reading it all.
+
+    Every aligned word is the same, so the sum is the word times their count, plus the last
+    partial word.
+    """
+    whole, rest = divmod(size, 4)
+    word = int.from_bytes(_content_word(number))
+    return (word * whole + modular_checksum(_content_word(number)[:rest], whole * 4)) % (1 << 32)
+
+
+class Transfer:
+    """One File Downlink under way: what goes down next, and the ground's replies.
+
+    The first PDUs out are Metadata, then the File Data in order, then EOF. A NAK puts the
+    segments it asks for at the front, and Finished is answered with its ACK, which ends it.
+    """
+
+    def __init__(self, transaction: int, number: int, file_name: str, size: int) -> None:
+        """Send Image `number`, `size` octets, as `file_name` in transaction `transaction`."""
+        self.transaction = transaction
+        self.number = number
+        self.file_name = file_name
+        self.size = size
+        self._metadata_sent = False
+        self._next_offset = 0
+        self._eof_sent = False
+        self._again: deque[bytes] = deque()
+        self._finished_heard = False
+
+    def take(self, most: int) -> list[bytes]:
+        """Remove and return the next `most` PDUs at most, in the order they go down."""
+        taken: list[bytes] = []
+        while len(taken) < most:
+            pdu = self._next()
+            if pdu is None:
+                break
+            taken.append(pdu)
+        return taken
+
+    def _next(self) -> bytes | None:
+        if self._again:
+            return self._again.popleft()
+        if not self._metadata_sent:
+            self._metadata_sent = True
+            return metadata(self.transaction, self.file_name, self.size)
+        if self._next_offset < self.size:
+            offset = self._next_offset
+            self._next_offset = min(self.size, offset + SEGMENT_OCTETS)
+            return self._segment(offset, self._next_offset)
+        if not self._eof_sent:
+            self._eof_sent = True
+            return end_of_file(self.transaction, image_checksum(self.number, self.size), self.size)
+        return None
+
+    def _segment(self, start: int, end: int) -> bytes:
+        return file_data(self.transaction, start, image_bytes(self.number, start, end - start))
+
+    def hear(self, pdu: Received) -> None:
+        """Take a PDU from the ground about this transfer: a NAK, or Finished."""
+        if pdu.directive == NAK_DIRECTIVE:
+            for start, end in nak_segments(pdu.body):
+                if start == 0 and end == 0:
+                    # A NAK for the Metadata: it didn't arrive.
+                    self._again.append(metadata(self.transaction, self.file_name, self.size))
+                    continue
+                for offset in range(start, min(end, self.size), SEGMENT_OCTETS):
+                    self._again.append(
+                        self._segment(offset, min(offset + SEGMENT_OCTETS, end, self.size))
+                    )
+        elif pdu.directive == FINISHED_DIRECTIVE and not self._finished_heard:
+            self._finished_heard = True
+            self._again.append(finished_ack(self.transaction))
+
+    @property
+    def done(self) -> bool:
+        """Finished came and its ACK has gone down."""
+        return self._finished_heard and not self._again

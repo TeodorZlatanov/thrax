@@ -53,7 +53,18 @@ from thrax.ops.handovers import (
     HandoverReport,
     Handovers,
 )
-from thrax.ops.images import Image, Images, ImageWatcher, PayloadStore, payload_store
+from thrax.ops.images import LOOK_BACK as IMAGES_LOOK_BACK
+from thrax.ops.images import (
+    DownlinkResumer,
+    FileDownlink,
+    Image,
+    Images,
+    ImageWatcher,
+    PayloadStore,
+    file_downlinks,
+    of_mission,
+    payload_store,
+)
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
@@ -115,6 +126,8 @@ RUN_CHECKS_EVERY_S = 2.0
 OFFSET_EVERY_S = 5.0
 # A capture report waits for a Pass anyway, so a look every half minute is prompt enough.
 IMAGES_EVERY_S = 30.0
+# A paused File Downlink loses the Pass's seconds until it resumes, so look often.
+RESUME_EVERY_S = 3.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -301,6 +314,7 @@ def create_app(
     scenario_every_s: float = SCENARIO_EVERY_S,
     offset_every_s: float = OFFSET_EVERY_S,
     images_every_s: float = IMAGES_EVERY_S,
+    resume_every_s: float = RESUME_EVERY_S,
     draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
@@ -324,7 +338,8 @@ def create_app(
     `scenario_flight_dynamics` and `scenario_yamcs` every `run_checks_every_s` (no stations: none).
 
     It sets ONBOARD_OFFSET in `yamcs` from each new Housekeeping packet every `offset_every_s`,
-    and adds each Image a capture report tells of to the catalogue every `images_every_s`.
+    and adds each Image a capture report tells of to the catalogue every `images_every_s`. Every
+    `resume_every_s` it resumes the paused File Downlinks while an S-band station is in contact.
 
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
     drawing their Faults with `draws` (none: seeded from the system), and
@@ -345,6 +360,7 @@ def create_app(
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
     offsets = OffsetWatcher(yamcs)
     images = ImageWatcher(yamcs, Images(pool), now)
+    resumer = DownlinkResumer(yamcs, stations, now)
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -459,6 +475,7 @@ def create_app(
             asyncio.create_task(_every(scenario_every_s, runner.watch)),
             asyncio.create_task(_every(offset_every_s, offsets.check)),
             asyncio.create_task(_every(images_every_s, images.check)),
+            asyncio.create_task(_every(resume_every_s, resumer.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
         try:
@@ -944,6 +961,15 @@ def create_app(
     def list_images(mission: Mission = LIVE) -> list[Image]:
         """Return the mission's Image catalogue, newest first."""
         return Images(pool, mission).all()
+
+    @app.get("/file-downlinks")
+    def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
+        """Return the mission's File Downlinks of the last 7 days, newest first."""
+        records = of(mission)
+        transfers = records.yamcs.file_transfers(records.now() - IMAGES_LOOK_BACK)
+        if transfers is None:
+            raise HTTPException(503, "Yamcs isn't responding.")
+        return file_downlinks(of_mission(transfers, mission))
 
     @app.get("/payload-store")
     def read_payload_store(mission: Mission = LIVE) -> PayloadStore:

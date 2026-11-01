@@ -19,8 +19,11 @@ export type Image = {
   body_rate_deg_s: number | null;
   pointing_error_deg: number | null;
   adcs_mode: string | null;
-  state: "onboard" | "deleted";
+  state: "onboard" | "downlinked" | "deleted";
   deleted_at: string | null;
+  downlinked_at: string | null;
+  /** Where the received file is kept: `bucket/IMG-000042-PAN`. */
+  bucket_object: string | null;
 };
 
 /** The mission's Image catalogue, newest first. */
@@ -46,8 +49,10 @@ function isImage(value: unknown): value is Image {
     isNumberOrNull(value.body_rate_deg_s) &&
     isNumberOrNull(value.pointing_error_deg) &&
     isTextOrNull(value.adcs_mode) &&
-    (value.state === "onboard" || value.state === "deleted") &&
-    isTextOrNull(value.deleted_at)
+    (value.state === "onboard" || value.state === "downlinked" || value.state === "deleted") &&
+    isTextOrNull(value.deleted_at) &&
+    isTextOrNull(value.downlinked_at) &&
+    isTextOrNull(value.bucket_object)
   );
 }
 
@@ -91,4 +96,46 @@ export function parsePayloadStore(body: unknown): PayloadStore {
     received_at: body.received_at as string | null,
     file_list_at: body.file_list_at as string | null,
   };
+}
+
+/** Where a File Downlink is: waiting, sending, paused between S-band Passes, or ended. */
+export type DownlinkState = "queued" | "sending" | "paused" | "completed" | "failed";
+
+/** One File Downlink, as the ops service reads it from Yamcs's CFDP service. */
+export type FileDownlink = {
+  id: string;
+  file_name: string;
+  /** The Image's number; null for a file that isn't an Image's. */
+  number: number | null;
+  state: DownlinkState;
+  bytes_received: number;
+  bytes_total: number;
+  started_at: string;
+};
+
+/** The mission's File Downlinks of the last 7 days, newest first. */
+export function fileDownlinksUrl(addresses: MissionAddresses): string {
+  return opsMissionUrl(addresses, "/api/ops/file-downlinks");
+}
+
+const DOWNLINK_STATES: readonly string[] = ["queued", "sending", "paused", "completed", "failed"];
+
+function isFileDownlink(value: unknown): value is FileDownlink {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.file_name === "string" &&
+    isNumberOrNull(value.number) &&
+    typeof value.state === "string" &&
+    DOWNLINK_STATES.includes(value.state) &&
+    typeof value.bytes_received === "number" &&
+    typeof value.bytes_total === "number" &&
+    typeof value.started_at === "string"
+  );
+}
+
+/** Check the ops service's answer for the File Downlinks. */
+export function parseFileDownlinks(body: unknown): FileDownlink[] {
+  if (!Array.isArray(body) || !body.every(isFileDownlink)) throw new Error("Not File Downlinks");
+  return body;
 }

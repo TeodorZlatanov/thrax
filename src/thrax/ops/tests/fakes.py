@@ -14,6 +14,7 @@ from thrax.ops.yamcs_client import (
     ArchivedPacket,
     CommandRecord,
     EventSeverity,
+    FileTransfer,
     MeasuredOffset,
     ReceivedValue,
     ValueRange,
@@ -73,6 +74,8 @@ class FakeYamcs:
         self.offsets_set: list[float] = []
         self.packets: dict[str, list[tuple[ArchivedPacket, dict[str, object]]]] | None = {}
         self.extracted = 0
+        self.transfers: list[FileTransfer] | None = []
+        self.resumed: list[str] = []
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -106,6 +109,20 @@ class FakeYamcs:
         if self.packets is None:
             return None
         return [packet for packet, _ in self.packets.get(name, []) if packet.generated_at >= start]
+
+    def file_transfers(self, start: datetime) -> list[FileTransfer] | None:
+        if self.transfers is None:
+            return None
+        return [each for each in self.transfers if each.created_at >= start]
+
+    def resume_transfer(self, transfer_id: str) -> bool:
+        self.resumed.append(transfer_id)
+        if self.transfers is not None:
+            self.transfers = [
+                each.model_copy(update={"state": "RUNNING"}) if each.id == transfer_id else each
+                for each in self.transfers
+            ]
+        return True
 
     def extract(self, name: str, packet: ArchivedPacket) -> dict[str, object] | None:
         self.extracted += 1
@@ -148,6 +165,7 @@ class FakeScenarioServices:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.down = False
+        self.loaded: list[dict] = []
         self.clock_now: SimulatorClock | None = None
         self.windows: list[tuple[datetime, datetime]] | None = None
         self.scheduled: list[dict] = []
@@ -163,6 +181,7 @@ class FakeScenarioServices:
         self._call("clear_archive")
 
     def load(self, start: dict) -> None:
+        self.loaded.append(start)
         self._call("load", start["epoch"], start["mode"])
         epoch = datetime.fromisoformat(start["epoch"])
         self.clock_now = SimulatorClock(epoch, speed=1, speed_in_force=1, paused=False, held=False)

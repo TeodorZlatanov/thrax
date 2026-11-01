@@ -124,9 +124,19 @@ class ScenarioRuns:
         """Return the run that started last, ended or not."""
         return self._one(f"SELECT {_COLUMNS} FROM scenario_run ORDER BY id DESC LIMIT 1", ())
 
+    def reserve_id(self) -> int:
+        """Reserve the next run's id, so a run's services can be told it before it is recorded."""
+        with self._pool.connection() as connection:
+            row = connection.execute(
+                "SELECT nextval(pg_get_serial_sequence('scenario_run', 'id'))"
+            ).fetchone()
+        assert row is not None
+        return int(row[0])
+
     def start(
         self,
         *,
+        run_id: int,
         scenario_id: str,
         scenario_version: int,
         scenario: RunScenario,
@@ -139,11 +149,13 @@ class ScenarioRuns:
             run = self._one(
                 f"""
                 INSERT INTO scenario_run
-                  (scenario_id, scenario_version, scenario, started_from, started_at, clock_start)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                  (id, scenario_id, scenario_version, scenario, started_from, started_at,
+                   clock_start)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING {_COLUMNS}
                 """,
                 (
+                    run_id,
                     scenario_id,
                     scenario_version,
                     Json(scenario.model_dump(mode="json")),

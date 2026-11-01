@@ -1,5 +1,7 @@
 """The Image catalogue (D28): every Image the spacecraft reports, kept by mission."""
 
+import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -8,7 +10,11 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
 from thrax.ops.logbook import LIVE
-from thrax.ops.yamcs_client import ArchivedPacket, ReceivedValue, YamcsSource
+from thrax.ops.scenario_runner import TRANSACTIONS_PER_RUN
+from thrax.ops.stations_client import StationsSource
+from thrax.ops.yamcs_client import ArchivedPacket, FileTransfer, ReceivedValue, YamcsSource
+
+logger = logging.getLogger(__name__)
 
 CAPTURE_REPORT = "/BALKAN2/capture_report"
 FILE_LIST = "/BALKAN2/file_list"
@@ -39,8 +45,12 @@ class Image(BaseModel):
     body_rate_deg_s: float | None
     pointing_error_deg: float | None
     adcs_mode: str | None
-    state: Literal["onboard", "deleted"]
+    state: Literal["onboard", "downlinked", "deleted"]
+    """Downlinked once a File Downlink brought it down whole; it may still be onboard too."""
     deleted_at: datetime | None
+    downlinked_at: datetime | None = None
+    bucket_object: str | None = None
+    """Where the received file is kept: `bucket/IMG-000042-PAN`."""
 
 
 def file_name(number: int, bands: Bands) -> str:
@@ -80,8 +90,17 @@ def reported_image(packet: ArchivedPacket, values: dict[str, object]) -> Image:
 _COLUMNS = (
     "number, file_name, captured_at, size_bytes, bands, latitude_deg, longitude_deg,"
     " slant_range_km, heading_deg, body_rate_deg_s, pointing_error_deg, adcs_mode, state,"
-    " deleted_at"
+    " deleted_at, downlinked_at, bucket_object"
 )
+
+
+_IMAGE_NAME = re.compile(r"^IMG-(\d{6})-(PAN|ALL)$")
+
+
+def image_number(name: str) -> int | None:
+    """The number in an Image's file name, IMG-000042-PAN; None for any other name."""
+    found = _IMAGE_NAME.match(name)
+    return None if found is None else int(found.group(1))
 
 
 def listed_image(entry: dict) -> Image:
@@ -142,6 +161,55 @@ def file_lists(
     return whole
 
 
+type DownlinkState = Literal["queued", "sending", "paused", "completed", "failed"]
+
+_DOWNLINK_STATES: dict[str, DownlinkState] = {
+    "QUEUED": "queued",
+    "RUNNING": "sending",
+    "PAUSED": "paused",
+    "COMPLETED": "completed",
+    "CANCELLING": "failed",
+    "FAILED": "failed",
+}
+
+
+class FileDownlink(BaseModel):
+    """One File Downlink as S15 shows it."""
+
+    id: str
+    file_name: str
+    number: int | None
+    """The Image's number; None for a file that isn't an Image's."""
+    state: DownlinkState
+    bytes_received: int
+    bytes_total: int
+    started_at: datetime
+
+
+def of_mission(transfers: list[FileTransfer], mission: str) -> list[FileTransfer]:
+    """The transfers of `mission`: the Live Mission's all, a run's those in its own block."""
+    if mission == LIVE:
+        return transfers
+    first = int(mission) * TRANSACTIONS_PER_RUN
+    return [each for each in transfers if first <= each.transaction < first + TRANSACTIONS_PER_RUN]
+
+
+def file_downlinks(transfers: list[FileTransfer]) -> list[FileDownlink]:
+    """The transfers as S15 shows them, newest first."""
+    return [
+        FileDownlink(
+            id=transfer.id,
+            file_name=transfer.object_name,
+            number=image_number(transfer.object_name),
+            state=_DOWNLINK_STATES[transfer.state],
+            bytes_received=transfer.size_transferred,
+            bytes_total=transfer.total_size,
+            started_at=transfer.created_at,
+        )
+        for transfer in sorted(transfers, key=lambda each: each.created_at, reverse=True)
+    ]
+
+
 class PayloadStore(BaseModel):
     """The Payload Store as the newest live Housekeeping gives it; None before any has come."""
 
@@ -186,18 +254,27 @@ class Images:
         with self._pool.connection() as connection:
             connection.execute(
                 f"INSERT INTO image (mission, {_COLUMNS}) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (mission, number) DO NOTHING",
                 (self.mission, *image.model_dump().values()),
             )
 
     def mark_deleted(self, number: int, at: datetime) -> None:
-        """Mark Image `number` deleted at `at`, if the catalogue has it onboard."""
+        """Mark Image `number` deleted at `at`, unless it is already."""
         with self._pool.connection() as connection:
             connection.execute(
                 "UPDATE image SET state = 'deleted', deleted_at = %s "
-                "WHERE mission = %s AND number = %s AND state = 'onboard'",
+                "WHERE mission = %s AND number = %s AND state <> 'deleted'",
                 (at, self.mission, number),
+            )
+
+    def mark_downlinked(self, number: int, at: datetime, bucket_object: str) -> None:
+        """Mark Image `number` downlinked at `at`, kept as `bucket_object`, once."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "UPDATE image SET state = 'downlinked', downlinked_at = %s, bucket_object = %s "
+                "WHERE mission = %s AND number = %s AND state = 'onboard'",
+                (at, bucket_object, self.mission, number),
             )
 
     def check_against(self, listed: FileList) -> None:
@@ -210,7 +287,7 @@ class Images:
         with self._pool.connection() as connection:
             connection.execute(
                 "UPDATE image SET state = 'deleted', deleted_at = %s "
-                "WHERE mission = %s AND state = 'onboard' AND captured_at < %s "
+                "WHERE mission = %s AND state <> 'deleted' AND captured_at < %s "
                 "AND NOT (number = ANY(%s))",
                 (
                     listed.made_at,
@@ -286,3 +363,41 @@ class ImageWatcher:
         for command in self._yamcs.commands_since(start) or []:
             if command.name == "PAYLOAD_DELETE" and command.outcome == "COMPLETED":
                 self._images.mark_deleted(int(command.arguments[0]), command.sent_at)
+        for transfer in of_mission(self._yamcs.file_transfers(start) or [], self._images.mission):
+            number = image_number(transfer.object_name)
+            if transfer.state == "COMPLETED" and number is not None:
+                self._images.mark_downlinked(
+                    number, self._now(), f"{transfer.bucket}/{transfer.object_name}"
+                )
+
+
+class DownlinkResumer:
+    """Resumes each paused File Downlink while an S-band station has BALKAN-2-SIM in contact.
+
+    Yamcs pauses a transfer once its PDUs stop, as at LOS, and only the ground can resume one.
+    Resuming whenever an S-band station is in contact also brings back one that stalled mid-Pass.
+    """
+
+    def __init__(
+        self,
+        yamcs: YamcsSource,
+        stations: StationsSource,
+        now: Callable[[], datetime],
+        mission: str = LIVE,
+    ) -> None:
+        """Resume `mission`'s transfers while `stations` has an S-band station in contact."""
+        self._yamcs = yamcs
+        self._stations = stations
+        self._now = now
+        self._mission = mission
+
+    def check(self) -> None:
+        """Resume the paused transfers, if an S-band station is in contact now."""
+        links = self._stations.in_contact() or []
+        if not any(link.sband is not None for link in links):
+            return
+        transfers = self._yamcs.file_transfers(self._now() - LOOK_BACK) or []
+        for transfer in of_mission(transfers, self._mission):
+            if transfer.state == "PAUSED":
+                logger.info("Resuming File Downlink %s at an S-band station", transfer.id)
+                self._yamcs.resume_transfer(transfer.id)

@@ -10,6 +10,7 @@ import socket
 import struct
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import httpx2
 import pytest
@@ -21,7 +22,9 @@ from thrax.sim.ccsds import (
     space_packet,
     tm_frame,
 )
+from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.cfdp import (
+    ACK_DIRECTIVE,
     FINISHED_DIRECTIVE,
     NAK_DIRECTIVE,
     SEGMENT_OCTETS,
@@ -29,11 +32,17 @@ from thrax.sim.onboard.cfdp import (
     end_of_file,
     file_data,
     finished_ack,
+    image_bytes,
     metadata,
     modular_checksum,
     nak_segments,
     received,
 )
+from thrax.sim.onboard.payload import Bands, ImageRecord, file_name
+from thrax.sim.onboard.software import SoftwareState
+from thrax.sim.tests.onboard import Charged, onboard_software
+from thrax.sim.tests.recorded_ping import with_packet
+from thrax.sim.tests.recorded_sband import FS_DOWNLINK_1, SBAND_TX_ON
 from thrax.sim.tests.test_yamcs_commanding import COMMANDS_FROM_YAMCS
 
 pytestmark = pytest.mark.yamcs
@@ -206,7 +215,9 @@ def link_frames_in() -> int:
     return int(response.json().get("dataInCount", 0))
 
 
-def test_the_s_band_link_takes_225_frames_a_second_without_loss(sband, transaction):
+def test_the_s_band_link_takes_225_frames_a_second_paced_as_the_simulator_sends_them(
+    sband, transaction
+):
     before = link_frames_in()
     seconds, rate = 30, 225
     start = time.monotonic()
@@ -214,11 +225,84 @@ def test_the_s_band_link_takes_225_frames_a_second_without_loss(sband, transacti
     # Packets on another APID, which the CFDP service never sees, as full as a File Data PDU's.
     filler = file_data(transaction, 0, bytes(SEGMENT_OCTETS))
     for second in range(seconds):
-        for _ in range(rate):
-            sband.send(filler, apid=CFDP_APID - 1)
-            sent += 1
-        # Each second's Frames go in a burst, as the Simulator's tick sends them.
-        time.sleep(max(0.0, start + second + 1 - time.monotonic()))
+        # Each second's Frames go in 8 slices across it, as the Simulator sends them.
+        for slice_index in range(8):
+            for _ in range(-(-rate // 8)):
+                if sent < (second + 1) * rate:
+                    sband.send(filler, apid=CFDP_APID - 1)
+                    sent += 1
+            time.sleep(max(0.0, start + second + (slice_index + 1) / 8 - time.monotonic()))
     time.sleep(3)
 
     assert link_frames_in() - before == sent
+
+
+def test_the_onboard_softwares_own_file_downlink_lands_whole_with_a_lost_segment_naked(
+    uplink, sband
+):
+    # A small Image, so the test is quick; its bytes come from its number like any Image's.
+    number = int(time.time()) % 900_000 + 100_000
+    size = 4 * SEGMENT_OCTETS + 300
+    image = ImageRecord(
+        number=number,
+        taken_at=datetime(2026, 11, 1, 14, tzinfo=UTC),
+        bands=Bands.PAN,
+        size_bytes=size,
+        sight=None,
+        body_rate_deg_s=0.0,
+        pointing_error_deg=0.0,
+        adcs_mode=AdcsMode.NADIR,
+    )
+    software = onboard_software(
+        SoftwareState(
+            payload_store=(image,),
+            next_image_number=number + 1,
+            next_transaction=int(time.time() * 10) % (1 << 31),
+        )
+    )
+    now = datetime.now(UTC)
+    software.receive(SBAND_TX_ON, now)
+    software.receive(fs_downlink(number), now)
+    software.tick(now, Charged())
+    software.take_reports(10_000)
+
+    pdus = software.take_sband_pdus(20)
+    lost = pdus[3]
+    for pdu in pdus:
+        if pdu is not lost:
+            sband.send(pdu)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            frame, _ = uplink.recvfrom(4096)
+        except TimeoutError:
+            continue
+        software.receive(frame, datetime.now(UTC))
+        replies = software.take_sband_pdus(20)
+        for pdu in replies:
+            sband.send(pdu)
+        if replies and replies[-1][12] == ACK_DIRECTIVE:
+            break
+
+    name = file_name(number, Bands.PAN)
+    assert bucket_once(name) == image_bytes(number, 0, size)
+
+
+def fs_downlink(number: int) -> bytes:
+    """FS_DOWNLINK of Image `number`: the recorded Command with its number changed."""
+    packet = bytearray(FS_DOWNLINK_1[5:-2])
+    # After the primary header (6), the PUS-C header (5) and the function ID (2).
+    packet[13:17] = number.to_bytes(4)
+    return with_packet(FS_DOWNLINK_1, bytes(packet))
+
+
+def bucket_once(name: str, *, wait_s: float = 15) -> bytes:
+    deadline = time.monotonic() + wait_s
+    while True:
+        response = httpx2.get(
+            f"{YAMCS_URL}/api/storage/buckets/{BUCKET}/objects/{name}", timeout=10
+        )
+        if response.status_code == 200 or time.monotonic() > deadline:
+            response.raise_for_status()
+            return response.content
+        time.sleep(0.5)

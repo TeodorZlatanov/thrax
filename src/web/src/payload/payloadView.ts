@@ -1,4 +1,4 @@
-import type { Image, PayloadStore } from "./payloadApi";
+import type { FileDownlink, Image, PayloadStore } from "./payloadApi";
 
 /** "25 MB", "200 MB", "1.3 GB", "128 GB": decimal units, as the spacecraft model gives them. */
 export function sizeText(bytes: number): string {
@@ -24,9 +24,57 @@ export function footprintText(image: Image): string {
   return `${latitude} ${longitude}`;
 }
 
-/** The state chip's words. */
-export function stateText(image: Image): string {
-  return image.state === "onboard" ? "Onboard" : "Deleted";
+/** The Images in a File Downlink still going: waiting, sending or paused between Passes. */
+export function downlinking(downlinks: readonly FileDownlink[]): ReadonlySet<number> {
+  return new Set(
+    downlinks
+      .filter((each) => ["queued", "sending", "paused"].includes(each.state))
+      .flatMap((each) => (each.number === null ? [] : [each.number])),
+  );
+}
+
+/** An Image's state chip: its words, and its tone. */
+export function stateChip(
+  image: Image,
+  inDownlink: ReadonlySet<number>,
+): { text: string; tone: "" | "info" | "nominal" } {
+  if (image.state === "deleted") return { text: "Deleted", tone: "" };
+  if (image.state === "downlinked") return { text: "Downlinked", tone: "nominal" };
+  if (inDownlink.has(image.number)) return { text: "Downlinking", tone: "info" };
+  return { text: "Onboard", tone: "info" };
+}
+
+const DOWNLINK_WORDS: Record<FileDownlink["state"], string> = {
+  queued: "Queued",
+  sending: "Sending",
+  paused: "Paused until the next S-band Pass",
+  completed: "Completed",
+  failed: "Failed",
+};
+
+/** One row of the File Downlinks card. */
+export type DownlinkRow = {
+  id: string;
+  file: string;
+  fraction: number;
+  /** "18 MB to come", or the size once it has all come. */
+  remaining: string;
+  state: string;
+};
+
+/** The File Downlinks card's rows, newest first, as the ops service gives them. */
+export function downlinkRows(downlinks: readonly FileDownlink[]): DownlinkRow[] {
+  return downlinks.map((each) => {
+    const left = Math.max(each.bytes_total - each.bytes_received, 0);
+    return {
+      id: each.id,
+      file: each.file_name,
+      fraction: each.bytes_total > 0 ? Math.min(each.bytes_received / each.bytes_total, 1) : 0,
+      remaining:
+        each.state === "completed" ? sizeText(each.bytes_total) : `${sizeText(left)} to come`,
+      state: DOWNLINK_WORDS[each.state],
+    };
+  });
 }
 
 /** How many Images were captured on the UTC day of `nowMs`. */

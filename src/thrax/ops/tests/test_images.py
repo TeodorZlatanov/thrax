@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.images import CAPTURE_REPORT, FILE_LIST
+from thrax.ops.stations_client import InContact, SbandInContact
 from thrax.ops.tests.fakes import (
     FakeFlightDynamics,
     FakeScenarioServices,
@@ -15,7 +16,13 @@ from thrax.ops.tests.fakes import (
     FakeYamcs,
     NoStations,
 )
-from thrax.ops.yamcs_client import ArchivedPacket, CommandRecord, ReceivedValue
+from thrax.ops.yamcs_client import (
+    ArchivedPacket,
+    CommandRecord,
+    FileTransfer,
+    ReceivedValue,
+    TransferState,
+)
 
 NOW = datetime(2026, 10, 31, 14, 30, tzinfo=UTC)
 SCENARIO_NOW = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
@@ -53,11 +60,11 @@ def run_yamcs() -> FakeYamcs:
     return FakeYamcs(lambda: SCENARIO_NOW)
 
 
-def ops(database_url, yamcs, run_yamcs=None, services=None) -> TestClient:
+def ops(database_url, yamcs, run_yamcs=None, services=None, stations=None) -> TestClient:
     return TestClient(
         create_app(
             database_url=database_url,
-            stations=NoStations(),
+            stations=stations or NoStations(),
             flight_dynamics=FakeFlightDynamics(),
             yamcs=yamcs,
             now=lambda: NOW,
@@ -68,6 +75,7 @@ def ops(database_url, yamcs, run_yamcs=None, services=None) -> TestClient:
             scenario_every_s=3600,
             run_checks_every_s=0.02,
             images_every_s=0.02,
+            resume_every_s=0.02,
         )
     )
 
@@ -111,6 +119,8 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "adcs_mode": "NADIR",
         "state": "onboard",
         "deleted_at": None,
+        "downlinked_at": None,
+        "bucket_object": None,
     }
     assert again == images
     assert yamcs.extracted == 2
@@ -315,3 +325,105 @@ def command(name: str, arguments: list[str], at: datetime, outcome) -> CommandRe
         message=None,
         waiting_in_queue=False,
     )
+
+
+def transfer(
+    number: int, state: TransferState, at: datetime, *, received: int = 25_000_000
+) -> FileTransfer:
+    return FileTransfer(
+        id=str(number),
+        state=state,
+        bucket="payload",
+        object_name=f"IMG-{number:06d}-PAN",
+        total_size=25_000_000,
+        size_transferred=received,
+        created_at=at,
+        transaction=number,
+    )
+
+
+def test_a_completed_file_downlink_marks_its_image_downlinked_with_its_bucket_object(
+    database_url, yamcs
+):
+    yamcs.packets = {
+        CAPTURE_REPORT: [
+            capture_report(1, NOW - timedelta(hours=3)),
+            capture_report(2, NOW - timedelta(hours=2)),
+        ]
+    }
+    yamcs.transfers = [
+        transfer(1, "COMPLETED", NOW - timedelta(minutes=10)),
+        transfer(2, "RUNNING", NOW - timedelta(minutes=5), received=10_000_000),
+    ]
+
+    with ops(database_url, yamcs) as client:
+        images_once(client, 2)
+        time.sleep(0.2)
+        images = {image["number"]: image for image in client.get("/images").json()}
+        downlinks = client.get("/file-downlinks").json()
+
+    assert (images[1]["state"], images[1]["bucket_object"]) == (
+        "downlinked",
+        "payload/IMG-000001-PAN",
+    )
+    assert images[1]["downlinked_at"] == "2026-10-31T14:30:00Z"
+    assert images[2]["state"] == "onboard"
+    assert [(each["number"], each["state"], each["bytes_received"]) for each in downlinks] == [
+        (2, "sending", 10_000_000),
+        (1, "completed", 25_000_000),
+    ]
+
+
+def test_file_downlinks_answer_503_while_yamcs_cant_be_read(database_url, yamcs):
+    yamcs.transfers = None
+
+    with ops(database_url, yamcs) as client:
+        answer = client.get("/file-downlinks")
+
+    assert answer.status_code == 503
+
+
+def in_contact(station_id: str, *, sband: bool) -> InContact:
+    return InContact(
+        station_id=station_id,
+        station_name=station_id.title(),
+        aos=NOW - timedelta(minutes=2),
+        sband=SbandInContact(link_margin_db=12.0, frames_received=900, frames_lost=3)
+        if sband
+        else None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("station_id", "sband", "resumed"), [("svalbard", True, ["2"]), ("dubbo", False, [])]
+)
+def test_a_paused_file_downlink_is_resumed_only_while_an_s_band_station_is_in_contact(
+    database_url, yamcs, station_id, sband, resumed
+):
+    stations = FakeStations()
+    stations.contact = [in_contact(station_id, sband=sband)]
+    yamcs.transfers = [
+        transfer(1, "COMPLETED", NOW - timedelta(hours=2)),
+        transfer(2, "PAUSED", NOW - timedelta(minutes=30), received=10_000_000),
+    ]
+
+    with ops(database_url, yamcs, stations=stations):
+        time.sleep(0.2)
+
+    assert sorted(set(yamcs.resumed)) == resumed
+
+
+def test_a_runs_file_downlinks_are_those_numbered_in_its_own_block(database_url, yamcs, run_yamcs):
+    services = FakeScenarioServices()
+
+    with ops(database_url, yamcs, run_yamcs, services) as client:
+        run = client.post("/scenario-runs", json={"scenario_id": "quiet-day"}).json()
+        first = services.loaded[-1]["first_transaction"]
+        run_yamcs.transfers = [
+            transfer(1, "COMPLETED", SCENARIO_NOW).model_copy(update={"transaction": 1}),
+            transfer(2, "RUNNING", SCENARIO_NOW).model_copy(update={"transaction": first}),
+        ]
+        downlinks = client.get("/file-downlinks", params={"mission": run["id"]}).json()
+
+    assert first == run["id"] * 100_000
+    assert [each["number"] for each in downlinks] == [2]

@@ -13,12 +13,22 @@ PASSES_READ = 100
 """How many of the newest logged passes each read asks for: the pass log's most."""
 
 
+class SbandInContact(BaseModel):
+    """An S-band station's S-band link in contact."""
+
+    link_margin_db: float
+    frames_received: int
+    frames_lost: int
+
+
 class InContact(BaseModel):
     """A station in contact now, and when its Pass began."""
 
     station_id: str
     station_name: str
     aos: datetime
+    sband: SbandInContact | None = None
+    """The S-band link, when the station can receive S-band; None otherwise."""
 
 
 class FinishedPass(BaseModel):
