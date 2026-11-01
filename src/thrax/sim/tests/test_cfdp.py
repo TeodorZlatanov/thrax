@@ -104,16 +104,17 @@ def test_a_nak_sends_the_segments_asked_for_again_and_finished_is_acknowledged()
     assert transfer.done
 
 
-def test_eof_goes_again_every_10_s_until_acknowledged_5_times_at_most():
+def test_eof_goes_again_every_10_s_until_acknowledged_however_long_it_takes():
     transfer = Transfer(TRANSACTION, 7, "IMG-000007-PAN", SEGMENT_OCTETS, STARTED)
     transfer.take(10, STARTED)
 
     sent = [
         [received_kind(pdu) for pdu in transfer.take(10, STARTED + timedelta(seconds=s))]
-        for s in (5, 10, 20, 30, 40, 50, 60)
+        for s in (5, 10, 20, 30, 40, 50, 60, 3600)
     ]
 
-    assert sent == [[], ["eof"], ["eof"], ["eof"], ["eof"], [], []]
+    # Lost at a Pass's end, EOFs must keep coming at the next, or the ground waits for good.
+    assert sent == [[], ["eof"], ["eof"], ["eof"], ["eof"], ["eof"], ["eof"], ["eof"]]
 
 
 def test_an_acknowledged_eof_goes_no_more():

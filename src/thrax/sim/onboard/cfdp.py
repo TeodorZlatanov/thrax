@@ -23,8 +23,6 @@ NAK_DIRECTIVE = 0x08
 
 EOF_AGAIN_AFTER = timedelta(seconds=10)
 """How long the sender waits for the EOF's ACK before sending it again."""
-EOF_TRIES = 5
-"""EOF goes at most this many times; Yamcs NAKs or finishes once one arrives."""
 GIVE_UP_AFTER = timedelta(days=2)
 """A transfer whose Finished never comes is cancelled after this long."""
 CANCEL_CONDITION = 0b1111
@@ -162,10 +160,11 @@ class Transfer:
     """One File Downlink under way: what goes down next, and the ground's replies.
 
     The first PDUs out are Metadata, then the File Data in order, then EOF, sent again every 10 s
-    until its ACK comes, 5 times at most. A NAK puts the segments it asks for at the front, each
-    once however often it is asked for before it goes: between Passes the ground asks again every
-    2 s while nothing can go down. Finished is answered with its ACK, which ends it. One whose
-    Finished never comes is cancelled after 2 days.
+    while S-band is on until its ACK comes: the ground NAKs a file's missing end only once an EOF
+    has arrived. A NAK puts the segments it asks for at the front, each once however often it is
+    asked for before it goes: between Passes the ground asks again every 2 s while nothing can go
+    down. Finished is answered with its ACK, which ends it. One whose Finished never comes is
+    cancelled after 2 days.
     """
 
     def __init__(
@@ -180,7 +179,6 @@ class Transfer:
         self._metadata_sent = False
         self._next_offset = 0
         self._eof_sent_at: datetime | None = None
-        self._eof_tries = 0
         self._eof_acknowledged = False
         self._again: deque[bytes] = deque()
         """Directives to send before anything else: Metadata again, an ACK, the cancelling EOF."""
@@ -227,9 +225,8 @@ class Transfer:
             self._next_offset = min(self.size, offset + SEGMENT_OCTETS)
             return self._segment(offset, self._next_offset)
         due = self._eof_sent_at is None or now - self._eof_sent_at >= EOF_AGAIN_AFTER
-        if not self._eof_acknowledged and self._eof_tries < EOF_TRIES and due:
+        if not self._eof_acknowledged and due:
             self._eof_sent_at = now
-            self._eof_tries += 1
             return end_of_file(self.transaction, image_checksum(self.number, self.size), self.size)
         return None
 
