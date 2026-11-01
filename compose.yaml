@@ -107,6 +107,24 @@ services:
       - web-node-modules:/workspace/src/web/node_modules
       - cache:/workspace/.cache
 
+  # Replay (from milestone 8): fetches CatSat's Frames from SatNOGS DB with the operator's own
+  # token, from the uncommitted .env, keeps each stretch in its own volume, and feeds an opened one
+  # to Yamcs's thrax-replay instance. It sends no Command.
+  replay:
+    <<: *app
+    command: ["python", "-m", "thrax.replay"]
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_REPLAY_DATA: /var/lib/thrax/replay-data
+      THRAX_SATNOGS_TOKEN: ${THRAX_SATNOGS_TOKEN:-}
+    volumes:
+      - .:/workspace
+      - replay-data:/var/lib/thrax/replay-data
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
+
   # The Ground Station Emulator: takes the Simulator's Frames over UDP and forwards to Yamcs the
   # ones a station can hear, and sends Yamcs's Command Frames up through the uplink station. It
   # keeps only the pass log on disk, in its own volume.
@@ -271,10 +289,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     read_only: true
     tmpfs: [/data, /config]
-    depends_on: [sim, flight_dynamics, stations, ops, web, yamcs]
+    depends_on: [sim, flight_dynamics, stations, ops, replay, web, yamcs]
     restart: unless-stopped
 
 volumes:
+  replay-data:
   venv:
   node-modules:
   web-node-modules:

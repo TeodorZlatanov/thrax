@@ -1,0 +1,68 @@
+import type { FetchProgress, Stretch } from "./replayApi";
+
+/** One kept stretch as the Sources card lists it. */
+export type StretchRow = {
+  id: string;
+  /** "18 Oct to 1 Nov 2026" */
+  span: string;
+  /** "1,412 Frames" */
+  frames: string;
+  /** "Orbit from 1 Nov 03:55 UTC", or "No orbit for this stretch" */
+  orbit: string;
+  /** "Partial: SatNOGS refused the token", or null for a whole stretch */
+  partial: string | null;
+};
+
+const day = (iso: string, withYear: boolean) =>
+  new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(withYear ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  });
+
+/** A stretch's row: its span, its Frames, its orbit, and why it is partial if it is. */
+export function stretchRow(stretch: Stretch): StretchRow {
+  const epoch = stretch.element_set?.EPOCH;
+  return {
+    id: stretch.id,
+    span: `${day(stretch.start, false)} to ${day(stretch.end, true)}`,
+    frames: `${stretch.frame_count.toLocaleString("en-GB")} ${stretch.frame_count === 1 ? "Frame" : "Frames"}`,
+    orbit:
+      typeof epoch === "string"
+        ? `Orbit from ${day(`${epoch}Z`, false)} ${epoch.slice(11, 16)} UTC`
+        : "No orbit for this stretch",
+    partial: stretch.partial_reason === null ? null : `Partial: ${stretch.partial_reason}`,
+  };
+}
+
+/**
+ * The fetch's progress line: "Fetching · page 4 · 412 Frames · next request in 0:07" while it
+ * runs, how it ended once it has, and nothing before the first.
+ */
+export function fetchLine(progress: FetchProgress, nowMs: number): string | null {
+  const frames = `${progress.frames.toLocaleString("en-GB")} ${progress.frames === 1 ? "Frame" : "Frames"}`;
+  switch (progress.state) {
+    case "idle":
+      return null;
+    case "fetching": {
+      const parts = ["Fetching", `page ${Math.max(progress.pages, 1)}`, frames];
+      if (progress.next_request_at !== null) {
+        const seconds = Math.max(
+          0,
+          Math.ceil((Date.parse(progress.next_request_at) - nowMs) / 1000),
+        );
+        parts.push(
+          `next request in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+        );
+      }
+      return parts.join(" · ");
+    }
+    case "kept":
+      return `Kept · ${progress.pages} ${progress.pages === 1 ? "page" : "pages"} · ${frames}`;
+    case "stopped":
+      return progress.frames > 0
+        ? `Stopped: ${progress.reason} · ${frames} kept as a partial stretch`
+        : `Stopped: ${progress.reason}`;
+  }
+}

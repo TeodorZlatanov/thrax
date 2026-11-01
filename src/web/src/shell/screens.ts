@@ -15,6 +15,7 @@ export type Screen =
   | "anomalies"
   | "debriefs"
   | "payload"
+  | "replay"
   | "instructor";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
@@ -32,6 +33,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   anomalies: "/anomalies",
   debriefs: "/debriefs",
   payload: "/payload",
+  replay: "/replay",
   instructor: "/instructor",
 };
 

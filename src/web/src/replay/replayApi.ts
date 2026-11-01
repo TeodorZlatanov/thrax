@@ -1,0 +1,99 @@
+import { isRecord } from "../telemetry/yamcsApi";
+
+/** A SatNOGS station that heard a stretch, placed by its grid locator when it gave one. */
+export type Station = {
+  observer: string;
+  latitude_deg: number | null;
+  longitude_deg: number | null;
+};
+
+/** A kept stretch of CatSat's Frames (D32). */
+export type Stretch = {
+  id: string;
+  fetched_at: string;
+  start: string;
+  end: string;
+  frame_count: number;
+  /** Why its fetch stopped before the end; null for a whole stretch. */
+  partial_reason: string | null;
+  /** CatSat's element set from CelesTrak at the fetch; null when CelesTrak gave none. */
+  element_set: Record<string, unknown> | null;
+  stations: Station[];
+};
+
+/** Where the current or last fetch is. */
+export type FetchProgress = {
+  state: "idle" | "fetching" | "kept" | "stopped";
+  pages: number;
+  frames: number;
+  next_request_at: string | null;
+  stretch_id: string | null;
+  reason: string | null;
+};
+
+/** Whether the replay service has a SatNOGS token; never the token itself. */
+export type ReplayStatus = { token_set: boolean };
+
+export const REPLAY_URL = "/api/replay";
+
+const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
+
+function isStretch(value: unknown): value is Stretch {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.fetched_at === "string" &&
+    typeof value.start === "string" &&
+    typeof value.end === "string" &&
+    typeof value.frame_count === "number" &&
+    isTextOrNull(value.partial_reason) &&
+    (value.element_set === null || isRecord(value.element_set)) &&
+    Array.isArray(value.stations)
+  );
+}
+
+/** Check the replay service's answer for the kept stretches. */
+export function parseStretches(body: unknown): Stretch[] {
+  if (!Array.isArray(body) || !body.every(isStretch)) throw new Error("Not a list of stretches");
+  return body;
+}
+
+/** Check the replay service's answer for the fetch's progress. */
+export function parseFetchProgress(body: unknown): FetchProgress {
+  if (
+    !isRecord(body) ||
+    !["idle", "fetching", "kept", "stopped"].includes(String(body.state)) ||
+    typeof body.pages !== "number" ||
+    typeof body.frames !== "number" ||
+    !isTextOrNull(body.next_request_at) ||
+    !isTextOrNull(body.reason)
+  ) {
+    throw new Error("Not a fetch's progress");
+  }
+  return body as FetchProgress;
+}
+
+/** Check the replay service's status. */
+export function parseReplayStatus(body: unknown): ReplayStatus {
+  if (!isRecord(body) || typeof body.token_set !== "boolean") throw new Error("Not the status");
+  return { token_set: body.token_set };
+}
+
+/** Start fetching the last 2 weeks of CatSat; throws the service's reason when it refuses. */
+export async function startFetch(): Promise<void> {
+  const response = await fetch(`${REPLAY_URL}/fetch`, { method: "POST" });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new Error(
+      isRecord(body) && typeof body.detail === "string" ? body.detail : "Couldn't start the fetch.",
+    );
+  }
+}
+
+/** Delete a kept stretch. */
+export async function deleteStretch(id: string): Promise<void> {
+  const response = await fetch(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error("Couldn't delete the stretch. Try again.");
+}

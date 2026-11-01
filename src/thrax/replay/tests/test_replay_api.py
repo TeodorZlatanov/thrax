@@ -1,0 +1,223 @@
+"""The replay service's API: fetching CatSat stretches from SatNOGS, keeping and deleting them."""
+
+import json
+import threading
+import time
+from datetime import UTC, datetime, timedelta
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from thrax.replay.app import create_app
+from thrax.replay.celestrak import CatSatElementSets
+from thrax.replay.satnogs import SatnogsDb
+from thrax.replay.tests.recorded_catsat import CATSAT_ELEMENT_SET, CATSAT_FRAMES
+
+NOW = datetime(2026, 11, 1, 18, tzinfo=UTC)
+NEXT_PAGE = "https://satnogs.test/api/telemetry/?cursor=page2"
+
+
+def record(beacon_type: int, observer: str = "KB9JHU-EM69uf", observation: int = 15335097) -> dict:
+    recorded = CATSAT_FRAMES[beacon_type]
+    return {
+        "frame": recorded.frame.hex().upper(),
+        "timestamp": recorded.received_at.isoformat().replace("+00:00", "Z"),
+        "observation_id": observation,
+        "observer": observer,
+        "norad_cat_id": 60246,
+    }
+
+
+class FakeSatnogs:
+    """SatNOGS DB's telemetry API, answering each request from the pages a test sets."""
+
+    def __init__(self, pages: list[httpx2.Response]) -> None:
+        self.pages = pages
+        self.asked: list[httpx2.Request] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.asked.append(request)
+        return self.pages[len(self.asked) - 1]
+
+
+def page(records: list[dict], next_url: str | None = None) -> httpx2.Response:
+    return httpx2.Response(200, json={"next": next_url, "previous": None, "results": records})
+
+
+def celestrak(answer: httpx2.Response) -> CatSatElementSets:
+    return CatSatElementSets(
+        "https://celestrak.test/gp.php", transport=httpx2.MockTransport(lambda _: answer)
+    )
+
+
+def replay(tmp_path, satnogs: FakeSatnogs | None, element_set: httpx2.Response | None = None):
+    pauses: list[float] = []
+    app = create_app(
+        store_folder=tmp_path,
+        telemetry=None
+        if satnogs is None
+        else SatnogsDb(
+            "the-token", "https://satnogs.test", transport=httpx2.MockTransport(satnogs)
+        ),
+        element_sets=celestrak(element_set or httpx2.Response(200, json=[CATSAT_ELEMENT_SET])),
+        now=lambda: NOW,
+        pause=pauses.append,
+    )
+    return TestClient(app), pauses
+
+
+def fetched(client: TestClient) -> dict:
+    """Start a fetch and return its progress once it has ended."""
+    assert client.post("/fetch").status_code == 202
+    deadline = time.monotonic() + 5
+    while (progress := client.get("/fetch").json())["state"] == "fetching":
+        assert time.monotonic() < deadline, "the fetch never ended"
+        time.sleep(0.02)
+    return progress
+
+
+def test_a_fetch_pages_through_satnogs_10_s_apart_and_keeps_each_frame_once_in_time_order(
+    tmp_path,
+):
+    satnogs = FakeSatnogs(
+        [
+            page([record(2), record(1)], NEXT_PAGE),
+            page([record(1), record(3, observer="OK1AA-JN79ra", observation=15323519)]),
+        ]
+    )
+    client, pauses = replay(tmp_path, satnogs)
+
+    progress = fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    assert (progress["state"], progress["pages"], progress["frames"]) == ("kept", 2, 3)
+    assert pauses == [10.0]
+    first, second = satnogs.asked
+    assert first.headers["Authorization"] == "Token the-token"
+    assert dict(first.url.params) == {
+        "satellite": "60246",
+        "start": "2026-10-18T18:00:00Z",
+        "end": "2026-11-01T18:00:00Z",
+        "format": "json",
+    }
+    assert str(second.url) == NEXT_PAGE
+    assert (stretch["id"], stretch["frame_count"], stretch["partial_reason"]) == (
+        "catsat-20261101T180000Z",
+        3,
+        None,
+    )
+    assert stretch["element_set"]["NORAD_CAT_ID"] == 60246
+    frames = [json.loads(line) for line in (tmp_path / stretch["id"] / "frames.jsonl").open()]
+    received = [frame["received_at"] for frame in frames]
+    assert received == sorted(received)
+
+
+def test_each_station_is_placed_by_its_observers_grid_locator(tmp_path):
+    satnogs = FakeSatnogs([page([record(1, observer="W1AW-FN31pr"), record(2, observer="NOGRID")])])
+    client, _ = replay(tmp_path, satnogs)
+
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    by_observer = {station["observer"]: station for station in stretch["stations"]}
+    assert by_observer["W1AW-FN31pr"]["latitude_deg"] == pytest.approx(41.7292, abs=1e-4)
+    assert by_observer["W1AW-FN31pr"]["longitude_deg"] == pytest.approx(-72.7083, abs=1e-4)
+    assert by_observer["NOGRID"]["latitude_deg"] is None
+
+
+def test_with_no_token_no_fetch_starts(tmp_path):
+    client, _ = replay(tmp_path, None)
+
+    assert client.get("/status").json() == {"token_set": False}
+    answer = client.post("/fetch")
+
+    assert answer.status_code == 409
+    assert "THRAX_SATNOGS_TOKEN" in answer.json()["detail"]
+
+
+def test_a_refusal_on_a_later_page_keeps_what_came_before_as_a_partial_stretch(tmp_path):
+    satnogs = FakeSatnogs([page([record(1), record(2)], NEXT_PAGE), httpx2.Response(403)])
+    client, _ = replay(tmp_path, satnogs)
+
+    progress = fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    assert (progress["state"], progress["reason"]) == ("stopped", "SatNOGS refused the token")
+    assert (stretch["frame_count"], stretch["partial_reason"]) == (2, "SatNOGS refused the token")
+
+
+def test_a_timeout_on_the_first_page_keeps_nothing_and_says_why(tmp_path):
+    def too_slow(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("no answer", request=request)
+
+    app = create_app(
+        store_folder=tmp_path,
+        telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(too_slow)),
+        element_sets=celestrak(httpx2.Response(200, json=[CATSAT_ELEMENT_SET])),
+        now=lambda: NOW,
+        pause=lambda _: None,
+    )
+    client = TestClient(app)
+
+    progress = fetched(client)
+
+    assert (progress["state"], progress["reason"]) == ("stopped", "SatNOGS isn't answering")
+    assert client.get("/stretches").json() == []
+
+
+def test_without_an_element_set_from_celestrak_the_stretch_is_kept_without_one(tmp_path):
+    client, _ = replay(
+        tmp_path, FakeSatnogs([page([record(1)])]), httpx2.Response(200, text="No GP data found")
+    )
+
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    assert stretch["element_set"] is None
+    assert stretch["frame_count"] == 1
+
+
+def test_deleting_a_stretch_removes_it_and_its_frames(tmp_path):
+    client, _ = replay(tmp_path, FakeSatnogs([page([record(1)])]))
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    assert client.delete(f"/stretches/{stretch['id']}").status_code == 204
+
+    assert client.get("/stretches").json() == []
+    assert not (tmp_path / stretch["id"]).exists()
+    assert client.delete(f"/stretches/{stretch['id']}").status_code == 404
+
+
+def test_a_second_fetch_while_one_runs_is_refused(tmp_path):
+    satnogs = FakeSatnogs([page([record(1)], NEXT_PAGE), page([record(2)])])
+    gate: list[float] = []
+    released = threading.Event()
+
+    def held(seconds: float) -> None:
+        gate.append(seconds)
+        released.wait(5)
+
+    app = create_app(
+        store_folder=tmp_path,
+        telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(satnogs)),
+        element_sets=celestrak(httpx2.Response(200, json=[CATSAT_ELEMENT_SET])),
+        now=lambda: NOW,
+        pause=held,
+    )
+    client = TestClient(app)
+
+    assert client.post("/fetch").status_code == 202
+    deadline = time.monotonic() + 5
+    while not gate:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    progress = client.get("/fetch").json()
+    second = client.post("/fetch")
+    released.set()
+
+    assert second.status_code == 409
+    assert progress["next_request_at"] == (NOW + timedelta(seconds=10)).isoformat().replace(
+        "+00:00", "Z"
+    )

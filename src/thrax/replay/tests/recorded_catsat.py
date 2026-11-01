@@ -70,3 +70,24 @@ CATSAT_FRAMES: dict[int, RecordedFrame] = {
         observation=15318639,
     ),
 }
+
+CATSAT_ELEMENT_SET = {
+    "OBJECT_NAME": "CATSAT",
+    "OBJECT_ID": "2024-125J",
+    "EPOCH": "2026-11-01T03:55:15.765024",
+    "MEAN_MOTION": 15.8843257,
+    "ECCENTRICITY": 0.00093604,
+    "INCLINATION": 97.1784,
+    "RA_OF_ASC_NODE": 161.4885,
+    "ARG_OF_PERICENTER": 36.0084,
+    "MEAN_ANOMALY": 324.1817,
+    "EPHEMERIS_TYPE": 0,
+    "CLASSIFICATION_TYPE": "U",
+    "NORAD_CAT_ID": 60246,
+    "ELEMENT_SET_NO": 999,
+    "REV_AT_EPOCH": 12887,
+    "BSTAR": 0.0013375205,
+    "MEAN_MOTION_DOT": 0.00368338,
+    "MEAN_MOTION_DDOT": 5.1254144e-05,
+}
+"""CatSat's element set as CelesTrak gave it on 2026-11-01: low, about 340 km up, and decaying."""
