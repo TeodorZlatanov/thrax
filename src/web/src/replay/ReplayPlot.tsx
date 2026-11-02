@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { type PointerEvent, useEffect, useId, useMemo, useState } from "react";
 
 import { Select } from "../controls/Select";
 import { type ArchivedSeries, fetchSeries, parameterPageUrl } from "../telemetry/archivedSeries";
@@ -6,10 +6,13 @@ import { plotModel, runPath } from "../telemetry/plotModel";
 import { PlotAxes } from "../telemetry/TelemetryPlot";
 import { useWidth } from "../telemetry/useWidth";
 import { parameterInfo, parameterOptionsFor } from "./replayParameters";
+import { bandAt, decimate, dragInterval } from "./replayView";
 import { REPLAY_ARCHIVES, type ReplayKind } from "./replayApi";
 import "../telemetry/Telemetry.css";
 
 const PLOT_HEIGHT_PX = 120;
+/** Above this many samples a plot shows its line alone: a dot each would bury it. */
+const MOST_DOTS = 1500;
 
 type ReplayPlotProps = {
   /** Which Replay's archive the plot reads. */
@@ -22,6 +25,10 @@ type ReplayPlotProps = {
   readKey: string;
   /** The playhead's onboard time; the plot is faint past it. Null while nothing plays. */
   playheadMs: number | null;
+  /** The marks to draw as bands, on an ESA week; none on CatSat. */
+  marks?: readonly { key: string; startMs: number; endMs: number }[];
+  /** Called with the interval dragged across the plot; absent where nothing can be marked. */
+  onMarked?: (interval: { startMs: number; endMs: number }) => void;
 };
 
 type Read = { key: string; series: ArchivedSeries | null; failed: boolean };
@@ -44,7 +51,10 @@ export function ReplayPlot({
   endMs,
   readKey,
   playheadMs,
+  marks = [],
+  onMarked,
 }: ReplayPlotProps) {
+  const [dragFrom, setDragFrom] = useState<{ fromX: number; toX: number } | null>(null);
   const clipId = useId();
   const [areaRef, width] = useWidth<HTMLDivElement>();
   const info = parameterInfo(kind, parameter);
@@ -75,17 +85,27 @@ export function ReplayPlot({
   }, [request, kind, parameter, startMs, endMs]);
 
   const current = read?.key === request ? read : null;
-  const model =
-    current?.series && width > 0
-      ? plotModel({
-          samples: current.series.samples,
-          startMs,
-          endMs,
-          width,
-          height: PLOT_HEIGHT_PX,
-          states: current.series.states,
-        })
-      : null;
+  const series = current?.series ?? null;
+  // Built once a series and size, not every second the playhead moves: only its clip does.
+  const model = useMemo(
+    () =>
+      series && width > 0
+        ? plotModel({
+            samples: [...decimate(series.samples, startMs, endMs, width)],
+            startMs,
+            endMs,
+            width,
+            height: PLOT_HEIGHT_PX,
+            states: series.states,
+          })
+        : null,
+    [series, width, startMs, endMs],
+  );
+  const lines = useMemo(
+    () => model?.runs.map((run) => <path key={run[0].timeMs} d={runPath(run)} />) ?? [],
+    [model],
+  );
+  const dotted = (series?.samples.length ?? 0) <= MOST_DOTS;
   const title = info.unit ? `${info.label} (${info.unit})` : info.label;
 
   return (
@@ -108,17 +128,68 @@ export function ReplayPlot({
             Yamcs isn&apos;t answering. Retrying when the stretch opens again.
           </p>
         ) : current.series?.samples.length === 0 ? (
-          <p className="plot-message">No {info.label.toLowerCase()} in this stretch.</p>
+          <p className="plot-message">
+            No {info.label.toLowerCase()} in this {kind === "catsat" ? "stretch" : "week"}.
+          </p>
         ) : (
           model !== null && (
             <svg
-              className="plot"
+              className={`plot${onMarked ? " replay-markable" : ""}`}
+              onPointerDown={(event: PointerEvent<SVGSVGElement>) => {
+                if (!onMarked) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+                setDragFrom({ fromX: x, toX: x });
+              }}
+              onPointerMove={(event: PointerEvent<SVGSVGElement>) => {
+                if (dragFrom === null) return;
+                const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+                setDragFrom({ ...dragFrom, toX: x });
+              }}
+              onPointerUp={() => {
+                if (dragFrom === null || model === null) return;
+                const interval = dragInterval(
+                  dragFrom.fromX,
+                  dragFrom.toX,
+                  model.area,
+                  startMs,
+                  endMs,
+                );
+                setDragFrom(null);
+                if (interval !== null) onMarked?.(interval);
+              }}
+              onPointerCancel={() => setDragFrom(null)}
               width={width}
               height={PLOT_HEIGHT_PX}
               role="img"
-              aria-label={`${title} over the stretch: ${current.series?.samples.length} samples`}
+              aria-label={`${title} over the ${kind === "catsat" ? "stretch" : "week"}: ${current.series?.samples.length} samples`}
             >
               <PlotAxes model={model} />
+              <g className="replay-marks">
+                {marks.map((each) => {
+                  const band = bandAt(each, model.area, startMs, endMs);
+                  return (
+                    band && (
+                      <rect
+                        key={each.key}
+                        x={band.x}
+                        width={band.width}
+                        y={model.area.top}
+                        height={model.area.bottom - model.area.top}
+                      />
+                    )
+                  );
+                })}
+                {dragFrom !== null && (
+                  <rect
+                    className="replay-mark-draft"
+                    x={Math.min(dragFrom.fromX, dragFrom.toX)}
+                    width={Math.abs(dragFrom.toX - dragFrom.fromX)}
+                    y={model.area.top}
+                    height={model.area.bottom - model.area.top}
+                  />
+                )}
+              </g>
               {(() => {
                 const area = model.area;
                 const x =
@@ -128,9 +199,6 @@ export function ReplayPlot({
                       ((Math.min(Math.max(playheadMs, startMs), endMs) - startMs) /
                         Math.max(1, endMs - startMs)) *
                         (area.right - area.left);
-                const lines = model.runs.map((run) => (
-                  <path key={run[0].timeMs} d={runPath(run)} />
-                ));
                 return (
                   <>
                     <clipPath id={`${clipId}-played`}>
@@ -145,21 +213,23 @@ export function ReplayPlot({
                     <g className="plot-line replay-ahead" clipPath={`url(#${clipId}-ahead)`}>
                       {lines}
                     </g>
-                    <g className="replay-plot-dots">
-                      {model.samples.map((sample) => (
-                        <circle
-                          key={sample.timeMs}
-                          className={
-                            playheadMs !== null && sample.timeMs > playheadMs
-                              ? "replay-ahead"
-                              : undefined
-                          }
-                          cx={sample.x}
-                          cy={sample.y}
-                          r={2}
-                        />
-                      ))}
-                    </g>
+                    {dotted && (
+                      <g className="replay-plot-dots">
+                        {model.samples.map((sample) => (
+                          <circle
+                            key={sample.timeMs}
+                            className={
+                              playheadMs !== null && sample.timeMs > playheadMs
+                                ? "replay-ahead"
+                                : undefined
+                            }
+                            cx={sample.x}
+                            cy={sample.y}
+                            r={2}
+                          />
+                        ))}
+                      </g>
+                    )}
                     {playheadMs !== null && (
                       <line
                         className="replay-plot-playhead"

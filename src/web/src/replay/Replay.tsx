@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Select } from "../controls/Select";
@@ -12,8 +12,15 @@ import {
   deleteStretch,
   frameAtUrl,
   type OpenProgress,
+  addMark,
+  editMark,
+  type Mark,
+  type MarkDraft,
   openStretch,
   openWeek,
+  parseReplayWeek,
+  removeMark,
+  replayWeekUrl,
   parseEsaState,
   parseFetchProgress,
   parseFrameAt,
@@ -34,8 +41,10 @@ import {
 import { ReplayGlobe } from "./ReplayGlobe";
 import { ReplayPlot } from "./ReplayPlot";
 import {
+  channelText,
   elementSetLine,
   esaLine,
+  intervalText,
   type OpenReplay,
   openStretchReplay,
   openWeekReplay,
@@ -56,6 +65,7 @@ const STRETCHES_POLL_MS = 10_000;
 const FETCH_POLL_MS = 2_000;
 const OPEN_POLL_MS = 1_000;
 const PLAYHEAD_POLL_MS = 1_000;
+const MARKS_POLL_MS = 5_000;
 /** An arrow key moves the playhead this fraction of the stretch. */
 const KEY_STEP = 0.01;
 
@@ -112,6 +122,18 @@ export function Replay() {
         ? openWeekReplay(open.latest.replay_id)
         : null;
   const playing = playhead?.at != null && playhead.state !== "none" ? playhead.at : null;
+  const week = openReplay?.kind === "esa" ? openReplay.id : null;
+  const [marksChanged, setMarksChanged] = useState(0);
+  const weekRecord = usePoll(
+    week === null ? null : replayWeekUrl(week),
+    MARKS_POLL_MS,
+    parseReplayWeek,
+    { refreshKey: `${week}-${marksChanged}` },
+  );
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const revealed = weekRecord.latest?.revealed_at != null;
+  const marks =
+    week !== null && weekRecord.latest?.week_start === week ? weekRecord.latest.marks : [];
 
   return (
     <section className="screen replay" aria-labelledby="replay-title">
@@ -141,6 +163,17 @@ export function Replay() {
               parameters={plotted[openReplay.kind]}
             />
           )}
+          {week !== null && (
+            <MarksCard
+              week={week}
+              marks={marks}
+              revealed={revealed}
+              lost={isLost(weekRecord)}
+              draft={draft}
+              onDraft={setDraft}
+              onChanged={() => setMarksChanged((each) => each + 1)}
+            />
+          )}
           {openStretchRecord !== null && playing !== null && (
             <ReplayGlobe
               stretch={openStretchRecord}
@@ -165,6 +198,22 @@ export function Replay() {
                   setPlotted((current) => ({ ...current, [openReplay.kind]: next }))
                 }
                 playheadMs={playing === null ? null : Date.parse(playing)}
+                marks={[
+                  ...marks.map((each) => ({
+                    key: String(each.id),
+                    startMs: Date.parse(each.start),
+                    endMs: Date.parse(each.end),
+                  })),
+                  ...(draft === null
+                    ? []
+                    : [{ key: "draft", startMs: draft.startMs, endMs: draft.endMs }]),
+                ]}
+                onMarked={
+                  week === null || revealed
+                    ? undefined
+                    : (interval, channel) =>
+                        setDraft({ id: null, ...interval, channel, plotChannel: channel, note: "" })
+                }
               />
             </>
           )}
@@ -394,9 +443,19 @@ type PlotsCardProps = {
   parameters: string[];
   onParametersChange: (parameters: string[]) => void;
   playheadMs: number | null;
+  marks: readonly { key: string; startMs: number; endMs: number }[];
+  /** Called with a dragged interval and the plot's channel; absent where nothing can be marked. */
+  onMarked?: (interval: { startMs: number; endMs: number }, channel: number | null) => void;
 };
 
-function PlotsCard({ replay, parameters, onParametersChange, playheadMs }: PlotsCardProps) {
+function PlotsCard({
+  replay,
+  parameters,
+  onParametersChange,
+  playheadMs,
+  marks,
+  onMarked,
+}: PlotsCardProps) {
   const startMs = Date.parse(replay.start);
   const endMs = Date.parse(replay.end);
   return (
@@ -421,8 +480,172 @@ function PlotsCard({ replay, parameters, onParametersChange, playheadMs }: Plots
           endMs={endMs}
           readKey={`${replay.kind}-${replay.id}`}
           playheadMs={playheadMs}
+          marks={marks}
+          onMarked={
+            onMarked === undefined
+              ? undefined
+              : (interval) => onMarked(interval, channelOf(parameter))
+          }
         />
       ))}
+    </section>
+  );
+}
+
+/** An ESA parameter's channel number: CHANNEL_12 is 12. */
+function channelOf(parameter: string): number | null {
+  const match = /^CHANNEL_(\d+)$/.exec(parameter);
+  return match === null ? null : Number(match[1]);
+}
+
+/** A mark being drawn or edited: a new one has no id; `plotChannel` is the plot it came from. */
+type Draft = {
+  id: number | null;
+  startMs: number;
+  endMs: number;
+  channel: number | null;
+  plotChannel: number | null;
+  note: string;
+};
+
+type MarksCardProps = {
+  week: string;
+  marks: readonly Mark[];
+  revealed: boolean;
+  lost: boolean;
+  draft: Draft | null;
+  onDraft: (draft: Draft | null) => void;
+  onChanged: () => void;
+};
+
+/** S16's Marks card (ESA weeks): the mark form, and each mark with Edit and Remove. */
+function MarksCard({ week, marks, revealed, lost, draft, onDraft, onChanged }: MarksCardProps) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const noteId = useId();
+  const run = async (action: () => Promise<void>) => {
+    setProblem(null);
+    try {
+      await action();
+      onDraft(null);
+      onChanged();
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+  const save = (each: Draft) => {
+    const mark: MarkDraft = {
+      start: new Date(each.startMs).toISOString(),
+      end: new Date(each.endMs).toISOString(),
+      channel: each.channel,
+      note: each.note.trim(),
+    };
+    return run(() => (each.id === null ? addMark(week, mark) : editMark(week, each.id, mark)));
+  };
+  const channels = draft === null ? [] : [...new Set([draft.plotChannel, draft.channel])];
+
+  return (
+    <section
+      className={`glass card replay-marks-card${lost ? " greyed" : ""}`}
+      aria-labelledby="replay-marks-title"
+    >
+      <div className="card-head">
+        <h3 id="replay-marks-title">Marks</h3>
+        <span className="muted">{revealed ? "Revealed" : "Drag across a plot to mark"}</span>
+      </div>
+      {draft !== null && !revealed && (
+        <form
+          className="replay-mark-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(draft);
+          }}
+        >
+          <p className="mono replay-mark-interval">
+            {intervalText(
+              new Date(draft.startMs).toISOString(),
+              new Date(draft.endMs).toISOString(),
+            )}
+          </p>
+          <Select
+            label="Channel"
+            value={String(draft.channel ?? "any")}
+            options={[
+              { value: "any", label: "Any channel" },
+              ...channels
+                .filter((each): each is number => each !== null)
+                .map((each) => ({ value: String(each), label: channelText(each) })),
+            ]}
+            onChange={(value) =>
+              onDraft({ ...draft, channel: value === "any" ? null : Number(value) })
+            }
+          />
+          <label htmlFor={noteId} className="field-label">
+            Note
+          </label>
+          <textarea
+            id={noteId}
+            className="field-input"
+            rows={2}
+            value={draft.note}
+            maxLength={2000}
+            placeholder="What looks wrong here?"
+            onChange={(event) => onDraft({ ...draft, note: event.target.value })}
+          />
+          <div className="replay-mark-actions">
+            <button type="submit" className="button primary small">
+              Save
+            </button>
+            <button type="button" className="button small" onClick={() => onDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {marks.length === 0 ? (
+        <p className="muted">No marks yet. Drag across a plot where something looks wrong.</p>
+      ) : (
+        <ul className="replay-mark-list">
+          {marks.map((each) => (
+            <li key={each.id}>
+              <div>
+                <span className="mono replay-mark-interval">
+                  {intervalText(each.start, each.end)}
+                </span>
+                <span className="muted replay-mark-channel">{channelText(each.channel)}</span>
+                {each.note !== "" && <span className="replay-mark-note">{each.note}</span>}
+              </div>
+              {!revealed && (
+                <span className="replay-stretch-actions">
+                  <button
+                    type="button"
+                    className="button small"
+                    onClick={() =>
+                      onDraft({
+                        id: each.id,
+                        startMs: Date.parse(each.start),
+                        endMs: Date.parse(each.end),
+                        channel: each.channel,
+                        plotChannel: each.channel,
+                        note: each.note,
+                      })
+                    }
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="button small"
+                    onClick={() => void run(() => removeMark(week, each.id))}
+                  >
+                    Remove
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem !== null && <p className="replay-reason">{problem}</p>}
     </section>
   );
 }

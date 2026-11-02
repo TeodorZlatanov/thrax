@@ -88,6 +88,15 @@ from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
+from thrax.ops.replay_weeks import (
+    Mark,
+    MarkOutOfWeek,
+    MarkRequest,
+    NoSuchMark,
+    ReplayWeeks,
+    WeekRevealed,
+    WeekSummary,
+)
 from thrax.ops.run_watchers import RunWatchers
 from thrax.ops.runs import (
     CantBeRun,
@@ -297,6 +306,14 @@ class NewHandover(BaseModel):
     summary: Text
 
 
+class ReplayWeek(BaseModel):
+    """An ESA week's marks, and when it was revealed (null until it is)."""
+
+    week_start: date
+    revealed_at: datetime | None
+    marks: list[Mark]
+
+
 class DraftStart(BaseModel):
     """When the next handover's draft starts."""
 
@@ -410,6 +427,7 @@ def create_app(
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
+    replay_weeks = ReplayWeeks(pool)
     names = _names(spacecraft_database)
     procedures = {
         procedure.id: procedure for procedure in load_procedures(procedures_directory, names)
@@ -963,6 +981,63 @@ def create_app(
             return of(mission, writing=True).runs.abort(
                 run_id, of(mission, writing=True).now(), request.reason
             )
+
+    @app.get("/replay-weeks")
+    def replay_week_summaries() -> list[WeekSummary]:
+        """Return each ESA week with marks or a Reveal, oldest first."""
+        return replay_weeks.summaries()
+
+    @app.get("/replay-weeks/{week}")
+    def replay_week(week: date) -> ReplayWeek:
+        """Return a week's marks, and when it was revealed."""
+        return ReplayWeek(
+            week_start=week,
+            revealed_at=replay_weeks.revealed_at(week),
+            marks=replay_weeks.marks(week),
+        )
+
+    @app.post(
+        "/replay-weeks/{week}/marks",
+        status_code=201,
+        responses={409: {"description": "The week has been revealed"}},
+    )
+    def add_mark(week: date, request: MarkRequest) -> Mark:
+        """Keep a mark on an ESA week, until its Reveal."""
+        try:
+            return replay_weeks.add(week, request, now())
+        except MarkOutOfWeek as error:
+            raise HTTPException(422, str(error)) from error
+        except WeekRevealed as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.put(
+        "/replay-weeks/{week}/marks/{mark_id}",
+        responses={404: {"description": "No such mark"}, 409: {"description": "Revealed"}},
+    )
+    def edit_mark(week: date, mark_id: int, request: MarkRequest) -> Mark:
+        """Change a mark, until the week's Reveal."""
+        try:
+            return replay_weeks.edit(week, mark_id, request, now())
+        except MarkOutOfWeek as error:
+            raise HTTPException(422, str(error)) from error
+        except WeekRevealed as error:
+            raise HTTPException(409, str(error)) from error
+        except NoSuchMark as error:
+            raise HTTPException(404, str(error)) from error
+
+    @app.delete(
+        "/replay-weeks/{week}/marks/{mark_id}",
+        status_code=204,
+        responses={404: {"description": "No such mark"}, 409: {"description": "Revealed"}},
+    )
+    def remove_mark(week: date, mark_id: int) -> None:
+        """Remove a mark, until the week's Reveal."""
+        try:
+            replay_weeks.remove(week, mark_id)
+        except WeekRevealed as error:
+            raise HTTPException(409, str(error)) from error
+        except NoSuchMark as error:
+            raise HTTPException(404, str(error)) from error
 
     @app.get("/handovers/draft-start")
     def handover_draft_start() -> DraftStart:

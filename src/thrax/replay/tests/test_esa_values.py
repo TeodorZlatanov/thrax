@@ -51,3 +51,29 @@ def test_yamcs_refusing_values_says_why():
         YamcsEsaValues("https://yamcs.test/yamcs", "thrax-replay-esa", transport=refusing).push(
             week_of(3), lambda _: None
         )
+
+
+def test_values_go_oldest_first_whatever_order_they_come_in():
+    asked: list[dict] = []
+
+    def yamcs(request: httpx2.Request) -> httpx2.Response:
+        asked.extend(json.loads(request.content)["request"])
+        return httpx2.Response(200, json={})
+
+    by_channel = [
+        ChannelValue(channel=channel, at=START + timedelta(seconds=30 * step), value=step)
+        for channel in (1, 2)
+        for step in range(3)
+    ]
+    YamcsEsaValues(
+        "https://yamcs.test/yamcs", "thrax-replay-esa", transport=httpx2.MockTransport(yamcs)
+    ).push(by_channel, lambda _: None)
+
+    assert [(each["id"]["name"][-1], each["generationTime"][14:19]) for each in asked] == [
+        ("1", "00:00"),
+        ("2", "00:00"),
+        ("1", "00:30"),
+        ("2", "00:30"),
+        ("1", "01:00"),
+        ("2", "01:00"),
+    ]

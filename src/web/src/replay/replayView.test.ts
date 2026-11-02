@@ -9,6 +9,11 @@ import {
   parseTimeline,
 } from "./replayApi";
 import {
+  decimate,
+  bandAt,
+  channelText,
+  dragInterval,
+  intervalText,
   esaLine,
   openWeekReplay,
   weekOptions,
@@ -435,10 +440,78 @@ describe("an ESA week", () => {
       "Mission 2 was refused: a checksum",
     );
     expect(esaLine({ state: "ready", reason: null, weeks: ["2000-01-03", "2003-06-30"] })).toBe(
-      "2 weeks, 3 Jan 2000 to 30 Jun 2003",
+      "2 weeks, 3 Jan 2000 to 7 Jul 2003",
+    );
+    expect(esaLine({ state: "ready", reason: null, weeks: ["2000-03-06"] })).toBe(
+      "1 week, 6 Mar 2000 to 13 Mar 2000",
     );
     expect(weekOptions(["2000-01-03"])).toEqual([
       { value: "2000-01-03", label: "Week of 3 Jan 2000" },
     ]);
+  });
+});
+
+describe("marks", () => {
+  const area = { left: 40, right: 440 };
+  const start = Date.parse("2000-03-06T00:00:00Z");
+  const end = Date.parse("2000-03-13T00:00:00Z");
+
+  it("turns a drag across a plot into an interval of whole seconds, either way round", () => {
+    const interval = dragInterval(240, 140, area, start, end);
+    expect(interval).toEqual({
+      startMs: Date.parse("2000-03-07T18:00:00Z"),
+      endMs: Date.parse("2000-03-09T12:00:00Z"),
+    });
+    expect(dragInterval(10, 60, area, start, end)?.startMs).toBe(start);
+  });
+
+  it("takes a short drag for a click", () => {
+    expect(dragInterval(200, 202, area, start, end)).toBe(null);
+  });
+
+  it("places a mark as a band on the plot, cut at its edges", () => {
+    expect(
+      bandAt(
+        { startMs: Date.parse("2000-03-07T18:00:00Z"), endMs: Date.parse("2000-03-09T12:00:00Z") },
+        area,
+        start,
+        end,
+      ),
+    ).toEqual({ x: 140, width: 100 });
+    expect(bandAt({ startMs: start - 1e9, endMs: start + 3_024_000 }, area, start, end)).toEqual({
+      x: 40,
+      width: 2,
+    });
+  });
+
+  it("names a mark's interval and channel", () => {
+    expect(intervalText("2000-03-08T12:00:00Z", "2000-03-08T14:00:00Z")).toBe(
+      "8 Mar 12:00 to 14:00 UTC",
+    );
+    expect(intervalText("2000-03-08T23:00:00Z", "2000-03-09T01:30:00Z")).toBe(
+      "8 Mar 23:00 to 9 Mar 01:30 UTC",
+    );
+    expect(channelText(null)).toBe("Any channel");
+    expect(channelText(12)).toBe("Channel 12");
+  });
+});
+
+describe("drawing a dense series", () => {
+  const sample = (timeMs: number, value: number) => ({ timeMs, value });
+
+  it("keeps each column's lowest and highest sample, in time order", () => {
+    const samples = Array.from({ length: 100 }, (_, index) =>
+      sample(index, index === 37 ? 99 : index === 12 ? -5 : 1),
+    );
+
+    const kept = decimate(samples, 0, 100, 2);
+
+    // Two columns: 0 to 49 holds the dip at 12 and the spike at 37; 50 to 99 is flat.
+    expect(kept).toEqual([sample(12, -5), sample(37, 99), sample(50, 1)]);
+  });
+
+  it("leaves a series that fits alone", () => {
+    const samples = [sample(0, 1), sample(10, 2)];
+    expect(decimate(samples, 0, 100, 400)).toBe(samples);
   });
 });

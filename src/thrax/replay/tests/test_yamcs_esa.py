@@ -98,3 +98,53 @@ def test_the_instance_has_no_link_at_all():
     response.raise_for_status()
 
     assert response.json().get("links", []) == []
+
+
+def test_channels_that_share_their_times_all_land_when_given_channel_by_channel():
+    # Given to Yamcs channel by channel, some of these were silently lost; push puts them in time
+    # order first.
+    start = datetime(2001, 1, 1, tzinfo=UTC)
+    values = YamcsEsaValues(YAMCS_URL, INSTANCE)
+    values.clear()
+    values.push(
+        [
+            ChannelValue(channel=channel, at=start + timedelta(seconds=30 * step), value=step)
+            for channel in (1, 2, 3)
+            for step in range(5000)
+        ],
+        lambda _: None,
+    )
+
+    for channel in (1, 2, 3):
+        assert kept_count(channel, start, start + timedelta(days=3)) == 5000, channel
+
+
+def kept_count(channel: int, start: datetime, end: datetime) -> int:
+    """How many of a channel's values the pp table holds between two times."""
+    deadline = time.monotonic() + 15
+    while True:
+        count, token = 0, None
+        while True:
+            params = {
+                "start": start.isoformat().replace("+00:00", "Z"),
+                "stop": end.isoformat().replace("+00:00", "Z"),
+                "limit": 1000,
+                "order": "asc",
+                "source": "replay",
+            }
+            if token:
+                params["next"] = token
+            response = httpx2.get(
+                f"{YAMCS_URL}/api/archive/{INSTANCE}/parameters/ESA/CHANNEL_{channel}",
+                params=params,
+                timeout=30,
+            )
+            response.raise_for_status()
+            body = response.json()
+            count += len(body.get("parameter", []))
+            token = body.get("continuationToken")
+            if not token:
+                break
+        if count == 5000 or time.monotonic() > deadline:
+            return count
+        time.sleep(0.5)

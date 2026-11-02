@@ -1,6 +1,7 @@
 import type { GlobeSpacecraft, GlobeSun } from "../orbit/globe/drawGlobe";
 import { ringAt, type Ring, type SplitTrack, splitTrack } from "../orbit/globe/track";
 import type { ArchivePage } from "../telemetry/archivedSeries";
+import type { PlotSample } from "../telemetry/plotModel";
 import { formatOffset } from "../telemetry/onboardTime";
 import type { CatSatParameter } from "./catsatParameters";
 import type {
@@ -166,8 +167,12 @@ export function esaLine(state: EsaState | null): string | null {
       return "Checking Mission 2 against Zenodo's checksum and reading its channels. This takes minutes the first time.";
     case "refused":
       return `Mission 2 was refused: ${state.reason}`;
-    case "ready":
-      return `${state.weeks.length} weeks, ${day(`${state.weeks[0]}T00:00:00Z`, true)} to ${day(`${state.weeks.at(-1)}T00:00:00Z`, true)}`;
+    case "ready": {
+      const lastMonday = Date.parse(`${state.weeks.at(-1)}T00:00:00Z`);
+      const end = new Date(lastMonday + 7 * 86_400_000).toISOString();
+      const weeks = `${state.weeks.length} ${state.weeks.length === 1 ? "week" : "weeks"}`;
+      return `${weeks}, ${day(`${state.weeks[0]}T00:00:00Z`, true)} to ${day(end, true)}`;
+    }
   }
 }
 
@@ -412,4 +417,95 @@ export function replayGlobeScene(
     sun: { latitudeDeg: orbit.subsolar_latitude_deg, longitudeDeg: orbit.subsolar_longitude_deg },
     hearing: [...new Map(hearing.map((each) => [each.observer, each])).values()],
   };
+}
+
+/** Drags narrower than this, in pixels, are clicks, not marks. */
+const NARROWEST_MARK_PX = 4;
+
+/** The interval a drag across a plot covers, to whole seconds; null for a click. */
+export function dragInterval(
+  fromX: number,
+  toX: number,
+  area: { left: number; right: number },
+  startMs: number,
+  endMs: number,
+): { startMs: number; endMs: number } | null {
+  if (Math.abs(toX - fromX) < NARROWEST_MARK_PX) return null;
+  const time = (x: number) => {
+    const fraction =
+      (Math.min(Math.max(x, area.left), area.right) - area.left) / (area.right - area.left);
+    return Math.round((startMs + fraction * (endMs - startMs)) / 1000) * 1000;
+  };
+  const [first, last] = [time(Math.min(fromX, toX)), time(Math.max(fromX, toX))];
+  return last > first ? { startMs: first, endMs: last } : null;
+}
+
+/** Where an interval sits across a plot: its left edge and width in pixels, cut at the plot. */
+export function bandAt(
+  interval: { startMs: number; endMs: number },
+  area: { left: number; right: number },
+  startMs: number,
+  endMs: number,
+): { x: number; width: number } | null {
+  const span = endMs - startMs;
+  const x = (ms: number) =>
+    area.left +
+    ((Math.min(Math.max(ms, startMs), endMs) - startMs) / span) * (area.right - area.left);
+  const left = x(interval.startMs);
+  const right = x(interval.endMs);
+  return right > left ? { x: left, width: Math.max(1, right - left) } : null;
+}
+
+const minute = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+/** An interval as the Marks card shows it: "8 Mar 12:00 to 14:00 UTC", or across days. */
+export function intervalText(startIso: string, endIso: string): string {
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  const sameDay = startIso.slice(0, 10) === endIso.slice(0, 10);
+  const end = sameDay ? minute(endMs) : `${day(endIso, false)} ${minute(endMs)}`;
+  return `${day(startIso, false)} ${minute(startMs)} to ${end} UTC`;
+}
+
+/** A mark's channel as the Marks card names it. */
+export function channelText(channel: number | null): string {
+  return channel === null ? "Any channel" : `Channel ${channel}`;
+}
+
+/**
+ * A dense series cut down for drawing: in each pixel column, its lowest and its highest sample,
+ * in time order, so spikes and dips survive. A series that fits isn't touched. An ESA week holds
+ * tens of thousands of samples a channel; drawing them all made S16 redraw for seconds.
+ */
+export function decimate(
+  samples: readonly PlotSample[],
+  startMs: number,
+  endMs: number,
+  columns: number,
+): readonly PlotSample[] {
+  if (samples.length <= columns * 4) return samples;
+  const span = Math.max(1, endMs - startMs);
+  const kept: PlotSample[] = [];
+  let column = Number.NaN;
+  let low: PlotSample | null = null;
+  let high: PlotSample | null = null;
+  const flush = () => {
+    if (low === null || high === null) return;
+    if (low === high) kept.push(low);
+    else kept.push(...(low.timeMs <= high.timeMs ? [low, high] : [high, low]));
+  };
+  for (const sample of samples) {
+    const at = Math.floor(((sample.timeMs - startMs) / span) * columns);
+    if (at !== column) {
+      flush();
+      column = at;
+      low = sample;
+      high = sample;
+    } else {
+      if (sample.value < (low as PlotSample).value) low = sample;
+      if (sample.value > (high as PlotSample).value) high = sample;
+    }
+  }
+  flush();
+  return kept;
 }

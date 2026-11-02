@@ -265,3 +265,65 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* Marks (design brief, Marks): amber bands at 16% with 1 px amber edges; dashed while drawn. */
+.replay-marks rect {
+  fill: rgba(255, 193, 85, 0.16);
+  stroke: rgba(255, 193, 85, 0.9);
+  stroke-width: 1;
+}
+
+.replay-marks .replay-mark-draft {
+  stroke-dasharray: 3 3;
+}
+
+.replay-markable {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* The Marks card: the form while drawing, then each mark's interval, channel and note. */
+.replay-mark-form {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+}
+
+.replay-mark-interval {
+  font-size: 12px;
+}
+
+.replay-mark-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.replay-mark-list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.replay-mark-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.replay-mark-list li > div {
+  display: grid;
+  gap: 2px;
+}
+
+.replay-mark-channel {
+  font-size: 12px;
+}
+
+.replay-mark-note {
+  font-size: 13px;
+}

@@ -342,3 +342,80 @@ export async function openWeek(week: string): Promise<void> {
   });
   if (!response.ok) throw new Error("Couldn't open the week. Try again.");
 }
+
+/** One of the Operator's marks on an ESA week: an interval, a channel or any, and a note. */
+export type Mark = {
+  id: number;
+  start: string;
+  end: string;
+  channel: number | null;
+  note: string;
+  created_at: string;
+  edited_at: string | null;
+};
+
+/** An ESA week's marks, and when it was revealed (null until it is). */
+export type ReplayWeek = { week_start: string; revealed_at: string | null; marks: Mark[] };
+
+const OPS_WEEKS_URL = "/api/ops/replay-weeks";
+
+/** The ops URL for a week's marks. */
+export function replayWeekUrl(week: string): string {
+  return `${OPS_WEEKS_URL}/${encodeURIComponent(week)}`;
+}
+
+/** Check ops's answer for a week's marks. */
+export function parseReplayWeek(body: unknown): ReplayWeek {
+  if (
+    !isRecord(body) ||
+    typeof body.week_start !== "string" ||
+    !isTextOrNull(body.revealed_at) ||
+    !Array.isArray(body.marks) ||
+    !body.marks.every(
+      (each) =>
+        isRecord(each) &&
+        typeof each.id === "number" &&
+        typeof each.start === "string" &&
+        typeof each.end === "string" &&
+        (each.channel === null || typeof each.channel === "number") &&
+        typeof each.note === "string",
+    )
+  ) {
+    throw new Error("Not a week's marks");
+  }
+  return body as ReplayWeek;
+}
+
+/** A mark as the form sends it. */
+export type MarkDraft = { start: string; end: string; channel: number | null; note: string };
+
+async function sendMark(url: string, method: string, mark?: MarkDraft): Promise<void> {
+  const response = await fetch(url, {
+    method,
+    headers: mark === undefined ? undefined : { "content-type": "application/json" },
+    body: mark === undefined ? undefined : JSON.stringify(mark),
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new Error(
+      isRecord(body) && typeof body.detail === "string"
+        ? body.detail
+        : "Couldn't keep the mark. Try again.",
+    );
+  }
+}
+
+/** Keep a new mark on a week. */
+export function addMark(week: string, mark: MarkDraft): Promise<void> {
+  return sendMark(`${replayWeekUrl(week)}/marks`, "POST", mark);
+}
+
+/** Change a kept mark. */
+export function editMark(week: string, id: number, mark: MarkDraft): Promise<void> {
+  return sendMark(`${replayWeekUrl(week)}/marks/${id}`, "PUT", mark);
+}
+
+/** Remove a kept mark. */
+export function removeMark(week: string, id: number): Promise<void> {
+  return sendMark(`${replayWeekUrl(week)}/marks/${id}`, "DELETE");
+}
