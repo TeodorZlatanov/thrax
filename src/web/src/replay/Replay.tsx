@@ -811,7 +811,10 @@ function EsaSection({ open }: { open: OpenProgress | null }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const weeks = esa.latest?.weeks ?? [];
-  const week = chosen ?? weeks[0] ?? null;
+  // The picker starts on the open week, or the first.
+  const openWeekId = open?.kind === "esa" ? open.replay_id : null;
+  const week =
+    chosen ?? (openWeekId !== null && weeks.includes(openWeekId) ? openWeekId : weeks[0]) ?? null;
   const line = esaLine(esa.latest);
   const opening = open?.state === "opening";
   const isOpen = open?.kind === "esa" && open.replay_id === week && open.state === "open";
