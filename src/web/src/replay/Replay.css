@@ -194,3 +194,34 @@
   stroke: var(--accent);
   stroke-width: 1.5;
 }
+
+/* The readouts (design brief, Replay readouts): values as a two-column list, the Frame below. */
+.replay-readout-values {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.replay-readout-values > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13px;
+}
+
+.replay-readout-values dt {
+  color: var(--muted);
+}
+
+.replay-readout-values dd {
+  margin: 0;
+}
+
+.replay-readout-frame {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--divider);
+  font-size: 12px;
+}

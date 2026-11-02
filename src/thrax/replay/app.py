@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from thrax.replay.celestrak import CatSatElementSets
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
+from thrax.replay.frame_at import FrameAt, frame_at
 from thrax.replay.opening import Opening, OpenProgress, ReplayArchive, YamcsReplayArchive
 from thrax.replay.playhead import (
     Playhead,
@@ -99,6 +100,14 @@ def create_app(
         if store.get(stretch_id) is None:
             raise HTTPException(404, f"No stretch {stretch_id}")
         return timeline(store.frames(stretch_id))
+
+    @app.get("/stretches/{stretch_id}/frame")
+    def stretch_frame_at(stretch_id: str, at: datetime) -> FrameAt | None:
+        """Return the last Frame CatSat sent at or before `at`, by its onboard time."""
+        stretch = store.get(stretch_id)
+        if stretch is None:
+            raise HTTPException(404, f"No stretch {stretch_id}")
+        return frame_at(store.frames(stretch_id), at, stretch.start, stretch.end)
 
     @app.post("/stretches/{stretch_id}/open", status_code=202)
     def open_stretch(stretch_id: str) -> OpenProgress:

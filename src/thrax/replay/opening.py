@@ -128,6 +128,11 @@ class Opening:
         self._pause = pause
         self._lock = Lock()
         self._progress = OpenProgress(state="none")
+        # Yamcs keeps an open stretch's processor across a restart of this service, so the open
+        # stretch is kept too, beside the stretches.
+        kept = store.open_stretch_id()
+        if kept is not None and store.get(kept) is not None:
+            self._progress = OpenProgress(state="open", stretch_id=kept)
 
     @property
     def progress(self) -> OpenProgress:
@@ -152,6 +157,7 @@ class Opening:
             frames = self._store.frames(stretch.id)
             self._set(total=len(frames))
             self._processor.delete()
+            self._store.keep_open_stretch_id(None)
             self._archive.clear()
             self._archive.send(frames, self._pause)
             self._processor.create(stretch.start, stretch.end)
@@ -159,6 +165,7 @@ class Opening:
             logger.warning("Stretch %s couldn't be opened: %s", stretch_id, error)
             self._set(state="failed", reason=str(error))
             return
+        self._store.keep_open_stretch_id(stretch.id)
         self._set(state="open", sent=len(frames))
 
     def close(self, stretch_id: str) -> None:
@@ -167,6 +174,7 @@ class Opening:
             if self._progress.stretch_id != stretch_id or self._progress.state == "opening":
                 return
             self._progress = OpenProgress(state="none")
+        self._store.keep_open_stretch_id(None)
         self._processor.delete()
 
     def open_stretch(self) -> Stretch | None:

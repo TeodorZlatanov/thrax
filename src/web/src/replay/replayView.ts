@@ -1,4 +1,15 @@
-import type { FetchProgress, Heard, OpenProgress, Playhead, Stretch, Timeline } from "./replayApi";
+import type { ArchivePage } from "../telemetry/archivedSeries";
+import { formatOffset } from "../telemetry/onboardTime";
+import type { CatSatParameter } from "./catsatParameters";
+import type {
+  FetchProgress,
+  FrameAt,
+  Heard,
+  OpenProgress,
+  Playhead,
+  Stretch,
+  Timeline,
+} from "./replayApi";
 
 /** One kept stretch as the Sources card lists it. */
 export type StretchRow = {
@@ -200,4 +211,58 @@ export function nextPassStart(heard: readonly Heard[], atIso: string): string | 
     .filter((each) => Date.parse(each.start) > fromMs)
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return later[0]?.start ?? null;
+}
+
+/** A value at the playhead with its unit: a state by its name, volts to the millivolt. */
+export function readoutValue(page: ArchivePage | null, parameter: CatSatParameter): string {
+  const sample = page?.samples[0];
+  if (sample === undefined) return "No value yet";
+  const state = page?.states.get(sample.value);
+  if (state !== undefined) return state;
+  const number =
+    parameter.unit === "V"
+      ? sample.value.toFixed(3)
+      : Number.isInteger(sample.value)
+        ? String(sample.value)
+        : String(Number(sample.value.toFixed(3)));
+  return parameter.unit ? `${number} ${parameter.unit}` : number;
+}
+
+/**
+ * How long a Frame took to reach the ground by CatSat's own clock: "+2.0 s" to the tenth under
+ * a minute, then minutes, hours or days, as a clock far off reads.
+ */
+export function gapText(seconds: number): string {
+  const size = Math.abs(seconds);
+  const sign = seconds < 0 ? "−" : "+";
+  if (size < 60) return formatOffset(seconds);
+  if (size < 3600) return `${sign}${Math.round(size / 60)} min`;
+  if (size < 86_400) return `${sign}${(size / 3600).toFixed(1)} h`;
+  return `${sign}${(size / 86_400).toFixed(1)} d`;
+}
+
+const clock = (iso: string) => iso.slice(11, 19);
+
+/** The readouts' lines on the last Frame: its two times and their gap, and who heard it. */
+export function frameLines(frame: FrameAt | null): { times: string; station: string } | null {
+  if (frame === null) return null;
+  const gapS = (Date.parse(frame.received_at) - Date.parse(frame.onboard_at)) / 1000;
+  return {
+    times: `Onboard ${clock(frame.onboard_at)} · received ${clock(frame.received_at)} · ${gapText(gapS)}`,
+    station: `Heard by ${frame.observer} · beacon type ${frame.beacon_type}`,
+  };
+}
+
+/** How old the stretch's element set is at the playhead, or that it has none. */
+export function elementSetLine(stretch: Stretch, atIso: string): string {
+  const epoch = stretch.element_set?.EPOCH;
+  if (typeof epoch !== "string") return "No element set for this stretch";
+  const epochMs = Date.parse(`${epoch}Z`);
+  const days = (epochMs - Date.parse(atIso)) / 86_400_000;
+  const when = `${day(`${epoch}Z`, false)} ${epoch.slice(11, 16)} UTC`;
+  const apart =
+    Math.abs(days) < 1
+      ? `${Math.round(Math.abs(days) * 24)} h`
+      : `${Math.abs(days).toFixed(1)} days`;
+  return `Element set ${when} · ${apart} ${days >= 0 ? "after" : "before"} the playhead`;
 }

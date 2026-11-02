@@ -202,3 +202,41 @@ export async function changePlayhead(change: {
   if (!response.ok) throw new Error("Yamcs didn't take that. Try again.");
   return parsePlayhead(await response.json());
 }
+
+/** A Frame by CatSat's onboard time, and when and by whom SatNOGS says it was heard. */
+export type FrameAt = {
+  onboard_at: string;
+  received_at: string;
+  observer: string;
+  beacon_type: number;
+};
+
+/** Check the replay service's answer for the Frame at a moment: none before the first. */
+export function parseFrameAt(body: unknown): { frame: FrameAt | null } {
+  if (body === null) return { frame: null };
+  if (
+    !isRecord(body) ||
+    typeof body.onboard_at !== "string" ||
+    typeof body.received_at !== "string" ||
+    typeof body.observer !== "string" ||
+    typeof body.beacon_type !== "number"
+  ) {
+    throw new Error("Not a Frame");
+  }
+  return { frame: body as FrameAt };
+}
+
+/** The URL for the last Frame CatSat sent at or before `atIso`, in a kept stretch. */
+export function frameAtUrl(stretchId: string, atIso: string): string {
+  return `${REPLAY_URL}/stretches/${encodeURIComponent(stretchId)}/frame?at=${encodeURIComponent(atIso)}`;
+}
+
+/** The archive URL for a CatSat parameter's last value at or before `atMs`, in Replay's instance. */
+export function valueAtUrl(name: string, atMs: number): string {
+  const query = new URLSearchParams({
+    stop: new Date(atMs + 1).toISOString(),
+    limit: "1",
+    order: "desc",
+  });
+  return `/yamcs/api/archive/${REPLAY_INSTANCE}/parameters/CATSAT/${encodeURIComponent(name)}?${query}`;
+}

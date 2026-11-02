@@ -9,10 +9,14 @@ import {
   parseTimeline,
 } from "./replayApi";
 import {
+  elementSetLine,
   fetchLine,
+  frameLines,
+  gapText,
   nextPassStart,
   openLine,
   playheadView,
+  readoutValue,
   stretchRow,
   timeAt,
   timelineView,
@@ -254,5 +258,66 @@ describe("Next Pass", () => {
 
   it("has nowhere to jump after the last Pass", () => {
     expect(nextPassStart(heard, "2026-11-01T07:10:00Z")).toBe(null);
+  });
+});
+
+describe("the readouts", () => {
+  const voltage = CATSAT_PARAMETERS.find((each) => each.name === "P60_BATT_V")!;
+  const mode = CATSAT_PARAMETERS.find((each) => each.name === "ACU_MPPT_MODE")!;
+  const current = CATSAT_PARAMETERS.find((each) => each.name === "ACU_CIN_0")!;
+  const page = (value: number, states = new Map<number, string>()) => ({
+    samples: [{ timeMs: 0, value }],
+    states,
+    next: null,
+  });
+
+  it("gives each value with its unit, a state by its name", () => {
+    expect(readoutValue(page(16.318), voltage)).toBe("16.318 V");
+    expect(readoutValue(page(16.3), voltage)).toBe("16.300 V");
+    expect(readoutValue(page(482), current)).toBe("482 mA");
+    expect(readoutValue(page(1, new Map([[1, "FIXED"]])), mode)).toBe("FIXED");
+    expect(readoutValue(page(0.1234567), { ...current, unit: "" })).toBe("0.123");
+  });
+
+  it("says when the playhead is before a parameter's first value", () => {
+    expect(readoutValue({ samples: [], states: new Map(), next: null }, voltage)).toBe(
+      "No value yet",
+    );
+    expect(readoutValue(null, voltage)).toBe("No value yet");
+  });
+
+  it("puts a Frame's onboard and reception times side by side, with the gap", () => {
+    expect(
+      frameLines({
+        onboard_at: "2026-11-01T12:00:03Z",
+        received_at: "2026-11-01T12:00:05.100Z",
+        observer: "KK7IGS-RR-DM42og",
+        beacon_type: 5,
+      }),
+    ).toEqual({
+      times: "Onboard 12:00:03 · received 12:00:05 · +2.1 s",
+      station: "Heard by KK7IGS-RR-DM42og · beacon type 5",
+    });
+    expect(frameLines(null)).toBe(null);
+  });
+
+  it("signs the gap, and gives a clock far off in larger units", () => {
+    expect(gapText(-0.04)).toBe("+0.0 s");
+    expect(gapText(-3.26)).toBe("−3.3 s");
+    expect(gapText(600)).toBe("+10 min");
+    expect(gapText(-5400)).toBe("−1.5 h");
+    expect(gapText(3 * 86_400)).toBe("+3.0 d");
+  });
+
+  it("says how far the element set is from the playhead", () => {
+    expect(elementSetLine(STRETCH, "2026-10-25T18:00:00Z")).toBe(
+      "Element set 1 Nov 03:55 UTC · 6.4 days after the playhead",
+    );
+    expect(elementSetLine(STRETCH, "2026-11-01T06:00:00Z")).toBe(
+      "Element set 1 Nov 03:55 UTC · 2 h before the playhead",
+    );
+    expect(elementSetLine({ ...STRETCH, element_set: null }, "2026-11-01T06:00:00Z")).toBe(
+      "No element set for this stretch",
+    );
   });
 });

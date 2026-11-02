@@ -3,13 +3,16 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } fr
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Skeleton } from "../payload/Skeleton";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
-import { FIRST_PLOTS } from "./catsatParameters";
+import { parseArchivePage } from "../telemetry/archivedSeries";
+import { catsatParameter, FIRST_PLOTS } from "./catsatParameters";
 import {
   changePlayhead,
   deleteStretch,
+  frameAtUrl,
   type OpenProgress,
   openStretch,
   parseFetchProgress,
+  parseFrameAt,
   parseOpenProgress,
   parsePlayhead,
   parseReplayStatus,
@@ -21,13 +24,17 @@ import {
   startFetch,
   type FetchProgress,
   type Stretch,
+  valueAtUrl,
 } from "./replayApi";
 import { ReplayPlot } from "./ReplayPlot";
 import {
+  elementSetLine,
   fetchLine,
+  frameLines,
   nextPassStart,
   openLine,
   playheadView,
+  readoutValue,
   stretchRow,
   timeAt,
   timelineView,
@@ -71,6 +78,7 @@ export function Replay() {
     refreshKey: `${progress.latest?.state}-${progress.latest?.stretch_id}-${deletions}`,
   });
   const open = usePoll(`${REPLAY_URL}/open`, OPEN_POLL_MS, parseOpenProgress);
+  const [parameters, setParameters] = useState<string[]>([...FIRST_PLOTS]);
   // A change answers with the new playhead at once; the poll catches up within a second.
   const [changed, setChanged] = useState<{ playhead: Playhead; atMs: number } | null>(null);
   const polled = usePoll(`${REPLAY_URL}/playhead`, PLAYHEAD_POLL_MS, parsePlayhead);
@@ -96,12 +104,17 @@ export function Replay() {
         {/* The "?" comes with S16's first note, decoding a CatSat beacon by hand (Stage 29). */}
       </header>
       <div className="replay-layout">
-        <SourcesCard
-          stretches={stretches}
-          progress={progress}
-          open={open.latest}
-          onDeleted={() => setDeletions((each) => each + 1)}
-        />
+        <div className="replay-column">
+          <SourcesCard
+            stretches={stretches}
+            progress={progress}
+            open={open.latest}
+            onDeleted={() => setDeletions((each) => each + 1)}
+          />
+          {openStretchRecord !== null && playhead?.at != null && playhead.state !== "none" && (
+            <ReadoutsCard stretch={openStretchRecord} atIso={playhead.at} parameters={parameters} />
+          )}
+        </div>
         <div className="replay-column">
           {openStretchRecord !== null && open.latest !== null && (
             <>
@@ -113,6 +126,8 @@ export function Replay() {
               />
               <PlotsCard
                 stretch={openStretchRecord}
+                parameters={parameters}
+                onParametersChange={setParameters}
                 openKey={`${open.latest.stretch_id}`}
                 playheadMs={
                   playhead?.at && playhead.state !== "none" ? Date.parse(playhead.at) : null
@@ -343,10 +358,21 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
   );
 }
 
-type PlotsCardProps = { stretch: Stretch; openKey: string; playheadMs: number | null };
+type PlotsCardProps = {
+  stretch: Stretch;
+  parameters: string[];
+  onParametersChange: (parameters: string[]) => void;
+  openKey: string;
+  playheadMs: number | null;
+};
 
-function PlotsCard({ stretch, openKey, playheadMs }: PlotsCardProps) {
-  const [parameters, setParameters] = useState<string[]>([...FIRST_PLOTS]);
+function PlotsCard({
+  stretch,
+  parameters,
+  onParametersChange,
+  openKey,
+  playheadMs,
+}: PlotsCardProps) {
   const startMs = Date.parse(stretch.start);
   const endMs = Date.parse(stretch.end);
   return (
@@ -362,7 +388,7 @@ function PlotsCard({ stretch, openKey, playheadMs }: PlotsCardProps) {
           key={index}
           parameter={parameter}
           onParameterChange={(name) =>
-            setParameters((current) => current.map((each, at) => (at === index ? name : each)))
+            onParametersChange(parameters.map((each, at) => (at === index ? name : each)))
           }
           startMs={startMs}
           endMs={endMs}
@@ -371,6 +397,57 @@ function PlotsCard({ stretch, openKey, playheadMs }: PlotsCardProps) {
         />
       ))}
     </section>
+  );
+}
+
+type ReadoutsCardProps = { stretch: Stretch; atIso: string; parameters: string[] };
+
+/** The playhead's readouts: each plotted value, and how the last Frame came down. */
+function ReadoutsCard({ stretch, atIso, parameters }: ReadoutsCardProps) {
+  const frame = usePoll(frameAtUrl(stretch.id, atIso), PLAYHEAD_POLL_MS, parseFrameAt);
+  const lines = frame.latest === null ? null : frameLines(frame.latest.frame);
+  return (
+    <section
+      className={`glass card replay-readouts${isLost(frame) ? " greyed" : ""}`}
+      aria-labelledby="replay-readouts-title"
+    >
+      <div className="card-head">
+        <h3 id="replay-readouts-title">At the playhead</h3>
+      </div>
+      <dl className="replay-readout-values">
+        {parameters.map((name, index) => (
+          <ReadoutRow key={index} name={name} atIso={atIso} />
+        ))}
+      </dl>
+      <div className="replay-readout-frame">
+        {isLost(frame) ? (
+          <p className="muted" role="status">
+            The replay service isn&apos;t responding. Retrying.
+          </p>
+        ) : frame.latest === null ? (
+          <Skeleton rows={2} />
+        ) : lines === null ? (
+          <p className="muted">No Frame yet in this stretch.</p>
+        ) : (
+          <>
+            <p className="mono">{lines.times}</p>
+            <p className="muted">{lines.station}</p>
+          </>
+        )}
+        <p className="muted">{elementSetLine(stretch, atIso)}</p>
+      </div>
+    </section>
+  );
+}
+
+function ReadoutRow({ name, atIso }: { name: string; atIso: string }) {
+  const value = usePoll(valueAtUrl(name, Date.parse(atIso)), PLAYHEAD_POLL_MS, parseArchivePage);
+  const info = catsatParameter(name);
+  return (
+    <div className={isLost(value) ? "greyed" : undefined}>
+      <dt>{info.label}</dt>
+      <dd className="mono">{isLost(value) ? "Retrying." : readoutValue(value.latest, info)}</dd>
+    </div>
   );
 }
 

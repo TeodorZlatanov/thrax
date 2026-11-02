@@ -505,3 +505,39 @@ def test_yamcs_not_answering_is_a_503_the_browser_retries(tmp_path):
 
     assert client.get("/playhead").status_code == 503
     assert client.patch("/playhead", json={"playing": True}).status_code == 503
+
+
+def test_the_frame_at_a_moment_is_the_last_catsat_sent_by_then_first_heard(tmp_path):
+    # Type 5 went up at 23:18:05 onboard and came down at 23:18:08; type 3 a minute later.
+    late_station = record(5, observer="F5WK-JN18hp") | {"timestamp": "2026-10-30T23:18:20Z"}
+    client, _ = replay(
+        tmp_path, FakeSatnogs([page([record(3), record(5), late_station, record(1)])])
+    )
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+    url = f"/stretches/{stretch['id']}/frame"
+
+    between = client.get(url, params={"at": "2026-10-30T23:18:30Z"}).json()
+
+    assert between == {
+        "onboard_at": "2026-10-30T23:18:05Z",
+        "received_at": "2026-10-30T23:18:08Z",
+        "observer": "KB9JHU-EM69uf",
+        "beacon_type": 5,
+    }
+    assert client.get(url, params={"at": "2026-10-30T23:19:01Z"}).json()["beacon_type"] == 3
+    assert client.get(url, params={"at": "2026-10-30T23:00:00Z"}).json() is None
+    assert (
+        client.get("/stretches/catsat-nothing/frame", params={"at": NOW.isoformat()}).status_code
+        == 404
+    )
+
+
+def test_the_open_stretch_stays_open_when_the_service_restarts(tmp_path):
+    yamcs = FakeYamcs()
+    _, stretch = opened_stretch(tmp_path, yamcs)
+
+    restarted, _ = replay(tmp_path, None, yamcs=yamcs)
+
+    assert restarted.get("/open").json()["stretch_id"] == stretch["id"]
+    assert restarted.get("/playhead").json()["state"] == "paused"

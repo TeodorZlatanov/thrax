@@ -14,6 +14,7 @@ from thrax.replay.satnogs import HeardFrame
 
 STRETCH_FILE = "stretch.json"
 FRAMES_FILE = "frames.jsonl"
+OPEN_FILE = "open-stretch.txt"
 
 
 class Station(BaseModel):
@@ -105,3 +106,18 @@ class StretchStore:
             return False
         shutil.rmtree(folder)
         return True
+
+    def open_stretch_id(self) -> str | None:
+        """Return the stretch last opened in Yamcs, or None when none is."""
+        try:
+            return (self._folder / OPEN_FILE).read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    def keep_open_stretch_id(self, stretch_id: str | None) -> None:
+        """Keep which stretch is open in Yamcs; None when none is."""
+        path = self._folder / OPEN_FILE
+        if stretch_id is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(stretch_id, encoding="utf-8")
