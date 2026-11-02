@@ -1,4 +1,4 @@
-"""Real CatSat Frames as SatNOGS kept them, recorded on 2026-11-01 for the Replay tests.
+"""Real CatSat Frames as SatNOGS kept them, recorded on 2026-11-01 and 2 for the Replay tests.
 
 SatNOGS's data are CC BY-SA 4.0. Each is one beacon, keyed by its beacon type, with the SatNOGS
 observation that heard it and the second SatNOGS received it, from the name of its data file.
@@ -56,6 +56,18 @@ CATSAT_FRAMES: dict[int, RecordedFrame] = {
         ),
         received_at=datetime(2026, 10, 30, 23, 18, 8, tzinfo=UTC),
         observation=15323519,
+    ),
+    7: RecordedFrame(
+        frame=bytes.fromhex(
+            "83e78001010701029a606c6ad9874800044374aaf6c1ac97a94360db87c2ac0000c2ac000042ac00"
+            "0093766ad9874800043f1819d53f58c9fd3e0d5cd2bf2082a03e99e51fc2a0000042a00000c2a000"
+            "00019b856ad987480004be761e6e3e13a4613f6a895a3e92b38dbdbd9a6bbd642ce43b3137e23f7e"
+            "8018c35ca9efc47b31d64353ab2244858ccd45621000c48a86664512c80000000000be860a850000"
+            "0000b68486363828b846b7d7f6f2"
+        ),
+        received_at=datetime(2026, 10, 22, 3, 47, 20, tzinfo=UTC),
+        # Submitted by its station, KK7IGS-RR, straight to SatNOGS DB: no observation.
+        observation=0,
     ),
     11: RecordedFrame(
         frame=bytes.fromhex(

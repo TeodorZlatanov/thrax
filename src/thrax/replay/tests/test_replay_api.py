@@ -316,3 +316,26 @@ def test_the_timeline_groups_frames_by_observation_and_counts_what_wont_decode(t
         (15335097, 3),
     ]
     assert (answer["not_decoded"], answer["unreadable"]) == (1, 1)
+
+
+def test_frames_with_no_observation_are_split_into_passes_by_their_gaps(tmp_path):
+    # Observers who submit straight from their station send Frames with no SatNOGS observation.
+    first = record(1, observer="KK7IGS-RR-DM42og") | {"observation_id": None}
+    same_pass = record(2, observer="KK7IGS-RR-DM42og") | {
+        "observation_id": None,
+        "timestamp": "2026-11-01T07:15:00Z",
+    }
+    next_day = record(3, observer="KK7IGS-RR-DM42og") | {
+        "observation_id": None,
+        "timestamp": "2026-11-02T03:16:00Z",
+    }
+    client, _ = replay(tmp_path, FakeSatnogs([page([first, same_pass, next_day])]))
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+
+    heard = client.get(f"/stretches/{stretch['id']}/timeline").json()["heard"]
+
+    assert [(each["start"][:16], each["end"][:16], each["frames"]) for each in heard] == [
+        ("2026-11-01T07:09", "2026-11-01T07:15", 2),
+        ("2026-11-02T03:16", "2026-11-02T03:16", 1),
+    ]

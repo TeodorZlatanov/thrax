@@ -1,6 +1,6 @@
 """A stretch's timeline: when anyone heard CatSat, and what the database leaves undecoded."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel
 
@@ -11,6 +11,8 @@ DECODED_BEACON_TYPES = frozenset({1, 2, 3, 5, 7, 11})
 CATSAT_SATELLITE_ID = 0x029A
 SHORTEST_BEACON = 15
 """The CSP header, the beacon header and the first element header's onboard time."""
+PASS_GAP = timedelta(minutes=20)
+"""A Pass over a station lasts 15 minutes at most: a longer silence starts another."""
 
 
 class Heard(BaseModel):
@@ -45,19 +47,35 @@ def timeline(frames: list[HeardFrame]) -> Timeline:
             int.from_bytes(frame.frame[7:9]) != CATSAT_SATELLITE_ID
         ):
             not_decoded += 1
-    heard: list[Heard] = [
-        Heard(
-            observation_id=observation_id,
-            observer=observer,
-            start=min(each.received_at for each in group),
-            end=max(each.received_at for each in group),
-            frames=len(group),
-        )
-        for (observation_id, observer), group in by_observation.items()
-    ]
+    heard: list[Heard] = []
+    for (observation_id, observer), group in by_observation.items():
+        # A SatNOGS observation is one Pass. Frames a station submits itself carry none, so its
+        # Passes are told apart by the silence between them.
+        in_order = sorted(group, key=lambda each: each.received_at)
+        for run in [in_order] if observation_id is not None else _passes(in_order):
+            heard.append(
+                Heard(
+                    observation_id=observation_id,
+                    observer=observer,
+                    start=run[0].received_at,
+                    end=run[-1].received_at,
+                    frames=len(run),
+                )
+            )
     heard.sort(key=lambda each: each.start)
     return Timeline(
         heard=heard,
         not_decoded=not_decoded,
         unreadable=unreadable,
     )
+
+
+def _passes(frames: list[HeardFrame]) -> list[list[HeardFrame]]:
+    """Split one station's Frames, oldest first, wherever they fall silent for a Pass's length."""
+    runs: list[list[HeardFrame]] = []
+    for frame in frames:
+        if runs and frame.received_at - runs[-1][-1].received_at <= PASS_GAP:
+            runs[-1].append(frame)
+        else:
+            runs.append([frame])
+    return runs
