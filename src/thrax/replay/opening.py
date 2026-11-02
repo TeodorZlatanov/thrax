@@ -16,8 +16,9 @@ from typing import Literal, Protocol
 import httpx2
 from pydantic import BaseModel
 
+from thrax.replay.playhead import PlayheadUnavailable, ReplayProcessor
 from thrax.replay.satnogs import HeardFrame
-from thrax.replay.stretches import StretchStore
+from thrax.replay.stretches import Stretch, StretchStore
 
 logger = logging.getLogger(__name__)
 
@@ -114,11 +115,16 @@ class Opening:
     """Opens one stretch at a time; the caller runs `run` on a thread of its own."""
 
     def __init__(
-        self, store: StretchStore, archive: ReplayArchive, pause: Callable[[float], None]
+        self,
+        store: StretchStore,
+        archive: ReplayArchive,
+        processor: ReplayProcessor,
+        pause: Callable[[float], None],
     ) -> None:
-        """Open stretches from `store` into `archive`."""
+        """Open stretches from `store` into `archive`, to be played on `processor`."""
         self._store = store
         self._archive = archive
+        self._processor = processor
         self._pause = pause
         self._lock = Lock()
         self._progress = OpenProgress(state="none")
@@ -138,19 +144,37 @@ class Opening:
             return True
 
     def run(self) -> None:
-        """Clear Replay's instance, then send the claimed stretch's Frames into it."""
+        """Clear Replay's instance, send it the claimed stretch's Frames, and make its processor."""
         stretch_id = self.progress.stretch_id
-        assert stretch_id is not None, "run follows a successful claim"
+        stretch = None if stretch_id is None else self._store.get(stretch_id)
+        assert stretch is not None, "run follows a successful claim of a kept stretch"
         try:
-            frames = self._store.frames(stretch_id)
+            frames = self._store.frames(stretch.id)
             self._set(total=len(frames))
+            self._processor.delete()
             self._archive.clear()
             self._archive.send(frames, self._pause)
-        except (ReplayArchiveUnavailable, OSError) as error:
+            self._processor.create(stretch.start, stretch.end)
+        except (ReplayArchiveUnavailable, PlayheadUnavailable, OSError) as error:
             logger.warning("Stretch %s couldn't be opened: %s", stretch_id, error)
             self._set(state="failed", reason=str(error))
             return
         self._set(state="open", sent=len(frames))
+
+    def close(self, stretch_id: str) -> None:
+        """Close `stretch_id` if it is the one open: its processor goes, and nothing is open."""
+        with self._lock:
+            if self._progress.stretch_id != stretch_id or self._progress.state == "opening":
+                return
+            self._progress = OpenProgress(state="none")
+        self._processor.delete()
+
+    def open_stretch(self) -> Stretch | None:
+        """Return the stretch that is open and playable; None while none is."""
+        progress = self.progress
+        if progress.state != "open" or progress.stretch_id is None:
+            return None
+        return self._store.get(progress.stretch_id)
 
     def _set(self, **update: object) -> None:
         with self._lock:

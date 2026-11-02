@@ -1,4 +1,4 @@
-import type { FetchProgress, OpenProgress, Stretch, Timeline } from "./replayApi";
+import type { FetchProgress, Heard, OpenProgress, Playhead, Stretch, Timeline } from "./replayApi";
 
 /** One kept stretch as the Sources card lists it. */
 export type StretchRow = {
@@ -83,7 +83,14 @@ export function openLine(open: OpenProgress | null, stretches: readonly Stretch[
 }
 
 /** One bar of the timeline: where it sits on the stretch, as fractions of it, and what it says. */
-export type TimelineBar = { key: string; left: number; width: number; label: string };
+export type TimelineBar = {
+  key: string;
+  left: number;
+  width: number;
+  label: string;
+  /** Where a click on the bar moves the playhead: the Pass's first Frame. */
+  start: string;
+};
 
 /** Bars this narrow, a fraction of the stretch, would vanish; each is drawn at least this wide. */
 const NARROWEST_BAR = 0.002;
@@ -110,6 +117,7 @@ export function timelineView(
       left: Math.min(Math.max(left, 0), 1),
       width,
       label: `${station} · ${day} ${each.start.slice(11, 16)} UTC · ${each.frames} ${each.frames === 1 ? "Frame" : "Frames"}`,
+      start: each.start,
     };
   });
   const parts = [];
@@ -120,4 +128,76 @@ export function timelineView(
   if (timeline.unreadable > 0)
     parts.push(`${timeline.unreadable.toLocaleString("en-GB")} Frames couldn't be decoded`);
   return { bars, note: parts.length === 0 ? null : parts.join(" · ") };
+}
+
+/** The playhead on the timeline: where it is across the stretch, and what its line says. */
+export type PlayheadView = {
+  /** 0 at the stretch's start, 1 at its end. */
+  fraction: number;
+  /** "1 Nov 07:09:30 UTC" */
+  time: string;
+  /** "Playing at 60×", "Paused" or "Ended" */
+  status: string;
+  playing: boolean;
+};
+
+/** Where the playhead sits on a stretch; null while nothing plays. */
+export function playheadView(
+  playhead: Playhead | null,
+  startIso: string,
+  endIso: string,
+): PlayheadView | null {
+  if (playhead === null || playhead.state === "none" || playhead.at === null) return null;
+  const startMs = Date.parse(startIso);
+  const atMs = Date.parse(playhead.at);
+  const fraction = (atMs - startMs) / Math.max(1, Date.parse(endIso) - startMs);
+  const date = new Date(atMs).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+  return {
+    fraction: Math.min(Math.max(fraction, 0), 1),
+    time: `${date} ${playhead.at.slice(11, 19)} UTC`,
+    status:
+      playhead.state === "playing"
+        ? `Playing at ${playhead.speed}×`
+        : playhead.state === "ended"
+          ? "Ended"
+          : "Paused",
+    playing: playhead.state === "playing",
+  };
+}
+
+/** The moment `fraction` of the way through a stretch, to the whole second, as ISO. */
+export function timeAt(fraction: number, startIso: string, endIso: string): string {
+  const startMs = Date.parse(startIso);
+  const clamped = Math.min(Math.max(fraction, 0), 1);
+  const ms = startMs + clamped * (Date.parse(endIso) - startMs);
+  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
+}
+
+/**
+ * Where Next Pass jumps: the start of the first Pass after the one the playhead is in, or after
+ * the playhead between Passes; null after the last. Stations heard together count as one Pass.
+ */
+export function nextPassStart(heard: readonly Heard[], atIso: string): string | null {
+  const atMs = Date.parse(atIso);
+  let fromMs = atMs;
+  // A Pass ends when every bar that overlaps it has ended.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const each of heard) {
+      const startMs = Date.parse(each.start);
+      const endMs = Date.parse(each.end);
+      if (startMs <= fromMs && endMs > fromMs) {
+        fromMs = endMs;
+        grew = true;
+      }
+    }
+  }
+  const later = heard
+    .filter((each) => Date.parse(each.start) > fromMs)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  return later[0]?.start ?? null;
 }

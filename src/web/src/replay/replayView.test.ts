@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { CATSAT_PARAMETERS, parameterOptions } from "./catsatParameters";
-import { parseFetchProgress, parseOpenProgress, parseStretches, parseTimeline } from "./replayApi";
-import { fetchLine, openLine, stretchRow, timelineView } from "./replayView";
+import {
+  parseFetchProgress,
+  parseOpenProgress,
+  parsePlayhead,
+  parseStretches,
+  parseTimeline,
+} from "./replayApi";
+import {
+  fetchLine,
+  nextPassStart,
+  openLine,
+  playheadView,
+  stretchRow,
+  timeAt,
+  timelineView,
+} from "./replayView";
 
 const STRETCH = {
   id: "catsat-20261101T180000Z",
@@ -153,6 +167,7 @@ describe("the timeline", () => {
         left: 0.5,
         width: 0.002,
         label: "KB9JHU · 25 Oct 18:00 UTC · 3 Frames",
+        start: "2026-10-25T18:00:00Z",
       },
     ]);
   });
@@ -174,5 +189,70 @@ describe("CatSat's parameters", () => {
     expect(new Set(CATSAT_PARAMETERS.map((each) => each.group))).toEqual(
       new Set(["Power", "ADCS", "Thermal and OBC"]),
     );
+  });
+});
+
+describe("the playhead", () => {
+  const playhead = { state: "playing", at: "2026-10-25T18:00:00Z", speed: 60 } as const;
+
+  it("takes the replay service's playhead, and refuses anything else", () => {
+    expect(parsePlayhead(playhead)).toEqual(playhead);
+    expect(() => parsePlayhead({ ...playhead, state: "rewinding" })).toThrow("Not a playhead");
+  });
+
+  it("sits across the stretch by its time, and says how it plays", () => {
+    expect(playheadView(playhead, STRETCH.start, STRETCH.end)).toEqual({
+      fraction: 0.5,
+      time: "25 Oct 18:00:00 UTC",
+      status: "Playing at 60×",
+      playing: true,
+    });
+    expect(playheadView({ ...playhead, state: "paused" }, STRETCH.start, STRETCH.end)?.status).toBe(
+      "Paused",
+    );
+    expect(playheadView({ ...playhead, state: "ended" }, STRETCH.start, STRETCH.end)?.status).toBe(
+      "Ended",
+    );
+  });
+
+  it("isn't drawn while nothing plays", () => {
+    expect(playheadView({ state: "none", at: null, speed: 1 }, STRETCH.start, STRETCH.end)).toBe(
+      null,
+    );
+    expect(playheadView(null, STRETCH.start, STRETCH.end)).toBe(null);
+  });
+
+  it("turns a place on the timeline into a whole second inside the stretch", () => {
+    expect(timeAt(0.5, STRETCH.start, STRETCH.end)).toBe("2026-10-25T18:00:00Z");
+    expect(timeAt(0.123456789, STRETCH.start, STRETCH.end)).toBe("2026-10-20T11:28:53Z");
+    expect(timeAt(-1, STRETCH.start, STRETCH.end)).toBe(STRETCH.start);
+    expect(timeAt(2, STRETCH.start, STRETCH.end)).toBe(STRETCH.end);
+  });
+});
+
+describe("Next Pass", () => {
+  const pass = (start: string, end: string, observer = "KK7IGS-RR-DM42og") => ({
+    observation_id: null,
+    observer,
+    start,
+    end,
+    frames: 3,
+  });
+  const heard = [
+    pass("2026-10-30T23:18:00Z", "2026-10-30T23:24:00Z"),
+    pass("2026-10-30T23:19:00Z", "2026-10-30T23:26:00Z", "F5WK-JN18hp"),
+    pass("2026-11-01T07:09:00Z", "2026-11-01T07:15:00Z"),
+  ];
+
+  it("jumps from between Passes to the start of the next", () => {
+    expect(nextPassStart(heard, "2026-10-29T00:00:00Z")).toBe("2026-10-30T23:18:00Z");
+  });
+
+  it("jumps from inside a Pass past every station that heard it", () => {
+    expect(nextPassStart(heard, "2026-10-30T23:18:30Z")).toBe("2026-11-01T07:09:00Z");
+  });
+
+  it("has nowhere to jump after the last Pass", () => {
+    expect(nextPassStart(heard, "2026-11-01T07:10:00Z")).toBe(null);
   });
 });

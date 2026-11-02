@@ -1,30 +1,45 @@
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Skeleton } from "../payload/Skeleton";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { FIRST_PLOTS } from "./catsatParameters";
 import {
+  changePlayhead,
   deleteStretch,
   type OpenProgress,
   openStretch,
   parseFetchProgress,
   parseOpenProgress,
+  parsePlayhead,
   parseReplayStatus,
   parseStretches,
   parseTimeline,
+  type Playhead,
   REPLAY_URL,
+  SPEEDS,
   startFetch,
   type FetchProgress,
   type Stretch,
 } from "./replayApi";
 import { ReplayPlot } from "./ReplayPlot";
-import { fetchLine, openLine, stretchRow, timelineView } from "./replayView";
+import {
+  fetchLine,
+  nextPassStart,
+  openLine,
+  playheadView,
+  stretchRow,
+  timeAt,
+  timelineView,
+} from "./replayView";
 import "./Replay.css";
 
 const STRETCHES_POLL_MS = 10_000;
 const FETCH_POLL_MS = 2_000;
 const OPEN_POLL_MS = 1_000;
+const PLAYHEAD_POLL_MS = 1_000;
+/** An arrow key moves the playhead this fraction of the stretch. */
+const KEY_STEP = 0.01;
 
 /** Lucide `history`, as the design brief gives it for Replay. */
 export function HistoryIcon() {
@@ -56,6 +71,13 @@ export function Replay() {
     refreshKey: `${progress.latest?.state}-${progress.latest?.stretch_id}-${deletions}`,
   });
   const open = usePoll(`${REPLAY_URL}/open`, OPEN_POLL_MS, parseOpenProgress);
+  // A change answers with the new playhead at once; the poll catches up within a second.
+  const [changed, setChanged] = useState<{ playhead: Playhead; atMs: number } | null>(null);
+  const polled = usePoll(`${REPLAY_URL}/playhead`, PLAYHEAD_POLL_MS, parsePlayhead);
+  const playhead =
+    changed !== null && changed.atMs > polled.checkedAtMs - PLAYHEAD_POLL_MS
+      ? changed.playhead
+      : polled.latest;
   const openStretchRecord =
     open.latest?.state === "open"
       ? (stretches.latest?.find((each) => each.id === open.latest?.stretch_id) ?? null)
@@ -83,8 +105,19 @@ export function Replay() {
         <div className="replay-column">
           {openStretchRecord !== null && open.latest !== null && (
             <>
-              <TimelineCard stretch={openStretchRecord} />
-              <PlotsCard stretch={openStretchRecord} openKey={`${open.latest.stretch_id}`} />
+              <TimelineCard
+                stretch={openStretchRecord}
+                playhead={playhead}
+                playheadLost={isLost(polled)}
+                onChanged={(next) => setChanged({ playhead: next, atMs: Date.now() })}
+              />
+              <PlotsCard
+                stretch={openStretchRecord}
+                openKey={`${open.latest.stretch_id}`}
+                playheadMs={
+                  playhead?.at && playhead.state !== "none" ? Date.parse(playhead.at) : null
+                }
+              />
             </>
           )}
         </div>
@@ -93,17 +126,92 @@ export function Replay() {
   );
 }
 
-function TimelineCard({ stretch }: { stretch: Stretch }) {
+type TimelineCardProps = {
+  stretch: Stretch;
+  playhead: Playhead | null;
+  playheadLost: boolean;
+  onChanged: (playhead: Playhead) => void;
+};
+
+function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCardProps) {
   const timeline = usePoll(
     `${REPLAY_URL}/stretches/${encodeURIComponent(stretch.id)}/timeline`,
     STRETCHES_POLL_MS,
     parseTimeline,
   );
+  const [problem, setProblem] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  // The Pass a press started on: once the strip captures the pointer, the release lands on it.
+  const pressedBar = useRef<string | null>(null);
   const view =
     timeline.latest === null ? null : timelineView(timeline.latest, stretch.start, stretch.end);
+  const head = playheadView(playhead, stretch.start, stretch.end);
+  const next =
+    timeline.latest === null || playhead?.at == null
+      ? null
+      : nextPassStart(timeline.latest.heard, playhead.at);
+
+  const change = async (request: Parameters<typeof changePlayhead>[0]) => {
+    setProblem(null);
+    try {
+      onChanged(await changePlayhead(request));
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+  const fractionAt = (clientX: number) => {
+    const box = strip.current?.getBoundingClientRect();
+    return box === undefined || box.width === 0 ? 0 : (clientX - box.left) / box.width;
+  };
+  const seekTo = (fraction: number) =>
+    void change({ at: timeAt(fraction, stretch.start, stretch.end) });
+
+  // Dragging moves the line under the pointer, and seeks once, where it is let go; a click on a
+  // bar, with no drag, jumps to the start of that Pass.
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (head === null) return;
+    pressedBar.current = (event.target as HTMLElement).dataset.start ?? null;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(fractionAt(event.clientX));
+  };
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (dragging !== null) setDragging(fractionAt(event.clientX));
+  };
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (dragging === null) return;
+    const fraction = fractionAt(event.clientX);
+    setDragging(null);
+    const barStart = pressedBar.current;
+    if (barStart !== null && Math.abs(fraction - dragging) < 0.002) {
+      void change({ at: barStart });
+    } else {
+      seekTo(fraction);
+    }
+  };
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (head === null) return;
+    const step = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP }[event.key];
+    if (step !== undefined) seekTo(head.fraction + step);
+    else if (event.key === "Home") seekTo(0);
+    else if (event.key === "End") seekTo(1);
+    else return;
+    event.preventDefault();
+  };
+
+  const lineAt = dragging ?? head?.fraction ?? null;
+  const lineTime =
+    dragging === null
+      ? head?.time
+      : playheadView(
+          { state: "paused", at: timeAt(dragging, stretch.start, stretch.end), speed: 1 },
+          stretch.start,
+          stretch.end,
+        )?.time;
+
   return (
     <section
-      className={`glass card replay-timeline${isLost(timeline) ? " greyed" : ""}`}
+      className={`glass card replay-timeline${isLost(timeline) || playheadLost ? " greyed" : ""}`}
       aria-labelledby="replay-timeline-title"
     >
       <div className="card-head">
@@ -120,29 +228,124 @@ function TimelineCard({ stretch }: { stretch: Stretch }) {
         )
       ) : (
         <>
-          <div className="replay-timeline-strip" role="list" aria-label="When anyone heard CatSat">
-            {view.bars.map((bar) => (
-              <span
-                key={bar.key}
-                role="listitem"
-                className="replay-timeline-bar"
-                style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%` }}
-                title={bar.label}
-                aria-label={bar.label}
+          <div className="replay-controls">
+            <button
+              type="button"
+              className="icon-button replay-play"
+              aria-label={head?.playing ? "Pause" : "Play"}
+              disabled={head === null}
+              onClick={() => void change({ playing: !head?.playing })}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {head?.playing ? (
+                  <>
+                    <rect x="14" y="4" width="4" height="16" rx="1" />
+                    <rect x="6" y="4" width="4" height="16" rx="1" />
+                  </>
+                ) : (
+                  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+                )}
+              </svg>
+            </button>
+            <div className="replay-speeds" role="group" aria-label="Speed">
+              {SPEEDS.map((speed) => (
+                <button
+                  key={speed}
+                  type="button"
+                  className={`chip toggle${playhead?.speed === speed ? " info" : ""}`}
+                  aria-pressed={playhead?.speed === speed}
+                  disabled={head === null}
+                  onClick={() => void change({ speed })}
+                >
+                  {speed}×
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="button small"
+              disabled={next === null}
+              onClick={() => next !== null && void change({ at: next })}
+            >
+              Next Pass
+            </button>
+            <button
+              type="button"
+              className="button small"
+              disabled={head === null}
+              onClick={() => seekTo(0)}
+            >
+              Jump to start
+            </button>
+            {head !== null && (
+              <span className="replay-playhead-time mono" role="status">
+                {dragging === null ? `${head.time} · ${head.status}` : lineTime}
+              </span>
+            )}
+          </div>
+          <div
+            ref={strip}
+            className="replay-timeline-strip"
+            onPointerDown={pointerDown}
+            onPointerMove={pointerMove}
+            onPointerUp={pointerUp}
+            onPointerCancel={() => setDragging(null)}
+          >
+            <div role="list" aria-label="When anyone heard CatSat">
+              {view.bars.map((bar) => (
+                <span
+                  key={bar.key}
+                  role="listitem"
+                  className="replay-timeline-bar"
+                  data-start={bar.start}
+                  style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%` }}
+                  title={bar.label}
+                  aria-label={bar.label}
+                />
+              ))}
+            </div>
+            {lineAt !== null && (
+              <div
+                className="replay-playhead"
+                style={{ left: `${lineAt * 100}%` }}
+                role="slider"
+                tabIndex={0}
+                aria-label="Playhead"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(lineAt * 100)}
+                aria-valuetext={lineTime}
+                onKeyDown={keyDown}
               />
-            ))}
+            )}
           </div>
           <p className="muted replay-timeline-note">
-            {view.bars.length} {view.bars.length === 1 ? "observation" : "observations"}
+            {view.bars.length} {view.bars.length === 1 ? "Pass" : "Passes"}
             {view.note !== null && ` · ${view.note}`}
           </p>
+          {playhead?.state === "none" && (
+            <p className="replay-reason">
+              Yamcs has no Replay of this stretch, as after a restart. Open it again to play it.
+            </p>
+          )}
+          {problem !== null && <p className="replay-reason">{problem}</p>}
         </>
       )}
     </section>
   );
 }
 
-function PlotsCard({ stretch, openKey }: { stretch: Stretch; openKey: string }) {
+type PlotsCardProps = { stretch: Stretch; openKey: string; playheadMs: number | null };
+
+function PlotsCard({ stretch, openKey, playheadMs }: PlotsCardProps) {
   const [parameters, setParameters] = useState<string[]>([...FIRST_PLOTS]);
   const startMs = Date.parse(stretch.start);
   const endMs = Date.parse(stretch.end);
@@ -150,7 +353,9 @@ function PlotsCard({ stretch, openKey }: { stretch: Stretch; openKey: string }) 
     <section className="glass card replay-plots" aria-labelledby="replay-plots-title">
       <div className="card-head">
         <h3 id="replay-plots-title">Plots</h3>
-        <span className="muted">The whole stretch, at CatSat&apos;s onboard time</span>
+        <span className="muted">
+          The whole stretch, at CatSat&apos;s onboard time; faint past the playhead
+        </span>
       </div>
       {parameters.map((parameter, index) => (
         <ReplayPlot
@@ -162,6 +367,7 @@ function PlotsCard({ stretch, openKey }: { stretch: Stretch; openKey: string }) 
           startMs={startMs}
           endMs={endMs}
           readKey={openKey}
+          playheadMs={playheadMs}
         />
       ))}
     </section>

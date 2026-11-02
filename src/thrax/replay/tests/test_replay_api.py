@@ -1,4 +1,4 @@
-"""The replay service's API: fetching CatSat stretches from SatNOGS, keeping and deleting them."""
+"""The replay service's API: fetching, keeping, opening and playing CatSat stretches."""
 
 import json
 import threading
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from thrax.replay.app import create_app
 from thrax.replay.celestrak import CatSatElementSets
 from thrax.replay.opening import ReplayArchiveUnavailable
+from thrax.replay.playhead import YamcsReplayProcessor
 from thrax.replay.satnogs import SatnogsDb
 from thrax.replay.tests.recorded_catsat import CATSAT_ELEMENT_SET, CATSAT_FRAMES
 
@@ -34,6 +35,48 @@ class FakeArchive:
     def send(self, frames, pause) -> None:
         self.calls.append("send")
         self.sent.extend(frame.frame for frame in frames)
+
+
+class FakeYamcs:
+    """Yamcs's processor API on Replay's instance, keeping one replay processor as Yamcs does."""
+
+    def __init__(self) -> None:
+        self.processor: dict | None = None
+        self.changes: list[dict] = []
+        self.reachable = True
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if not self.reachable:
+            raise httpx2.ConnectError("Connection refused", request=request)
+        if request.method == "POST":
+            body = json.loads(request.content)
+            config = json.loads(body["config"])
+            assert (body["name"], body["type"], body["persistent"]) == (
+                "replay",
+                "replay-archive",
+                True,
+            )
+            self.processor = {
+                "replayState": "INITIALIZATION",
+                "time": "1970-01-01T00:00:00Z",
+                "replayRequest": config,
+            }
+            return httpx2.Response(200, json=self.processor)
+        if self.processor is None:
+            return httpx2.Response(404, json={"msg": "No such processor"})
+        if request.method == "DELETE":
+            self.processor = None
+            return httpx2.Response(200)
+        if request.method == "PATCH":
+            change = json.loads(request.content)
+            self.changes.append(change)
+            if "seek" in change:
+                self.processor |= {"time": change["seek"], "replayState": "RUNNING"}
+            if "state" in change:
+                self.processor["replayState"] = change["state"].upper()
+            if "speed" in change:
+                self.processor["replayRequest"]["speed"]["param"] = float(change["speed"][:-1])
+        return httpx2.Response(200, json=self.processor)
 
 
 NEXT_PAGE = "https://satnogs.test/api/telemetry/?cursor=page2"
@@ -77,10 +120,16 @@ def replay(
     satnogs: FakeSatnogs | None,
     element_set: httpx2.Response | None = None,
     archive: FakeArchive | None = None,
+    yamcs: FakeYamcs | None = None,
 ):
     pauses: list[float] = []
     app = create_app(
         archive=archive or FakeArchive(),
+        processor=YamcsReplayProcessor(
+            "https://yamcs.test/yamcs",
+            "thrax-replay",
+            transport=httpx2.MockTransport(yamcs or FakeYamcs()),
+        ),
         store_folder=tmp_path,
         telemetry=None
         if satnogs is None
@@ -179,6 +228,9 @@ def test_a_timeout_on_the_first_page_keeps_nothing_and_says_why(tmp_path):
         raise httpx2.ReadTimeout("no answer", request=request)
 
     app = create_app(
+        processor=YamcsReplayProcessor(
+            "https://yamcs.test/yamcs", "thrax-replay", transport=httpx2.MockTransport(FakeYamcs())
+        ),
         archive=FakeArchive(),
         store_folder=tmp_path,
         telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(too_slow)),
@@ -228,6 +280,9 @@ def test_a_second_fetch_while_one_runs_is_refused(tmp_path):
         released.wait(5)
 
     app = create_app(
+        processor=YamcsReplayProcessor(
+            "https://yamcs.test/yamcs", "thrax-replay", transport=httpx2.MockTransport(FakeYamcs())
+        ),
         archive=FakeArchive(),
         store_folder=tmp_path,
         telemetry=SatnogsDb("t", "https://satnogs.test", transport=httpx2.MockTransport(satnogs)),
@@ -339,3 +394,114 @@ def test_frames_with_no_observation_are_split_into_passes_by_their_gaps(tmp_path
         ("2026-11-01T07:09", "2026-11-01T07:15", 2),
         ("2026-11-02T03:16", "2026-11-02T03:16", 1),
     ]
+
+
+def opened_stretch(tmp_path, yamcs: FakeYamcs) -> tuple[TestClient, dict]:
+    """A client with one fetched stretch, opened."""
+    client, _ = replay(tmp_path, FakeSatnogs([page([record(1), record(2)])]), yamcs=yamcs)
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+    assert opened(client, stretch["id"])["state"] == "open"
+    return client, stretch
+
+
+def test_opening_a_stretch_makes_its_replay_processor_paused_at_its_start(tmp_path):
+    yamcs = FakeYamcs()
+    client, stretch = opened_stretch(tmp_path, yamcs)
+
+    assert yamcs.processor is not None
+    request = yamcs.processor["replayRequest"]
+    assert (request["start"], request["stop"], request["autostart"]) == (
+        stretch["start"],
+        stretch["end"],
+        False,
+    )
+    assert client.get("/playhead").json() == {
+        "state": "paused",
+        "at": stretch["start"],
+        "speed": 1,
+    }
+
+
+def test_play_speed_and_pause_each_reach_yamcs_and_the_playhead_answers_what_it_says(tmp_path):
+    yamcs = FakeYamcs()
+    client, _ = opened_stretch(tmp_path, yamcs)
+
+    playing = client.patch("/playhead", json={"playing": True, "speed": 60}).json()
+    paused = client.patch("/playhead", json={"playing": False}).json()
+
+    assert yamcs.changes == [{"speed": "60x"}, {"state": "running"}, {"state": "paused"}]
+    assert (playing["state"], playing["speed"]) == ("playing", 60)
+    assert paused["state"] == "paused"
+
+
+def test_moving_a_paused_playhead_holds_it_where_it_lands(tmp_path):
+    yamcs = FakeYamcs()
+    client, _ = opened_stretch(tmp_path, yamcs)
+
+    moved = client.patch("/playhead", json={"at": "2026-10-25T12:00:00Z"}).json()
+
+    # Yamcs plays on after a seek, so the service pauses it again.
+    assert yamcs.changes == [{"seek": "2026-10-25T12:00:00Z"}, {"state": "paused"}]
+    assert (moved["state"], moved["at"]) == ("paused", "2026-10-25T12:00:00Z")
+
+
+def test_moving_a_playing_playhead_plays_on_from_there(tmp_path):
+    yamcs = FakeYamcs()
+    client, _ = opened_stretch(tmp_path, yamcs)
+    client.patch("/playhead", json={"playing": True})
+
+    moved = client.patch("/playhead", json={"at": "2026-10-25T12:00:00Z"}).json()
+
+    assert yamcs.changes[-1] == {"seek": "2026-10-25T12:00:00Z"}
+    assert moved["state"] == "playing"
+
+
+def test_play_once_the_replay_has_ended_starts_it_again(tmp_path):
+    yamcs = FakeYamcs()
+    client, stretch = opened_stretch(tmp_path, yamcs)
+    assert yamcs.processor is not None
+    yamcs.processor |= {"replayState": "STOPPED", "time": "2026-11-01T17:00:00Z"}
+    assert client.get("/playhead").json()["state"] == "ended"
+
+    client.patch("/playhead", json={"playing": True})
+
+    assert yamcs.changes == [{"seek": stretch["start"]}]
+
+
+def test_the_playhead_cant_leave_the_open_stretch(tmp_path):
+    yamcs = FakeYamcs()
+    client, _ = opened_stretch(tmp_path, yamcs)
+
+    before = client.patch("/playhead", json={"at": "2020-01-01T00:00:00Z"})
+
+    assert before.status_code == 422
+    assert client.patch("/playhead", json={"speed": 5}).status_code == 422
+    assert yamcs.changes == []
+
+
+def test_with_nothing_open_there_is_no_playhead_to_move(tmp_path):
+    client, _ = replay(tmp_path, None)
+
+    assert client.get("/playhead").json() == {"state": "none", "at": None, "speed": 1}
+    assert client.patch("/playhead", json={"playing": True}).status_code == 409
+
+
+def test_deleting_the_open_stretch_deletes_its_processor(tmp_path):
+    yamcs = FakeYamcs()
+    client, stretch = opened_stretch(tmp_path, yamcs)
+
+    assert client.delete(f"/stretches/{stretch['id']}").status_code == 204
+
+    assert yamcs.processor is None
+    assert client.get("/open").json()["state"] == "none"
+    assert client.get("/playhead").json()["state"] == "none"
+
+
+def test_yamcs_not_answering_is_a_503_the_browser_retries(tmp_path):
+    yamcs = FakeYamcs()
+    client, _ = opened_stretch(tmp_path, yamcs)
+    yamcs.reachable = False
+
+    assert client.get("/playhead").status_code == 503
+    assert client.patch("/playhead", json={"playing": True}).status_code == 503

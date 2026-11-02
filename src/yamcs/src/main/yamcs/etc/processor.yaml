@@ -74,6 +74,15 @@ dump:
     tmProcessor:
       ignoreOutOfContainerEntries: false
 
+# A Replay's playhead (from milestone 8): thrax-replay's archive played at a chosen speed. Unlike
+# Archive, it decodes every parameter, so the playhead's latest values can be read.
+replay-archive:
+  services:
+    - class: org.yamcs.tctm.ReplayService
+    - class: org.yamcs.algorithms.AlgorithmManager
+  config:
+    subscribeAll: true
+
 # Step-by-step archive replays.
 Archive:
   services:

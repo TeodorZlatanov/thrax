@@ -164,3 +164,41 @@ export async function openStretch(id: string): Promise<void> {
 
 /** The replayed archive is the thrax-replay instance's, under CatSat's space system. */
 export const REPLAY_INSTANCE = "thrax-replay";
+
+/** Where the open stretch's Replay is, as Yamcs's replay processor says; `none` with nothing open. */
+export type Playhead = {
+  state: "none" | "paused" | "playing" | "ended";
+  at: string | null;
+  speed: number;
+};
+
+/** The speeds a Replay plays at, times real time. */
+export const SPEEDS = [1, 10, 60] as const;
+
+/** Check the replay service's answer for the playhead. */
+export function parsePlayhead(body: unknown): Playhead {
+  if (
+    !isRecord(body) ||
+    !["none", "paused", "playing", "ended"].includes(String(body.state)) ||
+    !isTextOrNull(body.at) ||
+    typeof body.speed !== "number"
+  ) {
+    throw new Error("Not a playhead");
+  }
+  return body as Playhead;
+}
+
+/** Play, pause, change the speed or move the playhead; throws when the service refuses. */
+export async function changePlayhead(change: {
+  playing?: boolean;
+  speed?: (typeof SPEEDS)[number];
+  at?: string;
+}): Promise<Playhead> {
+  const response = await fetch(`${REPLAY_URL}/playhead`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(change),
+  });
+  if (!response.ok) throw new Error("Yamcs didn't take that. Try again.");
+  return parsePlayhead(await response.json());
+}

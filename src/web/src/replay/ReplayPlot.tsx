@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Select } from "../controls/Select";
 import { type ArchivedSeries, fetchSeries, parameterPageUrl } from "../telemetry/archivedSeries";
@@ -19,6 +19,8 @@ type ReplayPlotProps = {
   endMs: number;
   /** Changes when a stretch is opened again, so the plot reads the archive afresh. */
   readKey: string;
+  /** The playhead's onboard time; the plot is faint past it. Null while nothing plays. */
+  playheadMs: number | null;
 };
 
 type Read = { key: string; series: ArchivedSeries | null; failed: boolean };
@@ -39,7 +41,9 @@ export function ReplayPlot({
   startMs,
   endMs,
   readKey,
+  playheadMs,
 }: ReplayPlotProps) {
+  const clipId = useId();
   const [areaRef, width] = useWidth<HTMLDivElement>();
   const info = catsatParameter(parameter);
   const request = `${readKey}|${parameter}|${startMs}|${endMs}`;
@@ -104,16 +108,59 @@ export function ReplayPlot({
               aria-label={`${title} over the stretch: ${current.series?.samples.length} samples`}
             >
               <PlotAxes model={model} />
-              <g className="plot-line">
-                {model.runs.map((run) => (
+              {(() => {
+                const area = model.area;
+                const x =
+                  playheadMs === null
+                    ? area.right
+                    : area.left +
+                      ((Math.min(Math.max(playheadMs, startMs), endMs) - startMs) /
+                        Math.max(1, endMs - startMs)) *
+                        (area.right - area.left);
+                const lines = model.runs.map((run) => (
                   <path key={run[0].timeMs} d={runPath(run)} />
-                ))}
-              </g>
-              <g className="replay-plot-dots">
-                {model.samples.map((sample) => (
-                  <circle key={sample.timeMs} cx={sample.x} cy={sample.y} r={2} />
-                ))}
-              </g>
+                ));
+                return (
+                  <>
+                    <clipPath id={`${clipId}-played`}>
+                      <rect x={0} y={0} width={x} height={PLOT_HEIGHT_PX} />
+                    </clipPath>
+                    <clipPath id={`${clipId}-ahead`}>
+                      <rect x={x} y={0} width={Math.max(0, width - x)} height={PLOT_HEIGHT_PX} />
+                    </clipPath>
+                    <g className="plot-line" clipPath={`url(#${clipId}-played)`}>
+                      {lines}
+                    </g>
+                    <g className="plot-line replay-ahead" clipPath={`url(#${clipId}-ahead)`}>
+                      {lines}
+                    </g>
+                    <g className="replay-plot-dots">
+                      {model.samples.map((sample) => (
+                        <circle
+                          key={sample.timeMs}
+                          className={
+                            playheadMs !== null && sample.timeMs > playheadMs
+                              ? "replay-ahead"
+                              : undefined
+                          }
+                          cx={sample.x}
+                          cy={sample.y}
+                          r={2}
+                        />
+                      ))}
+                    </g>
+                    {playheadMs !== null && (
+                      <line
+                        className="replay-plot-playhead"
+                        x1={x}
+                        x2={x}
+                        y1={area.top}
+                        y2={area.bottom}
+                      />
+                    )}
+                  </>
+                );
+              })()}
             </svg>
           )
         )}

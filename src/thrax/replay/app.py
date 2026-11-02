@@ -8,11 +8,18 @@ from pathlib import Path
 from threading import Thread
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from thrax.replay.celestrak import CatSatElementSets
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
 from thrax.replay.opening import Opening, OpenProgress, ReplayArchive, YamcsReplayArchive
+from thrax.replay.playhead import (
+    Playhead,
+    PlayheadUnavailable,
+    ReplayProcessor,
+    Speed,
+    YamcsReplayProcessor,
+)
 from thrax.replay.satnogs import SatnogsDb
 from thrax.replay.stretches import Stretch, StretchStore
 from thrax.replay.timeline import Timeline, timeline
@@ -24,19 +31,31 @@ class ReplayStatus(BaseModel):
     token_set: bool
 
 
+class PlayheadChange(BaseModel):
+    """What the Operator changed: play or pause, the speed, or where the playhead is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    playing: bool | None = None
+    speed: Speed | None = None
+    at: datetime | None = None
+
+
 def create_app(
     *,
     store_folder: Path,
     telemetry: TelemetrySource | None,
     element_sets: ElementSetSource,
     archive: ReplayArchive,
+    processor: ReplayProcessor,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     pause: Callable[[float], None] | None = None,
 ) -> FastAPI:
     """Build the replay service, keeping stretches in `store_folder`.
 
     `telemetry` is SatNOGS DB with the operator's token; None while no token is set, so no fetch
-    can start. An opened stretch goes into `archive`, Replay's Yamcs instance. `pause` waits
+    can start. An opened stretch goes into `archive`, Replay's Yamcs instance, and plays on
+    `processor`, a replay processor there. `pause` waits
     between SatNOGS requests and between bursts of Frames; tests hand in one that returns at once.
     """
     store = StretchStore(store_folder)
@@ -45,7 +64,7 @@ def create_app(
         if telemetry is None
         else Fetch(telemetry, element_sets, store, now, pause or time.sleep)
     )
-    opening = Opening(store, archive, pause or time.sleep)
+    opening = Opening(store, archive, processor, pause or time.sleep)
     app = FastAPI(title="Thrax Replay")
 
     @app.get("/health")
@@ -66,8 +85,13 @@ def create_app(
     @app.delete("/stretches/{stretch_id}", status_code=204)
     def delete_stretch(stretch_id: str) -> None:
         """Delete a kept stretch and its Frames."""
-        if not store.delete(stretch_id):
+        if store.get(stretch_id) is None:
             raise HTTPException(404, f"No stretch {stretch_id}")
+        try:
+            opening.close(stretch_id)
+        except PlayheadUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        store.delete(stretch_id)
 
     @app.get("/stretches/{stretch_id}/timeline")
     def stretch_timeline(stretch_id: str) -> Timeline:
@@ -91,6 +115,40 @@ def create_app(
         """Return which stretch is open, or opening, and how far its Frames have gone."""
         return opening.progress
 
+    @app.get("/playhead")
+    def playhead() -> Playhead:
+        """Return where the open stretch's Replay is; `none` while no stretch is open."""
+        if opening.open_stretch() is None:
+            return Playhead(state="none")
+        try:
+            return processor.playhead()
+        except PlayheadUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+
+    @app.patch("/playhead")
+    def change_playhead(change: PlayheadChange) -> Playhead:
+        """Play, pause, change the speed or move the playhead within the open stretch."""
+        stretch = opening.open_stretch()
+        if stretch is None:
+            raise HTTPException(409, "No stretch is open")
+        if change.at is not None and not stretch.start <= change.at <= stretch.end:
+            raise HTTPException(422, "The playhead can't leave the open stretch")
+        try:
+            if change.speed is not None:
+                processor.set_speed(change.speed)
+            if change.at is not None:
+                playing = change.playing
+                if playing is None:
+                    playing = processor.playhead().state == "playing"
+                processor.seek(change.at, playing=playing)
+            elif change.playing is True:
+                processor.play()
+            elif change.playing is False:
+                processor.pause()
+            return processor.playhead()
+        except PlayheadUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+
     @app.get("/fetch")
     def fetch_progress() -> FetchProgress:
         """Return the current or last fetch's progress."""
@@ -112,13 +170,16 @@ def create_app(
 
 
 _token = os.environ.get("THRAX_SATNOGS_TOKEN", "").strip()
+_yamcs_url = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
+_instance = os.environ.get("THRAX_REPLAY_INSTANCE", "thrax-replay")
 app = create_app(
     store_folder=Path(os.environ.get("THRAX_REPLAY_DATA", "/var/lib/thrax/replay-data")),
     telemetry=SatnogsDb(_token) if _token else None,
     element_sets=CatSatElementSets(),
+    processor=YamcsReplayProcessor(_yamcs_url, _instance),
     archive=YamcsReplayArchive(
-        os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
-        os.environ.get("THRAX_REPLAY_INSTANCE", "thrax-replay"),
+        _yamcs_url,
+        _instance,
         (
             os.environ.get("THRAX_YAMCS_HOST", "yamcs"),
             int(os.environ.get("THRAX_REPLAY_PORT", "10040")),
