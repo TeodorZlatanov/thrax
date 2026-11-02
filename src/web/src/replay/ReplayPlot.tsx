@@ -6,7 +6,7 @@ import { plotModel, runPath } from "../telemetry/plotModel";
 import { PlotAxes } from "../telemetry/TelemetryPlot";
 import { useWidth } from "../telemetry/useWidth";
 import { parameterInfo, parameterOptionsFor } from "./replayParameters";
-import { bandAt, decimate, dragInterval } from "./replayView";
+import { bandAt, decimate, dragInterval, runsByMedian } from "./replayView";
 import { REPLAY_ARCHIVES, type ReplayKind } from "./replayApi";
 import "../telemetry/Telemetry.css";
 
@@ -27,9 +27,22 @@ type ReplayPlotProps = {
   playheadMs: number | null;
   /** The marks to draw as bands, on an ESA week; none on CatSat. */
   marks?: readonly { key: string; startMs: number; endMs: number }[];
+  /** ESA's labels once the week is revealed, drawn in a lane of their own at the plot's foot. */
+  labels?: readonly PlotLabel[];
   /** Called with the interval dragged across the plot; absent where nothing can be marked. */
   onMarked?: (interval: { startMs: number; endMs: number }) => void;
 };
+
+/** A revealed label as a plot draws it. */
+export type PlotLabel = {
+  key: string;
+  startMs: number;
+  endMs: number;
+  category: "Anomaly" | "Rare Event" | "Communication Gap";
+};
+
+const LABEL_LANE_PX = 8;
+const CATEGORY_CLASS = { Anomaly: "anomaly", "Rare Event": "rare", "Communication Gap": "gap" };
 
 type Read = { key: string; series: ArchivedSeries | null; failed: boolean };
 
@@ -52,6 +65,7 @@ export function ReplayPlot({
   readKey,
   playheadMs,
   marks = [],
+  labels = [],
   onMarked,
 }: ReplayPlotProps) {
   const [dragFrom, setDragFrom] = useState<{ fromX: number; toX: number } | null>(null);
@@ -87,20 +101,24 @@ export function ReplayPlot({
   const current = read?.key === request ? read : null;
   const series = current?.series ?? null;
   // Built once a series and size, not every second the playhead moves: only its clip does.
-  const model = useMemo(
-    () =>
-      series && width > 0
-        ? plotModel({
-            samples: [...decimate(series.samples, startMs, endMs, width)],
-            startMs,
-            endMs,
-            width,
-            height: PLOT_HEIGHT_PX,
-            states: series.states,
-          })
-        : null,
-    [series, width, startMs, endMs],
-  );
+  const model = useMemo(() => {
+    if (!series || width === 0) return null;
+    // An ESA channel is split at its own gaps first, then each run thinned to the plot's width.
+    const runs = kind === "esa" ? runsByMedian(series.samples) : null;
+    const thinned =
+      runs === null
+        ? null
+        : runs.map((run) => decimate(run, startMs, endMs, width)).filter((run) => run.length);
+    return plotModel({
+      samples: thinned === null ? [...series.samples] : thinned.flat(),
+      runStarts: thinned === null ? undefined : new Set(thinned.map((run) => run[0].timeMs)),
+      startMs,
+      endMs,
+      width,
+      height: PLOT_HEIGHT_PX,
+      states: series.states,
+    });
+  }, [series, width, startMs, endMs, kind]);
   const lines = useMemo(
     () => model?.runs.map((run) => <path key={run[0].timeMs} d={runPath(run)} />) ?? [],
     [model],
@@ -165,6 +183,25 @@ export function ReplayPlot({
               aria-label={`${title} over the ${kind === "catsat" ? "stretch" : "week"}: ${current.series?.samples.length} samples`}
             >
               <PlotAxes model={model} />
+              <g className="replay-labels">
+                {labels.map((each) => {
+                  const band = bandAt(each, model.area, startMs, endMs);
+                  return (
+                    band && (
+                      <rect
+                        key={each.key}
+                        className={CATEGORY_CLASS[each.category]}
+                        x={band.x}
+                        width={band.width}
+                        y={model.area.bottom - LABEL_LANE_PX}
+                        height={LABEL_LANE_PX}
+                      >
+                        <title>{each.category}</title>
+                      </rect>
+                    )
+                  );
+                })}
+              </g>
               <g className="replay-marks">
                 {marks.map((each) => {
                   const band = bandAt(each, model.area, startMs, endMs);

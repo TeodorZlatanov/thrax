@@ -85,6 +85,11 @@ export type PlotInputs = {
   limits?: readonly PlotLimit[];
   /** The unit the limit labels carry. */
   unit?: string;
+  /**
+   * The times of the samples that start a run, when the caller has split the series itself: a
+   * thinned series' steps are uneven, so it can't be split again by them.
+   */
+  runStarts?: ReadonlySet<number>;
 };
 
 /** The live plot covers the 24 hours before now. */
@@ -200,6 +205,19 @@ export const GAP_STEP_RATIO = 1.5;
  */
 export const ALWAYS_GAP_MS = 90_000;
 
+/** Split samples, oldest first, before each sample whose time is in `starts`. */
+function splitAt<T extends { timeMs: number }>(
+  samples: readonly T[],
+  starts: ReadonlySet<number>,
+): T[][] {
+  const runs: T[][] = [];
+  for (const sample of samples) {
+    if (runs.length === 0 || starts.has(sample.timeMs)) runs.push([]);
+    runs[runs.length - 1].push(sample);
+  }
+  return runs;
+}
+
 /**
  * Split samples, oldest first, at each gap: a step longer than `GAP_MS` and over `GAP_STEP_RATIO`
  * times the longer step beside it, or any step longer than `ALWAYS_GAP_MS`. So Housekeeping every
@@ -274,6 +292,7 @@ export function limitLabel(limit: PlotLimit, unit: string): string {
 
 /** Lay out one parameter over its window, by default the last 24 hours, in a `width` × `height` SVG. */
 export function plotModel({
+  runStarts,
   samples,
   endMs,
   startMs = endMs - WINDOW_MS,
@@ -315,7 +334,7 @@ export function plotModel({
     })),
     valueTicks: labels.map(({ value, label }) => ({ at: y(value), label })),
     samples: plotted,
-    runs: splitIntoRuns(plotted),
+    runs: runStarts === undefined ? splitIntoRuns(plotted) : splitAt(plotted, runStarts),
     bands: eclipseBands(eclipses, startMs, endMs, x),
     limits:
       values.length > 0

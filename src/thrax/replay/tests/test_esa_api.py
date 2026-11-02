@@ -297,3 +297,42 @@ def test_labels_are_cut_at_the_weeks_edges(tmp_path):
             datetime(2000, 3, 14, 1, tzinfo=UTC),
         ),
     ]
+
+
+def test_a_weeks_labels_are_served_under_truth_for_ops_alone(tmp_path):
+    md5 = mission_2(tmp_path / "esa-adb")
+    client = service(tmp_path, checksum=md5)
+    checked(client)
+
+    labels = client.get("/truth/esa-weeks/2000-03-06/labels").json()
+
+    assert [(each["id"], each["category"], each["end"]) for each in labels] == [
+        ("id_1", "Anomaly", "2000-03-09T06:00:00Z"),
+        ("id_2", "Rare Event", "2000-03-13T00:00:00Z"),
+    ]
+    assert client.get("/truth/esa-weeks/1999-01-04/labels").status_code == 404
+
+
+def test_caddy_never_routes_truth_to_the_browser():
+    caddyfile = (Path(__file__).parents[4] / "Caddyfile").read_text(encoding="utf-8")
+    replay_block = caddyfile[caddyfile.index("handle_path /api/replay/*") :]
+    replay_block = replay_block[: replay_block.index("}")]
+
+    # Caddy runs respond before reverse_proxy, whatever their order in the block.
+    assert "@truth path /truth /truth/*" in replay_block
+    assert "respond @truth 404" in replay_block
+
+
+def test_an_open_week_stays_open_when_the_service_restarts(tmp_path):
+    md5 = mission_2(tmp_path / "esa-adb", channels=1)
+    yamcs = FakeEsaYamcs()
+    client = service(tmp_path, checksum=md5, yamcs=yamcs)
+    checked(client)
+    opened(client, "2000-03-06")
+
+    restarted = service(tmp_path, checksum=md5, yamcs=yamcs)
+    checked(restarted)
+
+    assert restarted.get("/open").json()["replay_id"] == "2000-03-06"
+    assert restarted.get("/playhead").json()["state"] == "paused"
+    assert restarted.get("/esa/weeks/2000-03-06/timeline").status_code == 200

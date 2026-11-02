@@ -130,6 +130,7 @@ class EsaDataset:
         self._folder = folder
         self._checksum = checksum
         self._check_file = kept_in / CHECK_FILE
+        self._kept_in = kept_in
         self._lock = Lock()
         self._state = DatasetState(state="missing")
         self._coverage: dict[date, Timeline] = {}
@@ -204,14 +205,31 @@ class EsaDataset:
                 for at, value in in_week.items()
             )
             report(done, len(files))
+        coverage = _coverage(sorted(value.at for value in values))
         with self._lock:
-            self._coverage[week] = _coverage(sorted(value.at for value in values))
+            self._coverage[week] = coverage
+        # Kept beside the stretches, so a restart of the service still draws the open week.
+        self._coverage_file(week).write_text(coverage.model_dump_json(), encoding="utf-8")
         return values
 
     def coverage(self, week: date) -> Timeline | None:
         """Return where the week has data, once it has been read; None before."""
         with self._lock:
-            return self._coverage.get(week)
+            known = self._coverage.get(week)
+        if known is not None:
+            return known
+        try:
+            kept = Timeline.model_validate_json(
+                self._coverage_file(week).read_text(encoding="utf-8")
+            )
+        except OSError, ValueError:
+            return None
+        with self._lock:
+            self._coverage[week] = kept
+        return kept
+
+    def _coverage_file(self, week: date) -> Path:
+        return self._kept_in / f"esa-week-{week.isoformat()}.json"
 
     def labels(self, week: date) -> list[Label]:
         """Return ESA's labels that touch the week, cut at its edges, one per ID and channel."""

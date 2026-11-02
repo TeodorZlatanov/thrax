@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from thrax.astro.propagation import PropagationError
 from thrax.replay.celestrak import CatSatElementSets, CelesTrakUnavailable
-from thrax.replay.esa_dataset import DatasetState, EsaDataset
+from thrax.replay.esa_dataset import DatasetRefused, DatasetState, EsaDataset, Label
 from thrax.replay.esa_source import EsaSource
 from thrax.replay.esa_values import YamcsEsaValues
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
@@ -228,6 +228,19 @@ def create_app(
         if coverage is None:
             raise HTTPException(404, f"The week of {week} hasn't been opened")
         return coverage
+
+    @app.get("/truth/esa-weeks/{week}/labels")
+    def week_labels(week: date) -> list[Label]:
+        """Return ESA's labels for a week, cut at its edges: for ops alone, at Reveal.
+
+        Caddy never routes /truth/, so the browser can't reach it.
+        """
+        if esa is None or esa.span(week.isoformat()) is None:
+            raise HTTPException(404, f"No Mission 2 week of {week}")
+        try:
+            return esa.dataset.labels(week)
+        except (DatasetRefused, OSError, KeyError, ValueError) as error:
+            raise HTTPException(503, f"Mission 2's labels can't be read ({error})") from error
 
     @app.get("/fetch")
     def fetch_progress() -> FetchProgress:

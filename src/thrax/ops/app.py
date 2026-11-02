@@ -88,12 +88,14 @@ from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.procedures import Procedure, load_procedures
+from thrax.ops.replay_truth import ReplayTruthClient, ReplayTruthSource, TruthUnavailable
 from thrax.ops.replay_weeks import (
     Mark,
     MarkOutOfWeek,
     MarkRequest,
     NoSuchMark,
     ReplayWeeks,
+    Revealed,
     WeekRevealed,
     WeekSummary,
 )
@@ -307,11 +309,11 @@ class NewHandover(BaseModel):
 
 
 class ReplayWeek(BaseModel):
-    """An ESA week's marks, and when it was revealed (null until it is)."""
+    """An ESA week's marks, and once it is revealed, its labels and score (null until then)."""
 
     week_start: date
-    revealed_at: datetime | None
     marks: list[Mark]
+    revealed: Revealed | None
 
 
 class DraftStart(BaseModel):
@@ -371,6 +373,7 @@ def create_app(
     images_every_s: float = IMAGES_EVERY_S,
     resume_every_s: float = RESUME_EVERY_S,
     cloud_cover: CloudCoverSource | None = None,
+    replay_truth: ReplayTruthSource | None = None,
     cloud_cover_every_s: float = CLOUD_COVER_EVERY_S,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     draws: random.Random | None = None,
@@ -992,8 +995,34 @@ def create_app(
         """Return a week's marks, and when it was revealed."""
         return ReplayWeek(
             week_start=week,
-            revealed_at=replay_weeks.revealed_at(week),
-            marks=replay_weeks.marks(week),
+            marks=replay_weeks.scored_marks(week),
+            revealed=replay_weeks.revealed(week),
+        )
+
+    @app.post(
+        "/replay-weeks/{week}/reveal",
+        responses={
+            409: {"description": "The week has been revealed already"},
+            503: {"description": "The replay service gave no labels"},
+        },
+    )
+    def reveal_week(week: date) -> ReplayWeek:
+        """Reveal a week, once and for good: fetch ESA's labels, freeze the marks, and score."""
+        if replay_weeks.revealed(week) is not None:
+            raise HTTPException(409, f"The week of {week} has been revealed already")
+        if replay_truth is None:
+            raise HTTPException(503, "No replay service to give the labels")
+        try:
+            labels = replay_truth.labels(week)
+            replay_weeks.reveal(week, labels, now())
+        except TruthUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        except WeekRevealed as error:
+            raise HTTPException(409, str(error)) from error
+        return ReplayWeek(
+            week_start=week,
+            marks=replay_weeks.scored_marks(week),
+            revealed=replay_weeks.revealed(week),
         )
 
     @app.post(
@@ -1322,6 +1351,7 @@ def _names(spacecraft_database: Path) -> MdbNames:
 app = create_app(
     database_url=os.environ.get("THRAX_DATABASE_URL", ""),
     stations=StationsClient(os.environ.get("THRAX_STATIONS_URL", "http://stations:8003")),
+    replay_truth=ReplayTruthClient(os.environ.get("THRAX_REPLAY_URL", "http://replay:8005")),
     flight_dynamics=FlightDynamicsClient(
         os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
     ),

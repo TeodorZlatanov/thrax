@@ -7,6 +7,8 @@ import type { CatSatParameter } from "./catsatParameters";
 import type {
   CatSatTrack,
   EsaState,
+  Score,
+  WeekSummary,
   FetchProgress,
   FrameAt,
   Heard,
@@ -176,9 +178,45 @@ export function esaLine(state: EsaState | null): string | null {
   }
 }
 
-/** The week picker's options: "Week of 6 Mar 2000", oldest first. */
-export function weekOptions(weeks: readonly string[]): { value: string; label: string }[] {
-  return weeks.map((week) => ({ value: week, label: `Week of ${day(`${week}T00:00:00Z`, true)}` }));
+/**
+ * The week picker's options, oldest first, each with how far it has gone: "Week of 6 Mar 2000 ·
+ * new", "· marked, not revealed", or "· revealed · 3 of 4 found".
+ */
+export function weekOptions(
+  weeks: readonly string[],
+  summaries: readonly WeekSummary[] = [],
+): { value: string; label: string }[] {
+  const byWeek = new Map(summaries.map((each) => [each.week_start, each]));
+  return weeks.map((week) => {
+    const summary = byWeek.get(week);
+    const state =
+      summary === undefined
+        ? "new"
+        : summary.score !== null
+          ? `revealed · ${summary.score.found} of ${summary.score.of} found`
+          : summary.marks > 0
+            ? "marked, not revealed"
+            : "new";
+    return { value: week, label: `Week of ${day(`${week}T00:00:00Z`, true)} · ${state}` };
+  });
+}
+
+/** The score line: "Found 3 of 4 · 1 false mark". */
+export function scoreLine(score: Score): string {
+  const falseMarks = `${score.false_marks} false ${score.false_marks === 1 ? "mark" : "marks"}`;
+  return `Found ${score.found} of ${score.of} · ${falseMarks}`;
+}
+
+/** A revealed label's chip: FOUND, MISSED, or nothing for a gap, which isn't counted. */
+export function labelChip(found: boolean | null): { text: string; tone: string } | null {
+  if (found === null) return null;
+  return found ? { text: "FOUND", tone: "nominal" } : { text: "MISSED", tone: "alarm" };
+}
+
+/** A mark's chip after Reveal: HIT, or FALSE. */
+export function markChip(hit: boolean | null | undefined): { text: string; tone: string } | null {
+  if (hit === null || hit === undefined) return null;
+  return hit ? { text: "HIT", tone: "nominal" } : { text: "FALSE", tone: "" };
 }
 
 /** One bar of the timeline: where it sits on the stretch, as fractions of it, and what it says. */
@@ -199,7 +237,8 @@ export function timelineView(
   timeline: Timeline,
   startIso: string,
   endIso: string,
-): { bars: TimelineBar[]; note: string | null } {
+  kind: "catsat" | "esa" = "catsat",
+): { bars: TimelineBar[]; note: string | null; count: string } {
   const startMs = Date.parse(startIso);
   const spanMs = Math.max(1, Date.parse(endIso) - startMs);
   const bars = timeline.heard.map((each) => {
@@ -215,7 +254,15 @@ export function timelineView(
       key: `${each.observation_id}-${each.observer}-${each.start}`,
       left: Math.min(Math.max(left, 0), 1),
       width,
-      label: `${station} · ${day} ${each.start.slice(11, 16)} UTC · ${each.frames} ${each.frames === 1 ? "Frame" : "Frames"}`,
+      label: `${station} · ${day} ${each.start.slice(11, 16)} UTC · ${each.frames.toLocaleString("en-GB")} ${
+        kind === "esa"
+          ? each.frames === 1
+            ? "value"
+            : "values"
+          : each.frames === 1
+            ? "Frame"
+            : "Frames"
+      }`,
       start: each.start,
     };
   });
@@ -226,7 +273,11 @@ export function timelineView(
     );
   if (timeline.unreadable > 0)
     parts.push(`${timeline.unreadable.toLocaleString("en-GB")} Frames couldn't be decoded`);
-  return { bars, note: parts.length === 0 ? null : parts.join(" · ") };
+  const count =
+    kind === "esa"
+      ? `${bars.length} ${bars.length === 1 ? "stretch" : "stretches"} of data`
+      : `${bars.length} ${bars.length === 1 ? "Pass" : "Passes"}`;
+  return { bars, note: parts.length === 0 ? null : parts.join(" · "), count };
 }
 
 /** The playhead on the timeline: where it is across the stretch, and what its line says. */
@@ -508,4 +559,24 @@ export function decimate(
   }
   flush();
   return kept;
+}
+
+/** A step this many times a series' middle step is a gap in the data. */
+const GAP_TIMES_MEDIAN = 10;
+
+/**
+ * A series split at its gaps by its own sampling: a step over ten times its median step. ESA's
+ * channels are sampled unevenly and slowly, unlike the one-second housekeeping the Telemetry
+ * plots' rule was made for.
+ */
+export function runsByMedian<T extends { timeMs: number }>(samples: readonly T[]): T[][] {
+  if (samples.length < 2) return samples.length === 0 ? [] : [[...samples]];
+  const steps = samples.slice(1).map((sample, index) => sample.timeMs - samples[index].timeMs);
+  const median = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)];
+  const runs: T[][] = [[samples[0]]];
+  steps.forEach((step, index) => {
+    if (step > GAP_TIMES_MEDIAN * median) runs.push([]);
+    runs[runs.length - 1].push(samples[index + 1]);
+  });
+  return runs;
 }

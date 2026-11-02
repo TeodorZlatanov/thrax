@@ -21,6 +21,11 @@ import {
   parseReplayWeek,
   removeMark,
   replayWeekUrl,
+  type ReplayWeek,
+  type RevealedLabel,
+  revealWeek,
+  parseWeekSummaries,
+  WEEK_SUMMARIES_URL,
   parseEsaState,
   parseFetchProgress,
   parseFrameAt,
@@ -39,8 +44,11 @@ import {
   valueAtUrl,
 } from "./replayApi";
 import { ReplayGlobe } from "./ReplayGlobe";
-import { ReplayPlot } from "./ReplayPlot";
+import { type PlotLabel, ReplayPlot } from "./ReplayPlot";
 import {
+  labelChip,
+  markChip,
+  scoreLine,
   channelText,
   elementSetLine,
   esaLine,
@@ -131,7 +139,9 @@ export function Replay() {
     { refreshKey: `${week}-${marksChanged}` },
   );
   const [draft, setDraft] = useState<Draft | null>(null);
-  const revealed = weekRecord.latest?.revealed_at != null;
+  const revealedWeek =
+    week !== null && weekRecord.latest?.week_start === week ? weekRecord.latest.revealed : null;
+  const revealed = revealedWeek !== null;
   const marks =
     week !== null && weekRecord.latest?.week_start === week ? weekRecord.latest.marks : [];
 
@@ -169,6 +179,7 @@ export function Replay() {
               marks={marks}
               revealed={revealed}
               lost={isLost(weekRecord)}
+              revealedWeek={revealedWeek}
               draft={draft}
               onDraft={setDraft}
               onChanged={() => setMarksChanged((each) => each + 1)}
@@ -208,6 +219,12 @@ export function Replay() {
                     ? []
                     : [{ key: "draft", startMs: draft.startMs, endMs: draft.endMs }]),
                 ]}
+                labels={(revealedWeek?.labels ?? []).map((each, index) => ({
+                  key: `${each.id}-${index}`,
+                  startMs: Date.parse(each.start),
+                  endMs: Date.parse(each.end),
+                  category: each.category,
+                }))}
                 onMarked={
                   week === null || revealed
                     ? undefined
@@ -238,7 +255,9 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
   // The Pass a press started on: once the strip captures the pointer, the release lands on it.
   const pressedBar = useRef<string | null>(null);
   const view =
-    timeline.latest === null ? null : timelineView(timeline.latest, replay.start, replay.end);
+    timeline.latest === null
+      ? null
+      : timelineView(timeline.latest, replay.start, replay.end, replay.kind);
   const head = playheadView(playhead, replay.start, replay.end);
   const next =
     timeline.latest === null || playhead?.at == null
@@ -423,7 +442,7 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
             )}
           </div>
           <p className="muted replay-timeline-note">
-            {view.bars.length} {view.bars.length === 1 ? "Pass" : "Passes"}
+            {view.count}
             {view.note !== null && ` · ${view.note}`}
           </p>
           {playhead?.state === "none" && (
@@ -444,6 +463,7 @@ type PlotsCardProps = {
   onParametersChange: (parameters: string[]) => void;
   playheadMs: number | null;
   marks: readonly { key: string; startMs: number; endMs: number }[];
+  labels: readonly PlotLabel[];
   /** Called with a dragged interval and the plot's channel; absent where nothing can be marked. */
   onMarked?: (interval: { startMs: number; endMs: number }, channel: number | null) => void;
 };
@@ -454,6 +474,7 @@ function PlotsCard({
   onParametersChange,
   playheadMs,
   marks,
+  labels,
   onMarked,
 }: PlotsCardProps) {
   const startMs = Date.parse(replay.start);
@@ -481,6 +502,7 @@ function PlotsCard({
           readKey={`${replay.kind}-${replay.id}`}
           playheadMs={playheadMs}
           marks={marks}
+          labels={labels}
           onMarked={
             onMarked === undefined
               ? undefined
@@ -512,6 +534,7 @@ type MarksCardProps = {
   week: string;
   marks: readonly Mark[];
   revealed: boolean;
+  revealedWeek: ReplayWeek["revealed"];
   lost: boolean;
   draft: Draft | null;
   onDraft: (draft: Draft | null) => void;
@@ -519,8 +542,18 @@ type MarksCardProps = {
 };
 
 /** S16's Marks card (ESA weeks): the mark form, and each mark with Edit and Remove. */
-function MarksCard({ week, marks, revealed, lost, draft, onDraft, onChanged }: MarksCardProps) {
+function MarksCard({
+  week,
+  marks,
+  revealed,
+  revealedWeek,
+  lost,
+  draft,
+  onDraft,
+  onChanged,
+}: MarksCardProps) {
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const noteId = useId();
   const run = async (action: () => Promise<void>) => {
     setProblem(null);
@@ -552,6 +585,28 @@ function MarksCard({ week, marks, revealed, lost, draft, onDraft, onChanged }: M
         <h3 id="replay-marks-title">Marks</h3>
         <span className="muted">{revealed ? "Revealed" : "Drag across a plot to mark"}</span>
       </div>
+      {revealedWeek !== null && (
+        <div className="replay-score">
+          <p className="replay-score-line">{scoreLine(revealedWeek.score)}</p>
+          <ul className="replay-label-list" aria-label="ESA's labels for the week">
+            {revealedWeek.labels.map((each, index) => {
+              const chip = labelChip(each.found);
+              return (
+                <li key={`${each.id}-${index}`}>
+                  <span className={`replay-label-swatch ${categoryClass(each.category)}`} />
+                  <span className="mono replay-mark-interval">
+                    {intervalText(each.start, each.end)}
+                  </span>
+                  <span className="muted replay-mark-channel">
+                    {each.category} · {channelText(each.channel)}
+                  </span>
+                  {chip !== null && <span className={`chip ${chip.tone}`}>{chip.text}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {draft !== null && !revealed && (
         <form
           className="replay-mark-form"
@@ -614,6 +669,12 @@ function MarksCard({ week, marks, revealed, lost, draft, onDraft, onChanged }: M
                 <span className="muted replay-mark-channel">{channelText(each.channel)}</span>
                 {each.note !== "" && <span className="replay-mark-note">{each.note}</span>}
               </div>
+              {(() => {
+                const chip = markChip(each.hit);
+                return chip === null ? null : (
+                  <span className={`chip ${chip.tone}`}>{chip.text}</span>
+                );
+              })()}
               {!revealed && (
                 <span className="replay-stretch-actions">
                   <button
@@ -645,9 +706,35 @@ function MarksCard({ week, marks, revealed, lost, draft, onDraft, onChanged }: M
           ))}
         </ul>
       )}
+      {!revealed && (
+        <div className="replay-reveal">
+          <button type="button" className="button" onClick={() => setConfirming(true)}>
+            Reveal
+          </button>
+        </div>
+      )}
       {problem !== null && <p className="replay-reason">{problem}</p>}
+      {confirming && (
+        <ConfirmDialog
+          title="Reveal the labels for this week?"
+          confirm="Reveal"
+          onCancel={() => setConfirming(false)}
+          onConfirm={async () => {
+            setConfirming(false);
+            await run(() => revealWeek(week));
+          }}
+        >
+          Your marks can&apos;t change afterwards.
+          {marks.length === 0 && " You haven't marked anything."}
+        </ConfirmDialog>
+      )}
     </section>
   );
+}
+
+/** A label category's class: Anomaly red, Rare Event Accent, Communication Gap grey. */
+function categoryClass(category: RevealedLabel["category"]): string {
+  return { Anomaly: "anomaly", "Rare Event": "rare", "Communication Gap": "gap" }[category];
 }
 
 type ReadoutsCardProps = {
@@ -720,6 +807,7 @@ function ReadoutRow({ kind, name, atIso }: { kind: ReplayKind; name: string; atI
 /** The Sources card's ESA-ADB Mission 2 section: the dataset's state, and a week to open. */
 function EsaSection({ open }: { open: OpenProgress | null }) {
   const esa = usePoll(`${REPLAY_URL}/esa`, STRETCHES_POLL_MS, parseEsaState);
+  const summaries = usePoll(WEEK_SUMMARIES_URL, MARKS_POLL_MS, parseWeekSummaries);
   const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const weeks = esa.latest?.weeks ?? [];
@@ -764,7 +852,7 @@ function EsaSection({ open }: { open: OpenProgress | null }) {
                 label="Week"
                 labelDisplay="hidden"
                 value={week}
-                options={weekOptions(weeks)}
+                options={weekOptions(weeks, summaries.latest ?? [])}
                 onChange={setChosen}
               />
               <button

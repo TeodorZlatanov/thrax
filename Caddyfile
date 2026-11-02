@@ -33,7 +33,10 @@
 	handle_path /api/ops/* {
 		reverse_proxy ops:8004
 	}
+	# ESA's labels for a week are for ops alone, at Reveal: the browser never reaches /truth/.
 	handle_path /api/replay/* {
+		@truth path /truth /truth/*
+		respond @truth 404
 		reverse_proxy replay:8005
 	}
 	# Yamcs's web interface and API. Its own context path is /yamcs, so the path is passed on as is.

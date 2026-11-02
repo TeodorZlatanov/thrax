@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CATSAT_PARAMETERS, parameterOptions } from "./catsatParameters";
 import {
+  type Score,
   parseFetchProgress,
   parseOpenProgress,
   parsePlayhead,
@@ -9,6 +10,10 @@ import {
   parseTimeline,
 } from "./replayApi";
 import {
+  runsByMedian,
+  labelChip,
+  markChip,
+  scoreLine,
   decimate,
   bandAt,
   channelText,
@@ -446,7 +451,7 @@ describe("an ESA week", () => {
       "1 week, 6 Mar 2000 to 13 Mar 2000",
     );
     expect(weekOptions(["2000-01-03"])).toEqual([
-      { value: "2000-01-03", label: "Week of 3 Jan 2000" },
+      { value: "2000-01-03", label: "Week of 3 Jan 2000 · new" },
     ]);
   });
 });
@@ -513,5 +518,79 @@ describe("drawing a dense series", () => {
   it("leaves a series that fits alone", () => {
     const samples = [sample(0, 1), sample(10, 2)];
     expect(decimate(samples, 0, 100, 400)).toBe(samples);
+  });
+});
+
+describe("Reveal", () => {
+  const summary = (week_start: string, marks: number, score: Score | null = null) => ({
+    week_start,
+    marks,
+    revealed_at: score === null ? null : "2026-11-02T18:00:00Z",
+    score,
+  });
+
+  it("marks each week in the picker by how far it has gone", () => {
+    expect(
+      weekOptions(
+        ["2000-01-03", "2000-01-10", "2000-01-17"],
+        [summary("2000-01-10", 2), summary("2000-01-17", 3, { found: 3, of: 4, false_marks: 1 })],
+      ).map((each) => each.label),
+    ).toEqual([
+      "Week of 3 Jan 2000 · new",
+      "Week of 10 Jan 2000 · marked, not revealed",
+      "Week of 17 Jan 2000 · revealed · 3 of 4 found",
+    ]);
+  });
+
+  it("gives the score as a line", () => {
+    expect(scoreLine({ found: 3, of: 4, false_marks: 1 })).toBe("Found 3 of 4 · 1 false mark");
+    expect(scoreLine({ found: 0, of: 2, false_marks: 0 })).toBe("Found 0 of 2 · 0 false marks");
+  });
+
+  it("chips each label found or missed, and each mark hit or false; a gap gets none", () => {
+    expect(labelChip(true)).toEqual({ text: "FOUND", tone: "nominal" });
+    expect(labelChip(false)).toEqual({ text: "MISSED", tone: "alarm" });
+    expect(labelChip(null)).toBe(null);
+    expect(markChip(true)).toEqual({ text: "HIT", tone: "nominal" });
+    expect(markChip(false)).toEqual({ text: "FALSE", tone: "" });
+    expect(markChip(null)).toBe(null);
+  });
+});
+
+describe("gaps in an ESA channel", () => {
+  it("break the line where a step is over ten times the channel's middle step", () => {
+    const times = [0, 30, 55, 90, 120, 1000, 1030, 1065];
+    const runs = runsByMedian(times.map((timeMs) => ({ timeMs })));
+
+    expect(runs.map((run) => run.map((each) => each.timeMs))).toEqual([
+      [0, 30, 55, 90, 120],
+      [1000, 1030, 1065],
+    ]);
+  });
+});
+
+describe("an ESA week's timeline", () => {
+  it("counts stretches of data and values, not Passes and Frames", () => {
+    const view = timelineView(
+      {
+        heard: [
+          {
+            observation_id: null,
+            observer: "Mission 2",
+            start: "2000-03-06T00:00:00Z",
+            end: "2000-03-12T23:59:30Z",
+            frames: 80640,
+          },
+        ],
+        not_decoded: 0,
+        unreadable: 0,
+      },
+      "2000-03-06T00:00:00Z",
+      "2000-03-13T00:00:00Z",
+      "esa",
+    );
+
+    expect(view.count).toBe("1 stretch of data");
+    expect(view.bars[0].label).toBe("Mission 2 · 6 Mar 00:00 UTC · 80,640 values");
   });
 });

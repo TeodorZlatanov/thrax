@@ -8,10 +8,17 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from psycopg import Connection
 from psycopg.rows import class_row
+from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from thrax.ops.replay_truth import Label
 
 WEEK = timedelta(days=7)
+
+
+COUNTED = ("Anomaly", "Rare Event")
+"""The categories a mark is scored against; Communication Gaps are drawn but never counted."""
 
 
 class WeekRevealed(Exception):
@@ -38,7 +45,7 @@ class MarkRequest(BaseModel):
 
 
 class Mark(BaseModel):
-    """A kept mark."""
+    """A kept mark; once the week is revealed, whether it hit an Anomaly or a Rare Event."""
 
     id: int
     start: datetime
@@ -47,17 +54,76 @@ class Mark(BaseModel):
     note: str
     created_at: datetime
     edited_at: datetime | None
+    hit: bool | None = None
+
+
+class RevealedLabel(Label):
+    """One of ESA's labels as revealed: found when a mark overlaps it; None for a gap."""
+
+    found: bool | None
+
+
+class Score(BaseModel):
+    """A revealed week's score, counted by ESA's ID: one anomaly on several channels is one."""
+
+    found: int
+    of: int
+    false_marks: int
+
+
+class Revealed(BaseModel):
+    """What Reveal kept: the labels as revealed, and the score."""
+
+    revealed_at: datetime
+    labels: list[RevealedLabel]
+    score: Score
 
 
 class WeekSummary(BaseModel):
-    """A week with marks or a Reveal, as the week picker shows it."""
+    """A week with marks or a Reveal, as the week picker shows it; its score once revealed."""
 
     week_start: date
     marks: int
     revealed_at: datetime | None
-    hits: int | None
-    misses: int | None
-    false_marks: int | None
+    score: Score | None
+
+
+def overlaps(mark: Mark, label: Label) -> bool:
+    """Whether a mark and a label share any time; touching at an instant counts."""
+    return mark.start <= label.end and label.start <= mark.end
+
+
+def score(marks: list[Mark], labels: list[Label]) -> tuple[list[Mark], list[RevealedLabel], Score]:
+    """Score marks against labels, by time alone, whatever channel a mark names.
+
+    A hit is a mark overlapping any Anomaly or Rare Event; a found label is one of those some mark
+    overlaps, counted once per ESA ID; the rest of the marks are false.
+    """
+    counted = [label for label in labels if label.category in COUNTED]
+    scored = [
+        mark.model_copy(update={"hit": any(overlaps(mark, label) for label in counted)})
+        for mark in marks
+    ]
+    found_ids = {label.id for label in counted if any(overlaps(mark, label) for mark in marks)}
+    revealed = [
+        RevealedLabel(
+            **label.model_dump(include=set(Label.model_fields)),
+            found=(label.id in found_ids) if label.category in COUNTED else None,
+        )
+        for label in labels
+    ]
+    return (
+        scored,
+        revealed,
+        Score(
+            found=len(found_ids),
+            of=len({label.id for label in counted}),
+            false_marks=sum(1 for mark in scored if not mark.hit),
+        ),
+    )
+
+
+_REVEALED_LABELS = TypeAdapter(list[RevealedLabel])
 
 
 class ReplayWeeks:
@@ -70,26 +136,80 @@ class ReplayWeeks:
     def summaries(self) -> list[WeekSummary]:
         """Return every week with a record, oldest first."""
         with self._pool.connection() as connection:
-            cursor = connection.cursor(row_factory=class_row(WeekSummary))
-            return cursor.execute(
-                "SELECT w.week_start, count(m.id)::int AS marks, w.revealed_at, w.hits, "
-                "w.misses, w.false_marks FROM replay_week w "
+            rows = connection.execute(
+                "SELECT w.week_start, count(m.id)::int, w.revealed_at, w.labels, w.misses, "
+                "w.false_marks FROM replay_week w "
                 "LEFT JOIN replay_mark m ON m.week_start = w.week_start "
                 "GROUP BY w.week_start ORDER BY w.week_start"
             ).fetchall()
+        return [
+            WeekSummary(
+                week_start=week_start,
+                marks=marks,
+                revealed_at=revealed_at,
+                score=None
+                if labels is None
+                else _kept_score(_REVEALED_LABELS.validate_python(labels), misses, false_marks),
+            )
+            for week_start, marks, revealed_at, labels, misses, false_marks in rows
+        ]
 
     def marks(self, week: date) -> list[Mark]:
         """Return a week's marks, earliest first."""
         with self._pool.connection() as connection:
             return _marks(connection, week)
 
-    def revealed_at(self, week: date) -> datetime | None:
-        """Return when the week was revealed; None while it hasn't been."""
+    def revealed(self, week: date) -> Revealed | None:
+        """Return what the week's Reveal kept; None while it hasn't been revealed."""
         with self._pool.connection() as connection:
             row = connection.execute(
-                "SELECT revealed_at FROM replay_week WHERE week_start = %s", (week,)
+                "SELECT revealed_at, labels, misses, false_marks FROM replay_week "
+                "WHERE week_start = %s AND revealed_at IS NOT NULL",
+                (week,),
             ).fetchone()
-        return None if row is None else row[0]
+        if row is None:
+            return None
+        revealed_at, kept, misses, false_marks = row
+        labels = _REVEALED_LABELS.validate_python(kept)
+        return Revealed(
+            revealed_at=revealed_at,
+            labels=labels,
+            score=_kept_score(labels, misses, false_marks),
+        )
+
+    def scored_marks(self, week: date) -> list[Mark]:
+        """Return a week's marks, each marked hit or not once the week is revealed."""
+        marks = self.marks(week)
+        revealed = self.revealed(week)
+        if revealed is None:
+            return marks
+        scored, _, _ = score(marks, list(revealed.labels))
+        return scored
+
+    def reveal(self, week: date, labels: list[Label], at: datetime) -> Revealed:
+        """Keep the week's labels, freeze its marks and score them; raises WeekRevealed."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "INSERT INTO replay_week (week_start, opened_at) VALUES (%s, %s) "
+                "ON CONFLICT (week_start) DO NOTHING",
+                (week, at),
+            )
+            _refuse_if_revealed(connection, week)
+            marks = _marks(connection, week)
+            _, revealed, counted = score(marks, labels)
+            connection.execute(
+                "UPDATE replay_week SET revealed_at = %s, labels = %s, hits = %s, misses = %s, "
+                "false_marks = %s WHERE week_start = %s",
+                (
+                    at,
+                    Json([each.model_dump(mode="json") for each in revealed]),
+                    len(marks) - counted.false_marks,
+                    counted.of - counted.found,
+                    counted.false_marks,
+                    week,
+                ),
+            )
+        return Revealed(revealed_at=at, labels=revealed, score=counted)
 
     def add(self, week: date, mark: MarkRequest, at: datetime) -> Mark:
         """Keep a new mark; raises MarkOutOfWeek or WeekRevealed."""
@@ -145,6 +265,12 @@ def week_span(week: date) -> tuple[datetime, datetime]:
     """A week's Monday 00:00 UTC and the next Monday's."""
     start = datetime.combine(week, time(), tzinfo=UTC)
     return start, start + WEEK
+
+
+def _kept_score(labels: list[RevealedLabel], misses: int, false_marks: int) -> Score:
+    """A revealed week's score from what Reveal kept: its counted labels, misses and false marks."""
+    counted = len({label.id for label in labels if label.found is not None})
+    return Score(found=counted - misses, of=counted, false_marks=false_marks)
 
 
 def _check(week: date, mark: MarkRequest) -> None:

@@ -352,10 +352,37 @@ export type Mark = {
   note: string;
   created_at: string;
   edited_at: string | null;
+  /** Whether it overlaps an Anomaly or a Rare Event, once the week is revealed; null before. */
+  hit?: boolean | null;
 };
 
-/** An ESA week's marks, and when it was revealed (null until it is). */
-export type ReplayWeek = { week_start: string; revealed_at: string | null; marks: Mark[] };
+/** One of ESA's labels as revealed: found when a mark overlaps it; null for a gap, not counted. */
+export type RevealedLabel = {
+  id: string;
+  category: "Anomaly" | "Rare Event" | "Communication Gap";
+  channel: number | null;
+  start: string;
+  end: string;
+  found: boolean | null;
+};
+
+/** A revealed week's score, counted by ESA's ID. */
+export type Score = { found: number; of: number; false_marks: number };
+
+/** An ESA week's marks, and once it is revealed, ESA's labels and the score. */
+export type ReplayWeek = {
+  week_start: string;
+  marks: Mark[];
+  revealed: { revealed_at: string; labels: RevealedLabel[]; score: Score } | null;
+};
+
+/** A week with marks or a Reveal, as the week picker shows it. */
+export type WeekSummary = {
+  week_start: string;
+  marks: number;
+  revealed_at: string | null;
+  score: Score | null;
+};
 
 const OPS_WEEKS_URL = "/api/ops/replay-weeks";
 
@@ -369,7 +396,7 @@ export function parseReplayWeek(body: unknown): ReplayWeek {
   if (
     !isRecord(body) ||
     typeof body.week_start !== "string" ||
-    !isTextOrNull(body.revealed_at) ||
+    !(body.revealed === null || (isRecord(body.revealed) && Array.isArray(body.revealed.labels))) ||
     !Array.isArray(body.marks) ||
     !body.marks.every(
       (each) =>
@@ -418,4 +445,29 @@ export function editMark(week: string, id: number, mark: MarkDraft): Promise<voi
 /** Remove a kept mark. */
 export function removeMark(week: string, id: number): Promise<void> {
   return sendMark(`${replayWeekUrl(week)}/marks/${id}`, "DELETE");
+}
+
+/** Check ops's list of weeks with marks or a Reveal. */
+export function parseWeekSummaries(body: unknown): WeekSummary[] {
+  if (
+    !Array.isArray(body) ||
+    !body.every(
+      (each) =>
+        isRecord(each) &&
+        typeof each.week_start === "string" &&
+        typeof each.marks === "number" &&
+        isTextOrNull(each.revealed_at),
+    )
+  ) {
+    throw new Error("Not the marked weeks");
+  }
+  return body as WeekSummary[];
+}
+
+/** The ops URL for the weeks with marks or a Reveal. */
+export const WEEK_SUMMARIES_URL = OPS_WEEKS_URL;
+
+/** Reveal a week, for good; throws ops's reason when it refuses. */
+export function revealWeek(week: string): Promise<void> {
+  return sendMark(`${replayWeekUrl(week)}/reveal`, "POST");
 }

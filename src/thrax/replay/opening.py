@@ -205,12 +205,9 @@ class Opening:
             kept = OpenProgress.model_validate_json(self._kept.read_text(encoding="utf-8"))
         except OSError, ValueError:
             kept = None
-        if (
-            kept is not None
-            and kept.kind in self._sources
-            and kept.replay_id is not None
-            and self._sources[kept.kind].span(kept.replay_id) is not None
-        ):
+        # Its span is checked when it is played, not here: an ESA week's dataset is still being
+        # checked when the service starts.
+        if kept is not None and kept.kind in self._sources and kept.replay_id is not None:
             self._progress = OpenProgress(state="open", kind=kept.kind, replay_id=kept.replay_id)
 
     @property

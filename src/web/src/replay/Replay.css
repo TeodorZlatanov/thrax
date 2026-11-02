@@ -327,3 +327,63 @@
 .replay-mark-note {
   font-size: 13px;
 }
+
+/* Revealed labels (design brief): their own 8 px lane at the plot's foot, at 60%. */
+.replay-labels rect,
+.replay-label-swatch {
+  opacity: 0.6;
+}
+
+.replay-labels .anomaly,
+.replay-label-swatch.anomaly {
+  fill: var(--alarm);
+  background: var(--alarm);
+}
+
+.replay-labels .rare,
+.replay-label-swatch.rare {
+  fill: var(--accent);
+  background: var(--accent);
+}
+
+.replay-labels .gap,
+.replay-label-swatch.gap {
+  fill: var(--inactive);
+  background: var(--inactive);
+}
+
+.replay-score {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+}
+
+.replay-score-line {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.replay-label-list {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.replay-label-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.replay-label-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.replay-reveal {
+  margin-top: var(--space-3);
+}
