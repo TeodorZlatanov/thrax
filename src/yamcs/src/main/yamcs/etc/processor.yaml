@@ -59,6 +59,23 @@ replay-realtime:
     tmProcessor:
       ignoreOutOfContainerEntries: false
 
+# An ESA week's realtime processor (from milestone 8): replay-realtime's, plus the local
+# parameters the replay service sets at their own timestamps, recorded to the archive. ESA-ADB holds
+# values, not Frames, so they come in this way. No Command releaser and no alarms, as for CatSat.
+replay-values:
+  services:
+    - class: org.yamcs.StreamTmPacketProvider
+    - class: org.yamcs.tctm.StreamParameterProvider
+      args:
+        streams: ["pp_realtime", "sys_param"]
+    - class: org.yamcs.algorithms.AlgorithmManager
+    - class: org.yamcs.parameter.LocalParameterManager
+  config:
+    subscribeAll: true
+    tmProcessor:
+      ignoreOutOfContainerEntries: false
+    recordLocalValues: true
+
 # Dumped packets from the Onboard store, kept apart from realtime so the latest values never step
 # back in time. Its alarm server raises alarms from dumped samples at their generation time; Yamcs
 # sends every processor's alarms to the alarms_realtime stream, so they are archived with the rest.

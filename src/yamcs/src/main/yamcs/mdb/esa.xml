@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ESA-ADB Mission 2's spacecraft database (D35): the 100 anonymised channels of an ESA week, as
+  unitless numbers. The dataset holds values, not Frames, so the channels are local parameters
+  that the replay service sets through Yamcs's API at their own timestamps; no container decodes
+  them. The channels are anonymised and scaled by ESA, so they carry no units.
+-->
+<SpaceSystem name="ESA" xmlns="http://www.omg.org/spec/XTCE/20180204"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.omg.org/spec/XTCE/20180204 https://www.omg.org/spec/XTCE/20180204/SpaceSystem.xsd">
+  <Header validationStatus="Working" version="1.0" />
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <FloatParameterType name="channel" sizeInBits="64" />
+    </ParameterTypeSet>
+    <ParameterSet>
+      <Parameter name="CHANNEL_1" parameterTypeRef="channel" shortDescription="Channel 1">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_2" parameterTypeRef="channel" shortDescription="Channel 2">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_3" parameterTypeRef="channel" shortDescription="Channel 3">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_4" parameterTypeRef="channel" shortDescription="Channel 4">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_5" parameterTypeRef="channel" shortDescription="Channel 5">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_6" parameterTypeRef="channel" shortDescription="Channel 6">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_7" parameterTypeRef="channel" shortDescription="Channel 7">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_8" parameterTypeRef="channel" shortDescription="Channel 8">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_9" parameterTypeRef="channel" shortDescription="Channel 9">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_10" parameterTypeRef="channel" shortDescription="Channel 10">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_11" parameterTypeRef="channel" shortDescription="Channel 11">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_12" parameterTypeRef="channel" shortDescription="Channel 12">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_13" parameterTypeRef="channel" shortDescription="Channel 13">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_14" parameterTypeRef="channel" shortDescription="Channel 14">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_15" parameterTypeRef="channel" shortDescription="Channel 15">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_16" parameterTypeRef="channel" shortDescription="Channel 16">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_17" parameterTypeRef="channel" shortDescription="Channel 17">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_18" parameterTypeRef="channel" shortDescription="Channel 18">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_19" parameterTypeRef="channel" shortDescription="Channel 19">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_20" parameterTypeRef="channel" shortDescription="Channel 20">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_21" parameterTypeRef="channel" shortDescription="Channel 21">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_22" parameterTypeRef="channel" shortDescription="Channel 22">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_23" parameterTypeRef="channel" shortDescription="Channel 23">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_24" parameterTypeRef="channel" shortDescription="Channel 24">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_25" parameterTypeRef="channel" shortDescription="Channel 25">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_26" parameterTypeRef="channel" shortDescription="Channel 26">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_27" parameterTypeRef="channel" shortDescription="Channel 27">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_28" parameterTypeRef="channel" shortDescription="Channel 28">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_29" parameterTypeRef="channel" shortDescription="Channel 29">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_30" parameterTypeRef="channel" shortDescription="Channel 30">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_31" parameterTypeRef="channel" shortDescription="Channel 31">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_32" parameterTypeRef="channel" shortDescription="Channel 32">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_33" parameterTypeRef="channel" shortDescription="Channel 33">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_34" parameterTypeRef="channel" shortDescription="Channel 34">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_35" parameterTypeRef="channel" shortDescription="Channel 35">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_36" parameterTypeRef="channel" shortDescription="Channel 36">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_37" parameterTypeRef="channel" shortDescription="Channel 37">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_38" parameterTypeRef="channel" shortDescription="Channel 38">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_39" parameterTypeRef="channel" shortDescription="Channel 39">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_40" parameterTypeRef="channel" shortDescription="Channel 40">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_41" parameterTypeRef="channel" shortDescription="Channel 41">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_42" parameterTypeRef="channel" shortDescription="Channel 42">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_43" parameterTypeRef="channel" shortDescription="Channel 43">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_44" parameterTypeRef="channel" shortDescription="Channel 44">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_45" parameterTypeRef="channel" shortDescription="Channel 45">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_46" parameterTypeRef="channel" shortDescription="Channel 46">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_47" parameterTypeRef="channel" shortDescription="Channel 47">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_48" parameterTypeRef="channel" shortDescription="Channel 48">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_49" parameterTypeRef="channel" shortDescription="Channel 49">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_50" parameterTypeRef="channel" shortDescription="Channel 50">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_51" parameterTypeRef="channel" shortDescription="Channel 51">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_52" parameterTypeRef="channel" shortDescription="Channel 52">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_53" parameterTypeRef="channel" shortDescription="Channel 53">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_54" parameterTypeRef="channel" shortDescription="Channel 54">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_55" parameterTypeRef="channel" shortDescription="Channel 55">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_56" parameterTypeRef="channel" shortDescription="Channel 56">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_57" parameterTypeRef="channel" shortDescription="Channel 57">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_58" parameterTypeRef="channel" shortDescription="Channel 58">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_59" parameterTypeRef="channel" shortDescription="Channel 59">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_60" parameterTypeRef="channel" shortDescription="Channel 60">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_61" parameterTypeRef="channel" shortDescription="Channel 61">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_62" parameterTypeRef="channel" shortDescription="Channel 62">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_63" parameterTypeRef="channel" shortDescription="Channel 63">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_64" parameterTypeRef="channel" shortDescription="Channel 64">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_65" parameterTypeRef="channel" shortDescription="Channel 65">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_66" parameterTypeRef="channel" shortDescription="Channel 66">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_67" parameterTypeRef="channel" shortDescription="Channel 67">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_68" parameterTypeRef="channel" shortDescription="Channel 68">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_69" parameterTypeRef="channel" shortDescription="Channel 69">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_70" parameterTypeRef="channel" shortDescription="Channel 70">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_71" parameterTypeRef="channel" shortDescription="Channel 71">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_72" parameterTypeRef="channel" shortDescription="Channel 72">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_73" parameterTypeRef="channel" shortDescription="Channel 73">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_74" parameterTypeRef="channel" shortDescription="Channel 74">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_75" parameterTypeRef="channel" shortDescription="Channel 75">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_76" parameterTypeRef="channel" shortDescription="Channel 76">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_77" parameterTypeRef="channel" shortDescription="Channel 77">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_78" parameterTypeRef="channel" shortDescription="Channel 78">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_79" parameterTypeRef="channel" shortDescription="Channel 79">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_80" parameterTypeRef="channel" shortDescription="Channel 80">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_81" parameterTypeRef="channel" shortDescription="Channel 81">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_82" parameterTypeRef="channel" shortDescription="Channel 82">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_83" parameterTypeRef="channel" shortDescription="Channel 83">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_84" parameterTypeRef="channel" shortDescription="Channel 84">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_85" parameterTypeRef="channel" shortDescription="Channel 85">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_86" parameterTypeRef="channel" shortDescription="Channel 86">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_87" parameterTypeRef="channel" shortDescription="Channel 87">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_88" parameterTypeRef="channel" shortDescription="Channel 88">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_89" parameterTypeRef="channel" shortDescription="Channel 89">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_90" parameterTypeRef="channel" shortDescription="Channel 90">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_91" parameterTypeRef="channel" shortDescription="Channel 91">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_92" parameterTypeRef="channel" shortDescription="Channel 92">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_93" parameterTypeRef="channel" shortDescription="Channel 93">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_94" parameterTypeRef="channel" shortDescription="Channel 94">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_95" parameterTypeRef="channel" shortDescription="Channel 95">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_96" parameterTypeRef="channel" shortDescription="Channel 96">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_97" parameterTypeRef="channel" shortDescription="Channel 97">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_98" parameterTypeRef="channel" shortDescription="Channel 98">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_99" parameterTypeRef="channel" shortDescription="Channel 99">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+      <Parameter name="CHANNEL_100" parameterTypeRef="channel" shortDescription="Channel 100">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+    </ParameterSet>
+    <ContainerSet>
+      <!-- Yamcs's realtime processor needs a root container; no packet ever arrives to fill it. -->
+      <SequenceContainer name="none" abstract="true">
+        <EntryList />
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+</SpaceSystem>

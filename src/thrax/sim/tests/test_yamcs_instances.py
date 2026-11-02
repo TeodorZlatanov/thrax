@@ -110,6 +110,8 @@ def test_the_server_runs_every_instance():
         "thrax-scenario-test",
         "thrax-replay",
         "thrax-replay-test",
+        "thrax-replay-esa",
+        "thrax-replay-esa-test",
     ]
 
 
@@ -119,4 +121,13 @@ def test_the_replay_instances_decode_catsat_and_can_send_nothing():
 
         assert [link["class"] for link in instance["dataLinks"]] == ["org.yamcs.tctm.UdpTmDataLink"]
         assert instance["mdb"] == [{"type": "xtce", "spec": "mdb/catsat.xml"}]
+        assert "tc" not in instance["streamConfig"]
+
+
+def test_the_esa_instances_take_values_and_can_send_nothing():
+    for name in ("thrax-replay-esa", "thrax-replay-esa-test"):
+        instance = yaml.safe_load((YAMCS_ETC / f"yamcs.{name}.yaml").read_text())
+
+        assert "dataLinks" not in instance
+        assert instance["mdb"] == [{"type": "xtce", "spec": "mdb/esa.xml"}]
         assert "tc" not in instance["streamConfig"]

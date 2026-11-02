@@ -1,0 +1,30 @@
+# The thrax-replay-esa-test instance (D35): a week of ESA-ADB Mission 2, for the values `./manage.py test-yamcs` sets, so tests never write into thrax-replay-esa.
+# The dataset holds values, not Frames, so it has no data link at all, and no TC link: the replay
+# service sets the channels through Yamcs's API at their own timestamps. Opening a week clears
+# what the last one left.
+services:
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: realtime
+      type: replay-values
+  # Kept only so clearing can purge it. Its realtime filler would drop most of a week: a week's
+  # values arrive in a burst spanning days, far past the filler's sorting window. S16 reads the
+  # values from the pp table instead, through the archive's replay source.
+  - class: org.yamcs.parameterarchive.ParameterArchive
+    args:
+      realtimeFiller:
+        enabled: false
+
+mdb:
+  - type: xtce
+    spec: mdb/esa.xml
+
+streamConfig:
+  tm:
+    - name: tm_realtime
+      processor: realtime
+  event: [events_realtime]
+  param: [pp_realtime, sys_param, proc_param]

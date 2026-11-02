@@ -85,20 +85,7 @@ class YamcsReplayArchive:
 
     def clear(self) -> None:
         """Delete the last stretch's packets and values, then restart the instance afresh."""
-        try:
-            for table in _STRETCH_TABLES:
-                self._post(
-                    f"archive/{self._instance}:executeSql", {"statement": f"delete from {table}"}
-                )
-            self._post(f"archive/{self._instance}/parameterArchive:purge")
-            self._post(f"instances/{self._instance}:restart")
-            deadline = time.monotonic() + 60
-            while self._state() != "RUNNING":
-                if time.monotonic() > deadline:
-                    raise ReplayArchiveUnavailable(f"{self._instance} didn't come back up")
-                time.sleep(0.5)
-        except httpx2.HTTPError as error:
-            raise ReplayArchiveUnavailable(f"Yamcs can't be reached ({error})") from error
+        clear_instance(self._base_url, self._instance, _STRETCH_TABLES, self._timeout_s)
 
     def send(self, frames: list[HeardFrame], pause: Callable[[float], None]) -> None:
         """Send every Frame, in order, in bursts of 50 with a short pause between."""
@@ -109,16 +96,33 @@ class YamcsReplayArchive:
                 if (index + 1) % FRAMES_PER_BURST == 0:
                     pause(BURST_GAP_S)
 
-    def _post(self, path: str, body: dict | None = None) -> None:
-        response = httpx2.post(f"{self._base_url}/api/{path}", json=body, timeout=self._timeout_s)
-        response.raise_for_status()
 
-    def _state(self) -> str:
-        response = httpx2.get(
-            f"{self._base_url}/api/instances/{self._instance}", timeout=self._timeout_s
-        )
-        response.raise_for_status()
-        return str(response.json().get("state"))
+def clear_instance(base_url: str, instance: str, tables: tuple[str, ...], timeout_s: float) -> None:
+    """Delete a Replay instance's `tables` and parameter archive, then restart it afresh.
+
+    Raises ReplayArchiveUnavailable when Yamcs can't be reached or doesn't come back up.
+    """
+    api = f"{base_url.rstrip('/')}/api"
+    try:
+        for table in tables:
+            httpx2.post(
+                f"{api}/archive/{instance}:executeSql",
+                json={"statement": f"delete from {table}"},
+                timeout=timeout_s,
+            ).raise_for_status()
+        for path in (f"archive/{instance}/parameterArchive:purge", f"instances/{instance}:restart"):
+            httpx2.post(f"{api}/{path}", timeout=timeout_s).raise_for_status()
+        deadline = time.monotonic() + 60
+        while True:
+            response = httpx2.get(f"{api}/instances/{instance}", timeout=timeout_s)
+            response.raise_for_status()
+            if response.json().get("state") == "RUNNING":
+                return
+            if time.monotonic() > deadline:
+                raise ReplayArchiveUnavailable(f"{instance} didn't come back up")
+            time.sleep(0.5)
+    except httpx2.HTTPError as error:
+        raise ReplayArchiveUnavailable(f"Yamcs can't be reached ({error})") from error
 
 
 class ReplaySource(Protocol):
