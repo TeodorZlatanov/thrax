@@ -45,6 +45,8 @@ class OpenProgress(BaseModel):
     kind: ReplayKind | None = None
     replay_id: str | None = None
     """The stretch's id, or the week's first day."""
+    step: Literal["reading", "sending"] | None = None
+    """Reading the dataset (an ESA week's channels), or sending to Yamcs; `sent` counts either."""
     sent: int = 0
     total: int = 0
     reason: str | None = None
@@ -97,24 +99,30 @@ class YamcsReplayArchive:
                     pause(BURST_GAP_S)
 
 
-def clear_instance(base_url: str, instance: str, tables: tuple[str, ...], timeout_s: float) -> None:
+def clear_instance(
+    base_url: str,
+    instance: str,
+    tables: tuple[str, ...],
+    timeout_s: float,
+    client: httpx2.Client | None = None,
+) -> None:
     """Delete a Replay instance's `tables` and parameter archive, then restart it afresh.
 
     Raises ReplayArchiveUnavailable when Yamcs can't be reached or doesn't come back up.
     """
     api = f"{base_url.rstrip('/')}/api"
+    http = client or httpx2.Client(timeout=timeout_s)
     try:
         for table in tables:
-            httpx2.post(
+            http.post(
                 f"{api}/archive/{instance}:executeSql",
                 json={"statement": f"delete from {table}"},
-                timeout=timeout_s,
             ).raise_for_status()
         for path in (f"archive/{instance}/parameterArchive:purge", f"instances/{instance}:restart"):
-            httpx2.post(f"{api}/{path}", timeout=timeout_s).raise_for_status()
+            http.post(f"{api}/{path}").raise_for_status()
         deadline = time.monotonic() + 60
         while True:
-            response = httpx2.get(f"{api}/instances/{instance}", timeout=timeout_s)
+            response = http.get(f"{api}/instances/{instance}")
             response.raise_for_status()
             if response.json().get("state") == "RUNNING":
                 return
@@ -123,6 +131,10 @@ def clear_instance(base_url: str, instance: str, tables: tuple[str, ...], timeou
             time.sleep(0.5)
     except httpx2.HTTPError as error:
         raise ReplayArchiveUnavailable(f"Yamcs can't be reached ({error})") from error
+
+
+type Report = Callable[[Literal["reading", "sending"], int, int], None]
+"""Opening's progress: the step, how many done, and of how many."""
 
 
 class ReplaySource(Protocol):
@@ -135,8 +147,8 @@ class ReplaySource(Protocol):
         """Return the Replay's start and end; None when there is no such Replay."""
         ...
 
-    def fill(self, replay_id: str, report: Callable[[int, int], None]) -> None:
-        """Clear the instance and fill it, reporting (sent, total) as it goes.
+    def fill(self, replay_id: str, report: Report) -> None:
+        """Clear the instance and fill it, reporting (step, done, total) as it goes.
 
         Raises ReplayArchiveUnavailable or OSError.
         """
@@ -166,13 +178,13 @@ class CatSatSource:
         stretch = self._store.get(replay_id)
         return None if stretch is None else (stretch.start, stretch.end)
 
-    def fill(self, replay_id: str, report: Callable[[int, int], None]) -> None:
+    def fill(self, replay_id: str, report: Report) -> None:
         """Clear thrax-replay, then send the stretch's Frames in the order they were received."""
         frames = self._store.frames(replay_id)
-        report(0, len(frames))
+        report("sending", 0, len(frames))
         self._archive.clear()
         self._archive.send(frames, self._pause)
-        report(len(frames), len(frames))
+        report("sending", len(frames), len(frames))
 
 
 OPEN_FILE = "open-replay.json"
@@ -227,7 +239,10 @@ class Opening:
             for each in self._sources.values():
                 each.processor.delete()
             self._keep(None)
-            source.fill(progress.replay_id, lambda sent, total: self._set(sent=sent, total=total))
+            source.fill(
+                progress.replay_id,
+                lambda step, sent, total: self._set(step=step, sent=sent, total=total),
+            )
             source.processor.create(*span)
         except (ReplayArchiveUnavailable, PlayheadUnavailable, OSError) as error:
             logger.warning("Replay %s couldn't be opened: %s", progress.replay_id, error)

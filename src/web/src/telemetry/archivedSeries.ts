@@ -58,7 +58,8 @@ export function parseArchivePage(body: unknown): ArchivePage {
 
 /**
  * The archive URL for one page of a parameter's raw values between two times, oldest first, in
- * any Yamcs instance: `spaceSystem` is its XTCE space system, BALKAN2 or CATSAT.
+ * any Yamcs instance: `spaceSystem` is its XTCE space system, BALKAN2, CATSAT or ESA. `source`
+ * "replay" reads the pp table rather than the parameter archive, as an ESA week needs.
  */
 export function parameterPageUrl(
   instance: string,
@@ -67,6 +68,7 @@ export function parameterPageUrl(
   startMs: number,
   stopMs: number,
   next: string | null,
+  source: "replay" | null = null,
 ): string {
   const query = new URLSearchParams({
     start: new Date(startMs).toISOString(),
@@ -75,6 +77,7 @@ export function parameterPageUrl(
     order: "asc",
   });
   if (next !== null) query.set("next", next);
+  if (source !== null) query.set("source", source);
   return `/yamcs/api/archive/${instance}/parameters/${spaceSystem}/${encodeURIComponent(name)}?${query}`;
 }
 

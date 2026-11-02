@@ -5,6 +5,7 @@ import { formatOffset } from "../telemetry/onboardTime";
 import type { CatSatParameter } from "./catsatParameters";
 import type {
   CatSatTrack,
+  EsaState,
   FetchProgress,
   FrameAt,
   Heard,
@@ -83,8 +84,10 @@ export function fetchLine(progress: FetchProgress, nowMs: number): string | null
 
 /** S16's header line: what is open, what is opening, or "Nothing open". */
 export function openLine(open: OpenProgress | null, stretches: readonly Stretch[]): string {
-  const stretch = stretches.find((each) => open?.kind === "catsat" && each.id === open.replay_id);
-  if (open === null || open.state === "none" || stretch === undefined) return "Nothing open";
+  if (open === null || open.state === "none" || open.replay_id === null) return "Nothing open";
+  if (open.kind === "esa") return weekLine(open);
+  const stretch = stretches.find((each) => open.kind === "catsat" && each.id === open.replay_id);
+  if (stretch === undefined) return "Nothing open";
   const row = stretchRow(stretch);
   switch (open.state) {
     case "opening":
@@ -94,6 +97,83 @@ export function openLine(open: OpenProgress | null, stretches: readonly Stretch[
     default:
       return `CatSat · ${row.span} · ${row.frames}`;
   }
+}
+
+/** Millions to one decimal, thousands as they are: "1.2 M", "8,400". */
+function count(value: number): string {
+  return value >= 1_000_000 ? `${(value / 1_000_000).toFixed(1)} M` : value.toLocaleString("en-GB");
+}
+
+function weekLine(open: OpenProgress): string {
+  const week = `ESA Mission 2 · week of ${open.replay_id}`;
+  switch (open.state) {
+    case "opening":
+      return open.step === "sending"
+        ? `Opening ${week} · ${count(open.sent)} of ${count(open.total)} values sent`
+        : `Opening ${week} · reading channel ${open.sent} of ${open.total || 100}`;
+    case "failed":
+      return `${week} couldn't be opened: ${open.reason}`;
+    default:
+      return week;
+  }
+}
+
+/** The open Replay as the Timeline and Plots cards draw it, whatever its kind. */
+export type OpenReplay = {
+  kind: "catsat" | "esa";
+  id: string;
+  start: string;
+  end: string;
+  /** "19 Oct to 2 Nov 2026", or "6 to 13 Mar 2000" */
+  span: string;
+  timelineUrl: string;
+};
+
+/** A Mission 2 week, by its Monday, as the timeline and plots span it: Monday to Monday. */
+export function openWeekReplay(week: string): OpenReplay {
+  const startMs = Date.parse(`${week}T00:00:00Z`);
+  const end = new Date(startMs + 7 * 86_400_000).toISOString().replace(".000Z", "Z");
+  return {
+    kind: "esa",
+    id: week,
+    start: `${week}T00:00:00Z`,
+    end,
+    span: `${day(`${week}T00:00:00Z`, false)} to ${day(end, true)}`,
+    timelineUrl: `/api/replay/esa/weeks/${encodeURIComponent(week)}/timeline`,
+  };
+}
+
+/** A kept CatSat stretch as the timeline and plots span it. */
+export function openStretchReplay(stretch: Stretch): OpenReplay {
+  return {
+    kind: "catsat",
+    id: stretch.id,
+    start: stretch.start,
+    end: stretch.end,
+    span: stretchRow(stretch).span,
+    timelineUrl: `/api/replay/stretches/${encodeURIComponent(stretch.id)}/timeline`,
+  };
+}
+
+/** Mission 2's line in the Sources card, by its state: what to do, or what is happening. */
+export function esaLine(state: EsaState | null): string | null {
+  switch (state?.state) {
+    case undefined:
+      return null;
+    case "missing":
+      return "ESA-ADB isn't downloaded. Put Mission 2 in data/esa-adb/ (see the note in docs/agents/commands.md).";
+    case "checking":
+      return "Checking Mission 2 against Zenodo's checksum and reading its channels. This takes minutes the first time.";
+    case "refused":
+      return `Mission 2 was refused: ${state.reason}`;
+    case "ready":
+      return `${state.weeks.length} weeks, ${day(`${state.weeks[0]}T00:00:00Z`, true)} to ${day(`${state.weeks.at(-1)}T00:00:00Z`, true)}`;
+  }
+}
+
+/** The week picker's options: "Week of 6 Mar 2000", oldest first. */
+export function weekOptions(weeks: readonly string[]): { value: string; label: string }[] {
+  return weeks.map((week) => ({ value: week, label: `Week of ${day(`${week}T00:00:00Z`, true)}` }));
 }
 
 /** One bar of the timeline: where it sits on the stretch, as fractions of it, and what it says. */
@@ -217,7 +297,10 @@ export function nextPassStart(heard: readonly Heard[], atIso: string): string | 
 }
 
 /** A value at the playhead with its unit: a state by its name, volts to the millivolt. */
-export function readoutValue(page: ArchivePage | null, parameter: CatSatParameter): string {
+export function readoutValue(
+  page: ArchivePage | null,
+  parameter: Pick<CatSatParameter, "unit">,
+): string {
   const sample = page?.samples[0];
   if (sample === undefined) return "No value yet";
   const state = page?.states.get(sample.value);

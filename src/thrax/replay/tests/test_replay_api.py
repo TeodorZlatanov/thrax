@@ -331,6 +331,7 @@ def test_opening_a_stretch_clears_replays_instance_then_sends_its_frames_in_orde
         "state": "open",
         "kind": "catsat",
         "replay_id": stretch["id"],
+        "step": "sending",
         "sent": 3,
         "total": 3,
         "reason": None,

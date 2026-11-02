@@ -3,7 +3,7 @@
 import os
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Thread
 
@@ -12,6 +12,9 @@ from pydantic import BaseModel, ConfigDict
 
 from thrax.astro.propagation import PropagationError
 from thrax.replay.celestrak import CatSatElementSets, CelesTrakUnavailable
+from thrax.replay.esa_dataset import DatasetState, EsaDataset
+from thrax.replay.esa_source import EsaSource
+from thrax.replay.esa_values import YamcsEsaValues
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
 from thrax.replay.frame_at import FrameAt, frame_at
 from thrax.replay.opening import (
@@ -57,6 +60,7 @@ def create_app(
     element_sets: ElementSetSource,
     archive: ReplayArchive,
     processor: ReplayProcessor,
+    esa: EsaSource | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     pause: Callable[[float], None] | None = None,
 ) -> FastAPI:
@@ -64,7 +68,8 @@ def create_app(
 
     `telemetry` is SatNOGS DB with the operator's token; None while no token is set, so no fetch
     can start. An opened stretch goes into `archive`, Replay's Yamcs instance, and plays on
-    `processor`, a replay processor there. `pause` waits
+    `processor`, a replay processor there. `esa` opens ESA-ADB Mission 2's weeks; None leaves it
+    missing. `pause` waits
     between SatNOGS requests and between bursts of Frames; tests hand in one that returns at once.
     """
     store = StretchStore(store_folder)
@@ -73,9 +78,11 @@ def create_app(
         if telemetry is None
         else Fetch(telemetry, element_sets, store, now, pause or time.sleep)
     )
-    opening = Opening(
-        [CatSatSource(store, archive, processor, pause or time.sleep)], kept_in=store_folder
-    )
+    catsat = CatSatSource(store, archive, processor, pause or time.sleep)
+    opening = Opening([catsat] if esa is None else [catsat, esa], kept_in=store_folder)
+    if esa is not None:
+        # Hashing 4.1 GB and reading every channel takes minutes the first time.
+        Thread(target=esa.dataset.check, name="esa-check", daemon=True).start()
     app = FastAPI(title="Thrax Replay")
 
     @app.get("/health")
@@ -199,6 +206,29 @@ def create_app(
         except PlayheadUnavailable as error:
             raise HTTPException(503, str(error)) from error
 
+    @app.get("/esa")
+    def esa_state() -> DatasetState:
+        """Return whether ESA-ADB Mission 2 is there and trusted, and its weeks."""
+        return DatasetState(state="missing") if esa is None else esa.dataset.state
+
+    @app.post("/esa/weeks/{week}/open", status_code=202)
+    def open_week(week: date) -> OpenProgress:
+        """Open a Mission 2 week: read its channels and set their values in thrax-replay-esa."""
+        if esa is None or esa.span(week.isoformat()) is None:
+            raise HTTPException(404, f"No Mission 2 week of {week}")
+        if not opening.claim("esa", week.isoformat()):
+            raise HTTPException(409, "A Replay is already opening")
+        Thread(target=opening.run, name="week-open", daemon=True).start()
+        return opening.progress
+
+    @app.get("/esa/weeks/{week}/timeline")
+    def week_timeline(week: date) -> Timeline:
+        """Return where the week has data, once it has been opened."""
+        coverage = None if esa is None else esa.dataset.coverage(week)
+        if coverage is None:
+            raise HTTPException(404, f"The week of {week} hasn't been opened")
+        return coverage
+
     @app.get("/fetch")
     def fetch_progress() -> FetchProgress:
         """Return the current or last fetch's progress."""
@@ -222,11 +252,18 @@ def create_app(
 _token = os.environ.get("THRAX_SATNOGS_TOKEN", "").strip()
 _yamcs_url = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
 _instance = os.environ.get("THRAX_REPLAY_INSTANCE", "thrax-replay")
+_esa_instance = os.environ.get("THRAX_REPLAY_ESA_INSTANCE", "thrax-replay-esa")
+_store_folder = Path(os.environ.get("THRAX_REPLAY_DATA", "/var/lib/thrax/replay-data"))
 app = create_app(
-    store_folder=Path(os.environ.get("THRAX_REPLAY_DATA", "/var/lib/thrax/replay-data")),
+    store_folder=_store_folder,
     telemetry=SatnogsDb(_token) if _token else None,
     element_sets=CatSatElementSets(),
     processor=YamcsReplayProcessor(_yamcs_url, _instance),
+    esa=EsaSource(
+        EsaDataset(Path(os.environ.get("THRAX_ESA_ADB", "/data/esa-adb")), kept_in=_store_folder),
+        YamcsEsaValues(_yamcs_url, _esa_instance),
+        YamcsReplayProcessor(_yamcs_url, _esa_instance),
+    ),
     archive=YamcsReplayArchive(
         _yamcs_url,
         _instance,

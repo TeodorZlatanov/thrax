@@ -53,7 +53,7 @@ class YamcsEsaValues:
 
     def clear(self) -> None:
         """Delete the last week's values, then restart the instance afresh."""
-        clear_instance(self._base_url, self._instance, _WEEK_TABLES, self._timeout_s)
+        clear_instance(self._base_url, self._instance, _WEEK_TABLES, self._timeout_s, self._client)
 
     def push(self, values: Iterable[ChannelValue], report: Callable[[int], None]) -> None:
         """Set every value at its own time, 400 to a request, reporting how many have gone.

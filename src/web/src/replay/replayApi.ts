@@ -122,6 +122,8 @@ export type OpenProgress = {
   kind: ReplayKind | null;
   /** The stretch's id, or the week's first day. */
   replay_id: string | null;
+  /** Reading Mission 2's channels, or sending to Yamcs; `sent` counts either. */
+  step?: "reading" | "sending" | null;
   sent: number;
   total: number;
   reason: string | null;
@@ -171,10 +173,17 @@ export async function openStretch(id: string): Promise<void> {
   if (!response.ok) throw new Error("Couldn't open the stretch. Try again.");
 }
 
-/** Where each kind of Replay is archived: its Yamcs instance and its XTCE space system. */
-export const REPLAY_ARCHIVES: Record<ReplayKind, { instance: string; spaceSystem: string }> = {
-  catsat: { instance: "thrax-replay", spaceSystem: "CATSAT" },
-  esa: { instance: "thrax-replay-esa", spaceSystem: "ESA" },
+/**
+ * Where each kind of Replay is archived: its Yamcs instance, its XTCE space system, and where to
+ * read it. An ESA week's values arrive in a burst the parameter archive can't take, so they are
+ * read from the pp table.
+ */
+export const REPLAY_ARCHIVES: Record<
+  ReplayKind,
+  { instance: string; spaceSystem: string; source: "replay" | null }
+> = {
+  catsat: { instance: "thrax-replay", spaceSystem: "CATSAT", source: null },
+  esa: { instance: "thrax-replay-esa", spaceSystem: "ESA", source: "replay" },
 };
 
 /** Where the open stretch's Replay is, as Yamcs's replay processor says; `none` with nothing open. */
@@ -250,7 +259,8 @@ export function valueAtUrl(kind: ReplayKind, name: string, atMs: number): string
     limit: "1",
     order: "desc",
   });
-  const { instance, spaceSystem } = REPLAY_ARCHIVES[kind];
+  const { instance, spaceSystem, source } = REPLAY_ARCHIVES[kind];
+  if (source !== null) query.set("source", source);
   return `/yamcs/api/archive/${instance}/parameters/${spaceSystem}/${encodeURIComponent(name)}?${query}`;
 }
 
@@ -302,4 +312,33 @@ export async function askCelesTrakAgain(stretchId: string): Promise<void> {
         : "CelesTrak didn't answer. Try again.",
     );
   }
+}
+
+/** Whether ESA-ADB Mission 2 is there and trusted, and its weeks by their Mondays. */
+export type EsaState = {
+  state: "missing" | "checking" | "refused" | "ready";
+  reason: string | null;
+  weeks: string[];
+};
+
+/** Check the replay service's answer for Mission 2's state. */
+export function parseEsaState(body: unknown): EsaState {
+  if (
+    !isRecord(body) ||
+    !["missing", "checking", "refused", "ready"].includes(String(body.state)) ||
+    !isTextOrNull(body.reason) ||
+    !Array.isArray(body.weeks) ||
+    !body.weeks.every((each) => typeof each === "string")
+  ) {
+    throw new Error("Not Mission 2's state");
+  }
+  return body as EsaState;
+}
+
+/** Open a Mission 2 week by its Monday; throws when the service refuses. */
+export async function openWeek(week: string): Promise<void> {
+  const response = await fetch(`${REPLAY_URL}/esa/weeks/${encodeURIComponent(week)}/open`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error("Couldn't open the week. Try again.");
 }

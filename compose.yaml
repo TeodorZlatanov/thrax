@@ -117,6 +117,8 @@ services:
       THRAX_RELOAD: "1"
       THRAX_REPLAY_DATA: /var/lib/thrax/replay-data
       THRAX_SATNOGS_TOKEN: ${THRAX_SATNOGS_TOKEN:-}
+      # ESA-ADB Mission 2, downloaded by hand into data/esa-adb/; nothing writes it.
+      THRAX_ESA_ADB: /workspace/data/esa-adb
     volumes:
       - .:/workspace
       - replay-data:/var/lib/thrax/replay-data

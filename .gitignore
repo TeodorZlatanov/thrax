@@ -14,6 +14,9 @@ __pycache__/
 .env.*
 !.env.example
 
+# ESA-ADB Mission 2, downloaded by hand from Zenodo: 4.1 GB, never committed
+data/
+
 # Local-only planning documents and tasks
 docs/blueprint/
 .scratch/

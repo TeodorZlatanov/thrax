@@ -9,6 +9,9 @@ import {
   parseTimeline,
 } from "./replayApi";
 import {
+  esaLine,
+  openWeekReplay,
+  weekOptions,
   elementSetLine,
   fetchLine,
   frameLines,
@@ -391,6 +394,51 @@ describe("S16's globe", () => {
     // KB9JHU heard its last Frame a minute ago; F5WK hears CatSat only later.
     expect(scene.hearing).toEqual([
       { observer: "KB9JHU-EM69uf", longitudeDeg: -88.7, latitudeDeg: 39.8 },
+    ]);
+  });
+});
+
+describe("an ESA week", () => {
+  const opening = {
+    state: "opening",
+    kind: "esa",
+    replay_id: "2000-03-06",
+    sent: 37,
+    total: 100,
+    reason: null,
+  } as const;
+
+  it("names the week in the header, and how far opening it has gone", () => {
+    expect(openLine({ ...opening, step: "reading" }, [])).toBe(
+      "Opening ESA Mission 2 · week of 2000-03-06 · reading channel 37 of 100",
+    );
+    expect(openLine({ ...opening, step: "sending", sent: 1_234_567, total: 3_400_000 }, [])).toBe(
+      "Opening ESA Mission 2 · week of 2000-03-06 · 1.2 M of 3.4 M values sent",
+    );
+    expect(openLine({ ...opening, state: "open" }, [])).toBe("ESA Mission 2 · week of 2000-03-06");
+  });
+
+  it("spans Monday to Monday", () => {
+    expect(openWeekReplay("2000-03-06")).toEqual({
+      kind: "esa",
+      id: "2000-03-06",
+      start: "2000-03-06T00:00:00Z",
+      end: "2000-03-13T00:00:00Z",
+      span: "6 Mar to 13 Mar 2000",
+      timelineUrl: "/api/replay/esa/weeks/2000-03-06/timeline",
+    });
+  });
+
+  it("says what Mission 2 needs, or what it spans", () => {
+    expect(esaLine({ state: "missing", reason: null, weeks: [] })).toContain("data/esa-adb/");
+    expect(esaLine({ state: "refused", reason: "a checksum", weeks: [] })).toBe(
+      "Mission 2 was refused: a checksum",
+    );
+    expect(esaLine({ state: "ready", reason: null, weeks: ["2000-01-03", "2003-06-30"] })).toBe(
+      "2 weeks, 3 Jan 2000 to 30 Jun 2003",
+    );
+    expect(weekOptions(["2000-01-03"])).toEqual([
+      { value: "2000-01-03", label: "Week of 3 Jan 2000" },
     ]);
   });
 });

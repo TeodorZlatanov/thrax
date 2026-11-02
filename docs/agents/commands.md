@@ -43,6 +43,7 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 | 10032 | Yamcs, `thrax-scenario-test` instance | S-band Frames from `./manage.py test-yamcs` |
 | 10033 | Yamcs, `thrax-scenario` instance | S-band Frames from the Scenario's Ground Station Emulator |
 | 10034 | Ground Station Emulator, both | Every S-band Frame BALKAN-2-SIM sends, from the Simulator |
+| none | Yamcs, `thrax-replay-esa` and `thrax-replay-esa-test` instances | No link: the `replay` service sets an ESA week's values through Yamcs's API |
 | 10040 | Yamcs, `thrax-replay` instance | An opened CatSat stretch's Frames, from the `replay` service, each behind 8 octets of its SatNOGS reception time |
 | 10041 | Yamcs, `thrax-replay-test` instance | CatSat Frames from `./manage.py test-yamcs` |
 
@@ -56,4 +57,5 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 - A new note in `docs/notes/` shows in the notes drawer only after `docker compose restart web`: the folder is outside the web app, so Vite doesn't watch it for new files. Edits to an existing note do reload.
 - `ops` asks Open-Meteo's archive API for each Image's cloud cover, at `THRAX_OPEN_METEO_URL` in `compose.yaml`. To see "Cloud cover unknown", point it at an address nothing answers: `THRAX_OPEN_METEO_URL=http://127.0.0.1:9 docker compose up -d ops`, and `docker compose up -d ops` again to undo it. It asks only for hours already over by the wall clock, and backs off 5 minutes after a failure.
 - Replay (from milestone 8) fetches CatSat's Frames from SatNOGS DB with your own free token. Register at db.satnogs.org, copy the API token from your account's page, and add `THRAX_SATNOGS_TOKEN=<token>` to `.env` at the repo's root (it is gitignored, never committed). Then `docker compose --profile dev up -d replay` picks it up. Without it, S16 says so and Fetch stays disabled.
+- Replay's ESA weeks (from milestone 8) read ESA-ADB Mission 2, which you download once by hand: `ESA-Mission2.zip`, 4.1 GB, from Zenodo record 12528696 (https://zenodo.org/records/12528696), CC BY 3.0 IGO. Put the zip in `data/esa-adb/` at the repo's root (gitignored) and unzip it there, so `data/esa-adb/ESA-Mission2/channels/` sits beside `data/esa-adb/ESA-Mission2.zip`. Then `docker compose --profile dev restart replay`. The first check hashes the zip against Zenodo's MD5 and reads every channel, which takes minutes; S16 says "Checking" until it is done.
 - Never run `uv`, `pnpm` or `npm` on the host. The package guard refuses it; go through `./manage.py`.

@@ -5,12 +5,11 @@ import { type ArchivedSeries, fetchSeries, parameterPageUrl } from "../telemetry
 import { plotModel, runPath } from "../telemetry/plotModel";
 import { PlotAxes } from "../telemetry/TelemetryPlot";
 import { useWidth } from "../telemetry/useWidth";
-import { catsatParameter, parameterOptions } from "./catsatParameters";
+import { parameterInfo, parameterOptionsFor } from "./replayParameters";
 import { REPLAY_ARCHIVES, type ReplayKind } from "./replayApi";
 import "../telemetry/Telemetry.css";
 
 const PLOT_HEIGHT_PX = 120;
-const OPTIONS = parameterOptions();
 
 type ReplayPlotProps = {
   /** Which Replay's archive the plot reads. */
@@ -48,7 +47,7 @@ export function ReplayPlot({
 }: ReplayPlotProps) {
   const clipId = useId();
   const [areaRef, width] = useWidth<HTMLDivElement>();
-  const info = catsatParameter(parameter);
+  const info = parameterInfo(kind, parameter);
   const request = `${readKey}|${kind}|${parameter}|${startMs}|${endMs}`;
   const [read, setRead] = useState<Read | null>(null);
 
@@ -64,6 +63,7 @@ export function ReplayPlot({
           startMs,
           endMs,
           next,
+          REPLAY_ARCHIVES[kind].source,
         ),
       getJson,
     )
@@ -96,7 +96,7 @@ export function ReplayPlot({
           label={`Parameter for the ${info.label} plot`}
           labelDisplay="hidden"
           value={parameter}
-          options={OPTIONS}
+          options={parameterOptionsFor(kind)}
           onChange={onParameterChange}
         />
       </div>

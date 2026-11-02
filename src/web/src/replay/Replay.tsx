@@ -1,17 +1,20 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { Select } from "../controls/Select";
 import { NotesButton } from "../notes/NotesButton";
 import { Skeleton } from "../payload/Skeleton";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseArchivePage } from "../telemetry/archivedSeries";
-import { catsatParameter, FIRST_PLOTS } from "./catsatParameters";
+import { FIRST_PLOTS_OF, parameterInfo } from "./replayParameters";
 import {
   changePlayhead,
   deleteStretch,
   frameAtUrl,
   type OpenProgress,
   openStretch,
+  openWeek,
+  parseEsaState,
   parseFetchProgress,
   parseFrameAt,
   parseOpenProgress,
@@ -32,6 +35,11 @@ import { ReplayGlobe } from "./ReplayGlobe";
 import { ReplayPlot } from "./ReplayPlot";
 import {
   elementSetLine,
+  esaLine,
+  type OpenReplay,
+  openStretchReplay,
+  openWeekReplay,
+  weekOptions,
   fetchLine,
   frameLines,
   nextPassStart,
@@ -81,7 +89,11 @@ export function Replay() {
     refreshKey: `${progress.latest?.state}-${progress.latest?.stretch_id}-${deletions}`,
   });
   const open = usePoll(`${REPLAY_URL}/open`, OPEN_POLL_MS, parseOpenProgress);
-  const [parameters, setParameters] = useState<string[]>([...FIRST_PLOTS]);
+  // Each kind of Replay keeps its own plots: CatSat's parameters mean nothing to an ESA week.
+  const [plotted, setPlotted] = useState<Record<ReplayKind, string[]>>({
+    catsat: [...FIRST_PLOTS_OF.catsat],
+    esa: [...FIRST_PLOTS_OF.esa],
+  });
   // A change answers with the new playhead at once; the poll catches up within a second.
   const [changed, setChanged] = useState<{ playhead: Playhead; atMs: number } | null>(null);
   const polled = usePoll(`${REPLAY_URL}/playhead`, PLAYHEAD_POLL_MS, parsePlayhead);
@@ -93,6 +105,13 @@ export function Replay() {
     open.latest?.state === "open" && open.latest.kind === "catsat"
       ? (stretches.latest?.find((each) => each.id === open.latest?.replay_id) ?? null)
       : null;
+  const openReplay: OpenReplay | null =
+    openStretchRecord !== null
+      ? openStretchReplay(openStretchRecord)
+      : open.latest?.state === "open" && open.latest.kind === "esa" && open.latest.replay_id
+        ? openWeekReplay(open.latest.replay_id)
+        : null;
+  const playing = playhead?.at != null && playhead.state !== "none" ? playhead.at : null;
 
   return (
     <section className="screen replay" aria-labelledby="replay-title">
@@ -114,40 +133,38 @@ export function Replay() {
             open={open.latest}
             onDeleted={() => setDeletions((each) => each + 1)}
           />
-          {openStretchRecord !== null && playhead?.at != null && playhead.state !== "none" && (
-            <>
-              <ReadoutsCard
-                kind="catsat"
-                stretch={openStretchRecord}
-                atIso={playhead.at}
-                parameters={parameters}
-              />
-              <ReplayGlobe
-                stretch={openStretchRecord}
-                atIso={playhead.at}
-                onElementSetKept={() => setDeletions((each) => each + 1)}
-              />
-            </>
+          {openReplay !== null && playing !== null && (
+            <ReadoutsCard
+              kind={openReplay.kind}
+              stretch={openStretchRecord}
+              atIso={playing}
+              parameters={plotted[openReplay.kind]}
+            />
+          )}
+          {openStretchRecord !== null && playing !== null && (
+            <ReplayGlobe
+              stretch={openStretchRecord}
+              atIso={playing}
+              onElementSetKept={() => setDeletions((each) => each + 1)}
+            />
           )}
         </div>
         <div className="replay-column">
-          {openStretchRecord !== null && open.latest !== null && (
+          {openReplay !== null && (
             <>
               <TimelineCard
-                stretch={openStretchRecord}
+                replay={openReplay}
                 playhead={playhead}
                 playheadLost={isLost(polled)}
                 onChanged={(next) => setChanged({ playhead: next, atMs: Date.now() })}
               />
               <PlotsCard
-                kind="catsat"
-                stretch={openStretchRecord}
-                parameters={parameters}
-                onParametersChange={setParameters}
-                openKey={`${open.latest.replay_id}`}
-                playheadMs={
-                  playhead?.at && playhead.state !== "none" ? Date.parse(playhead.at) : null
+                replay={openReplay}
+                parameters={plotted[openReplay.kind]}
+                onParametersChange={(next) =>
+                  setPlotted((current) => ({ ...current, [openReplay.kind]: next }))
                 }
+                playheadMs={playing === null ? null : Date.parse(playing)}
               />
             </>
           )}
@@ -158,26 +175,22 @@ export function Replay() {
 }
 
 type TimelineCardProps = {
-  stretch: Stretch;
+  replay: OpenReplay;
   playhead: Playhead | null;
   playheadLost: boolean;
   onChanged: (playhead: Playhead) => void;
 };
 
-function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCardProps) {
-  const timeline = usePoll(
-    `${REPLAY_URL}/stretches/${encodeURIComponent(stretch.id)}/timeline`,
-    STRETCHES_POLL_MS,
-    parseTimeline,
-  );
+function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCardProps) {
+  const timeline = usePoll(replay.timelineUrl, STRETCHES_POLL_MS, parseTimeline);
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   // The Pass a press started on: once the strip captures the pointer, the release lands on it.
   const pressedBar = useRef<string | null>(null);
   const view =
-    timeline.latest === null ? null : timelineView(timeline.latest, stretch.start, stretch.end);
-  const head = playheadView(playhead, stretch.start, stretch.end);
+    timeline.latest === null ? null : timelineView(timeline.latest, replay.start, replay.end);
+  const head = playheadView(playhead, replay.start, replay.end);
   const next =
     timeline.latest === null || playhead?.at == null
       ? null
@@ -196,7 +209,7 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
     return box === undefined || box.width === 0 ? 0 : (clientX - box.left) / box.width;
   };
   const seekTo = (fraction: number) =>
-    void change({ at: timeAt(fraction, stretch.start, stretch.end) });
+    void change({ at: timeAt(fraction, replay.start, replay.end) });
 
   // Dragging moves the line under the pointer, and seeks once, where it is let go; a click on a
   // bar, with no drag, jumps to the start of that Pass.
@@ -235,9 +248,9 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
     dragging === null
       ? head?.time
       : playheadView(
-          { state: "paused", at: timeAt(dragging, stretch.start, stretch.end), speed: 1 },
-          stretch.start,
-          stretch.end,
+          { state: "paused", at: timeAt(dragging, replay.start, replay.end), speed: 1 },
+          replay.start,
+          replay.end,
         )?.time;
 
   return (
@@ -247,7 +260,7 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
     >
       <div className="card-head">
         <h3 id="replay-timeline-title">Timeline</h3>
-        <span className="muted">{stretchRow(stretch).span}</span>
+        <span className="muted">{replay.span}</span>
       </div>
       {view === null ? (
         isLost(timeline) ? (
@@ -300,14 +313,16 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="button small"
-              disabled={next === null}
-              onClick={() => next !== null && void change({ at: next })}
-            >
-              Next Pass
-            </button>
+            {replay.kind === "catsat" && (
+              <button
+                type="button"
+                className="button small"
+                disabled={next === null}
+                onClick={() => next !== null && void change({ at: next })}
+              >
+                Next Pass
+              </button>
+            )}
             <button
               type="button"
               className="button small"
@@ -364,7 +379,7 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
           </p>
           {playhead?.state === "none" && (
             <p className="replay-reason">
-              Yamcs has no Replay of this stretch, as after a restart. Open it again to play it.
+              Yamcs has no Replay of this, as after a restart. Open it again to play it.
             </p>
           )}
           {problem !== null && <p className="replay-reason">{problem}</p>}
@@ -375,43 +390,36 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
 }
 
 type PlotsCardProps = {
-  kind: ReplayKind;
-  stretch: Stretch;
+  replay: OpenReplay;
   parameters: string[];
   onParametersChange: (parameters: string[]) => void;
-  openKey: string;
   playheadMs: number | null;
 };
 
-function PlotsCard({
-  kind,
-  stretch,
-  parameters,
-  onParametersChange,
-  openKey,
-  playheadMs,
-}: PlotsCardProps) {
-  const startMs = Date.parse(stretch.start);
-  const endMs = Date.parse(stretch.end);
+function PlotsCard({ replay, parameters, onParametersChange, playheadMs }: PlotsCardProps) {
+  const startMs = Date.parse(replay.start);
+  const endMs = Date.parse(replay.end);
   return (
     <section className="glass card replay-plots" aria-labelledby="replay-plots-title">
       <div className="card-head">
         <h3 id="replay-plots-title">Plots</h3>
         <span className="muted">
-          The whole stretch, at CatSat&apos;s onboard time; faint past the playhead
+          {replay.kind === "catsat"
+            ? "The whole stretch, at CatSat's onboard time; faint past the playhead"
+            : "The whole week; faint past the playhead"}
         </span>
       </div>
       {parameters.map((parameter, index) => (
         <ReplayPlot
           key={index}
-          kind={kind}
+          kind={replay.kind}
           parameter={parameter}
           onParameterChange={(name) =>
             onParametersChange(parameters.map((each, at) => (at === index ? name : each)))
           }
           startMs={startMs}
           endMs={endMs}
-          readKey={openKey}
+          readKey={`${replay.kind}-${replay.id}`}
           playheadMs={playheadMs}
         />
       ))}
@@ -477,11 +485,80 @@ function ReadoutRow({ kind, name, atIso }: { kind: ReplayKind; name: string; atI
     PLAYHEAD_POLL_MS,
     parseArchivePage,
   );
-  const info = catsatParameter(name);
+  const info = parameterInfo(kind, name);
   return (
     <div className={isLost(value) ? "greyed" : undefined}>
       <dt>{info.label}</dt>
       <dd className="mono">{isLost(value) ? "Retrying." : readoutValue(value.latest, info)}</dd>
+    </div>
+  );
+}
+
+/** The Sources card's ESA-ADB Mission 2 section: the dataset's state, and a week to open. */
+function EsaSection({ open }: { open: OpenProgress | null }) {
+  const esa = usePoll(`${REPLAY_URL}/esa`, STRETCHES_POLL_MS, parseEsaState);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const weeks = esa.latest?.weeks ?? [];
+  const week = chosen ?? weeks[0] ?? null;
+  const line = esaLine(esa.latest);
+  const opening = open?.state === "opening";
+  const isOpen = open?.kind === "esa" && open.replay_id === week && open.state === "open";
+
+  const openNow = async () => {
+    if (week === null) return;
+    setProblem(null);
+    try {
+      await openWeek(week);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+  };
+
+  return (
+    <div className={`replay-esa${isLost(esa) ? " greyed" : ""}`}>
+      <h4 className="replay-source-name">ESA-ADB · Mission 2</h4>
+      {esa.latest === null ? (
+        isLost(esa) ? (
+          <p className="muted" role="status">
+            The replay service isn&apos;t responding. Retrying.
+          </p>
+        ) : (
+          <Skeleton rows={1} />
+        )
+      ) : (
+        <>
+          {line !== null && (
+            <p
+              className={esa.latest.state === "refused" ? "replay-reason" : "muted replay-esa-line"}
+            >
+              {line}
+            </p>
+          )}
+          {esa.latest.state === "ready" && week !== null && (
+            <div className="replay-week-picker">
+              <Select
+                label="Week"
+                labelDisplay="hidden"
+                value={week}
+                options={weekOptions(weeks)}
+                onChange={setChosen}
+              />
+              <button
+                type="button"
+                className="button small"
+                disabled={opening}
+                aria-pressed={isOpen}
+                onClick={() => void openNow()}
+              >
+                {isOpen ? "Open again" : "Open"}
+              </button>
+            </div>
+          )}
+          {problem !== null && <p className="replay-reason">{problem}</p>}
+        </>
+      )}
+      <p className="replay-credit muted">ESA Anomaly Detection Benchmark, CC BY 3.0 IGO.</p>
     </div>
   );
 }
@@ -611,6 +688,7 @@ function SourcesCard({ stretches, progress, open, onDeleted }: SourcesCardProps)
       <p className="replay-credit muted">
         Frames from SatNOGS, CC BY-SA 4.0. Decoded by Thrax&apos;s CatSat spacecraft database.
       </p>
+      <EsaSection open={open} />
       {deleting !== null && (
         <ConfirmDialog
           title={`Delete the stretch ${stretchRow(deleting).span}?`}
