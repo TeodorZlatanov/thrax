@@ -10,10 +10,12 @@ from threading import Thread
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from thrax.replay.celestrak import CatSatElementSets
+from thrax.astro.propagation import PropagationError
+from thrax.replay.celestrak import CatSatElementSets, CelesTrakUnavailable
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
 from thrax.replay.frame_at import FrameAt, frame_at
 from thrax.replay.opening import Opening, OpenProgress, ReplayArchive, YamcsReplayArchive
+from thrax.replay.orbit import CatSatTrack, NoOrbit, catsat_track
 from thrax.replay.playhead import (
     Playhead,
     PlayheadUnavailable,
@@ -108,6 +110,33 @@ def create_app(
         if stretch is None:
             raise HTTPException(404, f"No stretch {stretch_id}")
         return frame_at(store.frames(stretch_id), at, stretch.start, stretch.end)
+
+    @app.get("/stretches/{stretch_id}/orbit")
+    def stretch_orbit(stretch_id: str, at: datetime) -> CatSatTrack | NoOrbit:
+        """Return CatSat's track, ring and eclipses around `at`, from the stretch's element set."""
+        stretch = store.get(stretch_id)
+        if stretch is None:
+            raise HTTPException(404, f"No stretch {stretch_id}")
+        if stretch.element_set is None:
+            return NoOrbit()
+        try:
+            return catsat_track(stretch.element_set, at)
+        except PropagationError as error:
+            raise HTTPException(503, str(error)) from error
+
+    @app.post("/stretches/{stretch_id}/element-set")
+    def ask_celestrak_again(stretch_id: str) -> Stretch:
+        """Ask CelesTrak once for CatSat's newest element set, for a stretch kept without one."""
+        stretch = store.get(stretch_id)
+        if stretch is None:
+            raise HTTPException(404, f"No stretch {stretch_id}")
+        if stretch.element_set is not None:
+            raise HTTPException(409, "The stretch already has an element set")
+        try:
+            element_set = element_sets.newest()
+        except CelesTrakUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        return store.add_element_set(stretch_id, element_set, now())
 
     @app.post("/stretches/{stretch_id}/open", status_code=202)
     def open_stretch(stretch_id: str) -> OpenProgress:

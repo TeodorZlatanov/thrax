@@ -15,13 +15,13 @@ class CelesTrakUnavailable(Exception):
 
 
 class CatSatElementSets:
-    """Asks CelesTrak for CatSat's newest element set, as OMM, once per fetch."""
+    """Asks CelesTrak for CatSat's newest element set, as OMM: once per fetch, or once on asking."""
 
     def __init__(
         self,
         url: str = CELESTRAK_URL,
         *,
-        timeout_s: float = 10.0,
+        timeout_s: float = 30.0,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
         """Ask CelesTrak at `url`; tests hand in a `transport` that answers."""

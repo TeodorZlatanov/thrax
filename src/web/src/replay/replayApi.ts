@@ -1,3 +1,4 @@
+import { parseTrack, type Track } from "../orbit/flightDynamicsApi";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** A SatNOGS station that heard a stretch, placed by its grid locator when it gave one. */
@@ -16,8 +17,10 @@ export type Stretch = {
   frame_count: number;
   /** Why its fetch stopped before the end; null for a whole stretch. */
   partial_reason: string | null;
-  /** CatSat's element set from CelesTrak at the fetch; null when CelesTrak gave none. */
+  /** CatSat's element set from CelesTrak; null when CelesTrak gave none. */
   element_set: Record<string, unknown> | null;
+  /** When the element set was asked for again after the fetch; null when the fetch got it. */
+  element_set_asked_at?: string | null;
   stations: Station[];
 };
 
@@ -239,4 +242,54 @@ export function valueAtUrl(name: string, atMs: number): string {
     order: "desc",
   });
   return `/yamcs/api/archive/${REPLAY_INSTANCE}/parameters/CATSAT/${encodeURIComponent(name)}?${query}`;
+}
+
+/** CatSat around the playhead, from the stretch's element set, in the shape S1's globe reads. */
+export type CatSatTrack = Omit<Track, "sim_clock_utc" | "offset_s"> & {
+  position: { latitude_deg: number; longitude_deg: number; altitude_km: number };
+  subsolar_latitude_deg: number;
+  subsolar_longitude_deg: number;
+};
+
+/** A stretch kept without an element set: nothing to draw until CelesTrak gives one. */
+export type NoOrbit = { kind: "no_orbit" };
+
+/** Check the replay service's answer for CatSat's orbit around a moment. */
+export function parseCatSatOrbit(body: unknown): CatSatTrack | NoOrbit {
+  if (isRecord(body) && body.kind === "no_orbit") return { kind: "no_orbit" };
+  parseTrack(body);
+  const record = body as Record<string, unknown>;
+  const position = record.position;
+  if (
+    !isRecord(position) ||
+    !["latitude_deg", "longitude_deg", "altitude_km"].every((name) =>
+      Number.isFinite(position[name]),
+    ) ||
+    !Number.isFinite(record.subsolar_latitude_deg) ||
+    !Number.isFinite(record.subsolar_longitude_deg)
+  ) {
+    throw new Error("Not CatSat's orbit");
+  }
+  return body as CatSatTrack;
+}
+
+/** The URL for CatSat's orbit around `atIso`, from a kept stretch's element set. */
+export function orbitUrl(stretchId: string, atIso: string): string {
+  return `${REPLAY_URL}/stretches/${encodeURIComponent(stretchId)}/orbit?at=${encodeURIComponent(atIso)}`;
+}
+
+/** Ask CelesTrak again for a stretch kept without an element set; throws the reason it fails. */
+export async function askCelesTrakAgain(stretchId: string): Promise<void> {
+  const response = await fetch(
+    `${REPLAY_URL}/stretches/${encodeURIComponent(stretchId)}/element-set`,
+    { method: "POST" },
+  );
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new Error(
+      isRecord(body) && typeof body.detail === "string"
+        ? body.detail
+        : "CelesTrak didn't answer. Try again.",
+    );
+  }
 }

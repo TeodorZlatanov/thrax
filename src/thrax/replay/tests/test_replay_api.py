@@ -541,3 +541,88 @@ def test_the_open_stretch_stays_open_when_the_service_restarts(tmp_path):
 
     assert restarted.get("/open").json()["stretch_id"] == stretch["id"]
     assert restarted.get("/playhead").json()["state"] == "paused"
+
+
+def kept_without_an_orbit(
+    tmp_path, celestrak_answers: list[httpx2.Response]
+) -> tuple[TestClient, dict]:
+    """A client whose one stretch was kept when CelesTrak gave no element set."""
+    answers = iter(celestrak_answers)
+    app = create_app(
+        processor=YamcsReplayProcessor(
+            "https://yamcs.test/yamcs", "thrax-replay", transport=httpx2.MockTransport(FakeYamcs())
+        ),
+        archive=FakeArchive(),
+        store_folder=tmp_path,
+        telemetry=SatnogsDb(
+            "the-token",
+            "https://satnogs.test",
+            transport=httpx2.MockTransport(FakeSatnogs([page([record(1)])])),
+        ),
+        element_sets=CatSatElementSets(
+            "https://celestrak.test/gp.php", transport=httpx2.MockTransport(lambda _: next(answers))
+        ),
+        now=lambda: NOW,
+        pause=lambda _: None,
+    )
+    client = TestClient(app)
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+    assert stretch["element_set"] is None
+    return client, stretch
+
+
+def test_asking_celestrak_again_keeps_the_element_set_it_gives(tmp_path):
+    client, stretch = kept_without_an_orbit(
+        tmp_path,
+        [httpx2.Response(503), httpx2.Response(200, json=[CATSAT_ELEMENT_SET])],
+    )
+
+    asked = client.post(f"/stretches/{stretch['id']}/element-set")
+
+    assert asked.status_code == 200
+    assert asked.json()["element_set"]["EPOCH"] == CATSAT_ELEMENT_SET["EPOCH"]
+    assert asked.json()["element_set_asked_at"] == "2026-11-01T18:00:00Z"
+    [kept] = client.get("/stretches").json()
+    assert kept["element_set"] == CATSAT_ELEMENT_SET
+    assert client.post(f"/stretches/{stretch['id']}/element-set").status_code == 409
+
+
+def test_celestrak_failing_again_keeps_no_element_set_and_says_why(tmp_path):
+    client, stretch = kept_without_an_orbit(tmp_path, [httpx2.Response(503), httpx2.Response(503)])
+
+    asked = client.post(f"/stretches/{stretch['id']}/element-set")
+
+    assert asked.status_code == 503
+    assert "CelesTrak" in asked.json()["detail"]
+    assert client.get("/stretches").json()[0]["element_set"] is None
+
+
+def test_a_stretch_without_an_element_set_has_no_orbit_to_draw(tmp_path):
+    client, stretch = kept_without_an_orbit(tmp_path, [httpx2.Response(503)])
+
+    orbit = client.get(f"/stretches/{stretch['id']}/orbit", params={"at": NOW.isoformat()})
+
+    assert orbit.json() == {"kind": "no_orbit"}
+
+
+def test_the_orbit_around_the_playhead_comes_from_the_stretchs_element_set(tmp_path):
+    client, _ = replay(tmp_path, FakeSatnogs([page([record(1)])]))
+    fetched(client)
+    [stretch] = client.get("/stretches").json()
+    at = "2026-11-01T07:09:30Z"
+
+    orbit = client.get(f"/stretches/{stretch['id']}/orbit", params={"at": at}).json()
+
+    assert orbit["kind"] == "track"
+    assert orbit["computed_for_utc"] == at
+    assert orbit["element_set_epoch"].startswith("2026-11-01T03:55:15")
+    # One orbit either side, at 30 s: CatSat goes round in about 90 minutes.
+    assert 340 < len(orbit["ground_track"]) < 380
+    assert orbit["ground_track"][len(orbit["ground_track"]) // 2]["utc"] == at
+    middle = orbit["ground_track"][len(orbit["ground_track"]) // 2]
+    assert orbit["position"]["latitude_deg"] == pytest.approx(middle["latitude_deg"])
+    assert 300 < orbit["position"]["altitude_km"] < 400
+    # Two orbits of a low orbit pass through the Earth's shadow at least once.
+    assert len(orbit["eclipses"]) >= 1
+    assert -23.5 <= orbit["subsolar_latitude_deg"] <= -14

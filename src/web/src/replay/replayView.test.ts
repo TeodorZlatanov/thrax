@@ -17,6 +17,7 @@ import {
   openLine,
   playheadView,
   readoutValue,
+  replayGlobeScene,
   stretchRow,
   timeAt,
   timelineView,
@@ -319,5 +320,68 @@ describe("the readouts", () => {
     expect(elementSetLine({ ...STRETCH, element_set: null }, "2026-11-01T06:00:00Z")).toBe(
       "No element set for this stretch",
     );
+  });
+});
+
+describe("S16's globe", () => {
+  const orbit = {
+    kind: "track" as const,
+    computed_for_utc: "2026-10-25T18:00:00Z",
+    element_set_epoch: "2026-11-01T03:55:15Z",
+    step_s: 30,
+    ground_track: [
+      { utc: "2026-10-25T17:59:30Z", latitude_deg: 10, longitude_deg: 20 },
+      { utc: "2026-10-25T18:00:00Z", latitude_deg: 11, longitude_deg: 21 },
+      { utc: "2026-10-25T18:00:30Z", latitude_deg: 12, longitude_deg: 22 },
+    ],
+    orbit_path: [
+      { latitude_deg: 11, longitude_deg: 21, altitude_km: 340 },
+      { latitude_deg: 12, longitude_deg: 22, altitude_km: 340 },
+    ],
+    eclipses: [],
+    position: { latitude_deg: 11, longitude_deg: 21, altitude_km: 340 },
+    subsolar_latitude_deg: -12,
+    subsolar_longitude_deg: 100,
+  };
+  const heard = (observer: string, start: string, end: string) => ({
+    observation_id: null,
+    observer,
+    start,
+    end,
+    frames: 4,
+  });
+  const stretch = {
+    ...STRETCH,
+    stations: [
+      { observer: "KB9JHU-EM69uf", latitude_deg: 39.8, longitude_deg: -88.7 },
+      { observer: "F5WK-JN18hp", latitude_deg: 48.6, longitude_deg: 2.4 },
+      { observer: "NOLOCATOR", latitude_deg: null, longitude_deg: null },
+    ],
+  };
+
+  it("draws CatSat by name where the orbit puts it, with the Sun's night side", () => {
+    const scene = replayGlobeScene(orbit, [], stretch, "2026-10-25T18:00:00Z");
+
+    expect(scene.spacecraft).toMatchObject({ name: "CatSat", longitudeDeg: 21, latitudeDeg: 11 });
+    expect(scene.sun).toEqual({ latitudeDeg: -12, longitudeDeg: 100 });
+    expect(scene.track.past.length + scene.track.future.length).toBeGreaterThan(0);
+  });
+
+  it("marks the stations hearing CatSat at the playhead, and only those it can place", () => {
+    const scene = replayGlobeScene(
+      orbit,
+      [
+        heard("KB9JHU-EM69uf", "2026-10-25T17:55:00Z", "2026-10-25T17:59:00Z"),
+        heard("F5WK-JN18hp", "2026-10-25T18:10:00Z", "2026-10-25T18:20:00Z"),
+        heard("NOLOCATOR", "2026-10-25T17:58:00Z", "2026-10-25T18:05:00Z"),
+      ],
+      stretch,
+      "2026-10-25T18:00:00Z",
+    );
+
+    // KB9JHU heard its last Frame a minute ago; F5WK hears CatSat only later.
+    expect(scene.hearing).toEqual([
+      { observer: "KB9JHU-EM69uf", longitudeDeg: -88.7, latitudeDeg: 39.8 },
+    ]);
   });
 });

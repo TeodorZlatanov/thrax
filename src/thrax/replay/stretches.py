@@ -1,6 +1,7 @@
 """Kept CatSat stretches (D32): files in the replay-data volume, one folder per stretch.
 
-A stretch is written once, when its fetch ends, and never changed: deleting it is the only change.
+A stretch is written once, when its fetch ends. The one change it takes is an element set, asked
+of CelesTrak again for a stretch kept without one; otherwise it is only ever deleted.
 """
 
 import json
@@ -36,7 +37,9 @@ class Stretch(BaseModel):
     partial_reason: str | None
     """Why the fetch stopped before the end; None for a whole stretch."""
     element_set: dict | None
-    """CatSat's element set from CelesTrak at the fetch; None when CelesTrak gave none."""
+    """CatSat's element set from CelesTrak; None when CelesTrak gave none."""
+    element_set_asked_at: datetime | None = None
+    """When the element set was asked for again, after the fetch; None when the fetch got it."""
     stations: list[Station]
 
 
@@ -82,6 +85,19 @@ class StretchStore:
                     + "\n"
                 )
         (folder / STRETCH_FILE).write_text(stretch.model_dump_json(indent=1), encoding="utf-8")
+
+    def add_element_set(self, stretch_id: str, element_set: dict, asked_at: datetime) -> Stretch:
+        """Keep an element set, asked for at `asked_at`, with a stretch that has none."""
+        stretch = self.get(stretch_id)
+        if stretch is None or stretch.element_set is not None:
+            raise ValueError(f"{stretch_id} isn't a kept stretch without an element set")
+        updated = stretch.model_copy(
+            update={"element_set": element_set, "element_set_asked_at": asked_at}
+        )
+        (self._folder / stretch_id / STRETCH_FILE).write_text(
+            updated.model_dump_json(indent=1), encoding="utf-8"
+        )
+        return updated
 
     def frames(self, stretch_id: str) -> list[HeardFrame]:
         """Return a kept stretch's Frames, in the order they were received."""

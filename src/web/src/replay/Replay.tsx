@@ -26,6 +26,7 @@ import {
   type Stretch,
   valueAtUrl,
 } from "./replayApi";
+import { ReplayGlobe } from "./ReplayGlobe";
 import { ReplayPlot } from "./ReplayPlot";
 import {
   elementSetLine,
@@ -112,7 +113,18 @@ export function Replay() {
             onDeleted={() => setDeletions((each) => each + 1)}
           />
           {openStretchRecord !== null && playhead?.at != null && playhead.state !== "none" && (
-            <ReadoutsCard stretch={openStretchRecord} atIso={playhead.at} parameters={parameters} />
+            <>
+              <ReadoutsCard
+                stretch={openStretchRecord}
+                atIso={playhead.at}
+                parameters={parameters}
+              />
+              <ReplayGlobe
+                stretch={openStretchRecord}
+                atIso={playhead.at}
+                onElementSetKept={() => setDeletions((each) => each + 1)}
+              />
+            </>
           )}
         </div>
         <div className="replay-column">

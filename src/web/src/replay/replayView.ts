@@ -1,7 +1,10 @@
+import type { GlobeSpacecraft, GlobeSun } from "../orbit/globe/drawGlobe";
+import { ringAt, type Ring, type SplitTrack, splitTrack } from "../orbit/globe/track";
 import type { ArchivePage } from "../telemetry/archivedSeries";
 import { formatOffset } from "../telemetry/onboardTime";
 import type { CatSatParameter } from "./catsatParameters";
 import type {
+  CatSatTrack,
   FetchProgress,
   FrameAt,
   Heard,
@@ -265,4 +268,65 @@ export function elementSetLine(stretch: Stretch, atIso: string): string {
       ? `${Math.round(Math.abs(days) * 24)} h`
       : `${Math.abs(days).toFixed(1)} days`;
   return `Element set ${when} · ${apart} ${days >= 0 ? "after" : "before"} the playhead`;
+}
+
+/** How long after a Pass's last Frame its station still counts as hearing CatSat. */
+const STILL_HEARING_MS = 2 * 60_000;
+
+/** A SatNOGS station hearing CatSat at the playhead, where its grid locator puts it. */
+export type HearingStation = { observer: string; longitudeDeg: number; latitudeDeg: number };
+
+/** What S16's globe draws at the playhead. */
+export type ReplayGlobeScene = {
+  spacecraft: GlobeSpacecraft;
+  track: SplitTrack;
+  ring: Ring;
+  sun: GlobeSun;
+  hearing: HearingStation[];
+};
+
+/** CatSat on the globe at the playhead, and the stations hearing it then. */
+export function replayGlobeScene(
+  orbit: CatSatTrack,
+  heard: readonly Heard[],
+  stretch: Stretch,
+  atIso: string,
+): ReplayGlobeScene {
+  const atMs = Date.parse(atIso);
+  const { position } = orbit;
+  const placed = new Map(stretch.stations.map((station) => [station.observer, station]));
+  const hearing = heard
+    .filter(
+      (each) => Date.parse(each.start) <= atMs && atMs <= Date.parse(each.end) + STILL_HEARING_MS,
+    )
+    .flatMap((each) => {
+      const station = placed.get(each.observer);
+      return station?.latitude_deg == null || station.longitude_deg == null
+        ? []
+        : [
+            {
+              observer: each.observer,
+              longitudeDeg: station.longitude_deg,
+              latitudeDeg: station.latitude_deg,
+            },
+          ];
+    });
+  return {
+    spacecraft: {
+      name: "CatSat",
+      longitudeDeg: position.longitude_deg,
+      latitudeDeg: position.latitude_deg,
+      altitudeKm: position.altitude_km,
+      footprintRadiusDeg: 0,
+      stale: false,
+    },
+    track: splitTrack(
+      orbit.ground_track,
+      { utcMs: atMs, longitudeDeg: position.longitude_deg, latitudeDeg: position.latitude_deg },
+      orbit.eclipses,
+    ),
+    ring: ringAt({ ...orbit, kind: "track", sim_clock_utc: atIso, offset_s: 0 }, atMs),
+    sun: { latitudeDeg: orbit.subsolar_latitude_deg, longitudeDeg: orbit.subsolar_longitude_deg },
+    hearing: [...new Map(hearing.map((each) => [each.observer, each])).values()],
+  };
 }

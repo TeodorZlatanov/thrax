@@ -35,6 +35,8 @@ const COUNTRY_NAME_MIN_FACING = 0.25;
 
 /** The spacecraft as the globe draws it. */
 export type GlobeSpacecraft = {
+  /** Its name tag; BALKAN-2-SIM unless another spacecraft is drawn, as on S16. */
+  name?: string;
   longitudeDeg: number;
   latitudeDeg: number;
   altitudeKm: number;
@@ -289,7 +291,8 @@ function placeSpacecraft(
     view,
   );
   if (!point.visible) return null;
-  const label = spacecraft.stale ? "BALKAN-2-SIM · stale" : "BALKAN-2-SIM";
+  const name = spacecraft.name ?? "BALKAN-2-SIM";
+  const label = spacecraft.stale ? `${name} · stale` : name;
   context.font = LABEL_FONT;
   const left = point.x + 14;
   const top = point.y - 30;
