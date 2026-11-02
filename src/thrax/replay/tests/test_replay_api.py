@@ -329,7 +329,8 @@ def test_opening_a_stretch_clears_replays_instance_then_sends_its_frames_in_orde
 
     assert progress == {
         "state": "open",
-        "stretch_id": stretch["id"],
+        "kind": "catsat",
+        "replay_id": stretch["id"],
         "sent": 3,
         "total": 3,
         "reason": None,
@@ -539,7 +540,7 @@ def test_the_open_stretch_stays_open_when_the_service_restarts(tmp_path):
 
     restarted, _ = replay(tmp_path, None, yamcs=yamcs)
 
-    assert restarted.get("/open").json()["stretch_id"] == stretch["id"]
+    assert restarted.get("/open").json()["replay_id"] == stretch["id"]
     assert restarted.get("/playhead").json()["state"] == "paused"
 
 

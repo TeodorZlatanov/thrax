@@ -20,6 +20,7 @@ import {
   parseStretches,
   parseTimeline,
   type Playhead,
+  type ReplayKind,
   REPLAY_URL,
   SPEEDS,
   startFetch,
@@ -89,8 +90,8 @@ export function Replay() {
       ? changed.playhead
       : polled.latest;
   const openStretchRecord =
-    open.latest?.state === "open"
-      ? (stretches.latest?.find((each) => each.id === open.latest?.stretch_id) ?? null)
+    open.latest?.state === "open" && open.latest.kind === "catsat"
+      ? (stretches.latest?.find((each) => each.id === open.latest?.replay_id) ?? null)
       : null;
 
   return (
@@ -116,6 +117,7 @@ export function Replay() {
           {openStretchRecord !== null && playhead?.at != null && playhead.state !== "none" && (
             <>
               <ReadoutsCard
+                kind="catsat"
                 stretch={openStretchRecord}
                 atIso={playhead.at}
                 parameters={parameters}
@@ -138,10 +140,11 @@ export function Replay() {
                 onChanged={(next) => setChanged({ playhead: next, atMs: Date.now() })}
               />
               <PlotsCard
+                kind="catsat"
                 stretch={openStretchRecord}
                 parameters={parameters}
                 onParametersChange={setParameters}
-                openKey={`${open.latest.stretch_id}`}
+                openKey={`${open.latest.replay_id}`}
                 playheadMs={
                   playhead?.at && playhead.state !== "none" ? Date.parse(playhead.at) : null
                 }
@@ -372,6 +375,7 @@ function TimelineCard({ stretch, playhead, playheadLost, onChanged }: TimelineCa
 }
 
 type PlotsCardProps = {
+  kind: ReplayKind;
   stretch: Stretch;
   parameters: string[];
   onParametersChange: (parameters: string[]) => void;
@@ -380,6 +384,7 @@ type PlotsCardProps = {
 };
 
 function PlotsCard({
+  kind,
   stretch,
   parameters,
   onParametersChange,
@@ -399,6 +404,7 @@ function PlotsCard({
       {parameters.map((parameter, index) => (
         <ReplayPlot
           key={index}
+          kind={kind}
           parameter={parameter}
           onParameterChange={(name) =>
             onParametersChange(parameters.map((each, at) => (at === index ? name : each)))
@@ -413,15 +419,25 @@ function PlotsCard({
   );
 }
 
-type ReadoutsCardProps = { stretch: Stretch; atIso: string; parameters: string[] };
+type ReadoutsCardProps = {
+  kind: ReplayKind;
+  /** The open CatSat stretch, for its Frame lines; null for an ESA week, which has no Frames. */
+  stretch: Stretch | null;
+  atIso: string;
+  parameters: string[];
+};
 
 /** The playhead's readouts: each plotted value, and how the last Frame came down. */
-function ReadoutsCard({ stretch, atIso, parameters }: ReadoutsCardProps) {
-  const frame = usePoll(frameAtUrl(stretch.id, atIso), PLAYHEAD_POLL_MS, parseFrameAt);
+function ReadoutsCard({ kind, stretch, atIso, parameters }: ReadoutsCardProps) {
+  const frame = usePoll(
+    stretch === null ? null : frameAtUrl(stretch.id, atIso),
+    PLAYHEAD_POLL_MS,
+    parseFrameAt,
+  );
   const lines = frame.latest === null ? null : frameLines(frame.latest.frame);
   return (
     <section
-      className={`glass card replay-readouts${isLost(frame) ? " greyed" : ""}`}
+      className={`glass card replay-readouts${stretch !== null && isLost(frame) ? " greyed" : ""}`}
       aria-labelledby="replay-readouts-title"
     >
       <div className="card-head">
@@ -429,32 +445,38 @@ function ReadoutsCard({ stretch, atIso, parameters }: ReadoutsCardProps) {
       </div>
       <dl className="replay-readout-values">
         {parameters.map((name, index) => (
-          <ReadoutRow key={index} name={name} atIso={atIso} />
+          <ReadoutRow key={index} kind={kind} name={name} atIso={atIso} />
         ))}
       </dl>
-      <div className="replay-readout-frame">
-        {isLost(frame) ? (
-          <p className="muted" role="status">
-            The replay service isn&apos;t responding. Retrying.
-          </p>
-        ) : frame.latest === null ? (
-          <Skeleton rows={2} />
-        ) : lines === null ? (
-          <p className="muted">No Frame yet in this stretch.</p>
-        ) : (
-          <>
-            <p className="mono">{lines.times}</p>
-            <p className="muted">{lines.station}</p>
-          </>
-        )}
-        <p className="muted">{elementSetLine(stretch, atIso)}</p>
-      </div>
+      {stretch !== null && (
+        <div className="replay-readout-frame">
+          {isLost(frame) ? (
+            <p className="muted" role="status">
+              The replay service isn&apos;t responding. Retrying.
+            </p>
+          ) : frame.latest === null ? (
+            <Skeleton rows={2} />
+          ) : lines === null ? (
+            <p className="muted">No Frame yet in this stretch.</p>
+          ) : (
+            <>
+              <p className="mono">{lines.times}</p>
+              <p className="muted">{lines.station}</p>
+            </>
+          )}
+          <p className="muted">{elementSetLine(stretch, atIso)}</p>
+        </div>
+      )}
     </section>
   );
 }
 
-function ReadoutRow({ name, atIso }: { name: string; atIso: string }) {
-  const value = usePoll(valueAtUrl(name, Date.parse(atIso)), PLAYHEAD_POLL_MS, parseArchivePage);
+function ReadoutRow({ kind, name, atIso }: { kind: ReplayKind; name: string; atIso: string }) {
+  const value = usePoll(
+    valueAtUrl(kind, name, Date.parse(atIso)),
+    PLAYHEAD_POLL_MS,
+    parseArchivePage,
+  );
   const info = catsatParameter(name);
   return (
     <div className={isLost(value) ? "greyed" : undefined}>
@@ -538,17 +560,23 @@ function SourcesCard({ stretches, progress, open, onDeleted }: SourcesCardProps)
                     type="button"
                     className="button small"
                     disabled={opening}
-                    aria-pressed={open?.stretch_id === stretch.id && open.state === "open"}
+                    aria-pressed={
+                      open?.kind === "catsat" &&
+                      open.replay_id === stretch.id &&
+                      open.state === "open"
+                    }
                     onClick={() => void openNow(stretch)}
                   >
-                    {open?.stretch_id === stretch.id && open.state === "open"
+                    {open?.kind === "catsat" &&
+                    open.replay_id === stretch.id &&
+                    open.state === "open"
                       ? "Open again"
                       : "Open"}
                   </button>
                   <button
                     type="button"
                     className="button small"
-                    disabled={opening && open?.stretch_id === stretch.id}
+                    disabled={opening && open?.replay_id === stretch.id}
                     onClick={() => setDeleting(stretch)}
                   >
                     Delete

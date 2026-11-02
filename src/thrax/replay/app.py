@@ -14,7 +14,13 @@ from thrax.astro.propagation import PropagationError
 from thrax.replay.celestrak import CatSatElementSets, CelesTrakUnavailable
 from thrax.replay.fetching import ElementSetSource, Fetch, FetchProgress, TelemetrySource
 from thrax.replay.frame_at import FrameAt, frame_at
-from thrax.replay.opening import Opening, OpenProgress, ReplayArchive, YamcsReplayArchive
+from thrax.replay.opening import (
+    CatSatSource,
+    Opening,
+    OpenProgress,
+    ReplayArchive,
+    YamcsReplayArchive,
+)
 from thrax.replay.orbit import CatSatTrack, NoOrbit, catsat_track
 from thrax.replay.playhead import (
     Playhead,
@@ -67,7 +73,9 @@ def create_app(
         if telemetry is None
         else Fetch(telemetry, element_sets, store, now, pause or time.sleep)
     )
-    opening = Opening(store, archive, processor, pause or time.sleep)
+    opening = Opening(
+        [CatSatSource(store, archive, processor, pause or time.sleep)], kept_in=store_folder
+    )
     app = FastAPI(title="Thrax Replay")
 
     @app.get("/health")
@@ -91,7 +99,7 @@ def create_app(
         if store.get(stretch_id) is None:
             raise HTTPException(404, f"No stretch {stretch_id}")
         try:
-            opening.close(stretch_id)
+            opening.close("catsat", stretch_id)
         except PlayheadUnavailable as error:
             raise HTTPException(503, str(error)) from error
         store.delete(stretch_id)
@@ -143,7 +151,7 @@ def create_app(
         """Open a kept stretch: clear Replay's Yamcs instance, then send it the Frames."""
         if store.get(stretch_id) is None:
             raise HTTPException(404, f"No stretch {stretch_id}")
-        if not opening.claim(stretch_id):
+        if not opening.claim("catsat", stretch_id):
             raise HTTPException(409, "A stretch is already opening")
         Thread(target=opening.run, name="stretch-open", daemon=True).start()
         return opening.progress
@@ -155,35 +163,39 @@ def create_app(
 
     @app.get("/playhead")
     def playhead() -> Playhead:
-        """Return where the open stretch's Replay is; `none` while no stretch is open."""
-        if opening.open_stretch() is None:
+        """Return where the open Replay is; `none` while nothing is open."""
+        open_replay = opening.open_replay()
+        if open_replay is None:
             return Playhead(state="none")
+        source, _, _ = open_replay
         try:
-            return processor.playhead()
+            return source.processor.playhead()
         except PlayheadUnavailable as error:
             raise HTTPException(503, str(error)) from error
 
     @app.patch("/playhead")
     def change_playhead(change: PlayheadChange) -> Playhead:
-        """Play, pause, change the speed or move the playhead within the open stretch."""
-        stretch = opening.open_stretch()
-        if stretch is None:
-            raise HTTPException(409, "No stretch is open")
-        if change.at is not None and not stretch.start <= change.at <= stretch.end:
-            raise HTTPException(422, "The playhead can't leave the open stretch")
+        """Play, pause, change the speed or move the playhead within the open Replay."""
+        open_replay = opening.open_replay()
+        if open_replay is None:
+            raise HTTPException(409, "Nothing is open")
+        source, start, end = open_replay
+        played = source.processor
+        if change.at is not None and not start <= change.at <= end:
+            raise HTTPException(422, "The playhead can't leave the open Replay")
         try:
             if change.speed is not None:
-                processor.set_speed(change.speed)
+                played.set_speed(change.speed)
             if change.at is not None:
                 playing = change.playing
                 if playing is None:
-                    playing = processor.playhead().state == "playing"
-                processor.seek(change.at, playing=playing)
+                    playing = played.playhead().state == "playing"
+                played.seek(change.at, playing=playing)
             elif change.playing is True:
-                processor.play()
+                played.play()
             elif change.playing is False:
-                processor.pause()
-            return processor.playhead()
+                played.pause()
+            return played.playhead()
         except PlayheadUnavailable as error:
             raise HTTPException(503, str(error)) from error
 

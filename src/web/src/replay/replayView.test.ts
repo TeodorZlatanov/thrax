@@ -122,7 +122,14 @@ describe("the fetch's progress line", () => {
 
 describe("what is open", () => {
   const [stretch] = parseStretches([STRETCH]);
-  const open = { state: "open", stretch_id: stretch.id, sent: 1412, total: 1412, reason: null };
+  const open = {
+    state: "open",
+    kind: "catsat",
+    replay_id: stretch.id,
+    sent: 1412,
+    total: 1412,
+    reason: null,
+  };
 
   it("names the open stretch in the header", () => {
     expect(openLine(parseOpenProgress(open), [stretch])).toBe(
@@ -143,7 +150,9 @@ describe("what is open", () => {
 
   it("is nothing open before any", () => {
     expect(
-      openLine(parseOpenProgress({ ...open, state: "none", stretch_id: null }), [stretch]),
+      openLine(parseOpenProgress({ ...open, state: "none", kind: null, replay_id: null }), [
+        stretch,
+      ]),
     ).toBe("Nothing open");
   });
 });

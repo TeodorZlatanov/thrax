@@ -83,7 +83,7 @@ export function fetchLine(progress: FetchProgress, nowMs: number): string | null
 
 /** S16's header line: what is open, what is opening, or "Nothing open". */
 export function openLine(open: OpenProgress | null, stretches: readonly Stretch[]): string {
-  const stretch = stretches.find((each) => each.id === open?.stretch_id);
+  const stretch = stretches.find((each) => open?.kind === "catsat" && each.id === open.replay_id);
   if (open === null || open.state === "none" || stretch === undefined) return "Nothing open";
   const row = stretchRow(stretch);
   switch (open.state) {

@@ -113,10 +113,15 @@ export type Heard = {
 /** A stretch's timeline, and its Frames the database won't decode. */
 export type Timeline = { heard: Heard[]; not_decoded: number; unreadable: number };
 
-/** Which stretch is open, or opening, and how far its Frames have gone to Yamcs. */
+/** A CatSat stretch from SatNOGS, or a week of ESA-ADB Mission 2. */
+export type ReplayKind = "catsat" | "esa";
+
+/** Which Replay is open, or opening, and how far its Frames or values have gone to Yamcs. */
 export type OpenProgress = {
   state: "none" | "opening" | "open" | "failed";
-  stretch_id: string | null;
+  kind: ReplayKind | null;
+  /** The stretch's id, or the week's first day. */
+  replay_id: string | null;
   sent: number;
   total: number;
   reason: string | null;
@@ -148,7 +153,8 @@ export function parseOpenProgress(body: unknown): OpenProgress {
   if (
     !isRecord(body) ||
     !["none", "opening", "open", "failed"].includes(String(body.state)) ||
-    !isTextOrNull(body.stretch_id) ||
+    !(body.kind === null || body.kind === "catsat" || body.kind === "esa") ||
+    !isTextOrNull(body.replay_id) ||
     typeof body.sent !== "number" ||
     typeof body.total !== "number"
   ) {
@@ -165,8 +171,11 @@ export async function openStretch(id: string): Promise<void> {
   if (!response.ok) throw new Error("Couldn't open the stretch. Try again.");
 }
 
-/** The replayed archive is the thrax-replay instance's, under CatSat's space system. */
-export const REPLAY_INSTANCE = "thrax-replay";
+/** Where each kind of Replay is archived: its Yamcs instance and its XTCE space system. */
+export const REPLAY_ARCHIVES: Record<ReplayKind, { instance: string; spaceSystem: string }> = {
+  catsat: { instance: "thrax-replay", spaceSystem: "CATSAT" },
+  esa: { instance: "thrax-replay-esa", spaceSystem: "ESA" },
+};
 
 /** Where the open stretch's Replay is, as Yamcs's replay processor says; `none` with nothing open. */
 export type Playhead = {
@@ -234,14 +243,15 @@ export function frameAtUrl(stretchId: string, atIso: string): string {
   return `${REPLAY_URL}/stretches/${encodeURIComponent(stretchId)}/frame?at=${encodeURIComponent(atIso)}`;
 }
 
-/** The archive URL for a CatSat parameter's last value at or before `atMs`, in Replay's instance. */
-export function valueAtUrl(name: string, atMs: number): string {
+/** The archive URL for a parameter's last value at or before `atMs`, in the Replay's instance. */
+export function valueAtUrl(kind: ReplayKind, name: string, atMs: number): string {
   const query = new URLSearchParams({
     stop: new Date(atMs + 1).toISOString(),
     limit: "1",
     order: "desc",
   });
-  return `/yamcs/api/archive/${REPLAY_INSTANCE}/parameters/CATSAT/${encodeURIComponent(name)}?${query}`;
+  const { instance, spaceSystem } = REPLAY_ARCHIVES[kind];
+  return `/yamcs/api/archive/${instance}/parameters/${spaceSystem}/${encodeURIComponent(name)}?${query}`;
 }
 
 /** CatSat around the playhead, from the stretch's element set, in the shape S1's globe reads. */

@@ -6,13 +6,15 @@ import { plotModel, runPath } from "../telemetry/plotModel";
 import { PlotAxes } from "../telemetry/TelemetryPlot";
 import { useWidth } from "../telemetry/useWidth";
 import { catsatParameter, parameterOptions } from "./catsatParameters";
-import { REPLAY_INSTANCE } from "./replayApi";
+import { REPLAY_ARCHIVES, type ReplayKind } from "./replayApi";
 import "../telemetry/Telemetry.css";
 
 const PLOT_HEIGHT_PX = 120;
 const OPTIONS = parameterOptions();
 
 type ReplayPlotProps = {
+  /** Which Replay's archive the plot reads. */
+  kind: ReplayKind;
   parameter: string;
   onParameterChange: (name: string) => void;
   startMs: number;
@@ -32,10 +34,11 @@ async function getJson(url: string): Promise<unknown> {
 }
 
 /**
- * One of S16's plots: a CatSat parameter over the whole open stretch, from thrax-replay's archive.
+ * One of S16's plots: a parameter over the whole open Replay, from its instance's archive.
  * CatSat is heard minutes apart, so each sample is marked as well as joined to its neighbours.
  */
 export function ReplayPlot({
+  kind,
   parameter,
   onParameterChange,
   startMs,
@@ -46,14 +49,22 @@ export function ReplayPlot({
   const clipId = useId();
   const [areaRef, width] = useWidth<HTMLDivElement>();
   const info = catsatParameter(parameter);
-  const request = `${readKey}|${parameter}|${startMs}|${endMs}`;
+  const request = `${readKey}|${kind}|${parameter}|${startMs}|${endMs}`;
   const [read, setRead] = useState<Read | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     fetchSeries(
       parameter,
-      (next) => parameterPageUrl(REPLAY_INSTANCE, "CATSAT", parameter, startMs, endMs, next),
+      (next) =>
+        parameterPageUrl(
+          REPLAY_ARCHIVES[kind].instance,
+          REPLAY_ARCHIVES[kind].spaceSystem,
+          parameter,
+          startMs,
+          endMs,
+          next,
+        ),
       getJson,
     )
       .then((series) => !cancelled && setRead({ key: request, series, failed: false }))
@@ -61,7 +72,7 @@ export function ReplayPlot({
     return () => {
       cancelled = true;
     };
-  }, [request, parameter, startMs, endMs]);
+  }, [request, kind, parameter, startMs, endMs]);
 
   const current = read?.key === request ? read : null;
   const model =

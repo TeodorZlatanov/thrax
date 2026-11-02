@@ -1,4 +1,6 @@
-"""Opening a kept stretch: clearing Replay's Yamcs instance, then sending it the stretch's Frames.
+"""Opening a Replay: clearing its Yamcs instance, filling it, and making its replay processor.
+
+A CatSat stretch goes in as Frames.
 
 Each Frame goes as one UDP datagram behind 8 octets of its SatNOGS reception time, in
 milliseconds since 1970, for the CatSat preprocessor to take off. The datagrams are paced so
@@ -10,6 +12,8 @@ import socket
 import struct
 import time
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from threading import Lock
 from typing import Literal, Protocol
 
@@ -18,7 +22,7 @@ from pydantic import BaseModel
 
 from thrax.replay.playhead import PlayheadUnavailable, ReplayProcessor
 from thrax.replay.satnogs import HeardFrame
-from thrax.replay.stretches import Stretch, StretchStore
+from thrax.replay.stretches import StretchStore
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +34,17 @@ BURST_GAP_S = 0.05
 """1000 datagrams a second at most: well inside what Yamcs's UDP link takes without loss."""
 
 
+ReplayKind = Literal["catsat", "esa"]
+"""A CatSat stretch from SatNOGS, or a week of ESA-ADB Mission 2."""
+
+
 class OpenProgress(BaseModel):
-    """Which stretch is open, and how far its Frames have gone to Yamcs."""
+    """Which Replay is open, or opening, and how far its Frames or values have gone to Yamcs."""
 
     state: Literal["none", "opening", "open", "failed"]
-    stretch_id: str | None = None
+    kind: ReplayKind | None = None
+    replay_id: str | None = None
+    """The stretch's id, or the week's first day."""
     sent: int = 0
     total: int = 0
     reason: str | None = None
@@ -111,8 +121,28 @@ class YamcsReplayArchive:
         return str(response.json().get("state"))
 
 
-class Opening:
-    """Opens one stretch at a time; the caller runs `run` on a thread of its own."""
+class ReplaySource(Protocol):
+    """One kind of Replay: its Yamcs instance, filled when it opens, and its replay processor."""
+
+    kind: ReplayKind
+    processor: ReplayProcessor
+
+    def span(self, replay_id: str) -> tuple[datetime, datetime] | None:
+        """Return the Replay's start and end; None when there is no such Replay."""
+        ...
+
+    def fill(self, replay_id: str, report: Callable[[int, int], None]) -> None:
+        """Clear the instance and fill it, reporting (sent, total) as it goes.
+
+        Raises ReplayArchiveUnavailable or OSError.
+        """
+        ...
+
+
+class CatSatSource:
+    """CatSat's kept stretches, sent as Frames into the thrax-replay instance."""
+
+    kind: ReplayKind = "catsat"
 
     def __init__(
         self,
@@ -124,65 +154,112 @@ class Opening:
         """Open stretches from `store` into `archive`, to be played on `processor`."""
         self._store = store
         self._archive = archive
-        self._processor = processor
+        self.processor = processor
         self._pause = pause
+
+    def span(self, replay_id: str) -> tuple[datetime, datetime] | None:
+        """Return the kept stretch's start and end."""
+        stretch = self._store.get(replay_id)
+        return None if stretch is None else (stretch.start, stretch.end)
+
+    def fill(self, replay_id: str, report: Callable[[int, int], None]) -> None:
+        """Clear thrax-replay, then send the stretch's Frames in the order they were received."""
+        frames = self._store.frames(replay_id)
+        report(0, len(frames))
+        self._archive.clear()
+        self._archive.send(frames, self._pause)
+        report(len(frames), len(frames))
+
+
+OPEN_FILE = "open-replay.json"
+
+
+class Opening:
+    """Opens one Replay at a time, of any kind; the caller runs `run` on a thread of its own."""
+
+    def __init__(self, sources: list[ReplaySource], kept_in: Path) -> None:
+        """Open Replays from `sources`, keeping which is open in the folder `kept_in`."""
+        self._sources = {source.kind: source for source in sources}
+        self._kept = kept_in / OPEN_FILE
         self._lock = Lock()
         self._progress = OpenProgress(state="none")
-        # Yamcs keeps an open stretch's processor across a restart of this service, so the open
-        # stretch is kept too, beside the stretches.
-        kept = store.open_stretch_id()
-        if kept is not None and store.get(kept) is not None:
-            self._progress = OpenProgress(state="open", stretch_id=kept)
+        # Yamcs keeps an open Replay's processor across a restart of this service, so which
+        # Replay is open is kept too.
+        try:
+            kept = OpenProgress.model_validate_json(self._kept.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            kept = None
+        if (
+            kept is not None
+            and kept.kind in self._sources
+            and kept.replay_id is not None
+            and self._sources[kept.kind].span(kept.replay_id) is not None
+        ):
+            self._progress = OpenProgress(state="open", kind=kept.kind, replay_id=kept.replay_id)
 
     @property
     def progress(self) -> OpenProgress:
-        """Return which stretch is open, or opening, and how far it has gone."""
+        """Return which Replay is open, or opening, and how far it has gone."""
         with self._lock:
             return self._progress
 
-    def claim(self, stretch_id: str) -> bool:
-        """Mark `stretch_id` as opening; return False while another is still opening."""
+    def claim(self, kind: ReplayKind, replay_id: str) -> bool:
+        """Mark a Replay as opening; return False while another is still opening."""
         with self._lock:
             if self._progress.state == "opening":
                 return False
-            self._progress = OpenProgress(state="opening", stretch_id=stretch_id)
+            self._progress = OpenProgress(state="opening", kind=kind, replay_id=replay_id)
             return True
 
     def run(self) -> None:
-        """Clear Replay's instance, send it the claimed stretch's Frames, and make its processor."""
-        stretch_id = self.progress.stretch_id
-        stretch = None if stretch_id is None else self._store.get(stretch_id)
-        assert stretch is not None, "run follows a successful claim of a kept stretch"
+        """Close every processor, fill the claimed Replay's instance, and make its processor."""
+        progress = self.progress
+        assert progress.kind is not None and progress.replay_id is not None, "run follows a claim"
+        source = self._sources[progress.kind]
+        span = source.span(progress.replay_id)
+        assert span is not None, "run follows a claim of a Replay that exists"
         try:
-            frames = self._store.frames(stretch.id)
-            self._set(total=len(frames))
-            self._processor.delete()
-            self._store.keep_open_stretch_id(None)
-            self._archive.clear()
-            self._archive.send(frames, self._pause)
-            self._processor.create(stretch.start, stretch.end)
+            # One Replay plays at a time, whatever its kind.
+            for each in self._sources.values():
+                each.processor.delete()
+            self._keep(None)
+            source.fill(progress.replay_id, lambda sent, total: self._set(sent=sent, total=total))
+            source.processor.create(*span)
         except (ReplayArchiveUnavailable, PlayheadUnavailable, OSError) as error:
-            logger.warning("Stretch %s couldn't be opened: %s", stretch_id, error)
+            logger.warning("Replay %s couldn't be opened: %s", progress.replay_id, error)
             self._set(state="failed", reason=str(error))
             return
-        self._store.keep_open_stretch_id(stretch.id)
-        self._set(state="open", sent=len(frames))
+        self._keep(progress)
+        self._set(state="open")
 
-    def close(self, stretch_id: str) -> None:
-        """Close `stretch_id` if it is the one open: its processor goes, and nothing is open."""
+    def close(self, kind: ReplayKind, replay_id: str) -> None:
+        """Close a Replay if it is the one open: its processor goes, and nothing is open."""
         with self._lock:
-            if self._progress.stretch_id != stretch_id or self._progress.state == "opening":
+            progress = self._progress
+            if (progress.kind, progress.replay_id) != (kind, replay_id) or (
+                progress.state == "opening"
+            ):
                 return
             self._progress = OpenProgress(state="none")
-        self._store.keep_open_stretch_id(None)
-        self._processor.delete()
+        self._keep(None)
+        self._sources[kind].processor.delete()
 
-    def open_stretch(self) -> Stretch | None:
-        """Return the stretch that is open and playable; None while none is."""
+    def open_replay(self) -> tuple[ReplaySource, datetime, datetime] | None:
+        """Return the open, playable Replay's source and span; None while none is."""
         progress = self.progress
-        if progress.state != "open" or progress.stretch_id is None:
+        if progress.state != "open" or progress.kind is None or progress.replay_id is None:
             return None
-        return self._store.get(progress.stretch_id)
+        source = self._sources[progress.kind]
+        span = source.span(progress.replay_id)
+        return None if span is None else (source, *span)
+
+    def _keep(self, progress: OpenProgress | None) -> None:
+        if progress is None:
+            self._kept.unlink(missing_ok=True)
+        else:
+            self._kept.write_text(
+                progress.model_dump_json(include={"state", "kind", "replay_id"}), encoding="utf-8"
+            )
 
     def _set(self, **update: object) -> None:
         with self._lock:
