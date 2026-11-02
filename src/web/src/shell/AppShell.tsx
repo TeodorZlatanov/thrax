@@ -46,6 +46,7 @@ import "./AppShell.css";
 import { MissionMenu } from "./MissionMenu";
 import { ScenarioBanner } from "./ScenarioBanner";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
+import { ThraxMark } from "./ThraxMark";
 
 const HEALTH_POLL_MS = 2000;
 // Once a second, for live link values during a pass; it also gives each Station status.
@@ -352,16 +353,7 @@ export function AppShell() {
           <nav className="rail" aria-label="Screens">
             <div className="rail-head">
               <div className="rail-logo" aria-label="THRAX">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 2 3.5 7v10L12 22l8.5-5V7z" />
-                  <path d="m3.5 7 8.5 5 8.5-5M12 12v10" />
-                </svg>
+                <ThraxMark />
               </div>
               <span className="rail-wordmark" aria-hidden="true">
                 THRAX
