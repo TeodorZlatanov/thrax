@@ -404,11 +404,22 @@ export function Globe({
           <button
             type="button"
             className="follow"
+            aria-label="Follow"
             aria-pressed={follow}
-            title="Keep the spacecraft in the centre"
+            title="Follow: keep the spacecraft in the centre"
             onClick={() => onFollowChange(!follow)}
           >
-            Follow
+            {/* A crosshair, so Follow is as square as the controls above it. */}
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+              <path
+                d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
         )}
       </div>
