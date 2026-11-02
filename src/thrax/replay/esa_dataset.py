@@ -62,6 +62,11 @@ ALLOWED_GLOBALS = frozenset(
         ("pandas.core.indexes.base", "_new_Index"),
         ("pandas.core.indexes.datetimes", "_new_DatetimeIndex"),
         ("pandas.core.internals.managers", "BlockManager"),
+        # The longer paths older pandas pickled the same classes under, as Mission 2's files do.
+        ("pandas.core.frame", "DataFrame"),
+        ("pandas.core.indexes.base", "Index"),
+        ("pandas.core.indexes.datetimes", "DatetimeIndex"),
+        ("pandas.core.arrays.datetimes", "DatetimeArray"),
         *(
             ("pandas._libs.tslibs.offsets", offset)
             for offset in ("Nano", "Micro", "Milli", "Second", "Minute", "Hour", "Day")
@@ -69,9 +74,9 @@ ALLOWED_GLOBALS = frozenset(
     }
 )
 """Every (module, name) a pickled DataFrame of time-indexed numbers needs, recorded from pandas
-3.1's own pickles at protocols 2, 4 and 5, and nothing else. `getattr` is left out on purpose: with
-it a pickle could reach any function, `pandas.read_pickle` among them. It only serves a named time
-zone, which ESA's UTC data doesn't use."""
+3.1's own pickles at protocols 2, 4 and 5 and from Mission 2's 100 files, and nothing else.
+`getattr` is left out on purpose: with it a pickle could reach any function, `pandas.read_pickle`
+among them. It only serves a named time zone, which ESA's UTC data doesn't use."""
 
 
 class DatasetRefused(Exception):

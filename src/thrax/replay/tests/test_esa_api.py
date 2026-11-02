@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from thrax.replay.app import create_app
 from thrax.replay.celestrak import CatSatElementSets
-from thrax.replay.esa_dataset import EsaDataset
+from thrax.replay.esa_dataset import ALLOWED_GLOBALS, EsaDataset
 from thrax.replay.esa_source import EsaSource
 from thrax.replay.esa_values import YamcsEsaValues
 from thrax.replay.playhead import YamcsReplayProcessor
@@ -336,3 +336,26 @@ def test_an_open_week_stays_open_when_the_service_restarts(tmp_path):
     assert restarted.get("/open").json()["replay_id"] == "2000-03-06"
     assert restarted.get("/playhead").json()["state"] == "paused"
     assert restarted.get("/esa/weeks/2000-03-06/timeline").status_code == 200
+
+
+MISSION_2_GLOBALS = {
+    ("builtins", "slice"),
+    ("numpy", "dtype"),
+    ("numpy", "ndarray"),
+    ("numpy.core.multiarray", "_reconstruct"),
+    ("numpy.core.numeric", "_frombuffer"),
+    ("pandas._libs.arrays", "__pyx_unpickle_NDArrayBacked"),
+    ("pandas._libs.internals", "_unpickle_block"),
+    ("pandas.core.arrays.datetimes", "DatetimeArray"),
+    ("pandas.core.frame", "DataFrame"),
+    ("pandas.core.indexes.base", "Index"),
+    ("pandas.core.indexes.base", "_new_Index"),
+    ("pandas.core.indexes.datetimes", "DatetimeIndex"),
+    ("pandas.core.indexes.datetimes", "_new_DatetimeIndex"),
+    ("pandas.core.internals.managers", "BlockManager"),
+}
+"""Every global Mission 2's 100 channel files ask for, read from their opcodes on 2026-11-02."""
+
+
+def test_the_safe_loader_allows_every_name_mission_2_asks_for():
+    assert MISSION_2_GLOBALS <= ALLOWED_GLOBALS
