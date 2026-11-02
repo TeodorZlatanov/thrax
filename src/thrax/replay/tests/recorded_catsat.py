@@ -103,3 +103,50 @@ CATSAT_ELEMENT_SET = {
     "MEAN_MOTION_DDOT": 5.1254144e-05,
 }
 """CatSat's element set as CelesTrak gave it on 2026-11-01: low, about 340 km up, and decaying."""
+
+CATSAT_ELEMENT_SET_2_NOV = {
+    "OBJECT_NAME": "CATSAT",
+    "OBJECT_ID": "2024-125J",
+    "EPOCH": "2026-11-02T08:38:28.529088",
+    "MEAN_MOTION": 15.89168264,
+    "ECCENTRICITY": 0.0008831,
+    "INCLINATION": 97.1771,
+    "RA_OF_ASC_NODE": 162.7507,
+    "ARG_OF_PERICENTER": 31.7655,
+    "MEAN_ANOMALY": 328.4149,
+    "EPHEMERIS_TYPE": 0,
+    "CLASSIFICATION_TYPE": "U",
+    "NORAD_CAT_ID": 60246,
+    "ELEMENT_SET_NO": 999,
+    "REV_AT_EPOCH": 12906,
+    "BSTAR": 0.00096494,
+    "MEAN_MOTION_DOT": 0.0027543,
+    "MEAN_MOTION_DDOT": 2.9381e-05,
+}
+"""CatSat's next element set, given by CelesTrak on 2026-11-02 to the sign-off's stretch."""
+
+ECLIPSE_BEACONS: list[RecordedFrame] = [
+    RecordedFrame(
+        # Type 5, 50 s before the 1 Nov element set's eclipse entry: full sunlight.
+        frame=bytes.fromhex(
+            "83e78001010501029a4f056ad8416c000a000000000d1913a313ac000001700000000001a4000001"
+            "010100000000000000010000113d0000aeea0001000000000004000c0007000000030000000096f7"
+            "6ad8416c000b02130435000e021d04270226150f14cc14f2152a152415423fa901ce01c901d10215"
+            "50155015501550155015500000000100002a270000aeeb00010adbb4e52b1bdf8b"
+        ),
+        received_at=datetime(2026, 10, 21, 4, 36, 59, tzinfo=UTC),
+        observation=15244542,
+    ),
+    RecordedFrame(
+        # Type 5, 337 s before the 1 Nov element set's eclipse exit: only the inputs' offsets.
+        frame=bytes.fromhex(
+            "83e78001010501029a4f056ad70721000a000000000d1913a3139d00000170000000000136000001"
+            "0101000000000000000100001131000012630001000000000004000b0007000000030000000096f7"
+            "6ad70721000b0008000f000d000e000b000f013f0157013e013e015a016a3e31012c012a012c021e"
+            "c41ec416c91ec41ec416c90000000100002a18000012640001ed434f54"
+        ),
+        received_at=datetime(2026, 10, 20, 6, 16, 4, tzinfo=UTC),
+        observation=15244536,
+    ),
+]
+"""The two type 5 beacons of the sign-off's stretch nearest an eclipse edge, either side of it."""

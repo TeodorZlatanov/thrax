@@ -91,3 +91,9 @@ describe("the notes on Payload", () => {
     ]);
   });
 });
+
+describe("the notes on Replay", () => {
+  it("lists the CatSat beacon note", () => {
+    expect(noteEntries({}, "replay").map((each) => each.id)).toEqual(["catsat-beacon"]);
+  });
+});

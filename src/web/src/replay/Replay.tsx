@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { NotesButton } from "../notes/NotesButton";
 import { Skeleton } from "../payload/Skeleton";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parseArchivePage } from "../telemetry/archivedSeries";
@@ -102,7 +103,7 @@ export function Replay() {
           </div>
           <p className="screen-line">{openLine(open.latest, stretches.latest ?? [])}</p>
         </div>
-        {/* The "?" comes with S16's first note, decoding a CatSat beacon by hand (Stage 29). */}
+        <NotesButton screen="replay" className="screen-notes-button" />
       </header>
       <div className="replay-layout">
         <div className="replay-column">

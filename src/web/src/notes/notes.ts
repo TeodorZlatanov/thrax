@@ -22,8 +22,7 @@ const SCREEN_NOTES: Record<Screen, { id: string; plannedTitle: string }[]> = {
     { id: "sband-data-volume", plannedTitle: "How much an S-band Pass brings down" },
     { id: "ground-sample-distance", plannedTitle: "How sharp an Image is" },
   ],
-  // Replay's note, decoding a CatSat beacon by hand, comes with Stage 29.
-  replay: [],
+  replay: [{ id: "catsat-beacon", plannedTitle: "Reading a real CatSat beacon by hand" }],
   alarms: [{ id: "time-to-limit", plannedTitle: "Time to a limit" }],
   // No formula comes with Procedures; their Command steps are the Commands this note encodes.
   procedures: [{ id: "command-packet", plannedTitle: "Encoding a Command" }],
