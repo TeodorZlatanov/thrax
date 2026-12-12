@@ -1,6 +1,6 @@
 # Thrax
 
-Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, ground stations and space weather are real; everything onboard is simulated. Each formula is built test-first against a library reference where one exists, and checked against an independent hand calculation that becomes a test case.
+Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, the ground stations and the cloud cover over imaging targets are real; everything onboard is simulated. Each formula is built test-first against a library reference where one exists, and checked against an independent hand calculation that becomes a test case.
 
 ## Read first
 
