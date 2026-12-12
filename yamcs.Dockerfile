@@ -1,6 +1,6 @@
 # Yamcs, run as the official yamcs/quickstart project runs it: `mvn yamcs:run` on Java 21.
 # Pinned; bump on purpose, never to a release younger than five days.
-FROM maven:3.9.16-eclipse-temurin-21
+FROM maven:3.10.0-eclipse-temurin-27
 
 # The archive and Maven's download cache are volumes; they take these directories' owner (uid 1000)
 # when created, so Yamcs runs as your user.
