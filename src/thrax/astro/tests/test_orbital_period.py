@@ -2,7 +2,7 @@ import pytest
 
 from thrax.astro.orbital_period import semi_major_axis_from_mean_motion, two_body_period
 
-# From the element set recorded in docs/notes/element-sets/balkan-2-2026-10-27T23-00-01.json.
+# From the element set recorded in data/balkan-2-2026-10-27T23-00-01.json.
 BALKAN_2_MEAN_MOTION_REV_PER_DAY = 15.21270222
 
 

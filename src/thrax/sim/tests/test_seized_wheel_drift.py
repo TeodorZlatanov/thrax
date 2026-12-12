@@ -1,4 +1,4 @@
-"""The seized wheel drift note's working (`docs/notes/seized-wheel-drift.md`), from the code.
+"""How fast pointing drifts when a wheel seizes, as a worked example from the code.
 
 The closed form is checked against a numerical integration of the same motion first, then
 against the flown Simulator, which also has the controller, the field and the other axes in it.
@@ -29,7 +29,7 @@ at 300 rpm in NADIR, flown a minute, then seized (`flown_seizure`)."""
 PAPER_TOLERANCE_S = 1.0
 """How close the hand-calculated time to the WARN limit must come to the code's."""
 PAPER_ANSWERS_S: list[float] = []
-"""The hand-calculated time for the worked example, in seconds, once worked."""
+"""Independent hand calculations of the worked example's time, in seconds."""
 
 
 def integrated_angle_rad(rate_rad_s: float, torque_nm: float, inertia: float, t_s: float) -> float:
@@ -136,6 +136,6 @@ def test_from_a_slow_wheel_the_flown_simulator_drifts_later_than_the_closed_form
     seized_rpm, flown = flown_seizure(tmp_path, 0.0)
     closed = closed_form_s(seized_rpm)
 
-    # Measured 91 s against 80.5 s, from -53.5 rpm: the note says why.
+    # Measured 91 s against 80.5 s, from -53.5 rpm.
     assert seized_rpm == pytest.approx(-53.5, abs=0.1)
     assert closed < flown < 1.25 * closed

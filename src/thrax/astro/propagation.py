@@ -47,7 +47,7 @@ class Orbit:
     def period(self) -> timedelta:
         """Return the two-body period of the element set's mean motion.
 
-        SGP4's own orbit takes a few seconds longer, as `docs/notes/orbital-period.md` measures.
+        SGP4's own orbit takes a few seconds longer.
         """
         semi_major_axis_km = semi_major_axis_from_mean_motion(
             mean_motion_rev_per_day=self._mean_motion_rev_per_day

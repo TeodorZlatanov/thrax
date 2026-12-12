@@ -1,5 +1,4 @@
-"""Onboard time's conversions, against Skyfield's leap seconds and the worked example in
-`docs/notes/onboard-time.md`."""
+"""Onboard time's conversions, against Skyfield's leap seconds and a hand-worked example."""
 
 from datetime import UTC, datetime, timedelta
 

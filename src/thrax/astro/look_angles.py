@@ -53,7 +53,7 @@ def look_angles(station: GeodeticPosition, spacecraft_earth_fixed_km: Vector) ->
     """Return the look angles from a station to a spacecraft's Earth-fixed position.
 
     "Up" is the WGS-84 normal at the station, which leans up to 0.19° from the line to the
-    Earth's centre; `docs/notes/look-angles.md` measures what that does to elevation.
+    Earth's centre.
     """
     station_km = earth_fixed_position(station)
     dx = spacecraft_earth_fixed_km.x - station_km.x

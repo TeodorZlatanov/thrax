@@ -6,9 +6,7 @@ from pathlib import Path
 
 from thrax.element_sets.store import ElementSetStore
 
-ELEMENT_SET_FILE = (
-    Path(__file__).parents[4] / "docs/notes/element-sets/balkan-2-2026-10-27T23-00-01.json"
-)
+ELEMENT_SET_FILE = Path(__file__).parents[2] / "astro/tests/data/balkan-2-2026-10-27T23-00-01.json"
 RECORDED_ELEMENT_SET = json.loads(ELEMENT_SET_FILE.read_text())["omm"]
 RECORDED_EPOCH = datetime(2026, 10, 27, 23, 0, 1, 327680, tzinfo=UTC)
 

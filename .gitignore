@@ -15,7 +15,7 @@ __pycache__/
 !.env.example
 
 # ESA-ADB Mission 2, downloaded by hand from Zenodo: 4.1 GB, never committed
-data/
+/data/
 
 # Local-only planning documents and tasks
 docs/blueprint/
@@ -24,3 +24,9 @@ docs/blueprint/
 # Browser testing output
 .playwright-mcp/
 qa/
+# Local notes, notebooks and the original design mock
+docs/notes/
+notebooks/
+reference/
+docs/adr/0003-build-first-then-learn-by-hand.md
+CLAUDE.local.md

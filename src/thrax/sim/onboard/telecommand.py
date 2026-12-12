@@ -2,8 +2,7 @@
 
 Frame: CCSDS 232.0-B-4 (TC Space Data Link Protocol), bypass (Type-BD) Frames with a CRC-16 error
 control field and no segment header. Packet: CCSDS 133.0-B-2 with a PUS-C TC secondary header
-(ECSS-E-ST-70-41C) and a CRC-16-CCITT. The layout is derived byte by byte in
-`docs/notes/command-packet.md`.
+(ECSS-E-ST-70-41C) and a CRC-16-CCITT.
 """
 
 import struct

@@ -1,6 +1,6 @@
 # Thrax
 
-Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, ground stations and space weather are real; everything onboard is simulated. Each formula is built first, test-first against a library reference where one exists.
+Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, ground stations and space weather are real; everything onboard is simulated. Each formula is built test-first against a library reference where one exists, and checked against an independent hand calculation that becomes a test case.
 
 ## Read first
 
@@ -22,7 +22,7 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
   - `ops`: the Logbook, the Procedure runs, the Anomalies and the signed handovers (from milestone 5), in PostgreSQL, its schema migrated by Alembic; it reads the Procedure files at start, checked against the spacecraft database, and posts the Yamcs events that raise alarms Yamcs can't raise itself; from milestone 6 it runs Scenarios, keeps every record by mission (`live` or a run's id), and measures and keeps each run's debrief; from milestone 7 it keeps each mission's Image catalogue, from the capture reports and file lists Yamcs decodes, with each Image's quality and its real cloud cover, which it asks Open-Meteo for (`THRAX_OPEN_METEO_URL`) and caches, and its Imaging Plans, whose Commands the browser sends
 - Services never import each other (`lint-imports` enforces it); they talk over HTTP and UDP.
 - `src/web/`: the operator UI (React, TypeScript, Vite; the globe is d3-geo on a canvas, as in the mock, ADR 0004).
-- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), Scenarios in `operations/scenarios/` with their recorded element sets, read the same way, Areas of Interest in `operations/targets/` (Flight Dynamics reads them at start, so restart `flight_dynamics` and `scenario-fd` after a change), and operator Scripts (later milestones). `docs/notes/` and `notebooks/`: derivations.
+- `operations/`: flight Procedures, one YAML file each in `operations/procedures/` (`ops` reads them at start, so restart it after a change), Scenarios in `operations/scenarios/` with their recorded element sets, read the same way, Areas of Interest in `operations/targets/` (Flight Dynamics reads them at start, so restart `flight_dynamics` and `scenario-fd` after a change), and operator Scripts (later milestones).
 
 ## Agent skills
 

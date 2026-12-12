@@ -1,6 +1,6 @@
-"""PING built the way `docs/notes/command-packet.md` builds it on paper, step by step.
+"""PING built by hand, octet by octet.
 
-Yamcs is the real encoder; this is only the note's method, so the tests can hold it to Yamcs.
+Yamcs is the real encoder; this is an independent build, so the tests can hold one to the other.
 """
 
 import struct
@@ -9,7 +9,7 @@ from thrax.sim.ccsds import crc16_ccitt
 
 
 def ping_frame_by_hand(sequence_count: int) -> bytes:
-    """Return the TC Frame carrying PING with `sequence_count`, every octet as the note works it."""
+    """Return the TC Frame carrying PING with `sequence_count`, every octet built by hand."""
     # Version 000, Command, secondary header, APID 100; not split; 7 octets after the header.
     primary = struct.pack(">HHH", 0b000_1_1 << 11 | 100, 0b11 << 14 | sequence_count, 6)
     # PUS version 2 with all four acknowledgement flags; service 17, subtype 1; source 0.

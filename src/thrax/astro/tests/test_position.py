@@ -10,9 +10,7 @@ from skyfield.api import EarthSatellite, load, wgs84
 from thrax.astro.frames import geodetic_position, spherical_position, teme_to_earth_fixed
 from thrax.astro.propagation import Orbit
 
-ELEMENT_SET_FILE = (
-    Path(__file__).parents[4] / "docs/notes/element-sets/balkan-2-2026-10-27T23-00-01.json"
-)
+ELEMENT_SET_FILE = Path(__file__).parent / "data/balkan-2-2026-10-27T23-00-01.json"
 BALKAN_2_ELEMENT_SET = json.loads(ELEMENT_SET_FILE.read_text())["omm"]
 EPOCH = datetime(2026, 10, 27, 23, 0, 1, 327680, tzinfo=UTC)
 EVERY_10_MINUTES_FOR_3_DAYS = [EPOCH + timedelta(minutes=10 * step) for step in range(3 * 24 * 6)]

@@ -200,7 +200,7 @@ def test_readings_give_safe_modes_bus_load():
     )
 
 
-# The orbit of docs/notes/power-budget.md: the eclipse from 23:25:33.2 UTC on 2026-10-27, then
+# A worked power budget: the eclipse from 23:25:33.2 UTC on 2026-10-27, then
 # the sunlight until the next entry, with a 10-minute Transmit window in the sunlight.
 ECLIPSE_S = 2123.7
 SUNLIT_S = 3559.0
@@ -224,6 +224,6 @@ def test_a_transmit_window_saves_the_transmitter_draw_for_the_rest_of_the_orbit(
 
     off_s = ECLIPSE_S + SUNLIT_S - WINDOW_S
     assert with_window - always_on == pytest.approx(5.5 * off_s / 3600)
-    # The note's answers, from 50% at the entry.
+    # The worked example's answers, from 50% at the entry.
     assert 100 * always_on / 99 == pytest.approx(63.63, abs=0.005)
     assert 100 * with_window / 99 == pytest.approx(71.48, abs=0.005)

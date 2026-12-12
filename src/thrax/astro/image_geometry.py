@@ -1,7 +1,7 @@
 """How sharp an Image is and how wide it reaches: its GSD and swath, from altitude and off nadir.
 
-The Earth is a sphere here, as in `docs/notes/ground-sample-distance.md`. Giving it the radius at
-the place, not the equator's, brings the slant range within 0.1 km of the WGS-84 one.
+The Earth is a sphere here. Giving it the radius at the place, not the equator's, brings the
+slant range within 0.1 km of the WGS-84 one.
 """
 
 import math

@@ -15,7 +15,7 @@ rel="${file#"$PWD"/}"
 in_toolbox() { docker compose --profile dev exec -T toolbox "$@"; }
 
 case "$rel" in
-  .agents/*|reference/*) ;;
+  .agents/*) ;;
   *.py) in_toolbox sh -c 'ruff format --quiet "$1" && ruff check --fix --quiet "$1"' _ "$rel" ;;
   src/web/*.ts|src/web/*.tsx|src/web/*.css|src/web/*.json)
     in_toolbox sh -c 'cd src/web && pnpm exec oxfmt "${1#src/web/}"' _ "$rel" ;;

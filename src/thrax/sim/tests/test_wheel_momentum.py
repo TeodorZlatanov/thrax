@@ -1,4 +1,4 @@
-"""The wheel momentum note's answers (`docs/notes/wheel-momentum.md`), from the code's figures."""
+"""How fast the reaction wheels fill, as a worked example from the code's figures."""
 
 import math
 
@@ -13,7 +13,7 @@ HOUR_S = 3600
 PAPER_TOLERANCE_H = 0.1
 """How close the hand-calculated answers must come to the code's."""
 PAPER_ANSWERS: list[tuple[str, float]] = []
-"""The hand-calculated answers to parts 3 and 4, in hours, as ("fill" or "period", hours)."""
+"""Independent hand calculations in hours, as ("fill" or "period", hours)."""
 
 
 def time_to_fill_h(from_share: float, to_share: float) -> float:

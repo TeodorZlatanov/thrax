@@ -78,7 +78,7 @@ def find_eclipses(
 
     The shadow is sampled every `step`, then entry and exit are narrowed to 0.1 s by bisection.
     A 30 s step can't miss an eclipse of a low orbit unless its beta angle is near the shadow's
-    edge, as `docs/notes/eclipse.md` explains. Raises PropagationError if SGP4 fails.
+    edge. Raises PropagationError if SGP4 fails.
     """
     sample_count = int((end - start) / step) + 1
     times = [start + step * index for index in range(sample_count)]

@@ -1,11 +1,11 @@
-"""The hand checks for `docs/notes/command-packet.md`."""
+"""The hand-built Command packet, held to the one Yamcs encodes."""
 
 from thrax.sim.onboard.telecommand import decode_tc_frame
 from thrax.sim.tests.command_by_hand import ping_frame_by_hand
 from thrax.sim.tests.recorded_ping import RECORDED_PING_FRAME, RECORDED_PING_SEQUENCE_COUNT
 
 
-def test_the_notes_method_rebuilds_the_recorded_ping_exactly():
+def test_the_hand_build_rebuilds_the_recorded_ping_exactly():
     assert ping_frame_by_hand(RECORDED_PING_SEQUENCE_COUNT) == RECORDED_PING_FRAME
 
 

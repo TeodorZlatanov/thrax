@@ -1,8 +1,4 @@
-"""BALKAN-2-SIM's power subsystem: an array facing +Z, the subsystems' loads, and one battery.
-
-The model and what it leaves out are derived in `docs/notes/state-of-charge.md`, and the array's
-angle to the Sun in `docs/notes/solar-input.md`.
-"""
+"""BALKAN-2-SIM's power subsystem: an array facing +Z, the subsystems' loads, and one battery."""
 
 import math
 from collections.abc import Sequence

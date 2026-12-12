@@ -110,7 +110,7 @@ def geodetic_position(earth_fixed_km: Vector) -> GeodeticPosition:
 
 
 def spherical_position(earth_fixed_km: Vector) -> GeodeticPosition:
-    """Return latitude, longitude and altitude over a spherical Earth, the version done by hand.
+    """Return latitude, longitude and altitude over a spherical Earth, the simple version.
 
     The sphere has WGS-84's equatorial radius, so altitude is too low by up to 21 km near the
     poles, and latitude is geocentric, which is up to 0.18° off the geodetic latitude at

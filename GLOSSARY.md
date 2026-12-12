@@ -1,6 +1,6 @@
 # Thrax
 
-Thrax is a training-grade mission control platform for flying a simulated small imaging CubeSat. Its orbit and environment are real; its onboard state is simulated.
+Thrax is a training-grade mission control platform for flying a simulated small imaging CubeSat. Its orbit and environment are real; its onboard state is simulated. It covers the daily work of a Flight Operations Engineer: passes, commanding, alarms, anomalies, handovers and training runs.
 
 ## Organisation
 
@@ -329,7 +329,7 @@ A training run on its own copy of the spacecraft state and its own Sim Clock, wi
 _Avoid_: exercise, sim run, level
 
 **Instructor**:
-The person who sets up and steers a Scenario run: its clock, its Faults, and when to look at the truth. In Thrax the Instructor is the operator again, so the truth stays hidden from the Operator's screens until they reveal it.
+The person who sets up and steers a Scenario run: its clock, its Faults, and when to look at the truth. In Thrax the Instructor and the Operator are often the same person, so the truth stays hidden from the Operator's screens until they reveal it.
 _Avoid_: teacher, admin, game master
 
 **Debrief**:

@@ -1,8 +1,7 @@
 """Earth's magnetic field as a tilted dipole, the field BALKAN-2-SIM's magnetorquers push against.
 
 The dipole is IGRF-14's three degree-1 coefficients for 2026.0, the 2025 model moved on a year by
-its secular variation. How far it is from the full IGRF is measured in
-`docs/notes/wheel-momentum.md`.
+its secular variation.
 """
 
 import math

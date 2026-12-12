@@ -45,7 +45,7 @@ def test_a_fit_needs_two_different_times():
 
 
 def test_the_worked_example_reaches_20_percent_after_19_point_98_hours():
-    # The six orbit averages of docs/notes/time-to-limit.md, flown in NADIR from a full battery.
+    # Six orbit averages, flown in NADIR from a full battery.
     times_h = [0.789, 2.366, 3.944, 5.522, 7.099, 8.677]
     averages = [96.97, 89.05, 83.20, 77.21, 71.16, 65.11]
 

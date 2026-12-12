@@ -20,7 +20,6 @@ The parts of this codebase, used as commit scopes (lower case) and as PR and iss
 - `web`: the operator UI (`src/web/`)
 - `yamcs`: the Yamcs configuration and XTCE database (`src/yamcs/`)
 - `operations`: flight Procedures and operator Scripts (`operations/`)
-- `learn`: derivation notes and notebooks (`docs/notes/`, `notebooks/`)
 - cross-cutting: `ui`, `deps`, `docs`, `config`, `ci`
 
 A change spanning several uses the most significant one.

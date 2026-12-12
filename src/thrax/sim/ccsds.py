@@ -1,8 +1,7 @@
 """CCSDS TM transfer Frames and Space Packets, built by hand as BALKAN-2-SIM's radio sends them.
 
 Frame: CCSDS 132.0-B-3 (TM Space Data Link Protocol). Space Packet: CCSDS 133.0-B-2. PUS-C TM
-secondary header: ECSS-E-ST-70-41C. The layouts are derived field by field in
-`docs/notes/frame-decoding.md`.
+secondary header: ECSS-E-ST-70-41C.
 """
 
 import binascii
@@ -50,7 +49,7 @@ def crc16_ccitt(data: bytes) -> int:
     """Return the CRC-16-CCITT of `data` (polynomial 0x1021, initial value 0xFFFF).
 
     Both the Frame error control field and the PUS packet error control use it. `crc_hqx` is the
-    same CRC, shifted a bit at a time as `docs/notes/command-packet.md` works it, done in C: S-band
+    same CRC, shifted a bit at a time, done in C: S-band
     sends 224 Frames of 1115 octets a second, too many for a loop in Python.
     """
     return binascii.crc_hqx(data, 0xFFFF)

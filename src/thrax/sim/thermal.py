@@ -1,8 +1,7 @@
 """BALKAN-2-SIM's temperatures: four lumped nodes heated by the Sun, the Earth and the electronics.
 
 The solar array and the structure face space; the battery and the onboard computer sit inside and
-conduct to the structure. The model and what it leaves out are worked out in
-`docs/notes/equilibrium-temperature.md`.
+conduct to the structure.
 """
 
 import math

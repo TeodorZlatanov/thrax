@@ -12,7 +12,7 @@ from thrax.astro.frames import WGS84_EQUATORIAL_RADIUS_KM
 from thrax.astro.tests.test_position import BALKAN_2_ELEMENT_SET, EPOCH
 
 # The footprint formula works on a sphere, so the reference does too: a Skyfield geoid with no
-# flattening and WGS-84's equatorial radius. The flattening's own effect is measured in the note.
+# flattening and WGS-84's equatorial radius.
 SPHERICAL_EARTH = Geoid("sphere", WGS84_EQUATORIAL_RADIUS_KM * 1000, 1e12)
 GEOSTATIONARY_ALTITUDE_KM = 35_786
 

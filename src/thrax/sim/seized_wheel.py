@@ -7,7 +7,7 @@ turn up at τ / I. About that one axis, the angle from where the body pointed is
     θ(t) = ω₀·t + ½·(τ / I)·t²
 
 The pointing error is the size of θ. The flown Simulator differs: the other wheels and the
-magnetorquers still act, and the axes couple, which `docs/notes/seized-wheel-drift.md` measures.
+magnetorquers still act, and the axes couple.
 """
 
 import math

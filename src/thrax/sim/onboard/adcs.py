@@ -1,8 +1,7 @@
 """The ADCS: the Onboard Software's attitude control, run once a second from perfect sensors.
 
 DETUMBLE slows the body with the magnetorquers by B-dot. SUN, NADIR and TARGET point it with the
-wheels by a PD law, and dump the wheels' momentum with the magnetorquers when one fills. The gains
-and the reasons for them are in `docs/notes/wheel-momentum.md`.
+wheels by a PD law, and dump the wheels' momentum with the magnetorquers when one fills.
 """
 
 import math

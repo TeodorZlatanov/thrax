@@ -1,4 +1,4 @@
-"""ESA-ADB Mission 2 (D34), as the operator downloaded it into `data/esa-adb/`.
+"""ESA-ADB Mission 2 (D34), as downloaded by hand into `data/esa-adb/`.
 
 Zenodo's `ESA-Mission2.zip` sits in the folder beside what it unzips to, `ESA-Mission2/`: a
 `channels/` folder of one zipped pickle per channel (a pandas DataFrame indexed by time),

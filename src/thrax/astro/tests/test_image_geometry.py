@@ -1,4 +1,4 @@
-"""GSD and swath, and `docs/notes/ground-sample-distance.md`'s worked example from the code."""
+"""GSD and swath, and a worked example over Kathmandu from the code."""
 
 import json
 import math
@@ -44,13 +44,13 @@ BEST_AT = datetime(2026, 10, 30, 4, 47, 41, tzinfo=UTC)
 PAPER_TOLERANCE = {"off_nadir_deg": 0.1, "along_m": 0.05, "across_m": 0.05, "swath_km": 0.1}
 """How close each of the hand-calculated answers must come to the code's."""
 PAPER_ANSWERS: list[dict[str, float]] = []
-"""The hand-calculated answers to the note's questions: off_nadir_deg, along_m, across_m, swath_km."""
+"""Independent hand calculations: off_nadir_deg, along_m, across_m, swath_km."""
 
 
 def worked_example() -> dict[str, float]:
-    """The note's answers from the code: the off-nadir angle from the orbit, then GSD and swath.
+    """The worked example from the code: the off-nadir angle from the orbit, then GSD and swath.
 
-    The Earth's radius is Kathmandu's own distance from the centre, as the note takes it.
+    The Earth's radius is Kathmandu's own distance from the centre, as the worked example takes it.
     """
     spacecraft = teme_state_to_earth_fixed(
         Orbit(QUIET_DAY_ELEMENT_SET).state_at(BEST_AT), BEST_AT
