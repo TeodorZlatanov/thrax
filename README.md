@@ -67,34 +67,37 @@ Every service is its own process with its own HTTP API. Services never import ea
 `import-linter` enforces it on every check. The spacecraft link is UDP, as a radio link would be.
 
 ```mermaid
-flowchart LR
-    Browser["Operator UI<br/>React 19 · d3-geo canvas globe"] -->|":8080"| Caddy["Caddy<br/>reverse proxy"]
+flowchart TD
+    UI["Web UI<br/>React 19 · d3-geo canvas globe"] --> Caddy["Caddy reverse proxy<br/>localhost:8080"]
 
-    Caddy -->|"/api/fd"| FD["flight_dynamics<br/>passes · eclipses · imaging"]
-    Caddy -->|"/api/sim"| Sim["sim<br/>physics · Onboard Software"]
-    Caddy -->|"/api/stations"| Stations["stations<br/>Ground Station Emulator"]
-    Caddy -->|"/api/ops"| Ops["ops<br/>Logbook · Procedures · Anomalies<br/>Handovers · Scenarios · Images"]
-    Caddy -->|"/api/replay"| Replay["replay<br/>CatSat · ESA weeks"]
-    Caddy -->|"/yamcs"| Yamcs["Yamcs<br/>decoding · alarms · archive<br/>command queue"]
+    subgraph services["Ground services · FastAPI"]
+        direction LR
+        FD["flight_dynamics<br/>passes · eclipses<br/>imaging opportunities"]
+        Ops["ops<br/>logbook · procedures · anomalies<br/>handovers · scenarios · images"]
+        Replay["replay<br/>CatSat · ESA weeks"]
+    end
 
-    Sim -->|"TM Frames · UDP"| Stations
-    Stations -->|"Frames in view · UDP"| Yamcs
-    Yamcs -->|"TC Frames · UDP"| Stations
-    Stations -->|"Commands in view · UDP"| Sim
+    subgraph link["Space link · CCSDS Frames over UDP"]
+        Yamcs["Yamcs<br/>decoding · alarms<br/>archive · commands"] <-->|"only while in view"| Stations["stations<br/>Ground Station Emulator"]
+        Stations <-->|"TM and TC Frames"| Sim["sim<br/>physics · Onboard Software"]
+    end
 
-    CelesTrak[("CelesTrak")] --> FD
-    OpenMeteo[("Open-Meteo")] --> Ops
-    SatNOGS[("SatNOGS DB")] --> Replay
-    ESA[("ESA-ADB files")] --> Replay
-    Replay -->|"recorded Frames"| Yamcs
+    Caddy -->|"/api/fd · /api/ops · /api/replay"| services
+    Caddy -->|"/yamcs"| Yamcs
 
-    Ops --> Postgres[("PostgreSQL<br/>Alembic migrations")]
+    CelesTrak[("CelesTrak<br/>element sets")] --> FD
+    OpenMeteo[("Open-Meteo<br/>cloud cover")] --> Ops
+    SatNOGS[("SatNOGS DB<br/>CatSat Frames")] --> Replay
+    ESA[("ESA-ADB<br/>anomaly dataset")] --> Replay
+    Ops --> Postgres[("PostgreSQL")]
     Ops -->|"events"| Yamcs
+    Replay -->|"recorded Frames"| Yamcs
 ```
 
-A Scenario run starts a second set of `sim`, `flight_dynamics` and `stations` with their own Yamcs
-instance. `ops` steers them through `/instructor/` endpoints that Caddy never routes, so the
-operator's screens can't see the injected faults until the debrief reveals them.
+Caddy also routes `/api/sim` and `/api/stations` to those two services' own HTTP APIs. A Scenario
+run starts a second set of `sim`, `flight_dynamics` and `stations` with their own Yamcs instance.
+`ops` steers them through `/instructor/` endpoints that Caddy never routes, so the operator's
+screens can't see the injected faults until the debrief reveals them.
 
 ## One Pass, end to end
 
@@ -102,31 +105,33 @@ operator's screens can't see the injected faults until the debrief reveals them.
 sequenceDiagram
     autonumber
     participant FD as flight_dynamics
-    participant Op as Operator
+    participant UI as Web UI
+    participant Ops as ops
     participant Y as Yamcs
     participant GS as stations
     participant S as sim
 
     FD->>FD: new element set from CelesTrak
-    FD-->>Op: next Pass over Plana at 10:14, max elevation 47°
-    Op->>Op: plan an Image of Sofia at 10:40
+    FD-->>UI: Pass over Plana at 10:14, Sofia in view at 10:40
+    UI->>Ops: save an Imaging Plan for Sofia
     Note over GS,S: 10:14 AOS: Plana can hear the spacecraft
     S->>GS: Telemetry Frames (CCSDS TM)
     GS->>Y: Frames in view
-    Y-->>Op: decoded parameters, limit checks, alarms
-    Op->>Y: Pass operations Procedure: PING, imaging Commands
+    Y-->>UI: decoded parameters, limit checks, alarms
+    UI->>Y: PING and the plan's imaging Commands
     Y->>GS: TC Frames
     GS->>S: Commands in view
     S-->>Y: Command verification
     Note over GS,S: 10:22 LOS: the link is gone
     S->>S: 10:40 slew to TARGET, capture, store the Image
-    Note over GS,S: next Pass: dump the onboard store
-    Op->>Op: Image catalogued with its quality and real cloud cover
+    Note over GS,S: next Pass: the onboard store comes down over S-band
+    Y-->>Ops: capture report and file list
+    Ops->>Ops: catalogue the Image with its quality and real cloud cover
 ```
 
 If the battery drops below its limit while out of contact, the Onboard Software enters safe mode
-on its own. Yamcs raises the alarm at the next AOS, and the operator opens an Anomaly and runs the
-Safe mode recovery Procedure.
+on its own. Yamcs raises the alarm at the next AOS, and `ops` tracks the Anomaly and the Safe mode
+recovery Procedure run.
 
 ## The services
 
