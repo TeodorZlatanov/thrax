@@ -1,4 +1,4 @@
-"""The solar input note's answers (`docs/notes/solar-input.md`), from the code."""
+"""The solar input to the arrays, as a worked example from the code."""
 
 import math
 from datetime import UTC, datetime, timedelta
@@ -30,7 +30,7 @@ BETA = math.radians(13.65)
 PAPER_TOLERANCE_W = 0.1
 """How close the hand-calculated answer must come to the code's."""
 PAPER_ANSWERS: list[float] = []
-"""The hand-calculated answers to part 1, the solar input at the NADIR moment, in W."""
+"""Independent hand calculations of the solar input at the NADIR moment, in W."""
 
 
 def directions(utc: datetime) -> tuple[Vec3, Vec3, Vec3]:
@@ -87,7 +87,7 @@ def test_an_orbits_energy_in_nadir_and_in_sun():
     assert nadir_wh == pytest.approx(18.74, abs=0.005)
     assert sun_wh == pytest.approx(37.96, abs=0.005)
     assert load_wh == pytest.approx(24.45, abs=0.005)
-    # The note's hand answer: 79.2 Wh to lose at 5.7 Wh an orbit.
+    # The worked example: 79.2 Wh to lose at 5.7 Wh an orbit.
     assert 0.8 * 99 / (load_wh - nadir_wh) * PERIOD_S / 3600 == pytest.approx(21.9, abs=0.05)
 
 

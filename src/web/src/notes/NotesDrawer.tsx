@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { MISSING_NOTE, type NoteEntry } from "./notes";
+import type { NoteEntry } from "./notes";
 import "./NotesDrawer.css";
 
 // The drawer's own heading is an H2, so a note's `##` sections sit under it as H3.
@@ -87,13 +87,9 @@ export function NotesDrawer({ notes, open, onClose, returnFocusTo }: NotesDrawer
         </nav>
         <p className="notes-notebook mono">Notebook: {note.notebook}</p>
         <article className="note" aria-label={note.title} tabIndex={0}>
-          {note.body === null ? (
-            <p className="note-missing">{MISSING_NOTE}</p>
-          ) : (
-            <Markdown remarkPlugins={[remarkGfm]} components={NOTE_HEADINGS}>
-              {note.body}
-            </Markdown>
-          )}
+          <Markdown remarkPlugins={[remarkGfm]} components={NOTE_HEADINGS}>
+            {note.body}
+          </Markdown>
         </article>
       </div>
     </dialog>

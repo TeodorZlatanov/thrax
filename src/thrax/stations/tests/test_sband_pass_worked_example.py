@@ -1,4 +1,4 @@
-"""`docs/notes/sband-data-volume.md`'s answers, worked from the code's own figures."""
+"""How much an S-band Pass brings down, as a worked example from the code's own figures."""
 
 import math
 from datetime import UTC, datetime, timedelta
@@ -35,7 +35,7 @@ MB_A_SECOND = 224 * 1000 / 1e6
 PAPER_TOLERANCE_MB = 2.0
 """How close the hand-calculated answer must come to the code's."""
 PAPER_ANSWERS: list[float] = []
-"""The hand-calculated answers to part 4, the MB the Hartebeesthoek Pass carries."""
+"""Independent hand calculations of the MB the Hartebeesthoek Pass carries."""
 
 
 def pass_starting(station: GroundStation, aos: datetime) -> Pass:

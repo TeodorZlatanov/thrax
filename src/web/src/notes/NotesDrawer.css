@@ -236,7 +236,3 @@
   padding: 8px 10px;
   border-top: 1px solid var(--divider);
 }
-
-.note-missing {
-  color: var(--muted);
-}

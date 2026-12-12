@@ -4,11 +4,12 @@ import type { Screen } from "../shell/screens";
 import { bundledNotes } from "./notes";
 import { NotesDrawer } from "./NotesDrawer";
 
-/** The "?" button on a screen, and the notes drawer it opens with that screen's notes. */
+/** The "?" button on a screen, and the notes drawer it opens; nothing when the screen has no notes. */
 export function NotesButton({ screen, className }: { screen: Screen; className: string }) {
   const notes = useMemo(() => bundledNotes(screen), [screen]);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  if (notes.length === 0) return null;
   return (
     <>
       <button

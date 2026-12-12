@@ -1,6 +1,6 @@
-"""`docs/notes/catsat-beacon.md`'s answers, worked from one real CatSat beacon and real eclipses.
+"""A real CatSat beacon decoded octet by octet, and checked against real eclipses.
 
-The hand steps below read the octets the way the note does, and are held to satnogs-decoders and
+The hand steps below read the octets one by one, and are held to satnogs-decoders and
 to CatSat's spacecraft database, so the hand, the reference and the database agree.
 """
 
@@ -22,12 +22,12 @@ from thrax.replay.tests.recorded_catsat import (
 )
 
 BEACON = CATSAT_FRAMES[1].frame
-"""The note's beacon: type 1, heard by KB9JHU on 1 November 2026 at 07:09:30 UTC."""
+"""The beacon: type 1, heard by KB9JHU on 1 November 2026 at 07:09:30 UTC."""
 
 PAPER_TOLERANCE = {"volts": 0.0005, "celsius": 0.05}
 """How close the hand-calculated answers must come: the last digit each value carries."""
 PAPER_ANSWERS: list[dict[str, float]] = []
-"""The hand-calculated answers to parts 4 and 5: the P60 battery voltage and the OBC temperature."""
+"""Independent hand calculations of the P60 battery voltage and the OBC temperature."""
 
 
 def csp_header(frame: bytes) -> dict[str, int]:
@@ -103,7 +103,7 @@ def test_part_1_the_csp_header():
 
 def test_satnogs_decoders_reads_the_csp_header_octets_the_other_way_round():
     # Its CatSat definition takes the last octet as the most significant. That reading sets the
-    # reserved bits, which CSP keeps at zero, so the note follows CSP's own order.
+    # reserved bits, which CSP keeps at zero, so the hand steps follow CSP's own order.
     word = int.from_bytes(BEACON[0:4], "little")
     assert (word >> 4) & 0b1111 != 0
 

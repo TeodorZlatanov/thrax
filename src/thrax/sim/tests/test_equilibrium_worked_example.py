@@ -1,4 +1,4 @@
-"""The equilibrium temperature note's answers (`docs/notes/equilibrium-temperature.md`)."""
+"""The equilibrium temperatures of the solar array, as a worked example from the code."""
 
 import math
 
@@ -17,7 +17,7 @@ EARTH_RADIUS_KM = 6378.137
 PAPER_TOLERANCE_K = 1.0
 """How close the hand-calculated answers must come to the code's."""
 PAPER_ANSWERS: list[tuple[str, float]] = []
-"""The hand-calculated answers to parts 1, 2 and 3 in °C, as ("sunlit", "working" or "eclipse", °C)."""
+"""Independent hand calculations in °C, as ("sunlit", "working" or "eclipse", °C)."""
 
 
 def sunlit_c() -> float:

@@ -1,0 +1,23 @@
+{
+  "source_url": "https://celestrak.org/NORAD/elements/gp.php?CATNR=69024&FORMAT=JSON",
+  "fetched_at": "2026-10-28",
+  "omm": {
+    "OBJECT_NAME": "BALKAN-2",
+    "OBJECT_ID": "2026-100AW",
+    "EPOCH": "2026-10-27T23:00:01.327680",
+    "MEAN_MOTION": 15.21270222,
+    "ECCENTRICITY": 0.00013417,
+    "INCLINATION": 97.3903,
+    "RA_OF_ASC_NODE": 196.339,
+    "ARG_OF_PERICENTER": 239.677,
+    "MEAN_ANOMALY": 120.4333,
+    "EPHEMERIS_TYPE": 0,
+    "CLASSIFICATION_TYPE": "U",
+    "NORAD_CAT_ID": 69024,
+    "ELEMENT_SET_NO": 999,
+    "REV_AT_EPOCH": 2698,
+    "BSTAR": 0.00015430299,
+    "MEAN_MOTION_DOT": 3.38e-05,
+    "MEAN_MOTION_DDOT": 0
+  }
+}
