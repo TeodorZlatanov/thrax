@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/orbit-tracking.png" width="900" alt="Thrax Orbit Tracking: BALKAN-2-SIM over the globe with its footprint, ground track and the next passes"></p>
+<p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Plana: BALKAN-2-SIM over the globe with its footprint and ground track, and the Pass Monitor"></p>
 
 <p align="center">
   <a href="https://www.docker.com/" title="Docker"><img src="https://img.shields.io/badge/runs%20on-Docker-2496ED" alt="Docker"></a>
@@ -146,6 +146,8 @@ recovery Procedure run.
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `links` the
 UDP link, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
+
+<p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Plana: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
 
 ## How the work is checked
 
