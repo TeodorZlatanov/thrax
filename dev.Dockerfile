@@ -1,7 +1,7 @@
 # Local development image: the toolchains that install packages and run Thrax, so nothing is
 # installed on the host. Pinned so the image is reproducible; bump on purpose, never to a release
 # younger than five days.
-FROM node:24-trixie-slim
+FROM node:25-trixie-slim
 
 # Python through uv. uv downloads the interpreter (.python-version) into .cache/ on first use.
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /usr/local/bin/
