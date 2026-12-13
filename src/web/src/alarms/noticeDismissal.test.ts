@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Alarm } from "./alarmsApi";
-import { noticeClosed } from "./noticeDismissal";
+import { noticeClosed, readNoticeClosedThrough, saveNoticeClosedThrough } from "./noticeDismissal";
 
 const ALARM: Alarm = {
   processor: "realtime",
@@ -35,5 +35,17 @@ describe("closing the alarm notice", () => {
     const newer = { ...ALARM, receivedAt: "2026-10-30T14:20:00.000Z" };
 
     expect(noticeClosed(newer, Date.parse(ALARM.receivedAt))).toBe(false);
+  });
+
+  describe("after a reload", () => {
+    beforeEach(() => localStorage.clear());
+
+    it("remembers it for its own mission alone, as each has its own clock", () => {
+      const december = Date.parse("2026-12-13T19:00:00.000Z");
+      saveNoticeClosedThrough("live", december);
+
+      expect(readNoticeClosedThrough("live")).toBe(december);
+      expect(readNoticeClosedThrough("45")).toBeNull();
+    });
   });
 });

@@ -1,6 +1,9 @@
 import type { Alarm } from "./alarmsApi";
 
-const STORAGE_KEY = "thrax.alarms.noticeClosedThrough";
+/** Kept by mission: a Scenario's clock can be months behind the Live Mission's. */
+function storageKey(mission: string): string {
+  return `thrax.alarms.noticeClosedThrough.${mission}`;
+}
 
 /**
  * Whether the Operator closed the notice on `alarm` or a newer one. Closing covers every alarm
@@ -12,9 +15,9 @@ export function noticeClosed(alarm: Alarm, closedThroughMs: number | null): bool
 }
 
 /** When the closed notice's alarm was received, saved on this browser; null if never closed. */
-export function readNoticeClosedThrough(): number | null {
+export function readNoticeClosedThrough(mission: string): number | null {
   try {
-    const stored = Number(localStorage.getItem(STORAGE_KEY));
+    const stored = Number(localStorage.getItem(storageKey(mission)));
     return Number.isFinite(stored) && stored > 0 ? stored : null;
   } catch {
     // Storage can be blocked; the notice shows then, as it would on a first visit.
@@ -23,9 +26,9 @@ export function readNoticeClosedThrough(): number | null {
 }
 
 /** Remember the close for the next visit; a storage failure only loses the memory. */
-export function saveNoticeClosedThrough(ms: number): void {
+export function saveNoticeClosedThrough(mission: string, ms: number): void {
   try {
-    localStorage.setItem(STORAGE_KEY, String(ms));
+    localStorage.setItem(storageKey(mission), String(ms));
   } catch {
     // Not remembering is harmless; the notice stays closed for this visit.
   }
