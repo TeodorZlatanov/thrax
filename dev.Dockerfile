@@ -8,9 +8,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /usr/local/bin/
 
 RUN npm install -g pnpm@11.28.8 && rm -rf /root/.npm
 
-# git for the dev container's editor, and CA certificates so the services can verify TLS (CelesTrak).
+# git for the dev container's editor, CA certificates so the services can verify TLS (CelesTrak),
+# and libexpat1, which rasterio's wheel needs and doesn't carry.
 # Everything else a tool writes goes to the repo or /tmp.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git libexpat1 && rm -rf /var/lib/apt/lists/*
 
 # The toolbox's home volume takes this directory's owner (the node user, uid 1000) when created.
 RUN mkdir -p /home/dev && chown 1000:1000 /home/dev

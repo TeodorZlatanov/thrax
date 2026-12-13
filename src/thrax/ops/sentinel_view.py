@@ -1,0 +1,214 @@
+"""The Sentinel-2 View (F56): a real Sentinel-2 scene cut to the square an Image covered."""
+
+import math
+import warnings
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.errors import NotGeoreferencedWarning, RasterioError
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
+from rasterio.warp import reproject, transform_bounds
+from rasterio.windows import Window, from_bounds
+
+from thrax.astro.image_geometry import Optics
+from thrax.spacecraft_model.figures import load_spacecraft_model
+
+_IMAGER = load_spacecraft_model().imager
+OPTICS = Optics(
+    focal_length_mm=_IMAGER.focal_length_mm.value,
+    pixel_pitch_um=_IMAGER.pixel_pitch_um.value,
+    pixels_across=int(_IMAGER.pixels_across.value),
+)
+
+SCENE_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"
+"""Element 84's bucket. A scene's address comes from a search, so no other host is asked.
+
+GDAL can't be told to refuse a redirect, so the bucket itself could still send a read elsewhere.
+"""
+
+REQUEST_TIMEOUT_S = 20
+
+FINEST_METRES_PER_PIXEL = 10.0
+"""A true-colour scene's own pixel, so a View is never finer."""
+
+MOST_PIXELS_ACROSS = 3000
+"""A View's most pixels across; a wider footprint is shown coarser."""
+
+WEBP_QUALITY = 80
+
+
+class SceneUnreadable(Exception):
+    """The scene couldn't be fetched, isn't a true-colour file, or is nowhere near the footprint."""
+
+
+@dataclass(frozen=True)
+class ImageFootprint:
+    """The square of ground an Image covers, as its capture report gives it and the globe draws it.
+
+    The report doesn't say which way the imager was tilted, so the square isn't stretched by it.
+    """
+
+    latitude_deg: float
+    longitude_deg: float
+    slant_range_km: float
+    heading_deg: float
+
+    @property
+    def side_m(self) -> float:
+        """The detector line's angle times the slant range: 19.4 km at 500 km."""
+        return OPTICS.pixels_across * OPTICS.pixel_angle_rad * self.slant_range_km * 1000
+
+
+@dataclass(frozen=True)
+class SentinelView:
+    """A View's picture, a WebP, north up, and the size of its pixels on the ground."""
+
+    picture: bytes
+    metres_per_pixel: float
+
+
+def sentinel_view(scene_url: str, footprint: ImageFootprint) -> SentinelView:
+    """Return the View of `footprint` from the true-colour file at `scene_url`.
+
+    Raises ValueError for an address outside Element 84's bucket, and SceneUnreadable when the
+    read fails.
+    """
+    if not _in_bucket(scene_url):
+        raise ValueError(f"{scene_url} isn't in Element 84's bucket")
+    return cut_view(f"/vsicurl/{scene_url}", footprint)
+
+
+def _in_bucket(url: str) -> bool:
+    try:
+        address = urlsplit(url)
+    except ValueError:
+        return False
+    return (address.scheme, address.netloc) == ("https", SCENE_HOST)
+
+
+def cut_view(
+    scene_path: str, footprint: ImageFootprint, *, timeout_s: int = REQUEST_TIMEOUT_S
+) -> SentinelView:
+    """Cut the footprint's square out of the GeoTIFF at `scene_path`, any path GDAL can open.
+
+    Each request over the network gets `timeout_s`. Raises SceneUnreadable when the read fails.
+    """
+    options = {
+        "GDAL_HTTP_TIMEOUT": timeout_s,
+        # Without it GDAL also asks for a listing of the scene's folder, and for sidecar files.
+        "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+        # GDAL remembers an address that failed, so it would fail again without being asked.
+        "CPL_VSIL_CURL_NON_CACHED": "/vsicurl/",
+    }
+    try:
+        with rasterio.Env(**options):
+            return _cut(scene_path, footprint)
+    except RasterioError as error:
+        raise SceneUnreadable(f"Couldn't read {scene_path}: {error}") from error
+
+
+def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
+    turn = math.radians(footprint.heading_deg)
+    # North up, a turned square needs a wider picture.
+    width_m = footprint.side_m * (abs(math.cos(turn)) + abs(math.sin(turn)))
+    metres_per_pixel = max(FINEST_METRES_PER_PIXEL, width_m / MOST_PIXELS_ACROSS)
+    size = min(math.ceil(width_m / metres_per_pixel), MOST_PIXELS_ACROSS)
+    half_m = size * metres_per_pixel / 2
+    # Distances and bearings from the footprint's centre are true in it, at any latitude.
+    around_centre = (
+        f"+proj=aeqd +lat_0={footprint.latitude_deg} +lon_0={footprint.longitude_deg}"
+        " +datum=WGS84 +units=m"
+    )
+    ground = np.zeros((4, size, size), dtype=np.uint8)
+    with _open_at(scene_path, metres_per_pixel) as scene:
+        # Two pixels more each way, for the edges to blend with their neighbours.
+        reach_m = half_m + 2 * metres_per_pixel
+        window = _window_over(
+            scene,
+            transform_bounds(around_centre, scene.crs, -reach_m, -reach_m, reach_m, reach_m),
+        )
+        colours = scene.read(window=window)
+        # Black in every band is where the scene has no data.
+        seen = np.where(colours.any(axis=0, keepdims=True), 255, 0).astype(np.uint8)
+        reproject(
+            np.concatenate([colours, seen]),
+            ground,
+            src_transform=scene.window_transform(window),
+            src_crs=scene.crs,
+            src_alpha=4,
+            dst_transform=from_origin(-half_m, half_m, metres_per_pixel, metres_per_pixel),
+            dst_crs=around_centre,
+            dst_alpha=4,
+            resampling=Resampling.bilinear,
+        )
+    ground[3][~_inside_square(size, metres_per_pixel, footprint)] = 0
+    return SentinelView(picture=_webp(ground), metres_per_pixel=metres_per_pixel)
+
+
+def _open_at(scene_path: str, metres_per_pixel: float) -> rasterio.DatasetReader:
+    """Open the scene at its coarsest level that is still no coarser than `metres_per_pixel`.
+
+    Left to choose for itself, GDAL's warp reads a wide footprint at full resolution, over 1 GB.
+    """
+    with _open_geotiff(scene_path) as scene:
+        if scene.crs is None or scene.dtypes != ("uint8", "uint8", "uint8"):
+            raise SceneUnreadable(f"{scene_path} isn't a true-colour scene")
+        finest = scene.res[0]
+        fine_enough = [
+            level
+            for level, factor in enumerate(scene.overviews(1))
+            if factor * finest <= metres_per_pixel
+        ]
+    if fine_enough:
+        return _open_geotiff(scene_path, overview_level=fine_enough[-1])
+    if metres_per_pixel >= 2 * finest:
+        raise SceneUnreadable(f"{scene_path} has no overview for {metres_per_pixel:.0f} m a pixel")
+    return _open_geotiff(scene_path)
+
+
+def _open_geotiff(path: str, **options: int) -> rasterio.DatasetReader:
+    """Open a GeoTIFF and nothing else: a VRT, say, can point to files on other hosts."""
+    return rasterio.open(path, driver="GTiff", **options)
+
+
+def _window_over(
+    scene: rasterio.DatasetReader, bounds: tuple[float, float, float, float]
+) -> Window:
+    """The scene's whole pixels within `bounds`, in its own coordinates."""
+    if not all(math.isfinite(bound) for bound in bounds):
+        raise SceneUnreadable(f"{scene.name} is nowhere near the footprint")
+    wanted = from_bounds(*bounds, transform=scene.transform).round_offsets().round_lengths()
+    return wanted.intersection(Window.from_slices((0, scene.height), (0, scene.width)))
+
+
+def _inside_square(size: int, metres_per_pixel: float, footprint: ImageFootprint) -> np.ndarray:
+    """Which pixels of a north-up picture have their middle inside the footprint's square."""
+    offsets = (np.arange(size) + 0.5 - size / 2) * metres_per_pixel
+    east, north = offsets[None, :], -offsets[:, None]
+    turn = math.radians(footprint.heading_deg)
+    ahead = north * math.cos(turn) + east * math.sin(turn)
+    right = east * math.cos(turn) - north * math.sin(turn)
+    half_m = footprint.side_m / 2
+    return (np.abs(ahead) <= half_m) & (np.abs(right) <= half_m)
+
+
+def _webp(picture: np.ndarray) -> bytes:
+    """Encode red, green, blue and alpha as a WebP."""
+    bands, height, width = picture.shape
+    with warnings.catch_warnings(), MemoryFile() as file:
+        # A WebP has no place on the Earth, and doesn't need one.
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with file.open(
+            driver="WEBP",
+            width=width,
+            height=height,
+            count=bands,
+            dtype="uint8",
+            QUALITY=WEBP_QUALITY,
+        ) as webp:
+            webp.write(picture)
+        return file.read()
