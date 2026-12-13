@@ -146,6 +146,31 @@ describe("the current values", () => {
     expect(result.current.live?.BAT_SOC).toBeUndefined();
   });
 
+  it("keeps the last values after a restart emptied the cache, until the archive answers", async () => {
+    archive.mockImplementation(async () => new Response("Starting", { status: 503 }));
+    const { result } = renderHook(() => useCurrentValues());
+    act(() => void begin([charge(68.2, 33), MODE]));
+    act(() => {
+      sockets[0].drop();
+      vi.advanceTimersByTime(3000);
+    });
+
+    await act(async () => {
+      begin();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.lost).toBe(false);
+    expect(result.current.snapshot?.BAT_SOC.value).toBe(68.2);
+
+    archive.mockImplementation(async (url: string) => {
+      const found = url.includes("BAT_SOC?");
+      const parameter = found ? [{ ...charge(67, 50), id: { name: "/BALKAN2/BAT_SOC" } }] : [];
+      return new Response(JSON.stringify({ parameter }));
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(result.current.snapshot?.BAT_SOC.value).toBe(67);
+  });
+
   it("never shows one mission's values, or its silence, as the other's", () => {
     let addresses = LIVE_ADDRESSES;
     const wrapper = ({ children }: { children: ReactNode }) => (
