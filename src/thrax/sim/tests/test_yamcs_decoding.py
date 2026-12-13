@@ -448,14 +448,15 @@ def test_the_schedule_list_report_decodes_into_its_entries(moment):
     ]
 
 
-def realtime_value(name: str) -> float | int | str:
-    """The realtime processor's current value of BALKAN2/`name`."""
+def realtime_value(name: str) -> float | int | str | None:
+    """The realtime processor's current value of BALKAN2/`name`; None before its first sample."""
     response = httpx2.get(
         f"{YAMCS_URL}/api/processors/{YAMCS_INSTANCE}/realtime/parameters/BALKAN2/{name}",
         timeout=10,
     )
     response.raise_for_status()
-    return engineering_value(response.json())
+    sample = response.json()
+    return engineering_value(sample) if "engValue" in sample else None
 
 
 def test_a_dumped_packet_is_archived_at_its_own_time_and_leaves_the_live_values_alone(moment):

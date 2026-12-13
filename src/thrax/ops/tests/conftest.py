@@ -32,3 +32,12 @@ def cold_directory(tmp_path):
     )
     (tmp_path / "cold.yaml").write_text(COLD)
     return tmp_path
+
+
+# These read what the Simulator's Yamcs tests send, so on an empty archive they must run after them.
+ARCHIVE_READERS = {"test_yamcs_alarm_archive.py", "test_yamcs_value_ranges.py"}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Run the tests that read Yamcs's archive last, after the tests that fill it."""
+    items.sort(key=lambda item: item.path.name in ARCHIVE_READERS)
