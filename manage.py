@@ -32,7 +32,7 @@ CHECK_STEPS = [
     ["ruff", "check"],
     ["ty", "check"],
     ["lint-imports"],
-    ["pytest", "-q"],
+    ["pytest", "-q", "-n", "auto"],
     ["pnpm", "--filter", "thrax-web", "format:check"],
     ["pnpm", "--filter", "thrax-web", "lint"],
     ["pnpm", "--filter", "thrax-web", "typecheck"],

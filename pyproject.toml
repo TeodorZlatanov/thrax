@@ -27,6 +27,7 @@ dev = [
   "jupyterlab>=4.5.11",
   "ppigrf>=2.1.0",
   "pytest>=9.1.1",
+  "pytest-xdist>=3.8.0",
   "ruff>=0.17.2",
   "satnogs-decoders>=1.131.0",
   "skyfield>=1.55",
