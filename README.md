@@ -57,6 +57,7 @@ from SatNOGS, and a week of ESA's anomaly benchmark dataset to mark up and score
 | Orbit of BALKAN-2 | CelesTrak element sets | Live, refreshed every 2 hours |
 | Ground stations | Real sites: Plana, Svalbard, Punta Arenas, Hartebeesthoek, Dubbo, a SatNOGS station | Fixed catalogue |
 | Cloud cover over imaging targets | Open-Meteo archive API | Live, cached |
+| Sentinel-2 View of each downlinked Image | Copernicus Sentinel-2, through Element 84's Earth Search | The latest clear scene before the Image, kept |
 | Telemetry, Commands, Images | The Simulator | Live, simulated |
 | CatSat Frames | SatNOGS DB | Recorded, fetched on demand |
 | ESA anomaly weeks | ESA-ADB Mission 2 | Historical dataset |
@@ -88,6 +89,7 @@ flowchart TD
 
     CelesTrak[("CelesTrak<br/>element sets")] --> FD
     OpenMeteo[("Open-Meteo<br/>cloud cover")] --> Ops
+    Sentinel2[("Sentinel-2 scenes<br/>Earth Search · AWS")] --> Ops
     SatNOGS[("SatNOGS DB<br/>CatSat Frames")] --> Replay
     ESA[("ESA-ADB<br/>anomaly dataset")] --> Replay
     Ops --> Postgres[("PostgreSQL")]
@@ -142,7 +144,7 @@ recovery Procedure run.
 | `sim` | The true position, the Sim Clock, and the Onboard Software: power, thermal, ADCS (DETUMBLE, SUN, NADIR, TARGET), imager, onboard store, schedule | `stations` over UDP |
 | `stations` | Which station can hear the spacecraft, link margin, Frame loss | `sim` and Yamcs over UDP |
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
-| `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo |
+| `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `links` the
@@ -301,6 +303,8 @@ anywhere. This is what is still to do before it could run as a production servic
 - Orbits: [CelesTrak](https://celestrak.org/) GP data for NORAD 69024.
 - Cloud cover: [Open-Meteo](https://open-meteo.com/) historical weather API, the measured cloud
   cover at each Image's place and hour.
+- Sentinel-2 Views: contains modified Copernicus Sentinel data, found through
+  [Earth Search](https://github.com/Element84/earth-search) and read from its bucket on AWS.
 - CatSat Frames: [SatNOGS DB](https://db.satnogs.org/), CC BY-SA 4.0.
 - ESA anomaly dataset: [ESA-ADB](https://zenodo.org/records/12528696), CC BY 3.0 IGO.
 - Thrax Orbital and BALKAN-2-SIM are fictional. Only the orbit they follow is real.

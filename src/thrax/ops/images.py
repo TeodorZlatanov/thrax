@@ -479,15 +479,16 @@ class ImageWatcher:
             if listed.made_at not in self._lists_checked:
                 self._images.check_against(listed)
                 self._lists_checked.add(listed.made_at)
-        for command in self._yamcs.commands_since(start) or []:
-            if command.name == "PAYLOAD_DELETE" and command.outcome == "COMPLETED":
-                self._images.mark_deleted(int(command.arguments[0]), command.sent_at)
         for transfer in of_mission(self._yamcs.file_transfers(start) or [], self._images.mission):
             number = image_number(transfer.object_name)
             if transfer.state == "COMPLETED" and number is not None:
                 self._images.mark_downlinked(
                     number, self._now(), f"{transfer.bucket}/{transfer.object_name}"
                 )
+        # After the downlinks: an Image that came down and was then deleted is marked as both.
+        for command in self._yamcs.commands_since(start) or []:
+            if command.name == "PAYLOAD_DELETE" and command.outcome == "COMPLETED":
+                self._images.mark_deleted(int(command.arguments[0]), command.sent_at)
 
 
 class DownlinkResumer:

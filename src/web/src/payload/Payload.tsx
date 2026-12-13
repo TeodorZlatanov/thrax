@@ -18,6 +18,7 @@ import {
   parseImages,
   parsePayloadStore,
   payloadStoreUrl,
+  sentinelViewUrl,
 } from "./payloadApi";
 import { FS_DOWNLINK, PAYLOAD_DELETE, PAYLOAD_LIST, sendOrQueue } from "./payloadCommands";
 import { type NextSbandPass, nextSbandPass, noSbandNow } from "./sband";
@@ -28,14 +29,15 @@ import {
   downlinkRows,
   footprintText,
   sizeText,
-  cloudCoverText,
-  qualityChips,
   stateChip,
   storeView,
 } from "./payloadView";
 import { AreasOfInterestCard } from "./AreasOfInterestCard";
 import { ImagingPlanCard } from "./ImagingPlanCard";
 import { addCapture, type ImagingPlans, parsePlans, plansUrl } from "./plansApi";
+import { QualityChips } from "./QualityChips";
+import { viewStatus } from "./sentinelView";
+import { SentinelViewDialog } from "./SentinelViewDialog";
 import { Skeleton } from "./Skeleton";
 import "./Payload.css";
 
@@ -72,6 +74,28 @@ function sentLine(contact: CommandingContactView, what: string): string {
     : `${what} waits for the next Pass${contact.nextUplink ? `: ${contact.nextUplink}` : ""}.`;
 }
 
+/** An Image's View button, or why it has no Sentinel-2 View; nothing before it comes down. */
+function ViewCell({ image, onOpen }: { image: Image; onOpen: () => void }) {
+  const status = viewStatus(image);
+  if (status === null) return null;
+  return (
+    <span className="image-view">
+      {"scene" in status ? (
+        <button
+          type="button"
+          className="button small"
+          onClick={onOpen}
+          aria-label={`View the Sentinel-2 scene of ${image.file_name}`}
+        >
+          View
+        </button>
+      ) : (
+        <span className="muted">{status.missing}</span>
+      )}
+    </span>
+  );
+}
+
 type ImagesCardProps = {
   addresses: MissionAddresses;
   contact: CommandingContactView;
@@ -88,6 +112,8 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [line, setLine] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<Image | null>(null);
+  const viewed = viewing?.sentinel_view?.scene ?? null;
   const onboard = (images.latest ?? []).filter((image) => image.state !== "deleted");
   const chosenImages = onboard.filter((image) => chosen.has(image.number));
   // An Image in a File Downlink keeps its file until the transfer ends: the spacecraft refuses.
@@ -228,35 +254,29 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
                   <td className="mono">{capturedText(image.captured_at)}</td>
                   <td>{image.bands}</td>
                   <td className="mono">{sizeText(image.size_bytes)}</td>
-                  <td className="mono">{footprintText(image)}</td>
+                  <td className="mono image-footprint">{footprintText(image)}</td>
                   <td>
-                    <span className="image-chips">
-                      {cloudCoverText(image) !== "" && (
-                        <span
-                          className={
-                            image.cloud_cover_pct === null ? "cloud-cover muted" : "cloud-cover"
-                          }
-                        >
-                          {cloudCoverText(image)}
-                        </span>
-                      )}
-                      {qualityChips(image).map((flag) => (
-                        <span key={flag} className="chip warning">
-                          {flag}
-                        </span>
-                      ))}
-                    </span>
+                    <QualityChips image={image} />
                   </td>
                   <td>
                     <span className={`chip ${stateChip(image, inDownlink).tone}`}>
                       {stateChip(image, inDownlink).text}
                     </span>
+                    <ViewCell image={image} onOpen={() => setViewing(image)} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {viewing && viewed && (
+        <SentinelViewDialog
+          image={viewing}
+          scene={viewed}
+          pictureUrl={sentinelViewUrl(addresses, viewing.number)}
+          onClose={() => setViewing(null)}
+        />
       )}
       {confirming && toDelete.length > 0 && (
         <ConfirmDialog

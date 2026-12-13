@@ -113,8 +113,12 @@ The time kept by the spacecraft's own clock. It drifts from the Sim Clock until 
 _Avoid_: spacecraft time, OBT (in prose), SCET
 
 **Image**:
-One capture by the imager: a square scene one swath long, of the panchromatic band (PAN) or every band (ALL). Thrax keeps its record and its size, never its pixels.
+One capture by the imager: a square scene one swath long, of the panchromatic band (PAN) or every band (ALL). Thrax keeps its record and its size, never its pixels. Once it is down, its Sentinel-2 View stands in for them.
 _Avoid_: picture, photo, scene (as a name), frame
+
+**Sentinel-2 View**:
+A real Sentinel-2 scene of the ground an Image covered, cut to its footprint, north up. It comes from the latest clear scene at or before the capture, and BALKAN-2-SIM didn't take it.
+_Avoid_: the Image's picture, preview, thumbnail
 
 **Payload Store**:
 The imager's own 128 GB memory, where Images wait to be downlinked or deleted. It is apart from the Onboard store, which holds Housekeeping.

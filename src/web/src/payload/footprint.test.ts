@@ -28,6 +28,7 @@ const [IMAGE] = parseImages([
     off_target: false,
     too_dark: false,
     cloud_cover_pct: null,
+    sentinel_view: null,
   },
 ]);
 

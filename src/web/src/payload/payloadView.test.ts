@@ -41,6 +41,7 @@ const IMAGE = {
   off_target: false,
   too_dark: false,
   cloud_cover_pct: null,
+  sentinel_view: null,
 };
 
 describe("the Image catalogue", () => {
@@ -63,8 +64,8 @@ describe("the Image catalogue", () => {
       [25_000_000, 200_000_000, 1_250_000_000, 128_000_000_000].map((bytes) => sizeText(bytes)),
     ).toEqual(["25 MB", "200 MB", "1.3 GB", "128 GB"]);
     expect(capturedText(image.captured_at)).toBe("31 Oct 14:02:07 UTC");
-    expect(footprintText(image)).toBe("42.70° N 23.32° E");
-    expect(footprintText(southWest)).toBe("33.90° S 70.60° W");
+    expect(footprintText(image)).toBe("42.70°\u00a0N 23.32°\u00a0E");
+    expect(footprintText(southWest)).toBe("33.90°\u00a0S 70.60°\u00a0W");
     expect(footprintText(offEarth)).toBe("Off the Earth");
     expect([stateChip(image, new Set()).text, stateChip(offEarth, new Set()).text]).toEqual([
       "Onboard",

@@ -16,11 +16,11 @@ export function capturedText(iso: string): string {
   return `${day} ${new Date(iso).toISOString().slice(11, 19)} UTC`;
 }
 
-/** "42.70° N 23.32° E", or "Off the Earth" when -Z missed it. */
+/** "42.70° N 23.32° E", breaking only between the two, or "Off the Earth" when -Z missed it. */
 export function footprintText(image: Image): string {
   if (image.latitude_deg === null || image.longitude_deg === null) return "Off the Earth";
-  const latitude = `${Math.abs(image.latitude_deg).toFixed(2)}° ${image.latitude_deg < 0 ? "S" : "N"}`;
-  const longitude = `${Math.abs(image.longitude_deg).toFixed(2)}° ${image.longitude_deg < 0 ? "W" : "E"}`;
+  const latitude = `${Math.abs(image.latitude_deg).toFixed(2)}°\u00a0${image.latitude_deg < 0 ? "S" : "N"}`;
+  const longitude = `${Math.abs(image.longitude_deg).toFixed(2)}°\u00a0${image.longitude_deg < 0 ? "W" : "E"}`;
   return `${latitude} ${longitude}`;
 }
 

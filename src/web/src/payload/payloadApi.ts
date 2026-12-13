@@ -38,15 +38,49 @@ export type Image = {
   too_dark: boolean;
   /** The real cloud cover in % over the footprint at its hour; null until Open-Meteo has said. */
   cloud_cover_pct: number | null;
+  /** What is known of its Sentinel-2 View; null until one is fetched, or before it comes down. */
+  sentinel_view: KeptView | null;
 };
+
+/** A downlinked Image's Sentinel-2 View, without its picture. */
+export type KeptView = {
+  fetched_at: string;
+  /** The scene it shows; null when the year before the Image had no clear one. */
+  scene: ViewedScene | null;
+};
+
+/** The Sentinel-2 scene a View shows: when Sentinel-2 took it, and the size of its pixels. */
+export type ViewedScene = { id: string; at: string; metres_per_pixel: number };
 
 /** The mission's Image catalogue, newest first. */
 export function imagesUrl(addresses: MissionAddresses): string {
   return opsMissionUrl(addresses, "/api/ops/images");
 }
 
+/** The picture of an Image's Sentinel-2 View, a WebP. */
+export function sentinelViewUrl(addresses: MissionAddresses, imageNumber: number): string {
+  return opsMissionUrl(addresses, `/api/ops/images/${imageNumber}/sentinel-view`);
+}
+
 const isNumberOrNull = (value: unknown) => value === null || typeof value === "number";
 const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
+
+function isViewedScene(value: unknown): value is ViewedScene {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.at === "string" &&
+    typeof value.metres_per_pixel === "number"
+  );
+}
+
+function isKeptView(value: unknown): value is KeptView {
+  return (
+    isRecord(value) &&
+    typeof value.fetched_at === "string" &&
+    (value.scene === null || isViewedScene(value.scene))
+  );
+}
 
 function isImage(value: unknown): value is Image {
   return (
@@ -72,7 +106,8 @@ function isImage(value: unknown): value is Image {
     typeof value.blurred === "boolean" &&
     typeof value.off_target === "boolean" &&
     typeof value.too_dark === "boolean" &&
-    isNumberOrNull(value.cloud_cover_pct)
+    isNumberOrNull(value.cloud_cover_pct) &&
+    (value.sentinel_view === null || isKeptView(value.sentinel_view))
   );
 }
 

@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 from thrax.ops.cloud_cover import Place
+from thrax.ops.earth_search import Scene
 from thrax.ops.flight_dynamics_client import (
     AreaOfInterest,
     ElementSetAge,
@@ -12,6 +13,7 @@ from thrax.ops.flight_dynamics_client import (
     ImagingOpportunity,
 )
 from thrax.ops.scenario_services import ScenarioServiceError, SimulatorClock
+from thrax.ops.sentinel_view import ImageFootprint, SentinelView
 from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.yamcs_client import (
     OPS_EVENTS,
@@ -268,3 +270,23 @@ class FakeCloudCover:
     def hourly_cloud_cover(self, place: Place, day: date) -> dict[datetime, float] | None:
         self.asked.append((place, day))
         return self.answers.get((place, day))
+
+
+class FakeSentinel2:
+    """Earth Search and its scenes, with what a test sets; None is unreachable."""
+
+    def __init__(self) -> None:
+        self.scenes: list[Scene] | None = []
+        self.searched: list[tuple[ImageFootprint, datetime]] = []
+        self.read: list[str] = []
+        self.before_reading: Callable[[], object] = lambda: None
+        """Called as a scene is read: a test can wait in it, or raise."""
+
+    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> list[Scene] | None:
+        self.searched.append((footprint, captured_at))
+        return self.scenes
+
+    def read_view(self, scene_url: str, footprint: ImageFootprint) -> SentinelView:
+        self.read.append(scene_url)
+        self.before_reading()
+        return SentinelView(picture=b"a WebP of " + scene_url.encode(), metres_per_pixel=10.0)

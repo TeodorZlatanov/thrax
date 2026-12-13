@@ -11,7 +11,7 @@ from rasterio.enums import Resampling
 from rasterio.errors import NotGeoreferencedWarning, RasterioError
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
-from rasterio.warp import reproject, transform_bounds
+from rasterio.warp import reproject, transform, transform_bounds
 from rasterio.windows import Window, from_bounds
 
 from thrax.astro.image_geometry import Optics
@@ -62,6 +62,29 @@ class ImageFootprint:
         """The detector line's angle times the slant range: 19.4 km at 500 km."""
         return OPTICS.pixels_across * OPTICS.pixel_angle_rad * self.slant_range_km * 1000
 
+    @property
+    def projection(self) -> str:
+        """A map in metres round the centre: distances and bearings from it are true anywhere."""
+        return (
+            f"+proj=aeqd +lat_0={self.latitude_deg} +lon_0={self.longitude_deg}"
+            " +datum=WGS84 +units=m"
+        )
+
+    def corners(self) -> list[tuple[float, float]]:
+        """The square's corners in order round it, as (longitude, latitude) in degrees."""
+        turn = math.radians(self.heading_deg)
+        half_m = self.side_m / 2
+        places = [
+            (
+                (ahead * math.sin(turn) + right * math.cos(turn)) * half_m,
+                (ahead * math.cos(turn) - right * math.sin(turn)) * half_m,
+            )
+            for ahead, right in ((1, -1), (1, 1), (-1, 1), (-1, -1))
+        ]
+        east, north = [place[0] for place in places], [place[1] for place in places]
+        longitudes, latitudes = transform(self.projection, "EPSG:4326", east, north)
+        return list(zip(longitudes, latitudes, strict=True))
+
 
 @dataclass(frozen=True)
 class SentinelView:
@@ -77,12 +100,13 @@ def sentinel_view(scene_url: str, footprint: ImageFootprint) -> SentinelView:
     Raises ValueError for an address outside Element 84's bucket, and SceneUnreadable when the
     read fails.
     """
-    if not _in_bucket(scene_url):
+    if not in_bucket(scene_url):
         raise ValueError(f"{scene_url} isn't in Element 84's bucket")
     return cut_view(f"/vsicurl/{scene_url}", footprint)
 
 
-def _in_bucket(url: str) -> bool:
+def in_bucket(url: str) -> bool:
+    """Whether `url` is an HTTPS address in Element 84's bucket."""
     try:
         address = urlsplit(url)
     except ValueError:
@@ -118,18 +142,13 @@ def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
     metres_per_pixel = max(FINEST_METRES_PER_PIXEL, width_m / MOST_PIXELS_ACROSS)
     size = min(math.ceil(width_m / metres_per_pixel), MOST_PIXELS_ACROSS)
     half_m = size * metres_per_pixel / 2
-    # Distances and bearings from the footprint's centre are true in it, at any latitude.
-    around_centre = (
-        f"+proj=aeqd +lat_0={footprint.latitude_deg} +lon_0={footprint.longitude_deg}"
-        " +datum=WGS84 +units=m"
-    )
     ground = np.zeros((4, size, size), dtype=np.uint8)
     with _open_at(scene_path, metres_per_pixel) as scene:
         # Two pixels more each way, for the edges to blend with their neighbours.
         reach_m = half_m + 2 * metres_per_pixel
         window = _window_over(
             scene,
-            transform_bounds(around_centre, scene.crs, -reach_m, -reach_m, reach_m, reach_m),
+            transform_bounds(footprint.projection, scene.crs, -reach_m, -reach_m, reach_m, reach_m),
         )
         colours = scene.read(window=window)
         # Black in every band is where the scene has no data.
@@ -141,7 +160,7 @@ def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
             src_crs=scene.crs,
             src_alpha=4,
             dst_transform=from_origin(-half_m, half_m, metres_per_pixel, metres_per_pixel),
-            dst_crs=around_centre,
+            dst_crs=footprint.projection,
             dst_alpha=4,
             resampling=Resampling.bilinear,
         )

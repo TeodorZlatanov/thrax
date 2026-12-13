@@ -12,6 +12,11 @@ export function footprintSideKm(slantRangeKm: number): number {
   return (PIXELS_ACROSS * PIXEL_PITCH_KM * slantRangeKm) / FOCAL_LENGTH_KM;
 }
 
+/** The GSD at `slantRangeKm`, at right angles to any tilt, in metres: 4.7 m at 500 km. */
+export function gsdM(slantRangeKm: number): number {
+  return (footprintSideKm(slantRangeKm) * 1000) / PIXELS_ACROSS;
+}
+
 /** An Image's footprint on the globe: its number, and its outline as [lon, lat], closed. */
 export type Footprint = { number: number; outline: [number, number][]; centre: [number, number] };
 

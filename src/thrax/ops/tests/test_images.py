@@ -140,6 +140,7 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
         "blurred": False,
         "off_target": False,
         "too_dark": False,
+        "sentinel_view": None,
     }
     assert again == images
     assert yamcs.extracted == 2

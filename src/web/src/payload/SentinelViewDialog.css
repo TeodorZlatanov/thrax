@@ -1,0 +1,72 @@
+/* As wide as the brief's 880 px, or as leaves the caption on show under a square picture. */
+.sentinel-view {
+  width: clamp(440px, 100dvh - 260px, 880px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sentinel-view .modal-panel {
+  position: relative;
+  gap: var(--space-2);
+}
+
+.sentinel-view h2 {
+  padding-right: 72px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.view-close {
+  position: absolute;
+  top: 20px;
+  right: var(--space-6);
+}
+
+.view-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  margin-top: var(--space-2);
+}
+
+.view-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.view-picture .skeleton {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.view-taken {
+  font-size: 14px;
+}
+
+.view-details {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.view-notice {
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-picture .skeleton {
+    animation: none;
+  }
+}

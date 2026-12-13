@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from xml.etree import ElementTree
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -50,6 +50,7 @@ from thrax.ops.debriefs import (
     measured,
     timeline,
 )
+from thrax.ops.earth_search import EARTH_SEARCH_URL, EarthSearchClient, SceneSearch
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
@@ -81,6 +82,7 @@ from thrax.ops.imaging_plans import (
     plan_commands,
     plan_problems,
 )
+from thrax.ops.kept_views import CataloguedImage, SentinelViews, ViewReader, ViewWatcher
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
@@ -132,6 +134,7 @@ from thrax.ops.scenario_services import (
     ScenarioYamcs,
 )
 from thrax.ops.scenarios import load_scenarios
+from thrax.ops.sentinel_view import sentinel_view
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 
@@ -154,6 +157,7 @@ OFFSET_EVERY_S = 5.0
 # A capture report waits for a Pass anyway, so a look every half minute is prompt enough.
 IMAGES_EVERY_S = 30.0
 CLOUD_COVER_EVERY_S = 60.0
+VIEWS_EVERY_S = 60.0
 # A paused File Downlink loses the Pass's seconds until it resumes, so look often.
 RESUME_EVERY_S = 3.0
 
@@ -375,6 +379,9 @@ def create_app(
     cloud_cover: CloudCoverSource | None = None,
     replay_truth: ReplayTruthSource | None = None,
     cloud_cover_every_s: float = CLOUD_COVER_EVERY_S,
+    scene_search: SceneSearch | None = None,
+    read_view: ViewReader = sentinel_view,
+    views_every_s: float = VIEWS_EVERY_S,
     wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     draws: random.Random | None = None,
     procedures_directory: Path = PROCEDURES_DIRECTORY,
@@ -403,6 +410,8 @@ def create_app(
     `resume_every_s` it resumes the paused File Downlinks while an S-band station is in contact.
     Every `cloud_cover_every_s` it gives each mission's Images their cloud cover from
     `cloud_cover` (none: they stay unknown), asking only for hours over by `wall_clock`.
+    Every `views_every_s` it fetches one downlinked Image's Sentinel-2 View, whatever its mission,
+    cut by `read_view` from a scene `scene_search` finds (none: no View is fetched).
 
     It runs Scenarios on `scenario_services` (none: every start fails as if they were down),
     drawing their Faults with `draws` (none: seeded from the system), and
@@ -427,6 +436,12 @@ def create_app(
     captures = CaptureWatcher(ImagingPlanStore(pool), Images(pool), now)
     weather = None if cloud_cover is None else (CloudCoverCache(pool), cloud_cover, wall_clock)
     live_weather = None if weather is None else CloudCoverWatcher(Images(pool), *weather)
+    sentinel_views = SentinelViews(pool)
+    view_watcher = (
+        None
+        if scene_search is None
+        else ViewWatcher(sentinel_views, scene_search, read_view, wall_clock)
+    )
     runs = Runs(pool)
     anomalies = Anomalies(pool)
     handovers = Handovers(pool)
@@ -558,6 +573,8 @@ def create_app(
         ]
         if live_weather is not None:
             watchers.append(asyncio.create_task(_every(cloud_cover_every_s, live_weather.check)))
+        if view_watcher is not None:
+            watchers.append(asyncio.create_task(_every(views_every_s, view_watcher.check)))
         try:
             yield
         finally:
@@ -1121,9 +1138,31 @@ def create_app(
             raise HTTPException(404, str(error)) from error
 
     @app.get("/images")
-    def list_images(mission: Mission = LIVE) -> list[Image]:
+    def list_images(mission: Mission = LIVE) -> list[CataloguedImage]:
         """Return the mission's Image catalogue, newest first."""
-        return Images(pool, mission).all()
+        views = sentinel_views.of_mission(mission)
+        return [
+            CataloguedImage(
+                **image.model_dump(exclude=set(Image.model_computed_fields)),
+                sentinel_view=views.get(image.number),
+            )
+            for image in Images(pool, mission).all()
+        ]
+
+    @app.get(
+        "/images/{number}/sentinel-view",
+        response_class=Response,
+        responses={
+            200: {"content": {"image/webp": {}}},
+            404: {"description": "No View of this Image"},
+        },
+    )
+    def read_sentinel_view(number: int, mission: Mission = LIVE) -> Response:
+        """Return the picture of an Image's Sentinel-2 View."""
+        picture = sentinel_views.picture(mission, number)
+        if picture is None:
+            raise HTTPException(404, f"Image {number} has no Sentinel-2 View")
+        return Response(picture, media_type="image/webp")
 
     @app.get("/file-downlinks")
     def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
@@ -1357,6 +1396,7 @@ app = create_app(
     ),
     yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
     cloud_cover=OpenMeteoClient(os.environ.get("THRAX_OPEN_METEO_URL", OPEN_METEO_URL)),
+    scene_search=EarthSearchClient(os.environ.get("THRAX_EARTH_SEARCH_URL", EARTH_SEARCH_URL)),
     scenario_yamcs=YamcsClient(
         os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
         instance=SCENARIO_YAMCS_INSTANCE,

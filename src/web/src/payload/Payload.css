@@ -32,7 +32,7 @@
 
 .images-table th,
 .images-table td {
-  padding: 8px 10px;
+  padding: 8px;
   border-top: 1px solid var(--divider);
   text-align: left;
   white-space: nowrap;
@@ -112,6 +112,8 @@
 
 .payload-column {
   display: grid;
+  /* A wide table scrolls inside its card instead of stretching the column under its neighbour. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-4);
 }
@@ -163,7 +165,22 @@
 .image-chips {
   display: inline-flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
+}
+
+/* Under the state chip: View, or why there is none. */
+.image-view {
+  display: block;
+  min-width: 96px;
+  margin-top: var(--space-1);
+  font-size: 12px;
+  white-space: normal;
+}
+
+/* Latitude over longitude where the card is narrow, so the State column stays in view. */
+.images-table .image-footprint {
+  white-space: normal;
 }
 
 /* The cloud cover leads the Quality cell, in the table's figures. */

@@ -196,6 +196,7 @@ services:
       THRAX_YAMCS_URL: http://yamcs:8090/yamcs
       THRAX_SCENARIO_SIM_URL: http://scenario-sim:8001
       THRAX_OPEN_METEO_URL: ${THRAX_OPEN_METEO_URL:-https://archive-api.open-meteo.com}
+      THRAX_EARTH_SEARCH_URL: ${THRAX_EARTH_SEARCH_URL:-https://earth-search.aws.element84.com/v1}
     depends_on:
       deps: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
