@@ -19,9 +19,9 @@
 
 A mission control platform for a small imaging satellite. Thrax flies **BALKAN-2-SIM**, a simulated
 6U CubeSat that follows the **real orbit of the BALKAN-2 satellite** (NORAD 69024), fetched from
-CelesTrak every two hours. The orbit, the ground stations and the cloud cover over imaging targets
-are real. Everything on board is simulated: power, thermal, attitude control, the imager, the
-onboard store and the radio.
+CelesTrak every two hours. The orbit, the ground stations, the cloud cover over imaging targets and
+the scenes of the ground they show are real. Everything on board is simulated: power, thermal,
+attitude control, the imager, the onboard store and the radio.
 
 Thrax models the ground segment in software. Flight Dynamics predicts Passes and eclipses from the
 element sets. The Simulator flies the spacecraft and sends CCSDS Telemetry Frames over UDP. A Ground
@@ -130,11 +130,18 @@ sequenceDiagram
     Note over GS,S: next Pass: the onboard store comes down over S-band
     Y-->>Ops: capture report and file list
     Ops->>Ops: catalogue the Image with its quality and real cloud cover
+    Ops->>Ops: once it is down, fetch its Sentinel-2 View
 ```
 
 If the battery drops below its limit while out of contact, the Onboard Software enters safe mode
 on its own. Yamcs raises the alarm at the next AOS, and `ops` tracks the Anomaly and the Safe mode
 recovery Procedure run.
+
+Once an Image is down, its **Sentinel-2 View** shows the real ground it covered: the latest clear
+scene from before the capture, cut to the same square the globe draws.
+
+<p align="center"><img src="docs/images/sentinel-2-view.jpg" width="900" alt="The Sentinel-2 View of an Image of Chengdu on the Payload screen: the real city from 22 July 2026, joined from four Sentinel-2 tiles, with its date, its resolution and the note that BALKAN-2-SIM didn't take it"></p>
+<p align="center"><sub>Chengdu, joined from four Sentinel-2 tiles. Contains modified Copernicus Sentinel data 2026.</sub></p>
 
 ## The services
 
@@ -303,8 +310,11 @@ anywhere. This is what is still to do before it could run as a production servic
 - Orbits: [CelesTrak](https://celestrak.org/) GP data for NORAD 69024.
 - Cloud cover: [Open-Meteo](https://open-meteo.com/) historical weather API, the measured cloud
   cover at each Image's place and hour.
-- Sentinel-2 Views: contains modified Copernicus Sentinel data, found through
-  [Earth Search](https://github.com/Element84/earth-search) and read from its bucket on AWS.
+- Sentinel-2 Views: true-colour Level-2A scenes from the
+  [Copernicus Sentinel-2](https://sentinels.copernicus.eu/copernicus/sentinel-2) mission, free to
+  use. Element 84's [Earth Search](https://github.com/Element84/earth-search) finds the scene, and
+  its pixels come from Element 84's public bucket on AWS. Contains modified Copernicus Sentinel
+  data 2026.
 - CatSat Frames: [SatNOGS DB](https://db.satnogs.org/), CC BY-SA 4.0.
 - ESA anomaly dataset: [ESA-ADB](https://zenodo.org/records/12528696), CC BY 3.0 IGO.
 - Thrax Orbital and BALKAN-2-SIM are fictional. Only the orbit they follow is real.
