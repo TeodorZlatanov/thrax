@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
 from thrax.ops.earth_search import Scene
-from thrax.ops.images import CAPTURE_REPORT
+from thrax.ops.images import CAPTURE_REPORT, FILE_LIST
 from thrax.ops.sentinel_view import SceneUnreadable
 from thrax.ops.tests.fakes import (
     FakeFlightDynamics,
@@ -19,7 +19,7 @@ from thrax.ops.tests.fakes import (
     FakeYamcs,
     NoStations,
 )
-from thrax.ops.tests.test_images import capture_report, command, transfer
+from thrax.ops.tests.test_images import capture_report, command, file_list_part, transfer
 
 NOW = datetime(2026, 10, 31, 14, 30, tzinfo=UTC)
 SCENARIO_NOW = datetime(2026, 10, 29, 23, 46, tzinfo=UTC)
@@ -146,11 +146,13 @@ def test_before_its_file_downlink_completes_nothing_is_asked(database_url, yamcs
     assert sentinel_2.searched == []
 
 
-def test_with_no_clear_scene_that_is_kept_and_there_is_no_picture(database_url, yamcs, sentinel_2):
+def test_with_no_clear_scene_that_is_kept_and_not_asked_again(database_url, yamcs, sentinel_2):
     sentinel_2.scenes = []
+    wall = [NOW]
 
-    with ops(database_url, yamcs, sentinel_2) as client:
+    with ops(database_url, yamcs, sentinel_2, wall_clock=lambda: wall[0]) as client:
         views = views_once(client)
+        wall[0] = NOW + timedelta(hours=1)
         time.sleep(0.2)
         picture = client.get("/images/1/sentinel-view")
 
@@ -316,8 +318,10 @@ def test_a_runs_image_gets_its_view_in_the_run_and_never_on_the_live_mission(
 ):
     run_yamcs = FakeYamcs(lambda: SCENARIO_NOW)
     services = FakeScenarioServices()
+    live_yamcs = FakeYamcs(lambda: NOW)
+    live_yamcs.packets = {CAPTURE_REPORT: [capture_report(1, CAPTURED_AT)]}
     with ops(
-        database_url, FakeYamcs(lambda: NOW), sentinel_2, run_yamcs=run_yamcs, services=services
+        database_url, live_yamcs, sentinel_2, run_yamcs=run_yamcs, services=services
     ) as client:
         run = client.post("/scenario-runs", json={"scenario_id": "quiet-day"}).json()
         mission = str(run["id"])
@@ -328,7 +332,145 @@ def test_a_runs_image_gets_its_view_in_the_run_and_never_on_the_live_mission(
         views = views_once(client, mission=mission)
         picture = client.get("/images/1/sentinel-view", params={"mission": mission})
         live = client.get("/images/1/sentinel-view")
+        live_views = views_once(client, 0)
 
     assert views[1]["scene"]["id"] == "whole"
     assert picture.status_code == 200
     assert live.status_code == 404
+    assert live_views == {1: None}
+
+
+def test_an_image_with_no_footprint_asks_nothing_until_its_capture_report_comes(
+    database_url, yamcs, sentinel_2
+):
+    yamcs.packets = {
+        FILE_LIST: [file_list_part(NOW - timedelta(hours=1), 1, 1, [(1, "PAN", CAPTURED_AT)])]
+    }
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        time.sleep(0.3)
+        without = views_once(client, 0)
+        asked_without = len(sentinel_2.searched)
+        yamcs.packets[CAPTURE_REPORT] = [capture_report(1, CAPTURED_AT)]
+        reported = views_once(client)
+
+    assert without == {1: None}
+    assert asked_without == 0
+    assert reported[1]["scene"]["id"] == "whole"
+
+
+def test_an_image_that_missed_the_earth_asks_nothing(database_url, yamcs, sentinel_2):
+    yamcs.packets = {CAPTURE_REPORT: [capture_report(1, CAPTURED_AT, on_earth=False)]}
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        time.sleep(0.3)
+        views = views_once(client, 0)
+
+    assert views == {1: None}
+    assert sentinel_2.searched == []
+
+
+def test_an_image_whose_scene_keeps_failing_lets_the_others_have_their_views(
+    database_url, yamcs, sentinel_2
+):
+    two_downlinked(yamcs)
+    failing_at = CAPTURED_AT + timedelta(minutes=1)
+    yamcs.packets = {
+        CAPTURE_REPORT: [capture_report(1, CAPTURED_AT), capture_report(2, failing_at)]
+    }
+    wall = [NOW]
+
+    def fail_for_the_second() -> None:
+        if sentinel_2.searched[-1][1] == failing_at:
+            raise SceneUnreadable("no answer")
+
+    sentinel_2.before_reading = fail_for_the_second
+    with ops(database_url, yamcs, sentinel_2, wall_clock=lambda: wall[0]) as client:
+        for minutes in (0, 5, 10, 15):
+            wall[0] = NOW + timedelta(minutes=minutes)
+            time.sleep(0.3)
+        views = views_once(client)
+
+    assert views[1]["scene"]["id"] == "whole"
+    assert views[2] is None
+    tries = [captured_at for _, captured_at in sentinel_2.searched]
+    assert tries.count(CAPTURED_AT) == 1
+    assert tries.count(failing_at) >= 2
+
+
+@pytest.mark.parametrize("longitude", [179.99, -179.99])
+def test_a_footprint_across_the_180_line_has_no_clear_scene(
+    database_url, yamcs, sentinel_2, longitude
+):
+    yamcs.packets = {CAPTURE_REPORT: [capture_report(1, CAPTURED_AT, place=(-16.8, longitude))]}
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        views = views_once(client)
+
+    assert views[1] is not None and views[1]["scene"] is None
+    assert sentinel_2.searched == []
+
+
+def test_an_image_deleted_onboard_keeps_its_view(database_url, yamcs, sentinel_2):
+    with ops(database_url, yamcs, sentinel_2) as client:
+        before = views_once(client)
+        yamcs.commands = [command("PAYLOAD_DELETE", ["1"], NOW, "COMPLETED")]
+        time.sleep(0.3)
+        [image] = client.get("/images").json()
+        picture = client.get("/images/1/sentinel-view")
+
+    assert image["state"] == "deleted"
+    assert image["sentinel_view"] == before[1]
+    assert picture.status_code == 200
+
+
+def test_a_view_not_fetched_before_its_run_ended_still_arrives(database_url, sentinel_2):
+    run_yamcs = FakeYamcs(lambda: SCENARIO_NOW)
+    services = FakeScenarioServices()
+    wall = [NOW]
+    sentinel_2.scenes = None
+    with ops(
+        database_url,
+        FakeYamcs(lambda: NOW),
+        sentinel_2,
+        wall_clock=lambda: wall[0],
+        run_yamcs=run_yamcs,
+        services=services,
+    ) as client:
+        mission = str(client.post("/scenario-runs", json={"scenario_id": "quiet-day"}).json()["id"])
+        run_yamcs.packets = {CAPTURE_REPORT: [capture_report(1, SCENARIO_NOW - timedelta(hours=1))]}
+        completed = transfer(1, "COMPLETED", SCENARIO_NOW - timedelta(minutes=10))
+        first = services.loaded[-1]["first_transaction"]
+        run_yamcs.transfers = [completed.model_copy(update={"transaction": first})]
+        deadline = time.monotonic() + 3
+        while not sentinel_2.searched and time.monotonic() < deadline:
+            time.sleep(0.02)
+        during = views_once(client, 0, mission)
+        ended = client.post("/scenario-runs/active/end")
+        sentinel_2.scenes = [scene("whole")]
+        wall[0] = NOW + timedelta(minutes=5)
+        after = views_once(client, mission=mission)
+        live = client.get("/images").json()
+
+    assert during == {1: None}
+    assert ended.status_code == 200
+    assert after[1]["scene"]["id"] == "whole"
+    assert live == []
+
+
+def test_a_downlink_noticed_after_a_file_list_without_the_image_still_counts(
+    database_url, yamcs, sentinel_2
+):
+    yamcs.packets[FILE_LIST] = [file_list_part(NOW - timedelta(minutes=5), 1, 1, [])]
+    completed, yamcs.transfers = yamcs.transfers, None
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        time.sleep(0.3)
+        [gone] = client.get("/images").json()
+        yamcs.transfers = completed
+        views = views_once(client)
+        [image] = client.get("/images").json()
+
+    assert (gone["state"], gone["downlinked_at"]) == ("deleted", None)
+    assert views[1]["scene"]["id"] == "whole"
+    assert (image["state"], image["downlinked_at"]) == ("deleted", "2026-10-31T14:30:00Z")

@@ -173,6 +173,19 @@ _COLUMNS = (
     " deleted_at, downlinked_at, bucket_object, off_nadir_deg, rate_error_deg_s, cloud_cover_pct"
 )
 
+_REPORTED_ONLY = (
+    "latitude_deg",
+    "longitude_deg",
+    "slant_range_km",
+    "heading_deg",
+    "body_rate_deg_s",
+    "pointing_error_deg",
+    "adcs_mode",
+    "off_nadir_deg",
+    "rate_error_deg_s",
+)
+"""What only a capture report says of an Image; every report gives its ADCS mode."""
+
 
 _IMAGE_NAME = re.compile(r"^IMG-(\d{6})-(PAN|ALL)$")
 
@@ -357,12 +370,17 @@ class Images:
         self.mission = mission
 
     def add(self, image: Image) -> None:
-        """Add `image`, unless the catalogue has its number already."""
+        """Add `image`; one already there only gains what a file list couldn't say of it.
+
+        A capture report can come down after the file list that first showed its Image.
+        """
         with self._pool.connection() as connection:
             connection.execute(
                 f"INSERT INTO image (mission, {_COLUMNS}) "
                 f"VALUES (%s, {', '.join(['%s'] * len(Image.model_fields))}) "
-                "ON CONFLICT (mission, number) DO NOTHING",
+                "ON CONFLICT (mission, number) DO UPDATE SET "
+                f"{', '.join(f'{column} = EXCLUDED.{column}' for column in _REPORTED_ONLY)} "
+                "WHERE image.adcs_mode IS NULL AND EXCLUDED.adcs_mode IS NOT NULL",
                 (
                     self.mission,
                     *image.model_dump(exclude=set(Image.model_computed_fields)).values(),
@@ -379,11 +397,15 @@ class Images:
             )
 
     def mark_downlinked(self, number: int, at: datetime, bucket_object: str) -> None:
-        """Mark Image `number` downlinked at `at`, kept as `bucket_object`, once."""
+        """Mark Image `number` downlinked at `at`, kept as `bucket_object`, once.
+
+        One already known to be deleted onboard stays deleted, but it did come down.
+        """
         with self._pool.connection() as connection:
             connection.execute(
-                "UPDATE image SET state = 'downlinked', downlinked_at = %s, bucket_object = %s "
-                "WHERE mission = %s AND number = %s AND state = 'onboard'",
+                "UPDATE image SET downlinked_at = %s, bucket_object = %s, "
+                "state = CASE state WHEN 'onboard' THEN 'downlinked' ELSE state END "
+                "WHERE mission = %s AND number = %s AND downlinked_at IS NULL",
                 (at, bucket_object, self.mission, number),
             )
 
@@ -445,8 +467,9 @@ class Images:
 class ImageWatcher:
     """Keeps the mission's catalogue from its Yamcs archive and its command history.
 
-    Each capture report adds its Image once. Each whole file list adds what it shows and marks
-    gone what it lacks, and each completed PAYLOAD_DELETE marks its Image deleted.
+    Each capture report adds its Image once, or fills in one a file list showed first. Each whole
+    file list adds what it shows and marks gone what it lacks, and each completed PAYLOAD_DELETE
+    marks its Image deleted.
     """
 
     def __init__(self, yamcs: YamcsSource, images: Images, now: Callable[[], datetime]) -> None:
@@ -485,7 +508,6 @@ class ImageWatcher:
                 self._images.mark_downlinked(
                     number, self._now(), f"{transfer.bucket}/{transfer.object_name}"
                 )
-        # After the downlinks: an Image that came down and was then deleted is marked as both.
         for command in self._yamcs.commands_since(start) or []:
             if command.name == "PAYLOAD_DELETE" and command.outcome == "COMPLETED":
                 self._images.mark_deleted(int(command.arguments[0]), command.sent_at)

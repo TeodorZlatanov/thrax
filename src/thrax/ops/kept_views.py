@@ -41,7 +41,7 @@ class KeptView(BaseModel):
 
     fetched_at: datetime
     scene: ViewedScene | None
-    """None when no overpass of the year before the Image shows its whole footprint clearly."""
+    """None when no clear overpass of the year before the Image can show its whole footprint."""
 
 
 class CataloguedImage(Image):
@@ -127,7 +127,7 @@ class SentinelViews:
         self._add(image, KeptView(fetched_at=at, scene=shown), view.picture)
 
     def keep_no_scene(self, image: WaitingImage, at: datetime) -> None:
-        """Keep that no clear overpass holds the footprint, so it isn't asked again."""
+        """Keep that there is no clear scene to show, so it isn't asked again."""
         self._add(image, KeptView(fetched_at=at, scene=None), None)
 
     def _add(self, image: WaitingImage, view: KeptView, picture: bytes | None) -> None:
@@ -178,6 +178,11 @@ class ViewWatcher:
         if image is None:
             return
         self._tried_at[(image.mission, image.number)] = now
+        if image.footprint.crosses_180:
+            # An outline across the line could mean the small square or the rest of the globe, and
+            # Earth Search lacks most scenes there anyway.
+            self._views.keep_no_scene(image, now)
+            return
         found = self._search.clear_scenes(image.footprint, image.captured_at)
         if found is None:
             self._quiet_until = now + TRY_AGAIN_AFTER

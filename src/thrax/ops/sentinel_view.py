@@ -72,6 +72,12 @@ class ImageFootprint:
             " +datum=WGS84 +units=m"
         )
 
+    @property
+    def crosses_180(self) -> bool:
+        """Whether the square lies across the 180° line, or round a pole."""
+        longitudes = [longitude for longitude, _ in self.corners()]
+        return max(longitudes) - min(longitudes) > 180
+
     def corners(self) -> list[tuple[float, float]]:
         """The square's corners in order round it, as (longitude, latitude) in degrees."""
         return self._places([(1, -1), (1, 1), (-1, 1), (-1, -1)])

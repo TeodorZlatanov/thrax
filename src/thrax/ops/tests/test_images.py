@@ -38,6 +38,7 @@ def capture_report(
     rate_error_deg_s: float | None = 0.0125,
     adcs_mode: str = "NADIR",
     pointing_error_deg: float = 0.5,
+    place: tuple[float, float] = (42.7, 23.32),
 ) -> tuple[ArchivedPacket, dict[str, object]]:
     """A capture report as Yamcs lists and extracts it; an older one lacks its last figures."""
     off_nadir = {} if off_nadir_deg is None else {"IMAGE_OFF_NADIR": off_nadir_deg}
@@ -49,8 +50,8 @@ def capture_report(
             "IMAGE_BANDS": bands,
             "IMAGE_SIZE": 25_000_000 if bands == "PAN" else 200_000_000,
             "IMAGE_ON_EARTH": "ON_EARTH" if on_earth else "OFF_EARTH",
-            "IMAGE_LAT": 42.7 if on_earth else 0.0,
-            "IMAGE_LON": 23.32 if on_earth else 0.0,
+            "IMAGE_LAT": place[0] if on_earth else 0.0,
+            "IMAGE_LON": place[1] if on_earth else 0.0,
             "IMAGE_RANGE": 512.5 if on_earth else 0.0,
             "IMAGE_HEADING": 192.25 if on_earth else 0.0,
             "IMAGE_RATE": 0.0625,
@@ -374,6 +375,25 @@ def test_a_whole_file_list_adds_a_missed_image_and_marks_a_vanished_one_deleted(
     # A file list says nothing of how an Image was taken, so it is judged on nothing.
     assert [by_number[3][flag] for flag in ("blurred", "off_target", "too_dark")] == [False] * 3
     assert store["file_list_at"] == "2026-10-31T14:20:00Z"
+
+
+def test_a_capture_report_after_its_file_list_fills_in_what_the_list_lacked(database_url, yamcs):
+    taken_at = NOW - timedelta(hours=2)
+    yamcs.packets = {
+        FILE_LIST: [file_list_part(NOW - timedelta(minutes=10), 1, 1, [(1, "PAN", taken_at)])]
+    }
+
+    with ops(database_url, yamcs) as client:
+        [listed] = images_once(client, 1)
+        yamcs.packets[CAPTURE_REPORT] = [capture_report(1, taken_at, pointing_error_deg=2.0)]
+        time.sleep(0.3)
+        [reported] = client.get("/images").json()
+
+    assert (listed["latitude_deg"], listed["adcs_mode"]) == (None, None)
+    assert (reported["latitude_deg"], reported["longitude_deg"]) == (42.7, 23.32)
+    assert (reported["slant_range_km"], reported["heading_deg"]) == (512.5, 192.25)
+    assert (reported["adcs_mode"], reported["off_target"]) == ("NADIR", True)
+    assert reported["state"] == "onboard"
 
 
 def test_a_file_list_missing_a_part_changes_nothing(database_url, yamcs):
