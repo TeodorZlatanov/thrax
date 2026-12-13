@@ -165,10 +165,14 @@ def archived(
             },
             timeout=10,
         )
-        response.raise_for_status()
-        samples = response.json().get("parameter", [])
-        if samples or time.monotonic() > deadline:
-            return samples[0] if samples else None
+        # Yamcs 5.13 answers 500 when a replay this short ends before its processor has finished
+        # starting ("Expected the service ReplayService to be RUNNING, but was TERMINATED").
+        lost_race = source == "replay" and response.status_code == 500
+        if not lost_race or time.monotonic() > deadline:
+            response.raise_for_status()
+            samples = response.json().get("parameter", [])
+            if samples or time.monotonic() > deadline:
+                return samples[0] if samples else None
         time.sleep(0.5)
 
 
