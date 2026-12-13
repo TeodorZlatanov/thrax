@@ -15,19 +15,14 @@ logger = logging.getLogger(__name__)
 
 SCENARIO_YAMCS_INSTANCE = "thrax-scenario"
 
+_ALARM_TABLES = ("alarms", "event_alarms")
+"""Emptied again after the restart: as it stops, Yamcs writes the last counts of each alarm still
+open, which then make a row with no trigger value that no reader can make sense of."""
+
 # The tables a run fills: Telemetry, its values, Commands, alarms, events and Frames. The others
 # (activities, the audit log) aren't the run's. There is no param_persistence: the Scenario
 # instances' realtime processor doesn't persist values.
-_RUN_TABLES = (
-    "tm",
-    "pp",
-    "cmdhist",
-    "alarms",
-    "event_alarms",
-    "events",
-    "good_frames",
-    "bad_frames",
-)
+_RUN_TABLES = ("tm", "pp", "cmdhist", *_ALARM_TABLES, "events", "good_frames", "bad_frames")
 
 
 SCENARIO_BUCKET = "payload-scenario"
@@ -105,15 +100,19 @@ class ScenarioYamcs:
         The restart drops the realtime values and active alarms Yamcs keeps in memory, and resets
         the time to real UTC: set the time again afterwards.
         """
-        for table in _RUN_TABLES:
-            self._post(
-                f"archive/{self._instance}:executeSql", {"statement": f"delete from {table}"}
-            )
+        self._empty(_RUN_TABLES)
         self._post(f"archive/{self._instance}/parameterArchive:purge")
         self._empty_bucket()
         self._post(f"instances/{self._instance}:restart")
         self._wait_until_running()
+        self._empty(_ALARM_TABLES)
         logger.info("Cleared Yamcs's %s for a new run", self._instance)
+
+    def _empty(self, tables: tuple[str, ...]) -> None:
+        for table in tables:
+            self._post(
+                f"archive/{self._instance}:executeSql", {"statement": f"delete from {table}"}
+            )
 
     def _empty_bucket(self) -> None:
         """Delete every file the last run brought down."""

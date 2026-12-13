@@ -18,7 +18,7 @@ import httpx2
 import pytest
 
 from thrax.ops.scenario_services import ScenarioYamcs
-from thrax.ops.tests.recorded_frames import HOUSEKEEPING_FRAME
+from thrax.ops.tests.recorded_frames import HOUSEKEEPING_FRAME, LOW_CHARGE_FRAME
 from thrax.ops.yamcs_client import YamcsClient
 
 pytestmark = pytest.mark.yamcs
@@ -179,6 +179,26 @@ def test_clearing_the_archive_leaves_nothing_of_the_last_run(yamcs, uplink):
         timeout=10,
     ).json()
     assert archived.get("parameter", []) == []
+
+
+def test_an_alarm_still_open_when_a_run_ends_leaves_nothing_for_the_next(yamcs):
+    ops = YamcsClient(YAMCS_URL, instance=INSTANCE)
+    yamcs.clear()
+    yamcs.set_time(EPOCH, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        for _ in range(3):
+            sender.sendto(LOW_CHARGE_FRAME, YAMCS_FRAMES)
+            time.sleep(0.2)
+
+    def archived() -> list[dict]:
+        return httpx2.get(api(f"archive/{INSTANCE}/alarms"), timeout=10).json().get("alarms", [])
+
+    assert wait_for(lambda: [alarm for alarm in archived() if alarm["type"] == "PARAMETER"])
+
+    yamcs.clear()
+
+    assert archived() == []
+    assert ops.alarms_since(EPOCH - timedelta(days=365)) == []
 
 
 def test_onboard_offset_is_a_local_parameter_ops_can_set():
