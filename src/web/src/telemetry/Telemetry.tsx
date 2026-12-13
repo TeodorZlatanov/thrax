@@ -15,7 +15,7 @@ import {
   type OnboardOffset,
   parseOnboardOffset,
 } from "./onboardTime";
-import { BATCH_GET_BODY, GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
+import { GAUGES, PARAMETERS, type ParameterGroup } from "./parameters";
 import { rereadKey } from "./archivedSeries";
 import { readPlotParameter, savePlotParameter } from "./plotParameter";
 import { TelemetryPlot } from "./TelemetryPlot";
@@ -30,14 +30,13 @@ import {
   telemetryView,
   type TelemetryView,
 } from "./telemetryView";
-import { useArchivedValues } from "./useArchivedValues";
+import { useCurrentValues } from "./useCurrentValues";
 import { useParameterLimits } from "./useParameterLimits";
 import { usePlotHistory } from "./usePlotHistory";
-import { batchGetUrl, parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
+import { type TelemetrySnapshot } from "./yamcsApi";
 import type { PlotRange } from "./plotRange";
 import "./Telemetry.css";
 
-const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
 const GROUPS: readonly ParameterGroup[] = [
   "Power",
@@ -209,20 +208,15 @@ export function Telemetry({
   initialRange,
 }: TelemetryProps) {
   const addresses = useMissionAddresses();
-  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
-    postJson: BATCH_GET_BODY,
-  });
+  const current = useCurrentValues();
   const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
-  const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
-  const archived = useArchivedValues(realtimeEmpty);
-  const archivedAny = archived !== null && Object.keys(archived).length > 0;
   const stationNames = useMemo(
     () => new Map(stations.map((station) => [station.id, station.name])),
     [stations],
   );
   const view = telemetryView({
-    snapshot: realtimeEmpty && archivedAny ? archived : yamcs.latest,
-    yamcsLost: isLost(yamcs),
+    snapshot: current.snapshot,
+    yamcsLost: current.lost,
     contact: contact.latest,
     contactLost: isLost(contact),
     passes: passes?.kind === "passes" ? passes.passes : [],
@@ -239,8 +233,12 @@ export function Telemetry({
   const history = usePlotHistory(
     plotted,
     archiveAttempt,
-    rereadKey(contact.latest !== null && primeStationName(contact.latest) !== null, nowMs),
-    yamcs.latest?.[plotted],
+    rereadKey(
+      contact.latest !== null && primeStationName(contact.latest) !== null,
+      nowMs,
+      current.restarts,
+    ),
+    current.live?.[plotted],
     nowMs,
     range,
   );

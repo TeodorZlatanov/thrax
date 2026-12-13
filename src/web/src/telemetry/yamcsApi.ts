@@ -94,6 +94,11 @@ export function parseBatchGet(body: unknown): TelemetrySnapshot {
   if (!isRecord(body)) throw new Error("Not a batch get answer");
   const values = body.value ?? [];
   if (!Array.isArray(values)) throw new Error("The batch get answer has no list of values");
+  return parseValues(values);
+}
+
+/** Check a list of Yamcs's parameter values; one with no engineering value is left out. */
+export function parseValues(values: readonly unknown[]): TelemetrySnapshot {
   const snapshot: TelemetrySnapshot = {};
   for (const entry of values) {
     if (!isRecord(entry) || !isRecord(entry.id) || entry.engValue === undefined) continue;
@@ -111,6 +116,41 @@ export function parseBatchGet(body: unknown): TelemetrySnapshot {
     };
   }
   return snapshot;
+}
+
+/** The feed's values so far, and the numbers it names parameters by. */
+export type FeedValues = { names: ReadonlyMap<string, string>; snapshot: TelemetrySnapshot };
+
+/**
+ * Read one message of Yamcs's parameter feed onto the values so far. A subscription starts with
+ * a mapping from numbers to names, beside every value in Yamcs's cache, or none; each later
+ * message holds only what a packet brought.
+ */
+export function readFeedValues(
+  previous: FeedValues | null,
+  data: unknown,
+): { values: FeedValues; started: boolean } {
+  if (!isRecord(data)) throw new Error("Not a message of parameter values");
+  const started = isRecord(data.mapping);
+  const names = isRecord(data.mapping)
+    ? new Map(
+        Object.entries(data.mapping).flatMap(([id, named]) =>
+          isRecord(named) ? [[id, String(named.name)] as const] : [],
+        ),
+      )
+    : previous?.names;
+  if (names === undefined) throw new Error("Parameter values came before their names");
+  const entries = data.values ?? [];
+  if (!Array.isArray(entries)) throw new Error("The feed's message has no list of values");
+  const snapshot = parseValues(
+    entries.map((entry: unknown) =>
+      isRecord(entry) ? { ...entry, id: { name: names.get(String(entry.numericId)) } } : entry,
+    ),
+  );
+  return {
+    values: { names, snapshot: started ? snapshot : { ...previous?.snapshot, ...snapshot } },
+    started,
+  };
 }
 
 function limitBound(range: Record<string, unknown>, keys: readonly string[]): number | null {

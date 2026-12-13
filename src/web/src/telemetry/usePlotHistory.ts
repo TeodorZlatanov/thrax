@@ -12,6 +12,7 @@ import type { PlotRange } from "./plotRange";
 import type { TelemetryValue } from "./yamcsApi";
 
 const ARCHIVE_PAGE_TIMEOUT_MS = 10_000;
+const TRY_AGAIN_AFTER_MS = 10_000;
 
 /** The plotted parameter's window, as far as it has been read. */
 export type PlotHistory =
@@ -32,11 +33,12 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
 
 /**
  * Read `name`'s last 24 hours from the Yamcs archive when the screen opens, when `name` changes
- * and when `attempt` goes up (Retry), then add each newer value from the realtime poll. When
+ * and when `attempt` goes up (Retry), then add each newer `live` value, as Yamcs sends it. When
  * Yamcs stops answering, nothing newer arrives and the series keeps what it has.
  *
- * A new `rereadKey` reads the archive again behind the plot, for dumped values, which never reach
- * the realtime poll: the plot keeps its series until the new read answers, and keeps it on failure.
+ * A new `rereadKey` reads the archive again behind the plot, for what never comes as a live value:
+ * dumped values, and those of an interruption. The plot keeps its series until the new read
+ * answers. A read that fails is tried again every 10 seconds, so the plot recovers by itself.
  *
  * With a `range`, it reads that range once instead, and adds no live values: a past range is
  * complete as the archive holds it.
@@ -66,8 +68,8 @@ export function usePlotHistory(
 
   useEffect(() => {
     const unmounted = new AbortController();
-    const stopMs = nowRef.current;
-    const answer = (history: PlotHistory) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const answer = (history: PlotHistory, stopMs: number) => {
       if (unmounted.signal.aborted) return;
       setAnswered((previous) => {
         const shown = previous?.request === request ? previous.history : null;
@@ -79,12 +81,23 @@ export function usePlotHistory(
         };
       });
     };
-    const startMs = rangeStartMs ?? stopMs - WINDOW_MS;
-    const endMs = rangeEndMs ?? stopMs;
-    fetchArchivedSeries(addresses, name, startMs, endMs, (url) => getJson(url, unmounted.signal))
-      .then((series) => answer({ kind: "loaded", series }))
-      .catch(() => answer({ kind: "failed" }));
-    return () => unmounted.abort();
+    const read = () => {
+      const stopMs = nowRef.current;
+      const startMs = rangeStartMs ?? stopMs - WINDOW_MS;
+      const endMs = rangeEndMs ?? stopMs;
+      fetchArchivedSeries(addresses, name, startMs, endMs, (url) => getJson(url, unmounted.signal))
+        .then((series) => answer({ kind: "loaded", series }, stopMs))
+        .catch(() => {
+          if (unmounted.signal.aborted) return;
+          answer({ kind: "failed" }, stopMs);
+          retry = setTimeout(read, TRY_AGAIN_AFTER_MS);
+        });
+    };
+    read();
+    return () => {
+      unmounted.abort();
+      clearTimeout(retry);
+    };
   }, [addresses, name, request, reread, rangeStartMs, rangeEndMs]);
 
   useEffect(() => {

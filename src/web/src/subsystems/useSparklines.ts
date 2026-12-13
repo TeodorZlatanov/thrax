@@ -45,7 +45,7 @@ export function useSparklines(
       if (!aborted.signal.aborted) setLoaded({ series: Object.fromEntries(entries), endMs });
     };
     load().catch(() => {
-      // The cards' own poll shows Yamcs as not answering; the last lines stay.
+      // The Yamcs feed shows the cards that Yamcs isn't answering; the last lines stay.
     });
     return () => aborted.abort();
   }, [key, refresh, yamcsInstance]);

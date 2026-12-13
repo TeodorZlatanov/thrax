@@ -101,10 +101,8 @@ export const MODE_PARAMETERS = [
   "IMAGE_NUMBER",
 ] as const;
 
-/** The request body for Yamcs's batch get of every parameter's latest value. */
-export const BATCH_GET_BODY = JSON.stringify({
-  id: [...PARAMETERS.map((parameter) => parameter.name), ...MODE_PARAMETERS].map((name) => ({
-    name: `/BALKAN2/${name}`,
-  })),
-  fromCache: true,
-});
+/** The name of every parameter whose current value a screen shows. */
+export const CURRENT_VALUE_NAMES: readonly string[] = [
+  ...PARAMETERS.map((parameter) => parameter.name),
+  ...MODE_PARAMETERS,
+];

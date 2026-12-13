@@ -156,10 +156,12 @@ export const REREAD_EVERY_MS = 15_000;
 
 /**
  * When the plot should read the archive again: a key that changes every `REREAD_EVERY_MS` while a
- * station is in contact, and once more when contact ends, for the last dumped values.
+ * station is in contact, once more when contact ends, for the last dumped values, and after each of
+ * the Yamcs feed's `restarts`, for what it missed.
  */
-export function rereadKey(inContact: boolean, nowMs: number): string {
-  return inContact ? `contact ${Math.floor(nowMs / REREAD_EVERY_MS)}` : "between passes";
+export function rereadKey(inContact: boolean, nowMs: number, restarts: number): string {
+  const when = inContact ? `contact ${Math.floor(nowMs / REREAD_EVERY_MS)}` : "between passes";
+  return `${when} #${restarts}`;
 }
 
 /**

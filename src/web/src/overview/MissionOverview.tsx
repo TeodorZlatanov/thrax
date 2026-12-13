@@ -7,10 +7,8 @@ import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
 import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
-import { BATCH_GET_BODY } from "../telemetry/parameters";
 import { telemetryView } from "../telemetry/telemetryView";
-import { useArchivedValues } from "../telemetry/useArchivedValues";
-import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
+import { useCurrentValues } from "../telemetry/useCurrentValues";
 import { HandoverCard } from "../handover/HandoverCard";
 import {
   fileDownlinksUrl,
@@ -40,7 +38,6 @@ import "./MissionOverview.css";
 
 // The element set changes a few times a day; its age is shown in whole hours.
 const ELEMENT_SET_POLL_MS = 60_000;
-const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
 // Safe mode entries are rare, and the count only needs to be right within the minute.
 const SAFE_MODE_POLL_MS = 60_000;
@@ -186,12 +183,7 @@ export function MissionOverview({
   });
 
   // The newest values as S3 and S7 have them: realtime in a pass, the archive's between passes.
-  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
-    postJson: BATCH_GET_BODY,
-  });
-  const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
-  const archived = useArchivedValues(realtimeEmpty);
-  const archivedAny = archived !== null && Object.keys(archived).length > 0;
+  const current = useCurrentValues();
   const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
   const safeModePoll = usePoll(
     safeSinceRangesUrl(addresses, nowMs),
@@ -203,8 +195,8 @@ export function MissionOverview({
     [stations],
   );
   const telemetry = telemetryView({
-    snapshot: realtimeEmpty && archivedAny ? archived : yamcs.latest,
-    yamcsLost: isLost(yamcs),
+    snapshot: current.snapshot,
+    yamcsLost: current.lost,
     contact: contact.latest,
     contactLost: isLost(contact),
     passes: passes.latest?.kind === "passes" ? passes.latest.passes : [],

@@ -213,9 +213,13 @@ describe("reading the archive again", () => {
   it("happens every 15 s while a station is in contact, and once more when contact ends", () => {
     const start = Date.parse("2026-10-29T12:24:00Z");
 
-    expect(rereadKey(true, start)).toBe(rereadKey(true, start + 14_999));
-    expect(rereadKey(true, start + 15_000)).not.toBe(rereadKey(true, start));
-    expect(rereadKey(false, start)).not.toBe(rereadKey(true, start));
-    expect(rereadKey(false, start)).toBe(rereadKey(false, start + 3_600_000));
+    expect(rereadKey(true, start, 0)).toBe(rereadKey(true, start + 14_999, 0));
+    expect(rereadKey(true, start + 15_000, 0)).not.toBe(rereadKey(true, start, 0));
+    expect(rereadKey(false, start, 0)).not.toBe(rereadKey(true, start, 0));
+    expect(rereadKey(false, start, 0)).toBe(rereadKey(false, start + 3_600_000, 0));
+  });
+
+  it("is read again after the feed started over, also between passes", () => {
+    expect(rereadKey(false, NOW, 1)).not.toBe(rereadKey(false, NOW, 0));
   });
 });

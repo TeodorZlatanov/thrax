@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PassSummary } from "../passes/passesApi";
 import type { Contact } from "./contactApi";
 import { parseContact } from "./contactApi";
-import { BATCH_GET_BODY, PARAMETERS } from "./parameters";
+import { CURRENT_VALUE_NAMES, PARAMETERS } from "./parameters";
 import {
   adcsModeTone,
   formatUptime,
@@ -342,17 +342,8 @@ describe("the Power group", () => {
   });
 
   it("asks Yamcs for the four loads", () => {
-    const asked = (JSON.parse(BATCH_GET_BODY) as { id: { name: string }[] }).id.map(
-      (id) => id.name,
-    );
-
-    expect(asked).toEqual(
-      expect.arrayContaining([
-        "/BALKAN2/OBC_P",
-        "/BALKAN2/ADCS_P",
-        "/BALKAN2/UHF_P",
-        "/BALKAN2/HEATER_P",
-      ]),
+    expect(CURRENT_VALUE_NAMES).toEqual(
+      expect.arrayContaining(["OBC_P", "ADCS_P", "UHF_P", "HEATER_P"]),
     );
   });
 });
@@ -375,13 +366,7 @@ describe("the Thermal group", () => {
   });
 
   it("asks Yamcs for the heater's setting beside its state", () => {
-    const asked = (JSON.parse(BATCH_GET_BODY) as { id: { name: string }[] }).id.map(
-      (id) => id.name,
-    );
-
-    expect(asked).toEqual(
-      expect.arrayContaining(["/BALKAN2/HEATER_STATE", "/BALKAN2/HEATER_MODE"]),
-    );
+    expect(CURRENT_VALUE_NAMES).toEqual(expect.arrayContaining(["HEATER_STATE", "HEATER_MODE"]));
   });
 
   it("reads the heater as On or Off with its setting, AUTO blue and OFF amber", () => {

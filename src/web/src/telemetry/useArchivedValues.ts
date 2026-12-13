@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { useMissionAddresses } from "../mission/useMissionAddresses";
-import { MODE_PARAMETERS, PARAMETERS } from "./parameters";
-import { parseBatchGet, type TelemetrySnapshot } from "./yamcsApi";
+import { CURRENT_VALUE_NAMES } from "./parameters";
+import { parseValues, type TelemetrySnapshot } from "./yamcsApi";
 
 const ARCHIVE_POLL_MS = 10_000;
 
@@ -12,7 +12,7 @@ async function lastArchivedValues(
   signal: AbortSignal,
 ): Promise<TelemetrySnapshot> {
   const newest = await Promise.all(
-    [...PARAMETERS.map((parameter) => parameter.name), ...MODE_PARAMETERS].map(async (name) => {
+    CURRENT_VALUE_NAMES.map(async (name) => {
       const response = await fetch(
         `/yamcs/api/archive/${yamcsInstance}/parameters/BALKAN2/${name}?limit=1&order=desc`,
         { signal },
@@ -22,7 +22,7 @@ async function lastArchivedValues(
       return body.parameter?.[0];
     }),
   );
-  return parseBatchGet({ value: newest.filter((entry) => entry !== undefined) });
+  return parseValues(newest.filter((entry) => entry !== undefined));
 }
 
 /**
@@ -41,7 +41,7 @@ export function useArchivedValues(wanted: boolean): TelemetrySnapshot | null {
         const loaded = await lastArchivedValues(yamcsInstance, unmounted.signal);
         if (!unmounted.signal.aborted) setSnapshot(loaded);
       } catch {
-        // The realtime poll already shows Yamcs as not answering.
+        // The Yamcs feed already shows Yamcs as not answering.
       }
     };
     void load();

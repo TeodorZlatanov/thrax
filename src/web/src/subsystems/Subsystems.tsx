@@ -9,11 +9,9 @@ import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import { parsePassLog, passLogUrl } from "../stations/passLogApi";
 import { type Contact, primeStationName } from "../telemetry/contactApi";
 import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
-import { BATCH_GET_BODY } from "../telemetry/parameters";
 import { savePlotParameter } from "../telemetry/plotParameter";
 import { formatUtcTime, telemetryView } from "../telemetry/telemetryView";
-import { useArchivedValues } from "../telemetry/useArchivedValues";
-import { batchGetUrl, parseBatchGet } from "../telemetry/yamcsApi";
+import { useCurrentValues } from "../telemetry/useCurrentValues";
 import {
   type CardTarget,
   type SubsystemCard,
@@ -25,7 +23,6 @@ import {
 import { SPARKLINE_BUCKETS, SPARKLINE_WINDOW_MS, useSparklines } from "./useSparklines";
 import "./Subsystems.css";
 
-const VALUES_POLL_MS = 1000;
 const OFFSET_POLL_MS = 5000;
 // A Pass is logged only at its LOS, so a slow poll is enough.
 const PASS_LOG_POLL_MS = 30_000;
@@ -186,23 +183,18 @@ function SkeletonCard() {
  */
 export function Subsystems({ passes, stations, contact, nowMs, onOpen }: SubsystemsProps) {
   const addresses = useMissionAddresses();
-  const yamcs = usePoll(batchGetUrl(addresses), VALUES_POLL_MS, parseBatchGet, {
-    postJson: BATCH_GET_BODY,
-  });
+  const current = useCurrentValues();
   const offsetPoll = usePoll(newestHousekeepingUrl(addresses), OFFSET_POLL_MS, parseOnboardOffset);
   // The last Pass for the radio's margin, and the last S-band Pass among the last ten.
   const passLog = usePoll(`${passLogUrl(addresses)}?limit=10`, PASS_LOG_POLL_MS, parsePassLog);
-  const realtimeEmpty = yamcs.latest !== null && Object.keys(yamcs.latest).length === 0;
-  const archived = useArchivedValues(realtimeEmpty);
-  const archivedAny = archived !== null && Object.keys(archived).length > 0;
   const stationNames = useMemo(
     () => new Map(stations.map((station) => [station.id, station.name])),
     [stations],
   );
   const knownContact = isLost(contact) ? null : contact.latest;
   const view = telemetryView({
-    snapshot: realtimeEmpty && archivedAny ? archived : yamcs.latest,
-    yamcsLost: isLost(yamcs),
+    snapshot: current.snapshot,
+    yamcsLost: current.lost,
     contact: contact.latest,
     contactLost: isLost(contact),
     passes: passes?.kind === "passes" ? passes.passes : [],
