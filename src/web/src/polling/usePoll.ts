@@ -17,6 +17,12 @@ export type Poll<T> = {
 /** How long a request may go without a good answer before the UI calls the endpoint lost. */
 export const LOST_AFTER_MS = 3000;
 
+/** How soon a failed request is asked again, when the next poll is further off. */
+const ASK_AGAIN_AFTER_MS = 2000;
+
+/** The longest an endpoint polled rarely may take to answer. */
+const LONGEST_ANSWER_MS = 30_000;
+
 /** Whether a request to a polled endpoint has gone `LOST_AFTER_MS` without a good answer. */
 export function isLost(poll: Poll<unknown>): boolean {
   return poll.waitingSinceMs !== null && poll.checkedAtMs - poll.waitingSinceMs >= LOST_AFTER_MS;
@@ -50,6 +56,7 @@ export function usePoll<T>(
     let inFlight = false;
     const unmounted = new AbortController();
     let lostCheck: ReturnType<typeof setTimeout> | undefined;
+    let askAgain: ReturnType<typeof setTimeout> | undefined;
     const attempt = async () => {
       if (inFlight) return;
       inFlight = true;
@@ -57,22 +64,29 @@ export function usePoll<T>(
       setPoll((previous) =>
         previous.waitingSinceMs === null ? { ...previous, waitingSinceMs: sentAtMs } : previous,
       );
-      // A poll slower than LOST_AFTER_MS doesn't tick in time to show the endpoint lost.
-      // Replacing the previous check loses nothing: a poll faster than that ticks on its own.
-      clearTimeout(lostCheck);
-      lostCheck = setTimeout(() => {
+      // A poll slower than LOST_AFTER_MS doesn't tick in time to show the endpoint lost. The check
+      // counts from the first request without an answer, so asking again doesn't put it off.
+      lostCheck ??= setTimeout(() => {
+        lostCheck = undefined;
         if (!cancelled) setPoll((previous) => ({ ...previous, checkedAtMs: Date.now() }));
       }, LOST_AFTER_MS);
       try {
         // A slow answer still counts, so a request may run until the endpoint would be lost.
-        const timeoutMs = Math.max(everyMs, LOST_AFTER_MS);
+        const timeoutMs = Math.min(Math.max(everyMs, LOST_AFTER_MS), LONGEST_ANSWER_MS);
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(timeoutMs)]);
         const response = await fetch(url, { signal });
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const latest = parse(await response.json());
-        if (!cancelled) setPoll({ latest, waitingSinceMs: null, checkedAtMs: Date.now() });
+        if (cancelled) return;
+        clearTimeout(lostCheck);
+        lostCheck = undefined;
+        setPoll({ latest, waitingSinceMs: null, checkedAtMs: Date.now() });
       } catch {
         // Nothing to record: the missing answer shows as a growing gap since waitingSinceMs.
+        if (!cancelled && everyMs > ASK_AGAIN_AFTER_MS) {
+          clearTimeout(askAgain);
+          askAgain = setTimeout(() => void attempt(), ASK_AGAIN_AFTER_MS);
+        }
       } finally {
         inFlight = false;
       }
@@ -88,6 +102,7 @@ export function usePoll<T>(
       unmounted.abort();
       clearInterval(timer);
       clearTimeout(lostCheck);
+      clearTimeout(askAgain);
     };
   }, [url, everyMs, parse, refreshKey]);
 

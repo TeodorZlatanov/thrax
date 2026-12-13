@@ -70,4 +70,16 @@ describe("usePoll", () => {
 
     expect(isLost(result.current)).toBe(true);
   });
+
+  it("asks a slow endpoint again within seconds of a failure, not at the next poll", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+    fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderHook(() => usePoll("/api/fd/passes", 300_000, parse));
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
