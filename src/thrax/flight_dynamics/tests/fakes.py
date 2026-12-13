@@ -41,12 +41,16 @@ class FakeSimClock:
     def __init__(self, utc: datetime, *, answering: bool = True) -> None:
         self.utc = utc
         self.answering = answering
+        self.retries = 0
 
     def advance(self, by: timedelta) -> None:
         self.utc += by
 
     def read(self) -> ClockTime:
         return ClockTime(utc=self.utc, source="sim" if self.answering else "fallback")
+
+    def retry_now(self) -> None:
+        self.retries += 1
 
 
 def no_passes(orbit, stations, **window) -> list[list]:

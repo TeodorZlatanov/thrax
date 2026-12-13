@@ -26,6 +26,10 @@ class SimClockSource(Protocol):
         """Return the current Sim Clock time; never raises."""
         ...
 
+    def retry_now(self) -> None:
+        """Ask the Simulator at the next read, however lately it failed to answer."""
+        ...
+
 
 def _fallback() -> ClockTime:
     return ClockTime(utc=datetime.now(UTC), source="fallback")
@@ -43,6 +47,10 @@ class SimulatorClock:
         self._url = url
         self._timeout_s = timeout_s
         self._retry_after_s = retry_after_s
+        self._next_try = 0.0
+
+    def retry_now(self) -> None:
+        """Ask the Simulator at the next read, cutting short the pause after a failure."""
         self._next_try = 0.0
 
     def read(self) -> ClockTime:

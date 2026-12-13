@@ -57,6 +57,15 @@ def test_a_loaded_element_set_is_flown_and_predicted_on_the_scenario_clock(tmp_p
     assert list(tmp_path.glob("*.json")) == []
 
 
+def test_a_loaded_run_is_timed_by_its_simulator_at_once(tmp_path):
+    """Between runs the Simulator is idle, so the last reading fell back to today's date."""
+    clock = FakeSimClock(RECORDED_EPOCH + timedelta(hours=1))
+    with scenario_app(tmp_path, clock) as client:
+        client.post("/instructor/element-set", json=LOADED)
+
+    assert clock.retries == 1
+
+
 def test_the_live_flight_dynamics_has_no_instructor_endpoint(tmp_path):
     clock = FakeSimClock(RECORDED_EPOCH + timedelta(hours=1))
     app = create_app(celestrak=None, store_folder=tmp_path, sim_clock=clock)

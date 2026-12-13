@@ -788,6 +788,8 @@ def create_app(
         @app.post("/instructor/element-set", status_code=204)
         def fly_element_set(loaded: LoadedElementSet, background: BackgroundTasks) -> None:
             """Predict from a run's recorded element set alone, starting at once."""
+            # The Simulator was idle until this run, and the fallback clock is months from it.
+            sim_clock.retry_now()
             orbit_data.fly(
                 StoredElementSet(
                     element_set=loaded.element_set,
