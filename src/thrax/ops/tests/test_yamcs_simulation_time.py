@@ -193,3 +193,17 @@ def test_onboard_offset_is_a_local_parameter_ops_can_set():
         return answer.get("engValue", {}).get("doubleValue")
 
     assert wait_for(value) == -598.75
+
+
+def test_an_ops_event_raises_its_alarm_in_every_run(yamcs):
+    """Yamcs's event API keeps the stream it first wrote to, which each run's restart closes."""
+    ops = YamcsClient(YAMCS_URL, instance=INSTANCE)
+    for run in ("first", "second", "third"):
+        yamcs.clear()
+        event_type = f"{run}-run"
+
+        assert ops.post_event("WARNING", event_type, f"Raised in the {run} run")
+
+        assert wait_for(ops.raised_event_alarms, wait_s=5) == {event_type: "WARN"}
+        archived = httpx2.get(api(f"archive/{INSTANCE}/events"), timeout=10).json()["events"]
+        assert [event.get("type") for event in archived].count(event_type) == 1

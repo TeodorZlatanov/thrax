@@ -31,6 +31,12 @@ def link(config: dict, name: str) -> dict:
     return found
 
 
+def without_event_relay(config: dict) -> dict:
+    """Take out the service only an instance restarted by itself, for each run, needs."""
+    config["services"].remove({"class": "org.thrax.yamcs.EventStreamRelay"})
+    return config
+
+
 def test_the_test_instance_is_the_apps_with_its_own_ports():
     app = instance("thrax")
     test = instance("thrax-test")
@@ -49,7 +55,7 @@ def test_the_test_instance_is_the_apps_with_its_own_ports():
 
 def test_the_simulation_time_test_instance_is_the_test_instance_on_simulation_time():
     test = instance("thrax-test")
-    scenario_test = instance("thrax-scenario-test")
+    scenario_test = without_event_relay(instance("thrax-scenario-test"))
 
     assert scenario_test.pop("timeService") == {"class": "org.yamcs.time.SimulationTimeService"}
     [realtime] = [
@@ -69,7 +75,7 @@ def test_the_simulation_time_test_instance_is_the_test_instance_on_simulation_ti
 
 def test_the_scenario_instance_is_the_apps_on_simulation_time_with_its_own_links():
     app = instance("thrax")
-    scenario = instance("thrax-scenario")
+    scenario = without_event_relay(instance("thrax-scenario"))
     scenario_test = instance("thrax-scenario-test")
 
     # Frames come in on a port of their own; Commands go to the Scenario's own emulator.

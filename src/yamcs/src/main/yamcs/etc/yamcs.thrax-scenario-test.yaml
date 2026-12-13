@@ -14,6 +14,8 @@ services:
   - class: org.yamcs.archive.ParameterRecorder
   - class: org.yamcs.archive.AlarmRecorder
   - class: org.yamcs.archive.EventRecorder
+  # Each run restarts this instance, after which Yamcs would lose the events ops posts.
+  - class: org.thrax.yamcs.EventStreamRelay
   - class: org.yamcs.archive.CommandHistoryRecorder
   - class: org.yamcs.archive.ReplayServer
   - class: org.yamcs.archive.CcsdsTmIndex
