@@ -1,0 +1,44 @@
+/* The design brief's dialog surface: 440 px unless a dialog says otherwise, Surface strong with the glass blur. */
+.modal-dialog {
+  /* The global reset's margin: 0 would pin it to the top left; auto centres a modal dialog. */
+  margin: auto;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  backdrop-filter: blur(18px);
+  animation: modal-enter var(--duration-color) ease;
+}
+
+.modal-dialog::backdrop {
+  background: rgba(1, 8, 22, 0.55);
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+.modal-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+
+.modal-panel h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-dialog {
+    animation: none;
+  }
+}
