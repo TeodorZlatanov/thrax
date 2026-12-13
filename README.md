@@ -1,6 +1,7 @@
 <p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Plana: BALKAN-2-SIM over the globe with its footprint and ground track, and the Pass Monitor"></p>
 
 <p align="center">
+  <a href="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml" title="CI"><img src="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://www.docker.com/" title="Docker"><img src="https://img.shields.io/badge/runs%20on-Docker-2496ED" alt="Docker"></a>
   <a href="https://www.python.org/" title="Python 3.14"><img src="https://img.shields.io/badge/python-3.14-blue" alt="Python 3.14"></a>
   <a href="https://fastapi.tiangolo.com/" title="FastAPI"><img src="https://img.shields.io/badge/FastAPI-6%20services-009688" alt="FastAPI"></a>
@@ -164,7 +165,8 @@ UDP link, and `element_sets`, `ground_stations` and `spacecraft_model` the share
   Cesium.
 - **One command checks everything.** `./manage.py check` runs format, lint, types (`ty`, `tsc`),
   the import contracts, about 1,000 Python tests and 700 web tests. The pre-commit hook runs it on
-  every commit.
+  every commit, and CI runs the same steps on every push, plus the tests against a real Yamcs and a
+  scan of the history for secrets.
 
 ## Built with AI coding agents
 
@@ -287,8 +289,8 @@ anywhere. This is what is still to do before it could run as a production servic
   Instructor), checked on the server for every operation.
 - **Live updates.** The UI polls the REST endpoints. Yamcs already serves a WebSocket API, so the
   UI should subscribe to it, and `ops` should push its own changes the same way.
-- **Delivery.** There is no CI workflow and no production image yet. `./manage.py check` is ready
-  to run in CI, and the images need hardening and scanning before a deploy.
+- **Delivery.** CI checks every push, but there is no production image and no deploy yet. The
+  images need building, hardening and scanning first.
 - **Telemetry at scale.** Yamcs's archive serves one spacecraft's operations. Long-term and
   cross-mission queries need a store keyed by spacecraft, parameter and time.
 - **Many spacecraft.** Records are already kept by mission. A fleet needs a spacecraft key beside

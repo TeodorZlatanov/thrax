@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that pull request's run in flight.
+# Pushes to main group per commit, so no run on main is ever cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # Secrets can land anywhere, so the whole history is scanned on every run.
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksummed)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the full history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose .'
+
+  # actionlint catches broken workflow syntax and expressions; zizmor catches
+  # insecure patterns (template injection, excessive permissions, unpinned uses).
+  workflows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: zizmor
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9 --offline .github
+
+  conventions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package age settings
+        run: python3 .agents/hooks/guard-packages.py --check
+      - name: Commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
+            .agents/hooks/check-commit-msg.sh "$RUNNER_TEMP/message" || { echo "::error::commit $commit"; exit 1; }
+          done
+      # Pull requests are squash-merged, so the title becomes the commit on main.
+      - name: Pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" > "$RUNNER_TEMP/title"
+          .agents/hooks/check-commit-msg.sh "$RUNNER_TEMP/title"
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Reads the pnpm version from package.json's packageManager field.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Same major as dev.Dockerfile.
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter thrax-web format:check
+      - run: pnpm --filter thrax-web lint
+      - run: pnpm --filter thrax-web typecheck
+      - run: pnpm --filter thrax-web test
+
+  python:
+    runs-on: ubuntu-24.04
+    # The ops tests empty this database before each test. Same version as compose.yaml.
+    services:
+      postgres:
+        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+        env:
+          POSTGRES_USER: thrax
+          POSTGRES_PASSWORD: thrax
+          POSTGRES_DB: thrax_test
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U thrax -d thrax_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          # Same uv as dev.Dockerfile; uv installs the Python from .python-version.
+          version: "0.13.5"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run ty check
+      - run: uv run lint-imports
+      - run: uv run pytest -q
+        env:
+          THRAX_TEST_DATABASE_URL: postgresql://thrax:thrax@localhost:5432/thrax_test
+
+  # The services' Frames, Commands and archive reads against the real Yamcs (./manage.py test-yamcs).
+  yamcs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.13.5"
+          enable-cache: true
+      - run: uv sync --locked
+      # Yamcs runs as uid 1000 and builds into src/yamcs/target; the runner's checkout is uid 1001.
+      - run: chmod -R a+w src/yamcs
+      - run: docker compose --profile dev -f compose.yaml -f tools/ci/yamcs-on-host-network.yaml up --detach --wait --wait-timeout 600 yamcs
+      - run: uv run pytest -q -m yamcs
+      - if: failure()
+        run: docker compose --profile dev logs yamcs
+
+  # The JUnit tests of Thrax's Yamcs extensions (./manage.py test-yamcs-java). It calls compose
+  # itself, because manage.py would run Maven as the runner's uid, which can't write its cache volume.
+  yamcs-java:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: chmod -R a+w src/yamcs
+      - run: docker compose --profile dev run --rm --no-deps yamcs mvn --batch-mode --no-transfer-progress -Dmaven.repo.local=/var/cache/maven test
+
+  # The one check branch protection requires. Jobs skipped by a condition count
+  # as passed; a failed or cancelled one fails it.
+  all-green:
+    name: All checks passed
+    if: always()
+    needs: [secrets, workflows, conventions, web, python, yamcs, yamcs-java]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")'

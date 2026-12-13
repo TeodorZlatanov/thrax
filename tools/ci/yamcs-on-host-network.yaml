@@ -1,9 +1,9 @@
 # CI runs the Yamcs tests on the runner itself, not in Yamcs's network namespace as
 # ./manage.py test-yamcs does. Yamcs joins the host's network instead, so the thrax-test instance's
 # Commands to localhost still reach the tests, and the tests reach Yamcs at localhost. The Ground
-# Station Emulator doesn't run in CI; its name only has to resolve for the thrax instance to start.
+# Station Emulators don't run in CI; their names only have to resolve for Yamcs to start.
 services:
   yamcs:
     network_mode: host
     depends_on: !reset {}
-    extra_hosts: ["stations:127.0.0.1"]
+    extra_hosts: ["stations:127.0.0.1", "scenario-stations:127.0.0.1"]
