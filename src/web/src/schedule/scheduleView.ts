@@ -5,6 +5,7 @@ import {
   formatOnboardTime,
   formatRunTime,
   historyRow,
+  issuedInLastDay,
 } from "../commanding/commandingView";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { usablePasses } from "../passes/passGreying";
@@ -85,10 +86,12 @@ function argumentsOf(entry: HistoryEntry): string {
  */
 export function scheduleRows(
   report: ScheduleReport | null,
-  history: readonly HistoryEntry[],
+  commands: readonly HistoryEntry[],
   nowMs: number,
   offset: OnboardOffset | null,
 ): ScheduleRow[] {
+  // Sequence counts come round again, so an older delete could be about another entry.
+  const history = issuedInLastDay(commands, nowMs);
   const times = (onboardMs: number) => {
     const runAtMs = utcFromOnboard(onboardMs, offset);
     return {

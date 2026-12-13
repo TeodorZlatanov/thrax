@@ -369,6 +369,10 @@ describe("the Thermal group", () => {
     expect(CURRENT_VALUE_NAMES).toEqual(expect.arrayContaining(["HEATER_STATE", "HEATER_MODE"]));
   });
 
+  it("asks Yamcs whether the Onboard Schedule is enabled, for its screen", () => {
+    expect(CURRENT_VALUE_NAMES).toContain("SCHEDULE_STATE");
+  });
+
   it("reads the heater as On or Off with its setting, AUTO blue and OFF amber", () => {
     const at = { generationMs: 0, limit: "none" as const, warning: null, alarm: null };
     const snapshot = (state: string, mode?: string): TelemetrySnapshot => ({

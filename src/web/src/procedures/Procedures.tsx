@@ -1,10 +1,9 @@
 import { useId, useState } from "react";
 
 import {
+  COMMAND_HISTORY,
   commandListUrl,
-  historyUrl,
   type LibraryCommand,
-  parseCommandHistory,
   parseCommandList,
 } from "../commanding/commandingApi";
 import {
@@ -19,6 +18,7 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
+import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import { CommandStepSend, CommandStepVerification } from "./CommandStepSend";
 import {
   abortRun,
@@ -51,9 +51,8 @@ import "./Procedures.css";
 const PROCEDURES_POLL_MS = 30_000;
 const ACTIVE_RUN_POLL_MS = 2000;
 
-// S5's polls: the library seldom changes; the history follows a sent Command through its stages.
+// The Command list changes only when Yamcs restarts with a new database.
 const COMMAND_LIST_POLL_MS = 30_000;
-const HISTORY_POLL_MS = 1000;
 
 /** Why a step's Send can't go: "Waits for AOS · PLANA in 1:23:45" outside contact, else as S5. */
 function sendBlockedText(view: CommandingContactView): string | null {
@@ -513,23 +512,21 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
   const lost = isLost(active) || isLost(procedures);
   const run = changed ? changed.run : (active.latest?.run ?? null);
   const activeRun = run?.outcome === "ACTIVE" ? run : null;
-  // S5's library and history are read only while the current step is a Command step.
+  // S5's library is read only while the current step is a Command step.
   const currentStep = activeRun?.steps[activeRun.step_records.at(-1)?.index ?? -1];
   const commandStep = currentStep?.kind === "command";
+  const history = useYamcsRecord(COMMAND_HISTORY);
   const library = usePoll(
     commandStep ? commandListUrl(addresses) : null,
     COMMAND_LIST_POLL_MS,
     parseCommandList,
-  );
-  const history = usePoll(
-    commandStep ? historyUrl(addresses, nowMs) : null,
-    HISTORY_POLL_MS,
-    parseCommandHistory,
+    // Asked for again as soon as Yamcs is back, not at the next poll.
+    { refreshKey: String(history.lost) },
   );
   const contactView = commandingContactView({
     contact: contact.latest,
     contactLost: isLost(contact),
-    yamcsLost: commandStep && (isLost(library) || isLost(history)),
+    yamcsLost: commandStep && (history.lost || isLost(library)),
     passes,
     stations,
     nowMs,

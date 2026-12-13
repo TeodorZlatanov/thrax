@@ -91,14 +91,15 @@ export const GAUGES = [
 
 /**
  * Values the screens read but the table doesn't list as rows: why and when safe mode began, for
- * the header, the heater's setting, beside the heater's row, and the newest capture report's
- * Image number, whose time is the last capture's.
+ * the header, the heater's setting, beside the heater's row, the newest capture report's Image
+ * number, whose time is the last capture's, and whether the Onboard Schedule is enabled.
  */
 export const MODE_PARAMETERS = [
   "SAFE_REASON",
   "SAFE_SINCE",
   "HEATER_MODE",
   "IMAGE_NUMBER",
+  "SCHEDULE_STATE",
 ] as const;
 
 /** The name of every parameter whose current value a screen shows. */

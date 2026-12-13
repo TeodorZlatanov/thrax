@@ -26,8 +26,6 @@ export function isLost(poll: Poll<unknown>): boolean {
 export type PollOptions = {
   /** A change asks again at once, for an answer known to be out of date. */
   refreshKey?: string;
-  /** Sent as a JSON POST body, for an API that reads with POST (Yamcs's batch get). */
-  postJson?: string;
 };
 
 /**
@@ -39,7 +37,7 @@ export function usePoll<T>(
   url: string | null,
   everyMs: number,
   parse: (body: unknown) => T,
-  { refreshKey, postJson }: PollOptions = {},
+  { refreshKey }: PollOptions = {},
 ): Poll<T> {
   const [poll, setPoll] = useState<Poll<T>>(() => {
     const now = Date.now();
@@ -69,17 +67,7 @@ export function usePoll<T>(
         // A slow answer still counts, so a request may run until the endpoint would be lost.
         const timeoutMs = Math.max(everyMs, LOST_AFTER_MS);
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(timeoutMs)]);
-        const response = await fetch(
-          url,
-          postJson === undefined
-            ? { signal }
-            : {
-                signal,
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: postJson,
-              },
-        );
+        const response = await fetch(url, { signal });
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const latest = parse(await response.json());
         if (!cancelled) setPoll({ latest, waitingSinceMs: null, checkedAtMs: Date.now() });
@@ -101,7 +89,7 @@ export function usePoll<T>(
       clearInterval(timer);
       clearTimeout(lostCheck);
     };
-  }, [url, everyMs, parse, refreshKey, postJson]);
+  }, [url, everyMs, parse, refreshKey]);
 
   return poll;
 }

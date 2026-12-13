@@ -12,6 +12,11 @@ export type FeedSocket = {
 
 /** Who hears a subscription. */
 export type FeedListener = {
+  /**
+   * Yamcs accepted the subscription, at first or after a reconnect. Nothing that changed before
+   * this is heard, however short the interruption.
+   */
+  onStart?: () => void;
   /** Each message's data, unchecked. After a reconnect Yamcs starts the subscription over. */
   onData: (data: unknown) => void;
   /** True once nothing can be heard for `SILENT_AFTER_MS`, false when it can again. */
@@ -213,6 +218,7 @@ export class YamcsFeed {
     if (accepted) {
       subscription.call = message.call as number;
       this.setLost(subscription, false);
+      subscription.listener.onStart?.();
       return;
     }
     this.later(() => {

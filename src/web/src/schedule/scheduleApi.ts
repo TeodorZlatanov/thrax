@@ -23,11 +23,6 @@ export const SCHEDULE_LIST = { qualifiedName: "/BALKAN2/SCHEDULE_LIST", argument
 export const SCHEDULE_ENABLE = { qualifiedName: "/BALKAN2/SCHEDULE_ENABLE", arguments: [] };
 export const SCHEDULE_DISABLE = { qualifiedName: "/BALKAN2/SCHEDULE_DISABLE", arguments: [] };
 
-/** The batch get of the schedule's state and the Mode: Housekeeping's latest values in Yamcs. */
-export const STATE_VALUES_BODY = JSON.stringify({
-  id: [{ name: "/BALKAN2/SCHEDULE_STATE" }, { name: "/BALKAN2/OBC_MODE" }],
-  fromCache: true,
-});
 export const SCHEDULE_DELETE = {
   qualifiedName: "/BALKAN2/SCHEDULE_DELETE",
   arguments: [

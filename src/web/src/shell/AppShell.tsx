@@ -38,10 +38,11 @@ import { usePredictionPoll } from "../polling/usePredictionPoll";
 import { type AosNotice, aosNoticeText, nextAosNotice } from "../commanding/aosNotice";
 import { Commanding } from "../commanding/Commanding";
 import { OnboardSchedule } from "../schedule/OnboardSchedule";
-import { parseQueue, queueUrl } from "../commanding/commandingApi";
+import { NEXT_PASS_QUEUE } from "../commanding/commandingApi";
 import { GroundStations } from "../stations/GroundStations";
 import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
+import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import "./AppShell.css";
 import { MissionMenu } from "./MissionMenu";
 import { ScenarioBanner } from "./ScenarioBanner";
@@ -51,8 +52,6 @@ import { ThraxMark } from "./ThraxMark";
 const HEALTH_POLL_MS = 2000;
 // Once a second, for live link values during a pass; it also gives each Station status.
 const CONTACT_POLL_MS = 1000;
-// The AOS notice only needs to know whether Commands are held, on every screen.
-const QUEUE_POLL_MS = 5000;
 
 function parseHealth(body: unknown): "ok" {
   if ((body as { status?: unknown } | null)?.status !== "ok") throw new Error("Not healthy");
@@ -280,9 +279,9 @@ export function AppShell() {
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
   const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
   const activeAlarms = useAlarms();
-  const heldQueue = usePoll(queueUrl(addresses), QUEUE_POLL_MS, parseQueue);
+  const heldQueue = useYamcsRecord(NEXT_PASS_QUEUE);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
-  const held = isLost(heldQueue) ? null : (heldQueue.latest?.length ?? null);
+  const held = heldQueue.lost ? null : (heldQueue.latest?.length ?? null);
   // Adjusting state during render as the inputs change, as React documents for this case.
   const [noticeInputs, setNoticeInputs] = useState<{ uplink: string | null; held: number | null }>({
     uplink: null,

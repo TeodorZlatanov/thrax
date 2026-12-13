@@ -126,7 +126,7 @@ export type CommandStage =
   | "REMOVED";
 
 /** How long a Command may sit queued, unreleased and missing from the queue, before it counts as
- * lost to a Yamcs restart: longer than one poll of each, so a release in flight isn't mistaken. */
+ * lost to a Yamcs restart: longer than the two can disagree while a release is in flight. */
 export const LOST_TO_RESTART_AFTER_MS = 5000;
 
 /** What the history knows of the next-pass queue: the held Commands' ids, null until it answers. */
@@ -340,6 +340,12 @@ export function historyRow(
   };
 }
 
+/** The Commands issued in the 24 hours before `nowMs`, the span every screen shows. */
+export function issuedInLastDay(entries: readonly HistoryEntry[], nowMs: number): HistoryEntry[] {
+  const since = nowMs - 24 * 60 * 60 * 1000;
+  return entries.filter((entry) => entry.generationMs >= since);
+}
+
 /** The history's rows for the 24 hours before `nowMs`, newest first. */
 export function historyRows(
   entries: readonly HistoryEntry[],
@@ -347,9 +353,7 @@ export function historyRows(
   held: HeldIds = null,
   reports: readonly VerificationReport[] = [],
 ): HistoryRow[] {
-  const since = nowMs - 24 * 60 * 60 * 1000;
-  return entries
-    .filter((entry) => entry.generationMs >= since)
+  return issuedInLastDay(entries, nowMs)
     .map((entry) => historyRow(entry, held, nowMs, reports))
     .toSorted((first, second) => second.sentMs - first.sentMs);
 }

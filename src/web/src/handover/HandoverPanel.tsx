@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Alarm } from "../alarms/alarmsApi";
 import { anomaliesUrl, parseAnomalies } from "../anomalies/anomaliesApi";
-import { parseCommandHistory, parseQueue, queueUrl, YAMCS_API } from "../commanding/commandingApi";
+import { NEXT_PASS_QUEUE, parseCommandHistory, YAMCS_API } from "../commanding/commandingApi";
 import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
 import { LIVE_ADDRESSES, type MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
+import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import { parseScheduleReport, scheduleReportUrl } from "../schedule/scheduleApi";
 import { scheduleRows } from "../schedule/scheduleView";
 import { parsePassLog, passLogUrl } from "../stations/passLogApi";
@@ -84,7 +85,7 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
     DRAFT_POLL_MS,
     parseCommandHistory,
   );
-  const queue = usePoll(queueUrl(addresses), DRAFT_POLL_MS, parseQueue);
+  const queue = useYamcsRecord(NEXT_PASS_QUEUE);
   const schedule = usePoll(scheduleReportUrl(addresses), DRAFT_POLL_MS, parseReport);
   const offset = usePoll(newestHousekeepingUrl(addresses), DRAFT_POLL_MS, parseOnboardOffset);
   const notes = usePoll(
@@ -97,8 +98,8 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
   const [summary, setSummary] = useState("");
   const [signing, setSigning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const polls = [start, passLog, anomalies, history, queue, schedule, notes];
-  const lost = polls.some(isLost);
+  const polls = [start, passLog, anomalies, history, schedule, notes];
+  const lost = queue.lost || polls.some(isLost);
   const report =
     fromMs !== null &&
     alarms !== null &&

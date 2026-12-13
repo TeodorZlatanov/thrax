@@ -1,6 +1,7 @@
 import { parseTimeText } from "../clock/timeText";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
+import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
 
 /** Yamcs's API, shared by every mission; each mission has its own instance in it. */
 export const YAMCS_API = "/yamcs/api";
@@ -205,22 +206,39 @@ function historyEntry(command: unknown): HistoryEntry {
   };
 }
 
+function queuedCommand(command: unknown): QueuedCommand {
+  const { id, name, generationMs, arguments: given } = historyEntry(command);
+  const values = Object.fromEntries(given.map((argument) => [argument.name, argument.value]));
+  return { id, name, generationMs, values };
+}
+
+function oldestFirst(queue: readonly QueuedCommand[]): QueuedCommand[] {
+  return queue.toSorted((first, second) => first.generationMs - second.generationMs);
+}
+
 /** Check Yamcs's list of the Commands held in the next-pass queue; throws on a bad shape. */
 export function parseQueue(body: unknown): QueuedCommand[] {
   if (!isRecord(body)) fail("queue answer");
   const commands = body.commands ?? [];
   if (!Array.isArray(commands)) fail("queue answer");
-  return commands
-    .map((command) => {
-      const entry = historyEntry(command);
-      return {
-        id: entry.id,
-        name: entry.name,
-        generationMs: entry.generationMs,
-        values: Object.fromEntries(entry.arguments.map(({ name, value }) => [name, value])),
-      };
-    })
-    .toSorted((first, second) => first.generationMs - second.generationMs);
+  return oldestFirst(commands.map(queuedCommand));
+}
+
+/** The queue after one of Yamcs's queue events: a Command put in it, released or rejected. */
+function withQueueEvent(queue: readonly QueuedCommand[], event: unknown): QueuedCommand[] {
+  if (!isRecord(event)) fail("queue event");
+  const command = queuedCommand(event.data);
+  const others = queue.filter((each) => each.id !== command.id);
+  switch (event.type) {
+    case "COMMAND_ADDED":
+    case "COMMAND_UPDATED":
+      return oldestFirst([...others, command]);
+    case "COMMAND_SENT":
+    case "COMMAND_REJECTED":
+      return others;
+    default:
+      return fail("queue event");
+  }
 }
 
 /** Check Yamcs's command history answer; throws on a bad shape. */
@@ -231,12 +249,39 @@ export function parseCommandHistory(body: unknown): HistoryEntry[] {
   return commands.map(historyEntry);
 }
 
-/** The command history's address for the 24 hours before the start of `nowMs`'s minute. */
-export function historyUrl(addresses: MissionAddresses, nowMs: number): string {
-  const minute = Math.floor(nowMs / 60_000) * 60_000;
-  const start = new Date(minute - 24 * 60 * 60 * 1000).toISOString();
-  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/commands?start=${encodeURIComponent(start)}&limit=200`;
+// The most Commands the history holds; Yamcs lists the newest first.
+const HISTORY_LIMIT = 200;
+
+/**
+ * The history with one entry of Yamcs's `commands` subscription. The first entry about a Command
+ * is whole; each later one carries only the attributes that changed.
+ */
+function withHistoryEntry(history: readonly HistoryEntry[], data: unknown): HistoryEntry[] {
+  const entry = historyEntry(data);
+  const known = history.find((each) => each.id === entry.id);
+  if (known === undefined) {
+    // A change to a Command that is neither read nor heard whole is to one older than the history.
+    const whole = isRecord(data) && data.assignments !== undefined;
+    return whole ? [entry, ...history].slice(0, HISTORY_LIMIT) : [...history];
+  }
+  const changed = {
+    ...known,
+    attributes: { ...known.attributes, ...entry.attributes },
+  };
+  return history.map((each) => (each === known ? changed : each));
 }
+
+/** The newest Commands sent, queued or refused, however old. */
+export const COMMAND_HISTORY: YamcsRecord<HistoryEntry[]> = {
+  url: ({ yamcsInstance }) =>
+    `${YAMCS_API}/archive/${yamcsInstance}/commands?order=desc&limit=${HISTORY_LIMIT}`,
+  parse: parseCommandHistory,
+  subscription: ({ yamcsInstance }) => ({
+    topic: "commands",
+    options: { instance: yamcsInstance, processor: "realtime", ignorePastCommands: true },
+  }),
+  change: withHistoryEntry,
+};
 
 /** A PUS 1 report BALKAN-2-SIM sent down, as Yamcs archived it. */
 export type VerificationReport = {
@@ -270,17 +315,11 @@ export function decodeBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
 }
 
-function verificationReport(packet: unknown): VerificationReport {
-  if (
-    !isRecord(packet) ||
-    typeof packet.packet !== "string" ||
-    typeof packet.generationTime !== "string"
-  ) {
-    fail("archived report");
-  }
-  const generationMs = Date.parse(packet.generationTime);
-  const octets = decodeBase64(packet.packet);
-  if (Number.isNaN(generationMs) || octets.length < REASON_OCTET) fail("archived report");
+function verificationReport(packet: unknown, generationTime: unknown): VerificationReport {
+  if (typeof packet !== "string" || typeof generationTime !== "string") fail("report");
+  const generationMs = Date.parse(generationTime);
+  const octets = decodeBase64(packet);
+  if (Number.isNaN(generationMs) || octets.length < REASON_OCTET) fail("report");
   const subtype = octets[SUBTYPE_OCTET];
   const word = (at: number) => (octets[at] << 8) | octets[at + 1];
   return {
@@ -298,16 +337,51 @@ export function parseVerificationReports(body: unknown): VerificationReport[] {
   if (!isRecord(body)) fail("archived reports");
   const packets = body.packet ?? [];
   if (!Array.isArray(packets)) fail("archived reports");
-  return packets.map(verificationReport);
+  return packets.map((archived) =>
+    isRecord(archived)
+      ? verificationReport(archived.packet, archived.generationTime)
+      : fail("archived reports"),
+  );
 }
 
-/** The archived PUS 1 reports' address, for the same 24 hours as the command history. */
-export function reportsUrl(addresses: MissionAddresses, nowMs: number): string {
-  const minute = Math.floor(nowMs / 60_000) * 60_000;
-  const start = new Date(minute - 24 * 60 * 60 * 1000).toISOString();
-  const names = REPORT_CONTAINERS.map((name) => `name=%2FBALKAN2%2F${name}`).join("&");
-  return `${YAMCS_API}/archive/${addresses.yamcsInstance}/packets?${names}&start=${encodeURIComponent(start)}&limit=1000`;
+// The most reports read; Yamcs lists the newest first. A Command has two, or three if time-tagged.
+const REPORTS_LIMIT = 1000;
+
+function sameReport(first: VerificationReport, second: VerificationReport): boolean {
+  return (
+    first.subtype === second.subtype &&
+    first.apid === second.apid &&
+    first.sequenceCount === second.sequenceCount &&
+    first.generationMs === second.generationMs
+  );
 }
+
+/** The reports with one that has just come down, as Yamcs's `containers` subscription gives it. */
+function withReport(reports: readonly VerificationReport[], data: unknown): VerificationReport[] {
+  if (!isRecord(data)) fail("report");
+  const report = verificationReport(data.binary, data.generationTime);
+  const others = reports.filter((each) => !sameReport(each, report));
+  return [report, ...others].slice(0, REPORTS_LIMIT);
+}
+
+/** The newest PUS 1 reports. */
+export const VERIFICATION_REPORTS: YamcsRecord<VerificationReport[]> = {
+  url: ({ yamcsInstance }) => {
+    const names = REPORT_CONTAINERS.map((name) => `name=%2FBALKAN2%2F${name}`).join("&");
+    return `${YAMCS_API}/archive/${yamcsInstance}/packets?${names}&order=desc&limit=${REPORTS_LIMIT}`;
+  },
+  parse: parseVerificationReports,
+  // A report kept onboard until contact comes down on the live channel too, never the dump's.
+  subscription: ({ yamcsInstance }) => ({
+    topic: "containers",
+    options: {
+      instance: yamcsInstance,
+      processor: "realtime",
+      names: REPORT_CONTAINERS.map((name) => `/BALKAN2/${name}`),
+    },
+  }),
+  change: withReport,
+};
 
 /** The Onboard Schedule's own Commands' group: on its screen, not in S5's library. */
 export const SCHEDULE_GROUP = "SCHEDULE";
@@ -322,10 +396,20 @@ export function commandListUrl(addresses: MissionAddresses): string {
   return `${YAMCS_API}/mdb/${addresses.yamcsInstance}/commands?noAbstract=true`;
 }
 
-/** The Commands held in the next-pass queue, the only Command queue (D13). */
-export function queueUrl(addresses: MissionAddresses): string {
-  return `${YAMCS_API}/processors/${addresses.yamcsInstance}/realtime/queues/next-pass/commands`;
+function queueUrl({ yamcsInstance }: YamcsInstance): string {
+  return `${YAMCS_API}/processors/${yamcsInstance}/realtime/queues/next-pass/commands`;
 }
+
+/** The Commands held in the next-pass queue, the only Command queue (D13), oldest first. */
+export const NEXT_PASS_QUEUE: YamcsRecord<QueuedCommand[]> = {
+  url: queueUrl,
+  parse: parseQueue,
+  subscription: ({ yamcsInstance }) => ({
+    topic: "queue-events",
+    options: { instance: yamcsInstance, processor: "realtime" },
+  }),
+  change: withQueueEvent,
+};
 
 async function yamcsReason(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);

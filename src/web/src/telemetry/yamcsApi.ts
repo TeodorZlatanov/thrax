@@ -1,4 +1,3 @@
-import type { MissionAddresses } from "../mission/missionAddresses";
 import type { PlotLimit } from "./plotModel";
 
 /** Whether a value is within its limits, as the chip shows it; "none" for no limits. */
@@ -82,19 +81,6 @@ function range(alarmRanges: unknown, level: string): LimitRange | null {
     ...(typeof min === "number" ? { min } : {}),
     ...(typeof max === "number" ? { max } : {}),
   };
-}
-
-/** Yamcs's batch get of the realtime processor's newest values, read with a POST. */
-export function batchGetUrl(addresses: MissionAddresses): string {
-  return `/yamcs/api/processors/${addresses.yamcsInstance}/realtime/parameters:batchGet`;
-}
-
-/** Check the answer to Yamcs's batch get; a parameter Yamcs has no value for is left out. */
-export function parseBatchGet(body: unknown): TelemetrySnapshot {
-  if (!isRecord(body)) throw new Error("Not a batch get answer");
-  const values = body.value ?? [];
-  if (!Array.isArray(values)) throw new Error("The batch get answer has no list of values");
-  return parseValues(values);
 }
 
 /** Check a list of Yamcs's parameter values; one with no engineering value is left out. */

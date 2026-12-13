@@ -139,6 +139,10 @@ describe("the Onboard Schedule's entries", () => {
     expect(
       scheduleRows(REPORT, [PING, TX_OFF, deleting], NOW_MS, null).map((row) => row.command),
     ).toEqual(["TX_OFF"]);
+
+    // Sequence counts come round again, so a delete from days ago was of another entry.
+    const daysAgo = { ...deleting, generationMs: NOW_MS - 3 * 24 * 60 * 60 * 1000 };
+    expect(scheduleRows(REPORT, [PING, TX_OFF, daysAgo], NOW_MS, null)).toHaveLength(2);
   });
 
   it("shows each entry's UTC from its onboard time and the offset, with the onboard time beside it", () => {

@@ -54,6 +54,22 @@ describe("the Yamcs feed", () => {
     expect(second.heard).toEqual([{ values: ["run"] }]);
   });
 
+  it("tells a listener each time it starts over, also after a break too short to show", () => {
+    const onStart = vi.fn();
+    const onLost = vi.fn();
+    feed.subscribe("commands", { instance: "thrax" }, { onStart, onData: () => {}, onLost });
+    expect(onStart).not.toHaveBeenCalled();
+    sockets[0].open();
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    sockets[0].drop();
+    vi.advanceTimersByTime(1000);
+    sockets[1].open();
+
+    expect(onStart).toHaveBeenCalledTimes(2);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
   it("subscribes at once on a socket already open", () => {
     subscribe();
     sockets[0].open();

@@ -1,37 +1,35 @@
 import { describe, expect, it } from "vitest";
 
-import { limitState, parseBatchGet, parseParameterLimits } from "./yamcsApi";
+import { limitState, parseParameterLimits, parseValues } from "./yamcsApi";
 
-const ANSWER = {
-  value: [
-    {
-      id: { name: "/BALKAN2/BAT_SOC" },
-      engValue: { type: "DOUBLE", doubleValue: 35.5 },
-      generationTime: "2026-10-29T08:18:26.001Z",
-      monitoringResult: "WARNING",
-      alarmRange: [
-        { level: "WARNING", minInclusive: 40 },
-        { level: "CRITICAL", minInclusive: 20 },
-      ],
-    },
-    {
-      id: { name: "/BALKAN2/OBC_MODE" },
-      rawValue: { type: "UINT32", uint32Value: 1 },
-      engValue: { type: "ENUMERATED", stringValue: "NOMINAL", sint64Value: "1" },
-      generationTime: "2026-10-29T08:18:26.001Z",
-    },
-    {
-      id: { name: "/BALKAN2/HK_COUNT" },
-      engValue: { type: "UINT32", uint32Value: 483 },
-      generationTime: "2026-10-29T08:18:26.001Z",
-    },
-    { id: { name: "/BALKAN2/TX_POWER" } },
-  ],
-};
+const VALUES = [
+  {
+    id: { name: "/BALKAN2/BAT_SOC" },
+    engValue: { type: "DOUBLE", doubleValue: 35.5 },
+    generationTime: "2026-10-29T08:18:26.001Z",
+    monitoringResult: "WARNING",
+    alarmRange: [
+      { level: "WARNING", minInclusive: 40 },
+      { level: "CRITICAL", minInclusive: 20 },
+    ],
+  },
+  {
+    id: { name: "/BALKAN2/OBC_MODE" },
+    rawValue: { type: "UINT32", uint32Value: 1 },
+    engValue: { type: "ENUMERATED", stringValue: "NOMINAL", sint64Value: "1" },
+    generationTime: "2026-10-29T08:18:26.001Z",
+  },
+  {
+    id: { name: "/BALKAN2/HK_COUNT" },
+    engValue: { type: "UINT32", uint32Value: 483 },
+    generationTime: "2026-10-29T08:18:26.001Z",
+  },
+  { id: { name: "/BALKAN2/TX_POWER" } },
+];
 
-describe("Yamcs's batch get", () => {
+describe("Yamcs's parameter values", () => {
   it("reads each value with its time, limit state and limit bands", () => {
-    const snapshot = parseBatchGet(ANSWER);
+    const snapshot = parseValues(VALUES);
 
     expect(snapshot.BAT_SOC).toEqual({
       value: 35.5,
@@ -47,13 +45,13 @@ describe("Yamcs's batch get", () => {
   });
 
   it("leaves out a parameter Yamcs has no value for", () => {
-    expect(parseBatchGet(ANSWER).TX_POWER).toBeUndefined();
-    expect(parseBatchGet({})).toEqual({});
+    expect(parseValues(VALUES).TX_POWER).toBeUndefined();
+    expect(parseValues([])).toEqual({});
   });
 
-  it("refuses an answer that isn't one", () => {
-    expect(() => parseBatchGet("nope")).toThrow();
-    expect(() => parseBatchGet({ value: "nope" })).toThrow();
+  it("refuses a value with no generation time", () => {
+    const [charge] = VALUES;
+    expect(() => parseValues([{ ...charge, generationTime: undefined }])).toThrow();
   });
 });
 

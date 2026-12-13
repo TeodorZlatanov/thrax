@@ -3,13 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   commandArgs,
-  historyUrl,
   issueCommand,
   parseCommandHistory,
   parseCommandList,
   parseQueue,
   parseVerificationReports,
-  reportsUrl,
 } from "./commandingApi";
 
 // Trimmed from Yamcs 5.13.7's real answers.
@@ -270,13 +268,6 @@ describe("Yamcs's command history", () => {
       parseCommandHistory({ commands: [{ ...command, generationTime: "soon" }] }),
     ).toThrow();
   });
-
-  it("asks for the 24 hours before the start of the minute, so the address changes once a minute", () => {
-    const url = historyUrl(LIVE_ADDRESSES, Date.parse("2026-10-29T14:12:19.651Z"));
-    expect(url).toBe(
-      "/yamcs/api/archive/thrax/commands?start=2026-10-28T14%3A12%3A00.000Z&limit=200",
-    );
-  });
 });
 
 describe("Yamcs's next-pass queue", () => {
@@ -320,14 +311,6 @@ describe("Yamcs's archived PUS 1 reports", () => {
     expect(parseVerificationReports({})).toEqual([]);
     expect(() => parseVerificationReports({ packet: [{ ...REFUSED, packet: 3 }] })).toThrow();
     expect(() => parseVerificationReports({ packet: [{ ...REFUSED, packet: "AAAA" }] })).toThrow();
-  });
-
-  it("asks for every report container over the history's 24 hours", () => {
-    const url = reportsUrl(LIVE_ADDRESSES, Date.parse("2026-10-29T14:12:19.651Z"));
-    expect(url).toContain(
-      "name=%2FBALKAN2%2Fverification_report&name=%2FBALKAN2%2Facceptance_failure",
-    );
-    expect(url).toContain("start=2026-10-28T14%3A12%3A00.000Z&limit=1000");
   });
 });
 

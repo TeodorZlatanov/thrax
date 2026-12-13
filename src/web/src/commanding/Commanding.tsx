@@ -10,6 +10,7 @@ import { imagesUrl, parseImages } from "../payload/payloadApi";
 import { catalogued, deleteConfirmation } from "../payload/payloadView";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
+import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import {
   type Action,
   type Confirmation,
@@ -22,19 +23,16 @@ import {
   withProblem,
 } from "./commandForm";
 import {
+  COMMAND_HISTORY,
   commandListUrl,
-  historyUrl,
   inLibrary,
-  parseVerificationReports,
-  reportsUrl,
   type LibraryCommand,
-  parseCommandHistory,
+  NEXT_PASS_QUEUE,
   parseCommandList,
   issueCommand,
-  parseQueue,
-  queueUrl,
   type QueuedCommand,
   releaseCommand,
+  VERIFICATION_REPORTS,
 } from "./commandingApi";
 import {
   commandingContactView,
@@ -47,8 +45,6 @@ import {
 import { ArgumentField } from "./ArgumentField";
 import "./Commanding.css";
 
-// Once a second, so each stage shows as Yamcs records it.
-const HISTORY_POLL_MS = 1000;
 // The Command list changes only when Yamcs restarts with a new database.
 const COMMAND_LIST_POLL_MS = 30_000;
 const IMAGES_POLL_MS = 30_000;
@@ -130,17 +126,9 @@ type CommandFormProps = {
   sendBlocked: string | null;
   /** Yamcs isn't answering, so nothing can even be queued. */
   yamcsLost: boolean;
-  onSent: (id: string) => void;
 };
 
-function CommandForm({
-  command,
-  initialValues,
-  choice,
-  sendBlocked,
-  yamcsLost,
-  onSent,
-}: CommandFormProps) {
+function CommandForm({ command, initialValues, choice, sendBlocked, yamcsLost }: CommandFormProps) {
   const addresses = useMissionAddresses();
   const form = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(initialValues);
@@ -175,7 +163,6 @@ function CommandForm({
     try {
       const id = await issueCommand(addresses, command, values);
       if (action === "send") await releaseCommand(addresses, id, "accept");
-      onSent(id);
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
     } finally {
@@ -543,14 +530,14 @@ export function Commanding({
   onQueueFocused,
 }: CommandingProps) {
   const addresses = useMissionAddresses();
-  const library = usePoll(commandListUrl(addresses), COMMAND_LIST_POLL_MS, parseCommandList);
-  const [lastSent, setLastSent] = useState("");
-  const history = usePoll(historyUrl(addresses, nowMs), HISTORY_POLL_MS, parseCommandHistory, {
-    refreshKey: lastSent,
+  const history = useYamcsRecord(COMMAND_HISTORY);
+  // Asked for again as soon as Yamcs is back, not at the next poll.
+  const library = usePoll(commandListUrl(addresses), COMMAND_LIST_POLL_MS, parseCommandList, {
+    refreshKey: String(history.lost),
   });
-  const queue = usePoll(queueUrl(addresses), HISTORY_POLL_MS, parseQueue, { refreshKey: lastSent });
-  const reports = usePoll(reportsUrl(addresses, nowMs), HISTORY_POLL_MS, parseVerificationReports);
-  const yamcsLost = isLost(history) || isLost(library) || isLost(queue);
+  const queue = useYamcsRecord(NEXT_PASS_QUEUE);
+  const reports = useYamcsRecord(VERIFICATION_REPORTS);
+  const yamcsLost = history.lost || queue.lost || isLost(library);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
   const [initialValues, setInitialValues] = useState<FormValues>({});
   const [choice, setChoice] = useState(0);
@@ -598,7 +585,6 @@ export function Commanding({
       setQueueError(error instanceof Error ? error.message : "Yamcs refused the release.");
     } finally {
       setReleasing(false);
-      setLastSent(`release-${Date.now()}`);
     }
   };
   const remove = async (id: string) => {
@@ -607,8 +593,6 @@ export function Commanding({
       await releaseCommand(addresses, id, "reject");
     } catch (error) {
       setQueueError(error instanceof Error ? error.message : "Yamcs refused to remove it.");
-    } finally {
-      setLastSent(`remove-${id}`);
     }
   };
 
@@ -657,7 +641,6 @@ export function Commanding({
             choice={choice}
             sendBlocked={view.sendBlocked}
             yamcsLost={yamcsLost}
-            onSent={setLastSent}
           />
           <QueueCard
             rows={queue.latest === null ? null : queueRows(queued)}
