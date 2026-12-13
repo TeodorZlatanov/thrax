@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+
 import type { FeedSocket } from "./yamcsFeed";
 
 type Sent = { type: string; id?: number; options: Record<string, unknown> };
@@ -10,6 +12,11 @@ export class FakeSocket implements FeedSocket {
   closed = false;
   readonly sent: Sent[] = [];
   private nextCall = 100;
+  readonly url: string;
+
+  constructor(url = "") {
+    this.url = url;
+  }
 
   send(text: string): void {
     this.sent.push(JSON.parse(text) as Sent);
@@ -55,4 +62,19 @@ export class FakeSocket implements FeedSocket {
   drop(): void {
     this.onclose?.();
   }
+}
+
+/** Put `FakeSocket` in the browser's place; returns every socket opened, oldest first. */
+export function stubSockets(): FakeSocket[] {
+  const sockets: FakeSocket[] = [];
+  vi.stubGlobal(
+    "WebSocket",
+    class extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    },
+  );
+  return sockets;
 }

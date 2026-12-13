@@ -26,8 +26,8 @@ import {
 import type { ActiveAlarms } from "./useAlarms";
 import "./Alarms.css";
 
-// The history only gains an alarm when one ends, so it is read less often than the open alarms.
-const HISTORY_POLL_MS = 30_000;
+// The history gains an alarm only when one ends, and is read again then, or when Yamcs is back.
+const HISTORY_POLL_MS = 300_000;
 
 /** Lucide siren: the rail's icon for this screen, and the Logbook's for alarm entries. */
 export function SirenIcon() {
@@ -80,10 +80,7 @@ function OpenAlarm({
   const change = (action: Promise<void>) => {
     setProblem(null);
     action
-      .then(() => {
-        onPanel(null);
-        active.refresh();
-      })
+      .then(() => onPanel(null))
       .catch((error: unknown) => setProblem((error as Error).message));
   };
 
@@ -170,10 +167,7 @@ function OpenAlarm({
             <AcknowledgeForm
               alarm={alarm}
               disabled={active.lost}
-              onAcknowledged={() => {
-                onPanel(null);
-                active.refresh();
-              }}
+              onAcknowledged={() => onPanel(null)}
               onCancel={() => onPanel(null)}
             />
           </td>
@@ -220,14 +214,19 @@ function OpenAlarm({
 }
 
 function History({
+  active,
   nowMs,
   onOpenAnomaly,
 }: {
+  active: ActiveAlarms;
   nowMs: number;
   onOpenAnomaly: (number: number) => void;
 }) {
   const addresses = useMissionAddresses();
-  const poll = usePoll(pastAlarmsUrl(addresses, nowMs), HISTORY_POLL_MS, parsePastAlarms);
+  const open = active.alarms?.map(alarmKey).join(" ");
+  const poll = usePoll(pastAlarmsUrl(addresses, nowMs), HISTORY_POLL_MS, parsePastAlarms, {
+    refreshKey: `${active.lost} ${open}`,
+  });
   const past = poll.latest;
   const rows = past && pastAlarmRows(past, nowMs);
   return (
@@ -377,7 +376,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           </table>
         )}
       </section>
-      <History nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
+      <History active={active} nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
     </section>
   );
 }

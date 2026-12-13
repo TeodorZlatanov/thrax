@@ -1,4 +1,5 @@
 import type { MissionAddresses } from "../mission/missionAddresses";
+import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
 
 /** The Yamcs processors that raise alarms: live Telemetry, and the Onboard store's Dumps. */
 export type AlarmProcessor = "realtime" | "dump";
@@ -48,8 +49,8 @@ export type PastAlarm = {
 };
 
 /** The processor's active alarms. */
-export function alarmsUrl(addresses: MissionAddresses, processor: AlarmProcessor): string {
-  return `/yamcs/api/processors/${addresses.yamcsInstance}/${processor}/alarms`;
+export function alarmsUrl({ yamcsInstance }: YamcsInstance, processor: AlarmProcessor): string {
+  return `/yamcs/api/processors/${yamcsInstance}/${processor}/alarms`;
 }
 
 type YamcsValue = {
@@ -71,6 +72,8 @@ type YamcsParameterValue = {
 
 type YamcsAlarm = {
   type?: unknown;
+  /** Why a message was sent, such as "TRIGGERED" or "CLEARED". */
+  notificationType?: unknown;
   id?: { name?: unknown; namespace?: unknown };
   seqNum?: unknown;
   severity?: unknown;
@@ -192,22 +195,46 @@ export function parseAlarms(body: unknown, processor: AlarmProcessor): Alarm[] {
   return alarms.map((alarm: YamcsAlarm) => alarmOf(alarm, processor));
 }
 
-/** `parseAlarms` for the realtime processor, stable for `usePoll`. */
-export function parseRealtimeAlarms(body: unknown): Alarm[] {
-  return parseAlarms(body, "realtime");
+/**
+ * The active alarms after one message of Yamcs's `alarms` subscription, which carries the whole
+ * alarm. Every open alarm is sent again with each packet, most often with nothing new to show.
+ */
+function withAlarm(alarms: Alarm[], data: unknown, processor: AlarmProcessor): Alarm[] {
+  if (typeof data !== "object" || data === null) throw new Error("Not an alarm message");
+  const alarm = alarmOf(data as YamcsAlarm, processor);
+  const at = alarms.findIndex((each) => each.name === alarm.name && each.seqNum === alarm.seqNum);
+  if ((data as YamcsAlarm).notificationType === "CLEARED") {
+    return at === -1 ? alarms : alarms.toSpliced(at, 1);
+  }
+  if (at === -1) return [...alarms, alarm];
+  return JSON.stringify(alarms[at]) === JSON.stringify(alarm) ? alarms : alarms.with(at, alarm);
 }
 
-/** `parseAlarms` for the dump processor, stable for `usePoll`. */
-export function parseDumpAlarms(body: unknown): Alarm[] {
-  return parseAlarms(body, "dump");
+function activeAlarms(processor: AlarmProcessor): YamcsRecord<Alarm[]> {
+  return {
+    url: (instance) => alarmsUrl(instance, processor),
+    parse: (body) => parseAlarms(body, processor),
+    // Yamcs closes the whole socket on an option it doesn't know, such as `detail`.
+    subscription: ({ yamcsInstance }) => ({
+      topic: "alarms",
+      options: { instance: yamcsInstance, processor },
+    }),
+    change: (alarms, data) => withAlarm(alarms, data, processor),
+  };
 }
+
+/** The active alarms live Telemetry and the ops events raised. */
+export const REALTIME_ALARMS = activeAlarms("realtime");
+
+/** The active alarms raised by what a Dump brought down. */
+export const DUMP_ALARMS = activeAlarms("dump");
 
 /**
  * The archived alarms raised in the 7 days to `nowMs`, newest first, for S9's history. The start
- * is kept to the minute so the address changes once a minute, not on every poll.
+ * is kept to the hour so the address seldom changes.
  */
 export function pastAlarmsUrl(addresses: MissionAddresses, nowMs: number): string {
-  const start = new Date(Math.floor(nowMs / 60_000) * 60_000 - 7 * 86_400_000).toISOString();
+  const start = new Date(Math.floor(nowMs / 3_600_000) * 3_600_000 - 7 * 86_400_000).toISOString();
   const query = new URLSearchParams({ start, order: "desc", limit: "200" });
   return `/yamcs/api/archive/${addresses.yamcsInstance}/alarms?${query.toString()}`;
 }

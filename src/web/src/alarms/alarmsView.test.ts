@@ -280,7 +280,7 @@ describe("the history card", () => {
   });
 
   it("reads the last 7 days, newest first", () => {
-    expect(pastAlarmsUrl(LIVE_ADDRESSES, Date.parse("2026-10-30T14:00:42Z"))).toBe(
+    expect(pastAlarmsUrl(LIVE_ADDRESSES, Date.parse("2026-10-30T14:20:42Z"))).toBe(
       "/yamcs/api/archive/thrax/alarms?start=2026-10-23T14%3A00%3A00.000Z&order=desc&limit=200",
     );
   });

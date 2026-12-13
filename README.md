@@ -296,8 +296,8 @@ anywhere. This is what is still to do before it could run as a production servic
 
 - **Login and roles.** There is no login. It needs OIDC sign-in and roles (viewer, Operator,
   Instructor), checked on the server for every operation.
-- **Live updates.** Telemetry, Commands and the Command queue arrive over Yamcs's WebSocket. Alarms
-  are still polled and should move to it, and `ops` should push its own changes the same way.
+- **Live updates.** Telemetry, Commands, the Command queue and alarms arrive over Yamcs's
+  WebSocket. Thrax's own services are still polled, and `ops` should push its changes the same way.
 - **Delivery.** CI checks every push, but there is no production image and no deploy yet. The
   images need building, hardening and scanning first.
 - **Telemetry at scale.** Yamcs's archive serves one spacecraft's operations. Long-term and

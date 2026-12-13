@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRealtimeAlarms } from "../alarms/alarmsApi";
+import { parseAlarms } from "../alarms/alarmsApi";
 import { parseAnomalies } from "../anomalies/anomaliesApi";
 import { parseCommandHistory, parseQueue } from "../commanding/commandingApi";
 import { parseLogbook } from "../logbook/logbookApi";
@@ -16,7 +16,7 @@ const recorded: DraftInputs = {
   fromMs: FROM,
   toMs: TO,
   passLog: parsePassLog(RECORDED_DRAFT_SOURCES.passLog),
-  alarms: parseRealtimeAlarms(RECORDED_DRAFT_SOURCES.realtimeAlarms),
+  alarms: parseAlarms(RECORDED_DRAFT_SOURCES.realtimeAlarms, "realtime"),
   anomalies: parseAnomalies(RECORDED_DRAFT_SOURCES.anomalies),
   history: parseCommandHistory(RECORDED_DRAFT_SOURCES.history),
   queue: parseQueue(RECORDED_DRAFT_SOURCES.queue),

@@ -21,6 +21,7 @@ export type YamcsRecord<T> = {
   /**
    * The record after one announced change; throws on one it can't read. A change announced while
    * the record was being read may already be in it, so applying one twice must change nothing.
+   * Returning the same object says nothing changed, and nothing is drawn again.
    */
   change: (record: T, data: unknown) => T;
 };
@@ -82,7 +83,9 @@ function follow<T>(
     if (reading !== null) announcedWhileReading.push(data);
     if (latest === null) return;
     try {
-      latest = record.change(latest, data);
+      const changed = record.change(latest, data);
+      if (changed === latest) return;
+      latest = changed;
       show({ latest });
     } catch {
       // A change that can't be read is still in the whole record.

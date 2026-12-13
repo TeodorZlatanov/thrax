@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { AcknowledgeForm } from "./AcknowledgeForm";
 import { alarmKey, alarmNotice } from "./alarmsView";
 import { noticeClosed, readNoticeClosedThrough, saveNoticeClosedThrough } from "./noticeDismissal";
@@ -12,9 +13,10 @@ import type { ActiveAlarms } from "./useAlarms";
  * top bar and S9 still show every alarm waiting.
  */
 export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: () => void }) {
+  const { mission } = useMissionAddresses();
   const notice = active.alarms && alarmNotice(active.alarms);
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
-  const [closedThroughMs, setClosedThroughMs] = useState(readNoticeClosedThrough);
+  const [closedThroughMs, setClosedThroughMs] = useState(() => readNoticeClosedThrough(mission));
   if (!notice || noticeClosed(notice.alarm, closedThroughMs)) return null;
   const key = alarmKey(notice.alarm);
   const tone = notice.alarm.level === "ALARM" ? "alarm" : "warning";
@@ -32,7 +34,7 @@ export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: 
           title="Close until a newer alarm"
           onClick={() => {
             const receivedMs = Date.parse(notice.alarm.receivedAt);
-            saveNoticeClosedThrough(receivedMs);
+            saveNoticeClosedThrough(mission, receivedMs);
             setClosedThroughMs(receivedMs);
           }}
         >
@@ -45,10 +47,7 @@ export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: 
         <AcknowledgeForm
           alarm={notice.alarm}
           disabled={active.lost}
-          onAcknowledged={() => {
-            setAcknowledging(null);
-            active.refresh();
-          }}
+          onAcknowledged={() => setAcknowledging(null)}
           onCancel={() => setAcknowledging(null)}
         />
       ) : (

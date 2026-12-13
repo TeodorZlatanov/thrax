@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LIVE_ADDRESSES, scenarioAddresses } from "../mission/missionAddresses";
 import { MissionAddressesContext } from "../mission/useMissionAddresses";
-import { FakeSocket } from "../yamcsFeed/fakeSocket";
+import { type FakeSocket, stubSockets } from "../yamcsFeed/fakeSocket";
 import { PARAMETERS } from "./parameters";
 import { useCurrentValues } from "./useCurrentValues";
 
@@ -13,18 +13,7 @@ let archive: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  sockets = [];
-  vi.stubGlobal(
-    "WebSocket",
-    class extends FakeSocket {
-      readonly url: string;
-      constructor(url: string) {
-        super();
-        this.url = url;
-        sockets.push(this);
-      }
-    },
-  );
+  sockets = stubSockets();
   archive = vi.fn(async () => new Response(JSON.stringify({ parameter: [] })));
   vi.stubGlobal("fetch", archive);
 });

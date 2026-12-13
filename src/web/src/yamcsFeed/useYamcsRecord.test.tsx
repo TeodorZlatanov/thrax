@@ -9,7 +9,7 @@ import {
 } from "../commanding/commandingApi";
 import { LIVE_ADDRESSES, scenarioAddresses } from "../mission/missionAddresses";
 import { MissionAddressesContext } from "../mission/useMissionAddresses";
-import { FakeSocket } from "./fakeSocket";
+import { type FakeSocket, stubSockets } from "./fakeSocket";
 import { useYamcsRecord } from "./useYamcsRecord";
 
 let sockets: FakeSocket[];
@@ -19,17 +19,8 @@ let fetched: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  sockets = [];
+  sockets = stubSockets();
   answers = {};
-  vi.stubGlobal(
-    "WebSocket",
-    class extends FakeSocket {
-      constructor() {
-        super();
-        sockets.push(this);
-      }
-    },
-  );
   fetched = vi.fn(async (url: string) => {
     const found = Object.entries(answers).find(([part]) => url.includes(part));
     return found ? Response.json(found[1]) : new Response("Not ready", { status: 503 });
