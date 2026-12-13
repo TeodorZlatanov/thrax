@@ -137,9 +137,15 @@ jobs:
           version: "0.13.5"
           enable-cache: true
       - run: uv sync --locked
-      # Yamcs runs as uid 1000 and builds into src/yamcs/target; the runner's checkout is uid 1001.
-      - run: chmod -R a+w src/yamcs
-      - run: docker compose --profile dev -f compose.yaml -f tools/ci/yamcs-on-host-network.yaml up --detach --wait --wait-timeout 600 yamcs
+      # Each Yamcs job has its own cache: they download different Maven plugins.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/maven
+          key: maven-${{ github.job }}-${{ hashFiles('src/yamcs/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
+      # Yamcs runs as uid 1000, builds into src/yamcs/target and fills the cache; the runner is uid 1001.
+      - run: mkdir -p .cache/maven && chmod -R a+rwX src/yamcs .cache/maven
+      - run: docker compose --profile dev -f compose.yaml -f tools/ci/yamcs-on-host-network.yaml -f tools/ci/maven-cache.yaml up --detach --wait --wait-timeout 600 yamcs
       - run: uv run pytest -q -m yamcs
       - if: failure()
         run: docker compose --profile dev logs yamcs
@@ -152,8 +158,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: chmod -R a+w src/yamcs
-      - run: docker compose --profile dev run --rm --no-deps yamcs mvn --batch-mode --no-transfer-progress -Dmaven.repo.local=/var/cache/maven test
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/maven
+          key: maven-${{ github.job }}-${{ hashFiles('src/yamcs/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-
+      - run: mkdir -p .cache/maven && chmod -R a+rwX src/yamcs .cache/maven
+      - run: docker compose --profile dev -f compose.yaml -f tools/ci/maven-cache.yaml run --rm --no-deps yamcs mvn --batch-mode --no-transfer-progress -Dmaven.repo.local=/var/cache/maven test
 
   # The one check branch protection requires. Jobs skipped by a condition count
   # as passed; a failed or cancelled one fails it.

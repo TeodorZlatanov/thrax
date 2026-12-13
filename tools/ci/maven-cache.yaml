@@ -1,0 +1,7 @@
+# CI keeps Maven's downloads between runs, in a folder of the checkout that actions/cache can save,
+# where a developer's machine has the maven-cache volume. Without it every run downloads Yamcs again,
+# and Maven Central sometimes answers a runner "429 Too Many Requests".
+services:
+  yamcs:
+    volumes:
+      - ./.cache/maven:/var/cache/maven
