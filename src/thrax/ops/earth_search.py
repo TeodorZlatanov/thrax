@@ -21,7 +21,8 @@ CLEAR_BELOW_PCT = 10
 """Cloud over a scene's tile under which it counts as clear: a Thrax assumption."""
 
 LOOK_BACK = timedelta(days=365)
-MOST_SCENES = 50
+MOST_SCENES = 250
+"""Over a year of clear scenes where four tiles meet: London has 114, under 2 MB of answer."""
 
 type Ring = list[tuple[float, float]]
 """A closed outline as (longitude, latitude) in degrees."""
@@ -34,14 +35,24 @@ class Scene:
     id: str
     at: datetime
     """When Sentinel-2 took it."""
+    overpass: str
+    """The datatake it belongs to: tiles of one were taken within seconds of each other."""
     true_colour_url: str
     outlines: list[Ring]
     """Where it has pixels; a tile at the edge of the overpass is only partly filled."""
 
-    def holds(self, footprint: ImageFootprint) -> bool:
-        """Whether the footprint's corners and centre all lie where this scene has pixels."""
-        places = [(footprint.longitude_deg, footprint.latitude_deg), *footprint.corners()]
-        return all(any(_inside(ring, *place) for ring in self.outlines) for place in places)
+    def covers(self, longitude: float, latitude: float) -> bool:
+        """Whether it has pixels at a place."""
+        return any(_inside(ring, longitude, latitude) for ring in self.outlines)
+
+
+@dataclass(frozen=True)
+class ClearScenes:
+    """Earth Search's answer for one footprint and the year before its capture."""
+
+    newest_first: list[Scene]
+    whole_year: bool
+    """False when the answer was cut short or held a scene that can't be read."""
 
 
 def _inside(ring: Ring, longitude: float, latitude: float) -> bool:
@@ -56,15 +67,29 @@ def _inside(ring: Ring, longitude: float, latitude: float) -> bool:
     return crossings % 2 == 1
 
 
-def latest_whole(scenes: list[Scene], footprint: ImageFootprint) -> Scene | None:
-    """The first of `scenes`, given newest first, that holds the whole footprint by itself."""
-    return next((scene for scene in scenes if scene.holds(footprint)), None)
+def newest_whole(newest_first: list[Scene], footprint: ImageFootprint) -> list[Scene] | None:
+    """The scenes of the newest overpass that covers the whole footprint.
+
+    One tile alone when it covers it, else every tile of the overpass; None when no overpass does.
+    The corners and centre alone would pass tiles that leave a hole between them.
+    """
+    places = footprint.grid()
+    overpasses: dict[str, list[Scene]] = {}
+    for scene in newest_first:
+        overpasses.setdefault(scene.overpass, []).append(scene)
+    for tiles in overpasses.values():
+        for tile in tiles:
+            if all(tile.covers(*place) for place in places):
+                return [tile]
+        if all(any(tile.covers(*place) for tile in tiles) for place in places):
+            return tiles
+    return None
 
 
 class SceneSearch(Protocol):
     """Earth Search as the ops service sees it, or a fake in tests."""
 
-    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> list[Scene] | None:
+    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> ClearScenes | None:
         """Return the clear scenes touching the footprint, newest first; None when not now."""
         ...
 
@@ -81,6 +106,7 @@ class _MultiPolygon(BaseModel):
 
 class _Properties(BaseModel):
     datetime: AwareDatetime
+    datatake_id: Annotated[str, Field(alias="s2:datatake_id")]
 
 
 def _sentinel_address(url: str) -> str:
@@ -112,12 +138,14 @@ class _Item(BaseModel):
         return Scene(
             id=self.id,
             at=self.properties.datetime,
+            overpass=self.properties.datatake_id,
             true_colour_url=self.assets.visual.href,
             outlines=[rings[0] for rings in polygons],
         )
 
 
 class _Answer(BaseModel):
+    matched: Annotated[int, Field(alias="numberMatched")]
     features: list[object]
 
 
@@ -136,11 +164,11 @@ class EarthSearchClient:
         self._timeout_s = timeout_s
         self._transport = transport
 
-    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> list[Scene] | None:
+    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> ClearScenes | None:
         """Return the clear scenes touching the footprint in the year up to `captured_at`.
 
-        They come newest first, at most the newest 50, less any it can't make
-        sense of; None when Earth Search can't be read.
+        Any it can't make sense of is left out. None when Earth Search can't be
+        read, or none of its scenes can.
         """
         corners = footprint.corners()
         question = {
@@ -166,8 +194,17 @@ class EarthSearchClient:
                 scenes.append(_Item.model_validate(feature).scene())
             except ValidationError as error:
                 logger.warning("Earth Search gave a scene that can't be read (%s)", error)
-        # No scene at all is an answer that is kept; none that can be read isn't one.
-        return scenes if scenes or not found.features else None
+        if found.features and not scenes:
+            return None
+        cut_short = found.matched > len(found.features)
+        if cut_short:
+            logger.warning(
+                "Earth Search gave %s of %s scenes of a year", len(found.features), found.matched
+            )
+        return ClearScenes(
+            newest_first=scenes,
+            whole_year=len(scenes) == len(found.features) and not cut_short,
+        )
 
 
 def _utc(moment: datetime) -> str:

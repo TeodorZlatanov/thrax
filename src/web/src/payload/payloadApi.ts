@@ -45,7 +45,7 @@ export type Image = {
 /** A downlinked Image's Sentinel-2 View, without its picture. */
 export type KeptView = {
   fetched_at: string;
-  /** The scene it shows; null when the year before the Image had no clear one. */
+  /** The scene it shows; null when no overpass of the year before shows it all clearly. */
   scene: ViewedScene | null;
 };
 

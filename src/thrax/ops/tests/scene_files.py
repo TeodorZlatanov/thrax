@@ -18,6 +18,7 @@ def write_scene(
     utm_epsg: int,
     place: tuple[float, float],
     width_km: float,
+    ground: tuple[int, int, int] = GROUND,
     marks: dict[tuple[float, float], tuple[int, int, int]] | None = None,
     empty_west_of_centre: bool = False,
     bands: int = 3,
@@ -33,7 +34,7 @@ def write_scene(
     size = round(width_km * 1000 / PIXEL_M)
     west, top = east - size * PIXEL_M / 2, north + size * PIXEL_M / 2
     pixels = np.empty((3, size, size), dtype=np.uint8)
-    pixels[:] = np.array(GROUND, dtype=np.uint8)[:, None, None]
+    pixels[:] = np.array(ground, dtype=np.uint8)[:, None, None]
     for (mark_latitude, mark_longitude), colour in (marks or {}).items():
         (x,), (y,) = transform("EPSG:4326", f"EPSG:{utm_epsg}", [mark_longitude], [mark_latitude])
         column, row = round((x - west) / PIXEL_M), round((top - y) / PIXEL_M)

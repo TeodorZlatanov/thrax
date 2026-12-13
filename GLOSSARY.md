@@ -117,7 +117,7 @@ One capture by the imager: a square scene one swath long, of the panchromatic ba
 _Avoid_: picture, photo, scene (as a name), frame
 
 **Sentinel-2 View**:
-A real Sentinel-2 scene of the ground an Image covered, cut to its footprint, north up. It comes from the latest clear scene at or before the capture, and BALKAN-2-SIM didn't take it.
+A real Sentinel-2 scene of the ground an Image covered, cut to its footprint, north up. It comes from the latest clear overpass at or before the capture that shows the whole footprint, its tiles joined where the footprint crosses them. BALKAN-2-SIM didn't take it.
 _Avoid_: the Image's picture, preview, thumbnail
 
 **Payload Store**:

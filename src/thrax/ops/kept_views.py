@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-from thrax.ops.earth_search import Scene, SceneSearch, latest_whole
+from thrax.ops.earth_search import Scene, SceneSearch, newest_whole
 from thrax.ops.images import Image
 from thrax.ops.sentinel_view import ImageFootprint, SceneUnreadable, SentinelView
 
@@ -19,8 +19,8 @@ TRY_AGAIN_AFTER = timedelta(minutes=5)
 
 NEVER = datetime.min.replace(tzinfo=UTC)
 
-type ViewReader = Callable[[str, ImageFootprint], SentinelView]
-"""Cuts the View of a footprint from the scene at an address in Element 84's bucket.
+type ViewReader = Callable[[list[str], ImageFootprint], SentinelView]
+"""Cuts the View of a footprint from the scenes at addresses in Element 84's bucket.
 
 Raises SceneUnreadable when the read fails, which can be tried again.
 """
@@ -30,6 +30,7 @@ class ViewedScene(BaseModel):
     """The scene a View shows, and how finely."""
 
     id: str
+    """For a View joined from several tiles of one overpass, each tile's id, by a space."""
     at: datetime
     """When Sentinel-2 took it."""
     metres_per_pixel: float
@@ -40,7 +41,7 @@ class KeptView(BaseModel):
 
     fetched_at: datetime
     scene: ViewedScene | None
-    """None when the year before the Image had no clear scene of its footprint."""
+    """None when no overpass of the year before the Image shows its whole footprint clearly."""
 
 
 class CataloguedImage(Image):
@@ -114,13 +115,19 @@ class SentinelViews:
             for mission, number, captured_at, *footprint in rows
         ]
 
-    def keep(self, image: WaitingImage, at: datetime, scene: Scene, view: SentinelView) -> None:
-        """Keep the Image's View, fetched `at`."""
-        shown = ViewedScene(id=scene.id, at=scene.at, metres_per_pixel=view.metres_per_pixel)
+    def keep(
+        self, image: WaitingImage, at: datetime, scenes: list[Scene], view: SentinelView
+    ) -> None:
+        """Keep the Image's View, fetched `at` from `scenes`, the tiles of one overpass."""
+        shown = ViewedScene(
+            id=" ".join(scene.id for scene in scenes),
+            at=scenes[0].at,
+            metres_per_pixel=view.metres_per_pixel,
+        )
         self._add(image, KeptView(fetched_at=at, scene=shown), view.picture)
 
     def keep_no_scene(self, image: WaitingImage, at: datetime) -> None:
-        """Keep that there was no clear scene to show, so it isn't asked again."""
+        """Keep that no clear overpass holds the footprint, so it isn't asked again."""
         self._add(image, KeptView(fetched_at=at, scene=None), None)
 
     def _add(self, image: WaitingImage, view: KeptView, picture: bytes | None) -> None:
@@ -171,26 +178,28 @@ class ViewWatcher:
         if image is None:
             return
         self._tried_at[(image.mission, image.number)] = now
-        scenes = self._search.clear_scenes(image.footprint, image.captured_at)
-        if scenes is None:
+        found = self._search.clear_scenes(image.footprint, image.captured_at)
+        if found is None:
             self._quiet_until = now + TRY_AGAIN_AFTER
             return
-        if not scenes:
-            self._views.keep_no_scene(image, now)
-            return
-        scene = latest_whole(scenes, image.footprint)
-        if scene is None:
-            logger.info(
-                "No one scene holds Image %s of mission %s whole", image.number, image.mission
-            )
+        scenes = newest_whole(found.newest_first, image.footprint)
+        if scenes is None:
+            if found.whole_year:
+                self._views.keep_no_scene(image, now)
+            else:
+                logger.info(
+                    "No whole scene of Image %s of mission %s in an incomplete answer",
+                    image.number,
+                    image.mission,
+                )
             return
         try:
-            view = self._read_view(scene.true_colour_url, image.footprint)
+            view = self._read_view([scene.true_colour_url for scene in scenes], image.footprint)
         except SceneUnreadable as error:
             logger.warning("A Sentinel-2 scene can't be read now (%s)", error)
             self._quiet_until = now + TRY_AGAIN_AFTER
             return
-        self._views.keep(image, now, scene, view)
+        self._views.keep(image, now, scenes, view)
 
     def _next(self, now: datetime) -> WaitingImage | None:
         """The waiting Image to try: one never tried, else the one tried longest ago."""

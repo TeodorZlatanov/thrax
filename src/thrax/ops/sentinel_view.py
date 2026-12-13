@@ -1,4 +1,4 @@
-"""The Sentinel-2 View (F56): a real Sentinel-2 scene cut to the square an Image covered."""
+"""The Sentinel-2 View (F56): real Sentinel-2 ground, cut to the square an Image covered."""
 
 import math
 import warnings
@@ -12,7 +12,7 @@ from rasterio.errors import NotGeoreferencedWarning, RasterioError
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from rasterio.warp import reproject, transform, transform_bounds
-from rasterio.windows import Window, from_bounds
+from rasterio.windows import Window, from_bounds, intersect
 
 from thrax.astro.image_geometry import Optics
 from thrax.spacecraft_model.figures import load_spacecraft_model
@@ -39,6 +39,8 @@ MOST_PIXELS_ACROSS = 3000
 """A View's most pixels across; a wider footprint is shown coarser."""
 
 WEBP_QUALITY = 80
+
+GRID_SPACING_M = 2000
 
 
 class SceneUnreadable(Exception):
@@ -72,16 +74,24 @@ class ImageFootprint:
 
     def corners(self) -> list[tuple[float, float]]:
         """The square's corners in order round it, as (longitude, latitude) in degrees."""
+        return self._places([(1, -1), (1, 1), (-1, 1), (-1, -1)])
+
+    def grid(self) -> list[tuple[float, float]]:
+        """Places at most 2 km apart all over the square, its corners and centre among them."""
+        half_steps = math.ceil(self.side_m / 2 / GRID_SPACING_M)
+        steps = [step / half_steps for step in range(-half_steps, half_steps + 1)]
+        return self._places([(ahead, right) for ahead in steps for right in steps])
+
+    def _places(self, offsets: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """Each (ahead, right) of the centre, in half sides, as (longitude, latitude)."""
         turn = math.radians(self.heading_deg)
         half_m = self.side_m / 2
-        places = [
-            (
-                (ahead * math.sin(turn) + right * math.cos(turn)) * half_m,
-                (ahead * math.cos(turn) - right * math.sin(turn)) * half_m,
-            )
-            for ahead, right in ((1, -1), (1, 1), (-1, 1), (-1, -1))
+        east = [
+            (ahead * math.sin(turn) + right * math.cos(turn)) * half_m for ahead, right in offsets
         ]
-        east, north = [place[0] for place in places], [place[1] for place in places]
+        north = [
+            (ahead * math.cos(turn) - right * math.sin(turn)) * half_m for ahead, right in offsets
+        ]
         longitudes, latitudes = transform(self.projection, "EPSG:4326", east, north)
         return list(zip(longitudes, latitudes, strict=True))
 
@@ -94,15 +104,16 @@ class SentinelView:
     metres_per_pixel: float
 
 
-def sentinel_view(scene_url: str, footprint: ImageFootprint) -> SentinelView:
-    """Return the View of `footprint` from the true-colour file at `scene_url`.
+def sentinel_view(scene_urls: list[str], footprint: ImageFootprint) -> SentinelView:
+    """Return the View of `footprint` from the true-colour files of one overpass's tiles.
 
-    Raises ValueError for an address outside Element 84's bucket, and SceneUnreadable when the
-    read fails.
+    Raises ValueError for an address outside Element 84's bucket, and SceneUnreadable when a read
+    fails.
     """
-    if not in_bucket(scene_url):
-        raise ValueError(f"{scene_url} isn't in Element 84's bucket")
-    return cut_view(f"/vsicurl/{scene_url}", footprint)
+    for url in scene_urls:
+        if not in_bucket(url):
+            raise ValueError(f"{url} isn't in Element 84's bucket")
+    return cut_view([f"/vsicurl/{url}" for url in scene_urls], footprint)
 
 
 def in_bucket(url: str) -> bool:
@@ -115,11 +126,13 @@ def in_bucket(url: str) -> bool:
 
 
 def cut_view(
-    scene_path: str, footprint: ImageFootprint, *, timeout_s: int = REQUEST_TIMEOUT_S
+    scene_paths: list[str], footprint: ImageFootprint, *, timeout_s: int = REQUEST_TIMEOUT_S
 ) -> SentinelView:
-    """Cut the footprint's square out of the GeoTIFF at `scene_path`, any path GDAL can open.
+    """Cut the footprint's square out of the GeoTIFFs at `scene_paths`, any paths GDAL can open.
 
-    Each request over the network gets `timeout_s`. Raises SceneUnreadable when the read fails.
+    Where they overlap, the more solid pixel shows, or else the first one's. Each request over the
+    network gets `timeout_s`. Raises SceneUnreadable when a read fails, rather than return a View
+    with a tile missing.
     """
     options = {
         "GDAL_HTTP_TIMEOUT": timeout_s,
@@ -130,19 +143,37 @@ def cut_view(
     }
     try:
         with rasterio.Env(**options):
-            return _cut(scene_path, footprint)
+            return _cut(scene_paths, footprint)
     except RasterioError as error:
-        raise SceneUnreadable(f"Couldn't read {scene_path}: {error}") from error
+        raise SceneUnreadable(f"Couldn't read {', '.join(scene_paths)}: {error}") from error
 
 
-def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
+def _cut(scene_paths: list[str], footprint: ImageFootprint) -> SentinelView:
     turn = math.radians(footprint.heading_deg)
     # North up, a turned square needs a wider picture.
     width_m = footprint.side_m * (abs(math.cos(turn)) + abs(math.sin(turn)))
     metres_per_pixel = max(FINEST_METRES_PER_PIXEL, width_m / MOST_PIXELS_ACROSS)
     size = min(math.ceil(width_m / metres_per_pixel), MOST_PIXELS_ACROSS)
-    half_m = size * metres_per_pixel / 2
     ground = np.zeros((4, size, size), dtype=np.uint8)
+    for path in scene_paths:
+        tile = _read_tile(path, footprint, size, metres_per_pixel)
+        # A tile's edge pixels are part see-through, so the more solid of two overlapping ones wins.
+        ground = np.where(tile[3] > ground[3], tile, ground)
+    if not ground[3].any():
+        raise SceneUnreadable(f"{', '.join(scene_paths)} shows nothing of the footprint")
+    ground[3][~_inside_square(size, metres_per_pixel, footprint)] = 0
+    return SentinelView(picture=_webp(ground), metres_per_pixel=metres_per_pixel)
+
+
+def _read_tile(
+    scene_path: str, footprint: ImageFootprint, size: int, metres_per_pixel: float
+) -> np.ndarray:
+    """Read what one scene has of a picture `size` pixels square, north up round the footprint.
+
+    Red, green, blue and alpha; transparent where the scene has no pixels.
+    """
+    half_m = size * metres_per_pixel / 2
+    picture = np.zeros((4, size, size), dtype=np.uint8)
     with _open_at(scene_path, metres_per_pixel) as scene:
         # Two pixels more each way, for the edges to blend with their neighbours.
         reach_m = half_m + 2 * metres_per_pixel
@@ -150,12 +181,14 @@ def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
             scene,
             transform_bounds(footprint.projection, scene.crs, -reach_m, -reach_m, reach_m, reach_m),
         )
+        if window is None:
+            return picture
         colours = scene.read(window=window)
         # Black in every band is where the scene has no data.
         seen = np.where(colours.any(axis=0, keepdims=True), 255, 0).astype(np.uint8)
         reproject(
             np.concatenate([colours, seen]),
-            ground,
+            picture,
             src_transform=scene.window_transform(window),
             src_crs=scene.crs,
             src_alpha=4,
@@ -164,8 +197,7 @@ def _cut(scene_path: str, footprint: ImageFootprint) -> SentinelView:
             dst_alpha=4,
             resampling=Resampling.bilinear,
         )
-    ground[3][~_inside_square(size, metres_per_pixel, footprint)] = 0
-    return SentinelView(picture=_webp(ground), metres_per_pixel=metres_per_pixel)
+    return picture
 
 
 def _open_at(scene_path: str, metres_per_pixel: float) -> rasterio.DatasetReader:
@@ -196,12 +228,13 @@ def _open_geotiff(path: str, **options: int) -> rasterio.DatasetReader:
 
 def _window_over(
     scene: rasterio.DatasetReader, bounds: tuple[float, float, float, float]
-) -> Window:
-    """The scene's whole pixels within `bounds`, in its own coordinates."""
+) -> Window | None:
+    """The scene's whole pixels within `bounds`, in its own coordinates; None when it has none."""
     if not all(math.isfinite(bound) for bound in bounds):
-        raise SceneUnreadable(f"{scene.name} is nowhere near the footprint")
+        return None
     wanted = from_bounds(*bounds, transform=scene.transform).round_offsets().round_lengths()
-    return wanted.intersection(Window.from_slices((0, scene.height), (0, scene.width)))
+    whole = Window.from_slices((0, scene.height), (0, scene.width))
+    return wanted.intersection(whole) if intersect(wanted, whole) else None
 
 
 def _inside_square(size: int, metres_per_pixel: float, footprint: ImageFootprint) -> np.ndarray:

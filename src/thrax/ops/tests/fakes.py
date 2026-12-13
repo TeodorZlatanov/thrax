@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 from thrax.ops.cloud_cover import Place
-from thrax.ops.earth_search import Scene
+from thrax.ops.earth_search import ClearScenes, Scene
 from thrax.ops.flight_dynamics_client import (
     AreaOfInterest,
     ElementSetAge,
@@ -278,15 +278,18 @@ class FakeSentinel2:
     def __init__(self) -> None:
         self.scenes: list[Scene] | None = []
         self.searched: list[tuple[ImageFootprint, datetime]] = []
-        self.read: list[str] = []
+        self.whole_year = True
+        self.read: list[list[str]] = []
         self.before_reading: Callable[[], object] = lambda: None
         """Called as a scene is read: a test can wait in it, or raise."""
 
-    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> list[Scene] | None:
+    def clear_scenes(self, footprint: ImageFootprint, captured_at: datetime) -> ClearScenes | None:
         self.searched.append((footprint, captured_at))
-        return self.scenes
+        return None if self.scenes is None else ClearScenes(self.scenes, self.whole_year)
 
-    def read_view(self, scene_url: str, footprint: ImageFootprint) -> SentinelView:
-        self.read.append(scene_url)
+    def read_view(self, scene_urls: list[str], footprint: ImageFootprint) -> SentinelView:
+        self.read.append(scene_urls)
         self.before_reading()
-        return SentinelView(picture=b"a WebP of " + scene_url.encode(), metres_per_pixel=10.0)
+        return SentinelView(
+            picture=b"a WebP of " + " ".join(scene_urls).encode(), metres_per_pixel=10.0
+        )

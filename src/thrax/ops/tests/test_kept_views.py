@@ -27,11 +27,22 @@ CAPTURED_AT = NOW - timedelta(hours=3)
 
 
 def scene(
-    name: str, *, west: float = 22.2, at: datetime = datetime(2026, 10, 21, 9, 28, tzinfo=UTC)
-):
-    """A scene from `west` to 23.6° E over Sofia's latitudes."""
-    outline = [(west, 42.3), (23.6, 42.3), (23.6, 43.3), (west, 43.3), (west, 42.3)]
-    return Scene(id=name, at=at, true_colour_url=f"https://scenes/{name}.tif", outlines=[outline])
+    name: str,
+    *,
+    west: float = 22.2,
+    east: float = 23.6,
+    at: datetime = datetime(2026, 10, 21, 9, 28, tzinfo=UTC),
+    overpass: str | None = None,
+) -> Scene:
+    """A scene from `west` to `east` over Sofia's latitudes, of its own overpass unless told."""
+    outline = [(west, 42.3), (east, 42.3), (east, 43.3), (west, 43.3), (west, 42.3)]
+    return Scene(
+        id=name,
+        at=at,
+        overpass=overpass or name,
+        true_colour_url=f"https://scenes/{name}.tif",
+        outlines=[outline],
+    )
 
 
 @pytest.fixture
@@ -119,7 +130,7 @@ def test_a_downlinked_image_gets_the_newest_scene_that_holds_it_whole_once(
     assert (footprint.latitude_deg, footprint.longitude_deg) == (42.7, 23.32)
     assert (footprint.slant_range_km, footprint.heading_deg) == (512.5, 192.25)
     assert captured_at == CAPTURED_AT
-    assert sentinel_2.read == ["https://scenes/whole.tif"]
+    assert sentinel_2.read == [["https://scenes/whole.tif"]]
 
 
 def test_before_its_file_downlink_completes_nothing_is_asked(database_url, yamcs, sentinel_2):
@@ -148,15 +159,47 @@ def test_with_no_clear_scene_that_is_kept_and_there_is_no_picture(database_url, 
     assert len(sentinel_2.searched) == 1
 
 
-def test_scenes_that_each_hold_only_part_leave_it_not_fetched(database_url, yamcs, sentinel_2):
-    sentinel_2.scenes = [scene("partly", west=23.3)]
+def test_a_footprint_across_tiles_gets_one_view_joined_from_one_overpass(
+    database_url, yamcs, sentinel_2
+):
+    sentinel_2.scenes = [
+        scene("west", east=23.35, overpass="one"),
+        scene("east", west=23.3, overpass="one", at=datetime(2026, 10, 21, 9, 27, tzinfo=UTC)),
+    ]
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        views = views_once(client)
+
+    assert views[1]["scene"] == {
+        "id": "west east",
+        "at": "2026-10-21T09:28:00Z",
+        "metres_per_pixel": 10.0,
+    }
+    assert sentinel_2.read == [["https://scenes/west.tif", "https://scenes/east.tif"]]
+
+
+def test_when_no_overpass_of_the_year_holds_it_whole_there_is_no_clear_scene(
+    database_url, yamcs, sentinel_2
+):
+    sentinel_2.scenes = [scene("west", east=23.35), scene("east", west=23.3)]
+
+    with ops(database_url, yamcs, sentinel_2) as client:
+        views = views_once(client)
+
+    assert views[1]["scene"] is None
+    assert sentinel_2.read == []
+
+
+def test_that_is_not_kept_when_part_of_the_years_answer_is_missing(database_url, yamcs, sentinel_2):
+    sentinel_2.scenes = [scene("west", east=23.35)]
+    sentinel_2.whole_year = False
 
     with ops(database_url, yamcs, sentinel_2) as client:
         time.sleep(0.3)
         views = views_once(client, 0)
 
     assert views == {1: None}
-    assert sentinel_2.read == []
+    assert len(sentinel_2.searched) == 1
 
 
 def two_downlinked(yamcs: FakeYamcs) -> None:
