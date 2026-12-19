@@ -9,6 +9,7 @@ from typing import Literal
 
 BALKAN_2_CATALOGUE_NUMBER = 69024
 LAST_ATTEMPT_FILE_NAME = "last-fetch-attempt.json"
+"""BALKAN-2's; another spacecraft's has its catalogue number in front."""
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +39,17 @@ def epoch_of(element_set: dict) -> datetime:
 
 
 class ElementSetStore:
-    """The `orbit-data` folder. Element set files are only ever added, never edited or deleted."""
+    """One spacecraft's files in `orbit-data`; element sets are only ever added to it."""
 
-    def __init__(self, folder: Path) -> None:
-        """Keep the files in `folder`, which must exist and be writable."""
+    def __init__(self, folder: Path, catalogue_number: int = BALKAN_2_CATALOGUE_NUMBER) -> None:
+        """Keep `catalogue_number`'s files in `folder`, which must exist and be writable."""
         self._folder = folder
+        self._catalogue_number = catalogue_number
+        self._last_attempt_file = folder / (
+            LAST_ATTEMPT_FILE_NAME
+            if catalogue_number == BALKAN_2_CATALOGUE_NUMBER
+            else f"{catalogue_number}-{LAST_ATTEMPT_FILE_NAME}"
+        )
 
     def add(self, element_set: dict, *, fetched_at: datetime, source_url: str) -> bool:
         """Store an element set unless its epoch is already stored; return whether it was new."""
@@ -63,7 +70,9 @@ class ElementSetStore:
     def newest(self) -> StoredElementSet | None:
         """Return the stored element set with the latest epoch, or None when there are none."""
         # File names hold the epoch in a form that sorts in time order.
-        paths = sorted(self._folder.glob(f"{BALKAN_2_CATALOGUE_NUMBER}-*.json"), reverse=True)
+        paths = sorted(
+            self._folder.glob(f"{self._catalogue_number}-[0-9][0-9][0-9][0-9]-*.json"), reverse=True
+        )
         for path in paths:
             stored = self._read(path)
             if stored:
@@ -72,7 +81,7 @@ class ElementSetStore:
 
     def last_attempt(self) -> FetchAttempt | None:
         """Return the last fetch attempt, or None before the first one."""
-        path = self._folder / LAST_ATTEMPT_FILE_NAME
+        path = self._last_attempt_file
         try:
             saved = json.loads(path.read_text())
             outcome = saved["outcome"]
@@ -92,7 +101,7 @@ class ElementSetStore:
 
     def record_attempt(self, attempt: FetchAttempt) -> None:
         """Replace the record of the last fetch attempt."""
-        path = self._folder / LAST_ATTEMPT_FILE_NAME
+        path = self._last_attempt_file
         partial = path.with_suffix(".partial")
         partial.write_text(
             json.dumps(
@@ -107,7 +116,7 @@ class ElementSetStore:
 
     def _path_for(self, epoch: datetime) -> Path:
         stamp = epoch.strftime("%Y-%m-%dT%H-%M-%S.%fZ")
-        return self._folder / f"{BALKAN_2_CATALOGUE_NUMBER}-{stamp}.json"
+        return self._folder / f"{self._catalogue_number}-{stamp}.json"
 
     def _read(self, path: Path) -> StoredElementSet | None:
         try:

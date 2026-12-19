@@ -92,6 +92,7 @@ source_modules = [
   "thrax.ground_stations",
   "thrax.spacecraft_model",
   "thrax.links",
+  "thrax.fleet",
 ]
 forbidden_modules = [
   "thrax.sim",

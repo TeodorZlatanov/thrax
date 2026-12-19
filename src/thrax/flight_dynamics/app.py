@@ -1,4 +1,4 @@
-"""HTTP interface of Flight Dynamics."""
+"""HTTP interface of Flight Dynamics: one app for each spacecraft, and the fleet itself."""
 
 import asyncio
 import logging
@@ -6,7 +6,7 @@ import os
 from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -34,7 +34,10 @@ from thrax.element_sets.store import (
     StoredElementSet,
     epoch_of,
 )
+from thrax.fleet.hosting import fleet_app
+from thrax.fleet.registry import FleetFile, FleetSpacecraft
 from thrax.flight_dynamics.celestrak import CelesTrak, CelesTrakSource
+from thrax.flight_dynamics.fleet import add_fleet_routes
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
 from thrax.flight_dynamics.predictions import (
     EclipseFinder,
@@ -123,7 +126,7 @@ class NoOrbitData(BaseModel):
 
 
 class SpacecraftState(BaseModel):
-    """Where BALKAN-2-SIM is predicted to be `offset_s` after the current Sim Clock time."""
+    """Where the spacecraft is predicted to be `offset_s` after the current Sim Clock time."""
 
     kind: Literal["spacecraft_state"] = "spacecraft_state"
     sim_clock_utc: datetime
@@ -384,8 +387,9 @@ def create_app(
     eclipse_finder: EclipseFinder = find_eclipses,
     targets_directory: Path = TARGETS_DIRECTORY,
     scenario: bool = False,
+    catalogue_number: int = BALKAN_2_CATALOGUE_NUMBER,
 ) -> FastAPI:
-    """Build Flight Dynamics around its CelesTrak source, element-set folder and Sim Clock.
+    """Build one spacecraft's Flight Dynamics: its CelesTrak source, element sets and Sim Clock.
 
     On start it fetches if the rate limit allows, and then re-checks every `check_every`. Pass and
     eclipse predictions start in the background after that, and are checked on the same beat. A bad
@@ -397,7 +401,9 @@ def create_app(
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     areas, target_problems = load_targets(targets_directory)
     targets = Targets(areas=areas, problems=target_problems)
-    orbit_data = OrbitData(celestrak=celestrak, store=ElementSetStore(store_folder))
+    orbit_data = OrbitData(
+        celestrak=celestrak, store=ElementSetStore(store_folder, catalogue_number)
+    )
     predictions = Predictions(
         stations.stations,
         areas=areas,
@@ -451,6 +457,7 @@ def create_app(
             predictor.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="Thrax Flight Dynamics", lifespan=lifespan)
+    app.state.predictions = predictions
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -503,7 +510,7 @@ def create_app(
         age = now - newest.epoch
         mean_motion = float(newest.element_set["MEAN_MOTION"])
         return CurrentElementSet(
-            catalogue_number=BALKAN_2_CATALOGUE_NUMBER,
+            catalogue_number=catalogue_number,
             omm=newest.element_set,
             epoch=newest.epoch,
             fetched_at=newest.fetched_at,
@@ -812,11 +819,43 @@ def create_app(
     return app
 
 
-_scenario = os.environ.get("THRAX_SCENARIO") == "1"
-app = create_app(
-    # A Scenario run flies the element set ops hands it, never CelesTrak's.
-    celestrak=None if _scenario else CelesTrak(),
-    store_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
-    sim_clock=SimulatorClock(os.environ.get("THRAX_SIM_CLOCK_URL", "http://sim:8001/clock")),
-    scenario=_scenario,
-)
+def _scenario_app() -> FastAPI:
+    """Build a Scenario run's Flight Dynamics, which flies the element set ops hands it."""
+    return create_app(
+        celestrak=None,
+        store_folder=ORBIT_DATA,
+        sim_clock=SimulatorClock(
+            os.environ.get("THRAX_SIM_CLOCK_URL", "http://scenario-sim:8001/clock")
+        ),
+        scenario=True,
+    )
+
+
+def _live_app() -> FastAPI:
+    """Build the Flight Dynamics of every spacecraft in the fleet, which only this keeps."""
+    fleet = FleetFile(ORBIT_DATA)
+    simulator = os.environ.get("THRAX_SIM_URL", "http://sim:8001")
+    predicted: dict[int, Predictions] = {}
+
+    def fly(spacecraft: FleetSpacecraft) -> FastAPI:
+        """Build one spacecraft's Flight Dynamics, on its own orbit and its Simulator's clock."""
+        app = create_app(
+            celestrak=CelesTrak(spacecraft.norad_id),
+            store_folder=ORBIT_DATA,
+            sim_clock=SimulatorClock(f"{simulator}/{spacecraft.norad_id}/clock"),
+            catalogue_number=spacecraft.norad_id,
+        )
+        predicted[spacecraft.norad_id] = app.state.predictions
+        return app
+
+    hosting = fleet_app(
+        title="Thrax Flight Dynamics",
+        read_fleet=lambda: fleet.load_or_start(datetime.now(UTC)),
+        build=fly,
+    )
+    add_fleet_routes(hosting, fleet=fleet, folder=ORBIT_DATA, predicted=predicted)
+    return hosting
+
+
+ORBIT_DATA = Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data"))
+app = _scenario_app() if os.environ.get("THRAX_SCENARIO") == "1" else _live_app()
