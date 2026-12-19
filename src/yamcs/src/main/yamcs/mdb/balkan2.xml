@@ -956,7 +956,7 @@
                 function valueOf(input) {
                   return input == null || input.value == null ? null : Number(input.value);
                 }
-                // A time-tagged Command goes up inside a TC[11,4], which BALKAN-2-SIM answers under
+                // A time-tagged Command goes up inside a TC[11,4], which the spacecraft answers under
                 // the wrapper's request ID; its own sequence count is only answered when it runs.
                 var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
                 if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
@@ -989,7 +989,7 @@
                 function valueOf(input) {
                   return input == null || input.value == null ? null : Number(input.value);
                 }
-                // A time-tagged Command goes up inside a TC[11,4], which BALKAN-2-SIM answers under
+                // A time-tagged Command goes up inside a TC[11,4], which the spacecraft answers under
                 // the wrapper's request ID; its own sequence count is only answered when it runs.
                 var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
                 if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
@@ -1019,7 +1019,7 @@
       </MetaCommand>
 
       <!-- Thrax:Group is the group chip on the Commanding screen's Command library. -->
-      <MetaCommand name="PING" shortDescription="Ask BALKAN-2-SIM to answer, to check it is listening.">
+      <MetaCommand name="PING" shortDescription="Ask the spacecraft to answer, to check it is listening.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">TEST</AncillaryData>
         </AncillaryDataSet>
@@ -1057,7 +1057,7 @@
       </MetaCommand>
 
       <!-- Thrax:Risky says when the Commanding screen asks for a second confirmation. -->
-      <MetaCommand name="SET_MODE" shortDescription="Put BALKAN-2-SIM in a Mode: NOMINAL, or SAFE to protect it.">
+      <MetaCommand name="SET_MODE" shortDescription="Put the spacecraft in a Mode: NOMINAL, or SAFE to protect it.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">MODE</AncillaryData>
           <AncillaryData name="Thrax:Risky">mode=SAFE</AncillaryData>
@@ -1263,7 +1263,7 @@
         </CommandContainer>
       </MetaCommand>
 
-      <!-- PUS 3: Housekeeping, on structure 1, the only one BALKAN-2-SIM has. -->
+      <!-- PUS 3: Housekeeping, on structure 1, the only one the spacecraft has. -->
       <MetaCommand name="housekeeping_structure" abstract="true">
         <BaseMetaCommand metaCommandRef="pus_tc">
           <ArgumentAssignmentList>
@@ -1481,9 +1481,9 @@
       </MetaCommand>
 
       <!-- TC[9,128]: set onboard time. A Thrax-defined subtype (the first mission-specific one) and
-           a Thrax assumption: PUS-C has no set-time Command. It carries no time; BALKAN-2-SIM
+           a Thrax assumption: PUS-C has no set-time Command. It carries no time; the spacecraft
            takes the Sim Clock when it arrives, so it is still right when released from the queue. -->
-      <MetaCommand name="SET_ONBOARD_TIME" shortDescription="Set BALKAN-2-SIM's clock to the Sim Clock, so its offset is zero.">
+      <MetaCommand name="SET_ONBOARD_TIME" shortDescription="Set the spacecraft's clock to the Sim Clock, so its offset is zero.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">TIME</AncillaryData>
           <AncillaryData name="Thrax:Risky">always</AncillaryData>

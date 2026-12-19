@@ -1,0 +1,185 @@
+# A spacecraft's instance, made by the ops service when the spacecraft is added to the fleet:
+# yamcs.thrax.yaml, BALKAN-2-SIM's, with its ports, spacecraft ID, bucket and spacecraft database
+# taken from the fleet (src/thrax/fleet/registry.py). Keep it the same otherwise; a test compares
+# the two. Yamcs copies it into /var/lib/yamcs/instance-def, so a change here reaches an instance
+# only when it is reconfigured.
+services:
+  # S-band's CFDP packets aren't archived: the received files are what is kept.
+  - class: org.yamcs.archive.XtceTmRecorder
+    args:
+      streams: [tm_realtime, tm_dump]
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.AlarmRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.CommandHistoryRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.archive.CcsdsTmIndex
+    args:
+      streams: [tm_realtime, tm_dump]
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: realtime
+      type: realtime
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: dump
+      type: dump
+  - class: org.yamcs.parameterarchive.ParameterArchive
+    args:
+      realtimeFiller:
+        enabled: true
+      # Dumped packets never reach the realtime processor, so the back-filler builds their values
+      # from the dump stream, soon after they arrive, for the Telemetry plot to read.
+      backFiller:
+        enabled: true
+        monitorStreams: [tm_dump]
+        streamUpdateFillPolicy:
+          - dataAge: 0
+            fillFrequency: 10
+
+  # File Downlink: CFDP Class 2 from the spacecraft (entity 2) to the ground (entity 1). Its PDUs
+  # come in on S-band's tm_sband stream and its NAKs and acknowledgements go up through tc_realtime
+  # (extra_streams.sql). A transfer whose PDUs stop, as at LOS, is suspended; ops resumes it at
+  # the next S-band AOS.
+  - class: org.yamcs.cfdp.CfdpService
+    name: cfdp
+    args:
+      inStream: cfdp_in
+      outStream: cfdp_out
+      incomingBucket: {{ bucket }}
+      entityIdLength: 2
+      sequenceNrLength: 4
+      # NAKs go up over UHF in TC Frames of 1024 octets at most; a 1000-octet NAK asks for up to
+      # 123 segments, and one goes every 2 s while gaps remain.
+      maxPduSize: 1000
+      nakTimeout: 2000
+      inactivityTimeout: 20000
+      immediateNak: true
+      # An ALL Image is 200 MB, past the service's 100 MB default.
+      maxFileSize: 250000000
+      allowDownloadOverwrites: true
+      localEntities:
+        - name: ground
+          id: 1
+      remoteEntities:
+        - name: balkan2
+          id: 2
+      receiverFaultHandlers:
+        InactivityDetected: suspend
+
+dataLinks:
+  # One UDP datagram is one Frame (CCSDS 132.0-B-3), sent by the Ground Station Emulator.
+  - name: UDP_FRAME_IN
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: {{ yamcsFrames }}
+    frameType: TM
+    spacecraftId: {{ spacecraftId }}
+    frameLength: 256
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    goodFrameStream: good_frame_stream
+    badFrameStream: bad_frame_stream
+    virtualChannels:
+      - vcId: 0
+        ocfPresent: false
+        service: PACKET
+        maxPacketLength: 2048
+        stream: tm_realtime
+        packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+        packetPreprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+          # CUC with no P-field in the packet: 0x2E says 4 octets of seconds and 2 of fraction.
+          # The seconds count from the GPS epoch, leap seconds included.
+          timeEncoding:
+            type: CUC
+            epoch: GPS
+            implicitPField: 0x2E
+          pktTimeOffset: 13
+      # Dumped packets from the Onboard store: archived at the onboard time they were recorded,
+      # but kept from the realtime processor, so the latest values never step back in time.
+      - vcId: 1
+        ocfPresent: false
+        service: PACKET
+        maxPacketLength: 2048
+        stream: tm_dump
+        packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+        packetPreprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+          timeEncoding:
+            type: CUC
+            epoch: GPS
+            implicitPField: 0x2E
+          pktTimeOffset: 13
+
+  # One UDP datagram is one TC Frame (CCSDS 232.0-B-4) carrying one Command. The Frames are bypass
+  # (Type-BD) Frames: no COP-1 and no CLTU, so nothing is ever sent again by itself.
+  - name: UDP_FRAME_OUT
+    class: org.yamcs.tctm.ccsds.UdpTcFrameLink
+    host: stations
+    port: {{ stationsCommands }}
+    spacecraftId: {{ spacecraftId }}
+    maxFrameLength: 1024
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 0
+        service: PACKET
+        stream: tc_realtime
+        useCop1: false
+        multiplePacketsPerFrame: false
+        commandPostprocessorClassName: org.yamcs.pus.PusCommandPostprocessor
+        commandPostprocessorArgs:
+          errorDetection:
+            type: CRC-16-CCIIT
+          # A Command issued with the pus11ScheduleAt option goes up wrapped in a TC[11,4], to be
+          # stored in the Onboard Schedule. Without time correlation its release time is a CUC
+          # time (4 octets of seconds, 2 of 1/65536 s) counted from the Unix epoch.
+          pus11:
+            sourceId: 0
+
+  # S-band: 1115-octet Frames of CFDP packets, from the Ground Station Emulator's S-band stream.
+  # Its Frames aren't archived either.
+  - name: SBAND_FRAME_IN
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: {{ yamcsSband }}
+    frameType: TM
+    spacecraftId: {{ spacecraftId }}
+    frameLength: 1115
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 2
+        ocfPresent: false
+        service: PACKET
+        maxPacketLength: 1115
+        stream: tm_sband
+        # The CFDP packets have no secondary header and no time: they are stamped on arrival.
+        packetPreprocessorClassName: org.yamcs.tctm.GenericPacketPreprocessor
+        packetPreprocessorArgs:
+          timestampOffset: -1
+          seqCountOffset: -1
+
+mdb:
+  - type: xtce
+    spec: {{ spacecraftDatabase }}
+
+streamConfig:
+  tm:
+    - name: tm_realtime
+      processor: realtime
+    - name: tm_dump
+      processor: dump
+    - name: tm_sband
+  invalidTm: invalid_tm_stream
+  tc:
+    - name: tc_realtime
+      processor: realtime
+  cmdHist: [cmdhist_realtime, cmdhist_dump]
+  event: [events_realtime, events_dump]
+  param: [pp_realtime, sys_param, proc_param]
+  parameterAlarm: [alarms_realtime]
+  eventAlarm: [event_alarms_realtime]
+  sqlFile: etc/extra_streams.sql

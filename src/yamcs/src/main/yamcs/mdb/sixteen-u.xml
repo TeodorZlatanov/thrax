@@ -1,0 +1,1510 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A 16U's spacecraft database (D9), such as BALKAN-1-SIM's: balkan2.xml with the 16U's limits.
+
+  Both models send the same packets and take the same Commands, so nothing else may differ, the
+  SpaceSystem's name included: the screens and the ops service read both by the same names. A test
+  compares the two files. Only the bus load's limits differ: the 16U draws 25.5 W at rest with its
+  transmitter on, and 38.3 W with S-band and the imager on as well.
+
+  The Telemetry layout matches the Simulator's encoder (src/thrax/sim/housekeeping.py and the
+  Onboard Software's reports); the yamcs tests send encoded Frames through Yamcs and check every
+  value comes back. The Command layout matches the Onboard Software's decoder; the yamcs tests send
+  each Command and decode it there. Offsets are in bits from the start of the Space Packet.
+-->
+<SpaceSystem name="BALKAN2" xmlns="http://www.omg.org/spec/XTCE/20180204"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.omg.org/spec/XTCE/20180204 https://www.omg.org/spec/XTCE/20180204/SpaceSystem.xsd">
+  <Header validationStatus="Working" version="1.0" />
+  <TelemetryMetaData>
+    <ParameterTypeSet>
+      <IntegerParameterType name="uint4" signed="false">
+        <IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint8" signed="false">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint11" signed="false">
+        <IntegerDataEncoding sizeInBits="11" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint14" signed="false">
+        <IntegerDataEncoding sizeInBits="14" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint16" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uint32" signed="false">
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+
+      <!-- Power. Limits: WARN outside the WarningRange, ALARM outside the CriticalRange. -->
+      <FloatParameterType name="state_of_charge" sizeInBits="64">
+        <UnitSet><Unit>%</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="40" />
+            <CriticalRange minInclusive="20" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <!-- 14.528 V and 14.264 V: the 4S pack's rested voltage at 40% and 20% (CALCE cell table). -->
+      <FloatParameterType name="battery_voltage" sizeInBits="64">
+        <UnitSet><Unit>V</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="14.528" />
+            <CriticalRange minInclusive="14.264" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="current" sizeInBits="64">
+        <UnitSet><Unit>A</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="unsigned_current" sizeInBits="64">
+        <UnitSet><Unit>A</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.001" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="power" sizeInBits="64">
+        <UnitSet><Unit>W</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="bus_load" sizeInBits="64">
+        <UnitSet><Unit>W</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange maxInclusive="40" />
+            <CriticalRange maxInclusive="50" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+
+      <!-- Platform and link. -->
+      <EnumeratedParameterType name="onboard_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="NOMINAL" />
+          <Enumeration value="2" label="SAFE" />
+        </EnumerationList>
+        <!-- Safe mode is the spacecraft protecting itself: always an ALARM (F28). -->
+        <DefaultAlarm defaultAlarmLevel="normal">
+          <EnumerationAlarmList>
+            <EnumerationAlarm alarmLevel="critical" enumerationLabel="SAFE" />
+          </EnumerationAlarmList>
+        </DefaultAlarm>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="safe_reason">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="LOW_CHARGE" />
+          <Enumeration value="2" label="WATCHDOG" />
+          <Enumeration value="3" label="COMMANDED" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <!-- Whole GPS seconds; 0 (the GPS epoch) while NOMINAL. -->
+      <AbsoluteTimeParameterType name="gps_time">
+        <Encoding>
+          <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        </Encoding>
+        <ReferenceTime>
+          <Epoch>GPS</Epoch>
+        </ReferenceTime>
+      </AbsoluteTimeParameterType>
+      <IntegerParameterType name="interval" signed="false">
+        <UnitSet><Unit>s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerParameterType>
+      <IntegerParameterType name="uptime" signed="false" sizeInBits="32">
+        <UnitSet><Unit>s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <EnumeratedParameterType name="schedule_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="ENABLED" />
+          <Enumeration value="2" label="DISABLED" />
+          <Enumeration value="3" label="SUSPENDED" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="transmitter_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF" />
+          <Enumeration value="1" label="ON" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <FloatParameterType name="transmit_power" sizeInBits="64">
+        <UnitSet><Unit>dBm</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.1" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+
+      <!-- Attitude. NONE is only in samples the Onboard store recorded before attitude. -->
+      <EnumeratedParameterType name="adcs_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="DETUMBLE" />
+          <Enumeration value="2" label="SUN" />
+          <Enumeration value="3" label="NADIR" />
+          <Enumeration value="4" label="TARGET" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <FloatParameterType name="quaternion_component" sizeInBits="64">
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.0000305185094759972" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <FloatParameterType name="body_rate" sizeInBits="64">
+        <UnitSet><Unit>deg/s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+      <!-- 4,800 rpm is 80% of a wheel's momentum, where a dump starts; 6,000 rpm is its top speed. -->
+      <FloatParameterType name="wheel_speed" sizeInBits="64">
+        <UnitSet><Unit>rpm</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement" />
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-4800" maxInclusive="4800" />
+            <CriticalRange minExclusive="-6000" maxExclusive="6000" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <!-- Pointing is only expected outside DETUMBLE, so the limit holds only there. -->
+      <FloatParameterType name="pointing_error" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ContextAlarmList>
+          <ContextAlarm>
+            <StaticAlarmRanges>
+              <WarningRange maxInclusive="5" />
+            </StaticAlarmRanges>
+            <ContextMatch>
+              <ComparisonList>
+                <Comparison parameterRef="ADCS_MODE" comparisonOperator="!=" value="DETUMBLE" />
+                <Comparison parameterRef="ADCS_MODE" comparisonOperator="!=" value="NONE" />
+              </ComparisonList>
+            </ContextMatch>
+          </ContextAlarm>
+        </ContextAlarmList>
+      </FloatParameterType>
+      <FloatParameterType name="angle" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+      </FloatParameterType>
+
+      <!-- Thermal. Each temperature's limits are its unit's range (tech.md). NONE is only in
+           samples the Onboard store recorded before thermal. -->
+      <FloatParameterType name="battery_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="0" maxInclusive="45" />
+            <CriticalRange minInclusive="-20" maxInclusive="60" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="onboard_computer_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-20" maxInclusive="75" />
+            <CriticalRange minInclusive="-30" maxInclusive="85" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="solar_array_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-80" maxInclusive="100" />
+            <CriticalRange minInclusive="-100" maxInclusive="120" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <FloatParameterType name="structure_temperature" sizeInBits="64">
+        <UnitSet><Unit>degC</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange minInclusive="-40" maxInclusive="85" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+      <EnumeratedParameterType name="heater_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="NONE" />
+          <Enumeration value="1" label="AUTO" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="heater_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF" />
+          <Enumeration value="1" label="ON" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+
+      <!-- Command verification. The codes are a Thrax assumption, the same as the Onboard Software's. -->
+      <EnumeratedParameterType name="failure_reason">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="unknown Command" />
+          <Enumeration value="2" label="argument out of range" />
+          <Enumeration value="3" label="not allowed in safe mode" />
+          <Enumeration value="4" label="skipped in safe mode" />
+          <Enumeration value="5" label="skipped, the Onboard Schedule disabled" />
+          <Enumeration value="6" label="the Onboard Schedule is full" />
+          <Enumeration value="7" label="its time has passed" />
+          <Enumeration value="8" label="no such entry" />
+          <Enumeration value="9" label="already time-tagged" />
+          <Enumeration value="10" label="the span ends before it starts" />
+          <Enumeration value="11" label="nothing recorded in that span" />
+          <Enumeration value="12" label="the imager is busy" />
+          <Enumeration value="13" label="the Payload Store is full" />
+          <Enumeration value="14" label="no such Image onboard" />
+          <Enumeration value="15" label="the downlink queue is full" />
+          <Enumeration value="16" label="the Image is in a File Downlink" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+
+      <!-- The Onboard Schedule's summary report: one entry per Command waiting to run. The release
+           time counts from the Unix epoch, as the insert Yamcs built carried it. -->
+      <AggregateParameterType name="schedule_entry">
+        <MemberList>
+          <Member name="release_seconds" typeRef="uint32" />
+          <Member name="release_fraction" typeRef="uint16" />
+          <Member name="source_id" typeRef="uint16" />
+          <Member name="apid" typeRef="uint16" />
+          <Member name="sequence_count" typeRef="uint16" />
+        </MemberList>
+      </AggregateParameterType>
+      <ArrayParameterType name="schedule_entries" arrayTypeRef="schedule_entry">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+            <EndingIndex>
+              <DynamicValue>
+                <ParameterInstanceRef parameterRef="SCHEDULE_COUNT" />
+                <LinearAdjustment intercept="-1" />
+              </DynamicValue>
+            </EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayParameterType>
+      <!-- The onboard clock's offset from the Sim Clock, which ops works out from each live
+           Housekeeping packet and sets: it never comes down in a packet, so it has no encoding. -->
+      <FloatParameterType name="onboard_offset" sizeInBits="64">
+        <UnitSet><Unit>s</Unit></UnitSet>
+      </FloatParameterType>
+
+      <!-- The payload in Housekeeping. The fill: WARN above 80%, ALARM above 95% (Thrax assumption). -->
+      <EnumeratedParameterType name="imager_state">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="IDLE" />
+          <Enumeration value="1" label="CAPTURING" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="payload_used" signed="false">
+        <UnitSet><Unit>MB</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <FloatParameterType name="payload_fill" sizeInBits="64">
+        <UnitSet><Unit>%</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="0.01" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <DefaultAlarm>
+          <StaticAlarmRanges>
+            <WarningRange maxInclusive="80" />
+            <CriticalRange maxInclusive="95" />
+          </StaticAlarmRanges>
+        </DefaultAlarm>
+      </FloatParameterType>
+
+      <!-- The payload's capture report: IEEE 754 single floats, as the Onboard Software packs them. -->
+      <EnumeratedParameterType name="image_bands">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="PAN" />
+          <Enumeration value="2" label="ALL" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <EnumeratedParameterType name="image_on_earth">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="0" label="OFF_EARTH" />
+          <Enumeration value="1" label="ON_EARTH" />
+        </EnumerationList>
+      </EnumeratedParameterType>
+      <IntegerParameterType name="image_size" signed="false">
+        <UnitSet><Unit>B</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+      </IntegerParameterType>
+      <FloatParameterType name="image_degrees" sizeInBits="32">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <FloatParameterType name="image_range" sizeInBits="32">
+        <UnitSet><Unit>km</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+      <AggregateParameterType name="file_list_entry">
+        <MemberList>
+          <Member name="number" typeRef="uint32" />
+          <Member name="bands" typeRef="image_bands" />
+          <Member name="size" typeRef="image_size" />
+          <Member name="taken_at" typeRef="uint32" />
+        </MemberList>
+      </AggregateParameterType>
+      <ArrayParameterType name="file_list_entries" arrayTypeRef="file_list_entry">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+            <EndingIndex>
+              <DynamicValue>
+                <ParameterInstanceRef parameterRef="FILE_LIST_COUNT" />
+                <LinearAdjustment intercept="-1" />
+              </DynamicValue>
+            </EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayParameterType>
+      <FloatParameterType name="image_rate" sizeInBits="32">
+        <UnitSet><Unit>deg/s</Unit></UnitSet>
+        <FloatDataEncoding sizeInBits="32" encoding="IEEE754_1985" />
+      </FloatParameterType>
+    </ParameterTypeSet>
+
+    <ParameterSet>
+      <!-- CCSDS Space Packet primary header (CCSDS 133.0-B-2). -->
+      <Parameter name="apid" parameterTypeRef="uint11" />
+      <Parameter name="sequence_count" parameterTypeRef="uint14" />
+      <!-- PUS-C TM secondary header (ECSS-E-ST-70-41C). -->
+      <Parameter name="pus_version" parameterTypeRef="uint4" />
+      <Parameter name="service" parameterTypeRef="uint8" />
+      <Parameter name="subtype" parameterTypeRef="uint8" />
+      <Parameter name="message_counter" parameterTypeRef="uint16" />
+      <Parameter name="destination" parameterTypeRef="uint16" />
+      <Parameter name="time_seconds" parameterTypeRef="uint32">
+        <LongDescription>Whole seconds of GPS time since 1980-01-06, 18 s ahead of UTC.</LongDescription>
+      </Parameter>
+      <Parameter name="time_fraction" parameterTypeRef="uint16">
+        <LongDescription>The fraction of the second, in units of 1/65536 s.</LongDescription>
+      </Parameter>
+      <Parameter name="structure_id" parameterTypeRef="uint8" />
+
+      <!-- Housekeeping: structure 1. -->
+      <Parameter name="BAT_SOC" parameterTypeRef="state_of_charge" shortDescription="State of charge" />
+      <Parameter name="BAT_V" parameterTypeRef="battery_voltage" shortDescription="Battery voltage" />
+      <Parameter name="BAT_I" parameterTypeRef="current" shortDescription="Battery current, positive while charging" />
+      <Parameter name="SA_P" parameterTypeRef="power" shortDescription="Solar input" />
+      <Parameter name="SA_I" parameterTypeRef="unsigned_current" shortDescription="Solar array current" />
+      <Parameter name="BUS_P" parameterTypeRef="bus_load" shortDescription="Bus load" />
+      <Parameter name="OBC_MODE" parameterTypeRef="onboard_mode" shortDescription="Onboard computer mode" />
+      <Parameter name="OBC_UPTIME" parameterTypeRef="uptime" shortDescription="Time since the Live Mission began" />
+      <Parameter name="TX_STATE" parameterTypeRef="transmitter_state" shortDescription="Transmitter" />
+      <Parameter name="TX_POWER" parameterTypeRef="transmit_power" shortDescription="Transmit power" />
+      <Parameter name="HK_COUNT" parameterTypeRef="uint32" shortDescription="Packets sent" />
+      <Parameter name="SAFE_REASON" parameterTypeRef="safe_reason" shortDescription="Why safe mode began" />
+      <Parameter name="SAFE_SINCE" parameterTypeRef="gps_time" shortDescription="When safe mode began" />
+      <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
+      <Parameter name="SCHEDULE_STATE" parameterTypeRef="schedule_state" shortDescription="Onboard Schedule" />
+      <Parameter name="STORE_COUNT" parameterTypeRef="uint16" shortDescription="Samples in the Onboard store" />
+      <Parameter name="ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode" />
+      <Parameter name="ATT_QW" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, scalar part" />
+      <Parameter name="ATT_QX" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, X part" />
+      <Parameter name="ATT_QY" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, Y part" />
+      <Parameter name="ATT_QZ" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, Z part" />
+      <Parameter name="RATE_X" parameterTypeRef="body_rate" shortDescription="Body rate about X" />
+      <Parameter name="RATE_Y" parameterTypeRef="body_rate" shortDescription="Body rate about Y" />
+      <Parameter name="RATE_Z" parameterTypeRef="body_rate" shortDescription="Body rate about Z" />
+      <Parameter name="RW_X" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel X speed" />
+      <Parameter name="RW_Y" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Y speed" />
+      <Parameter name="RW_Z" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Z speed" />
+      <Parameter name="POINT_ERR" parameterTypeRef="pointing_error" shortDescription="Pointing error" />
+      <Parameter name="SUN_ANGLE" parameterTypeRef="angle" shortDescription="Sun angle to the solar arrays" />
+      <Parameter name="OBC_P" parameterTypeRef="power" shortDescription="Onboard computer load" />
+      <Parameter name="ADCS_P" parameterTypeRef="power" shortDescription="ADCS load" />
+      <Parameter name="UHF_P" parameterTypeRef="power" shortDescription="UHF radio load" />
+      <Parameter name="HEATER_P" parameterTypeRef="power" shortDescription="Heater load" />
+      <Parameter name="BAT_T" parameterTypeRef="battery_temperature" shortDescription="Battery temperature" />
+      <Parameter name="OBC_T" parameterTypeRef="onboard_computer_temperature" shortDescription="Onboard computer temperature" />
+      <Parameter name="SA_T" parameterTypeRef="solar_array_temperature" shortDescription="Solar array temperature" />
+      <Parameter name="STRUCT_T" parameterTypeRef="structure_temperature" shortDescription="Structure temperature" />
+      <Parameter name="HEATER_MODE" parameterTypeRef="heater_mode" shortDescription="Battery heater setting" />
+      <Parameter name="HEATER_STATE" parameterTypeRef="heater_state" shortDescription="Battery heater" />
+      <Parameter name="IMAGER_STATE" parameterTypeRef="imager_state" shortDescription="Imager" />
+      <Parameter name="PAYLOAD_USED_MB" parameterTypeRef="payload_used" shortDescription="Payload Store used" />
+      <Parameter name="PAYLOAD_FILL_PCT" parameterTypeRef="payload_fill" shortDescription="Payload Store fill" />
+      <Parameter name="PAYLOAD_FILES" parameterTypeRef="uint16" shortDescription="Images in the Payload Store" />
+      <Parameter name="SBAND_TX" parameterTypeRef="transmitter_state" shortDescription="S-band transmitter" />
+      <Parameter name="SBAND_P" parameterTypeRef="power" shortDescription="S-band transmitter load" />
+      <Parameter name="DOWNLINK_QUEUE" parameterTypeRef="uint8" shortDescription="File Downlinks waiting onboard" />
+
+      <!-- PUS 1 reports: the request ID repeats the Command's primary header, so its APID and
+           sequence count say which Command a report is about. -->
+      <Parameter name="report_subtype" parameterTypeRef="uint8">
+        <LongDescription>The subtype of a PUS 1 report only, so another service's subtype never reaches the verifiers.</LongDescription>
+      </Parameter>
+      <Parameter name="request_apid" parameterTypeRef="uint11" />
+      <Parameter name="request_sequence_count" parameterTypeRef="uint14" />
+      <Parameter name="failure_reason" parameterTypeRef="failure_reason" />
+
+      <!-- PUS 11: the Onboard Schedule's summary report. -->
+      <Parameter name="SCHEDULE_COUNT" parameterTypeRef="uint8" shortDescription="Onboard Schedule entries" />
+      <Parameter name="SCHEDULE_ENTRIES" parameterTypeRef="schedule_entries" shortDescription="Onboard Schedule entries, soonest first" />
+      <Parameter name="ONBOARD_OFFSET" parameterTypeRef="onboard_offset"
+                 shortDescription="How far the onboard clock is ahead of the Sim Clock">
+        <ParameterProperties dataSource="local" />
+      </Parameter>
+
+      <!-- Service 128, the payload: one capture report per Image. -->
+      <Parameter name="IMAGE_NUMBER" parameterTypeRef="uint32" shortDescription="Image number" />
+      <Parameter name="IMAGE_BANDS" parameterTypeRef="image_bands" shortDescription="Image bands" />
+      <Parameter name="IMAGE_SIZE" parameterTypeRef="image_size" shortDescription="Image size" />
+      <Parameter name="IMAGE_ON_EARTH" parameterTypeRef="image_on_earth" shortDescription="Whether -Z met the Earth" />
+      <Parameter name="IMAGE_LAT" parameterTypeRef="image_degrees" shortDescription="Footprint centre latitude" />
+      <Parameter name="IMAGE_LON" parameterTypeRef="image_degrees" shortDescription="Footprint centre longitude" />
+      <Parameter name="IMAGE_RANGE" parameterTypeRef="image_range" shortDescription="Slant range to the footprint" />
+      <Parameter name="IMAGE_HEADING" parameterTypeRef="image_degrees" shortDescription="Ground track heading at the footprint" />
+      <Parameter name="IMAGE_RATE" parameterTypeRef="image_rate" shortDescription="Body rate at capture" />
+      <Parameter name="IMAGE_POINT_ERR" parameterTypeRef="image_degrees" shortDescription="Pointing error at capture" />
+      <Parameter name="IMAGE_ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode at capture" />
+      <Parameter name="IMAGE_OFF_NADIR" parameterTypeRef="image_degrees" shortDescription="Off-nadir angle at capture" />
+      <Parameter name="IMAGE_RATE_ERR" parameterTypeRef="image_rate" shortDescription="Body rate less the rate its ADCS mode commands, at capture" />
+      <!-- Service 128, the file list: up to 16 Images a part. -->
+      <Parameter name="FILE_LIST_PART" parameterTypeRef="uint8" shortDescription="File list part" />
+      <Parameter name="FILE_LIST_PARTS" parameterTypeRef="uint8" shortDescription="File list parts" />
+      <Parameter name="FILE_LIST_COUNT" parameterTypeRef="uint8" shortDescription="Images in this part" />
+      <Parameter name="FILE_LIST_ENTRIES" parameterTypeRef="file_list_entries" shortDescription="Images onboard: number, bands, size, capture time in GPS seconds" />
+    </ParameterSet>
+
+    <ContainerSet>
+      <SequenceContainer name="ccsds">
+        <EntryList>
+          <ParameterRefEntry parameterRef="apid">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>5</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="sequence_count">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>18</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+      </SequenceContainer>
+
+      <SequenceContainer name="pus_tm">
+        <EntryList>
+          <ParameterRefEntry parameterRef="pus_version">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>48</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="service">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>56</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="subtype" />
+          <ParameterRefEntry parameterRef="message_counter" />
+          <ParameterRefEntry parameterRef="destination" />
+          <ParameterRefEntry parameterRef="time_seconds" />
+          <ParameterRefEntry parameterRef="time_fraction" />
+        </EntryList>
+        <BaseContainer containerRef="ccsds">
+          <RestrictionCriteria>
+            <Comparison parameterRef="apid" comparisonOperator="!=" value="2047" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="housekeeping">
+        <AncillaryDataSet>
+          <AncillaryData name="Yamcs" mimeType="text/plain">UseAsArchivingPartition</AncillaryData>
+        </AncillaryDataSet>
+        <EntryList>
+          <ParameterRefEntry parameterRef="structure_id" />
+          <ParameterRefEntry parameterRef="BAT_SOC" />
+          <ParameterRefEntry parameterRef="BAT_V" />
+          <ParameterRefEntry parameterRef="BAT_I" />
+          <ParameterRefEntry parameterRef="SA_P" />
+          <ParameterRefEntry parameterRef="SA_I" />
+          <ParameterRefEntry parameterRef="BUS_P" />
+          <ParameterRefEntry parameterRef="OBC_MODE" />
+          <ParameterRefEntry parameterRef="OBC_UPTIME" />
+          <ParameterRefEntry parameterRef="TX_STATE" />
+          <ParameterRefEntry parameterRef="TX_POWER" />
+          <ParameterRefEntry parameterRef="HK_COUNT" />
+          <ParameterRefEntry parameterRef="SAFE_REASON" />
+          <ParameterRefEntry parameterRef="SAFE_SINCE" />
+          <ParameterRefEntry parameterRef="HK_INTERVAL" />
+          <ParameterRefEntry parameterRef="SCHEDULE_STATE" />
+          <ParameterRefEntry parameterRef="STORE_COUNT" />
+          <ParameterRefEntry parameterRef="ADCS_MODE" />
+          <ParameterRefEntry parameterRef="ATT_QW" />
+          <ParameterRefEntry parameterRef="ATT_QX" />
+          <ParameterRefEntry parameterRef="ATT_QY" />
+          <ParameterRefEntry parameterRef="ATT_QZ" />
+          <ParameterRefEntry parameterRef="RATE_X" />
+          <ParameterRefEntry parameterRef="RATE_Y" />
+          <ParameterRefEntry parameterRef="RATE_Z" />
+          <ParameterRefEntry parameterRef="RW_X" />
+          <ParameterRefEntry parameterRef="RW_Y" />
+          <ParameterRefEntry parameterRef="RW_Z" />
+          <ParameterRefEntry parameterRef="POINT_ERR" />
+          <ParameterRefEntry parameterRef="SUN_ANGLE" />
+          <ParameterRefEntry parameterRef="OBC_P" />
+          <ParameterRefEntry parameterRef="ADCS_P" />
+          <ParameterRefEntry parameterRef="UHF_P" />
+          <ParameterRefEntry parameterRef="HEATER_P" />
+          <ParameterRefEntry parameterRef="BAT_T" />
+          <ParameterRefEntry parameterRef="OBC_T" />
+          <ParameterRefEntry parameterRef="SA_T" />
+          <ParameterRefEntry parameterRef="STRUCT_T" />
+          <ParameterRefEntry parameterRef="HEATER_MODE" />
+          <ParameterRefEntry parameterRef="HEATER_STATE" />
+          <ParameterRefEntry parameterRef="IMAGER_STATE" />
+          <ParameterRefEntry parameterRef="PAYLOAD_USED_MB" />
+          <ParameterRefEntry parameterRef="PAYLOAD_FILL_PCT" />
+          <ParameterRefEntry parameterRef="PAYLOAD_FILES" />
+          <ParameterRefEntry parameterRef="SBAND_TX" />
+          <ParameterRefEntry parameterRef="SBAND_P" />
+          <ParameterRefEntry parameterRef="DOWNLINK_QUEUE" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="3" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="25" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- PUS 1 reports. The source data starts at bit 152, after the 13-octet secondary header. -->
+      <SequenceContainer name="verification_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="report_subtype">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>64</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="request_apid">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>157</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+          <ParameterRefEntry parameterRef="request_sequence_count">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>170</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="1" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="acceptance_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- A skip report: an Onboard Schedule entry that fell due while the schedule was suspended
+           or disabled, so it never started. -->
+      <SequenceContainer name="start_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="4" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <SequenceContainer name="completion_failure">
+        <EntryList>
+          <ParameterRefEntry parameterRef="failure_reason">
+            <LocationInContainerInBits referenceLocation="containerStart">
+              <FixedValue>184</FixedValue>
+            </LocationInContainerInBits>
+          </ParameterRefEntry>
+        </EntryList>
+        <BaseContainer containerRef="verification_report">
+          <RestrictionCriteria>
+            <Comparison parameterRef="subtype" comparisonOperator="==" value="8" />
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- PUS 11,13: the answer to SCHEDULE_LIST. -->
+      <SequenceContainer name="schedule_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="SCHEDULE_COUNT" />
+          <ParameterRefEntry parameterRef="SCHEDULE_ENTRIES" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="11" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="13" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- Service 128, subtype 1: the capture report, one per Image, timed at its capture. -->
+      <SequenceContainer name="capture_report">
+        <EntryList>
+          <ParameterRefEntry parameterRef="IMAGE_NUMBER" />
+          <ParameterRefEntry parameterRef="IMAGE_BANDS" />
+          <ParameterRefEntry parameterRef="IMAGE_SIZE" />
+          <ParameterRefEntry parameterRef="IMAGE_ON_EARTH" />
+          <ParameterRefEntry parameterRef="IMAGE_LAT" />
+          <ParameterRefEntry parameterRef="IMAGE_LON" />
+          <ParameterRefEntry parameterRef="IMAGE_RANGE" />
+          <ParameterRefEntry parameterRef="IMAGE_HEADING" />
+          <ParameterRefEntry parameterRef="IMAGE_RATE" />
+          <ParameterRefEntry parameterRef="IMAGE_POINT_ERR" />
+          <ParameterRefEntry parameterRef="IMAGE_ADCS_MODE" />
+          <ParameterRefEntry parameterRef="IMAGE_OFF_NADIR" />
+          <ParameterRefEntry parameterRef="IMAGE_RATE_ERR" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="128" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="1" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- Service 128, subtype 2: the file list, the answer to PAYLOAD_LIST, in parts. -->
+      <SequenceContainer name="file_list">
+        <EntryList>
+          <ParameterRefEntry parameterRef="FILE_LIST_PART" />
+          <ParameterRefEntry parameterRef="FILE_LIST_PARTS" />
+          <ParameterRefEntry parameterRef="FILE_LIST_COUNT" />
+          <ParameterRefEntry parameterRef="FILE_LIST_ENTRIES" />
+        </EntryList>
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="128" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+
+      <!-- PUS 17: the answer to PING. It carries nothing but its header. -->
+      <SequenceContainer name="ping_reply">
+        <EntryList />
+        <BaseContainer containerRef="pus_tm">
+          <RestrictionCriteria>
+            <ComparisonList>
+              <Comparison parameterRef="apid" comparisonOperator="==" value="100" />
+              <Comparison parameterRef="service" comparisonOperator="==" value="17" />
+              <Comparison parameterRef="subtype" comparisonOperator="==" value="2" />
+            </ComparisonList>
+          </RestrictionCriteria>
+        </BaseContainer>
+      </SequenceContainer>
+    </ContainerSet>
+  </TelemetryMetaData>
+
+  <CommandMetaData>
+    <ArgumentTypeSet>
+      <IntegerArgumentType name="uint4" signed="false">
+        <IntegerDataEncoding sizeInBits="4" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint8" signed="false">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint11" signed="false">
+        <IntegerDataEncoding sizeInBits="11" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="uint16" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+      </IntegerArgumentType>
+      <IntegerArgumentType name="interval" signed="false">
+        <UnitSet><Unit>s</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="1" maxInclusive="60" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
+      <!-- An Onboard Schedule entry's request ID: the APID and sequence count of its Command. -->
+      <IntegerArgumentType name="request_apid" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="0" maxInclusive="2047" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
+      <IntegerArgumentType name="request_sequence_count" signed="false">
+        <IntegerDataEncoding sizeInBits="16" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="0" maxInclusive="16383" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
+      <!-- Whole seconds of onboard time from the GPS epoch, the same count as a packet's time. -->
+      <AbsoluteTimeArgumentType name="onboard_time">
+        <Encoding>
+          <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        </Encoding>
+        <ReferenceTime>
+          <Epoch>GPS</Epoch>
+        </ReferenceTime>
+      </AbsoluteTimeArgumentType>
+      <EnumeratedArgumentType name="mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="NOMINAL" />
+          <Enumeration value="2" label="SAFE" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <EnumeratedArgumentType name="adcs_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="DETUMBLE" />
+          <Enumeration value="2" label="SUN" />
+          <Enumeration value="3" label="NADIR" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <!-- ADCS_TARGET's point, in signed micro-degrees. A command argument's calibrator runs from
+           engineering to raw, the other way to a parameter's. -->
+      <FloatArgumentType name="target_latitude" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="1000000" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="-90" maxInclusive="90" />
+        </ValidRangeSet>
+      </FloatArgumentType>
+      <FloatArgumentType name="target_longitude" sizeInBits="64">
+        <UnitSet><Unit>deg</Unit></UnitSet>
+        <IntegerDataEncoding sizeInBits="32" encoding="twosComplement">
+          <DefaultCalibrator>
+            <PolynomialCalibrator><Term exponent="1" coefficient="1000000" /></PolynomialCalibrator>
+          </DefaultCalibrator>
+        </IntegerDataEncoding>
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="-180" maxInclusive="180" />
+        </ValidRangeSet>
+      </FloatArgumentType>
+      <EnumeratedArgumentType name="heater_mode">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="AUTO" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <IntegerArgumentType name="image_number" signed="false">
+        <IntegerDataEncoding sizeInBits="32" encoding="unsigned" />
+        <ValidRangeSet validRangeAppliesToCalibrated="true">
+          <ValidRange minInclusive="1" maxInclusive="999999" />
+        </ValidRangeSet>
+      </IntegerArgumentType>
+      <EnumeratedArgumentType name="sband_switch">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="ON" />
+          <Enumeration value="2" label="OFF" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <EnumeratedArgumentType name="image_bands">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned" />
+        <EnumerationList>
+          <Enumeration value="1" label="PAN" />
+          <Enumeration value="2" label="ALL" />
+        </EnumerationList>
+      </EnumeratedArgumentType>
+    </ArgumentTypeSet>
+
+    <MetaCommandSet>
+      <!-- Every Command: a TC Space Packet with a PUS-C TC secondary header. PusCommandPostprocessor
+           fills in the sequence count and the length, and appends the CRC-16-CCITT. -->
+      <MetaCommand name="pus_tc" abstract="true">
+        <ArgumentList>
+          <Argument name="apid" argumentTypeRef="uint11" />
+          <!-- All four acknowledgement flags set. The Onboard Software sends acceptance and
+               completion reports whatever they say, so their disputed bit order doesn't matter. -->
+          <Argument name="ack_flags" argumentTypeRef="uint4" initialValue="15" />
+          <Argument name="service" argumentTypeRef="uint8" />
+          <Argument name="subtype" argumentTypeRef="uint8" />
+          <Argument name="source_id" argumentTypeRef="uint16" initialValue="0" />
+        </ArgumentList>
+        <CommandContainer name="pus_tc">
+          <EntryList>
+            <FixedValueEntry name="packet_version" binaryValue="00" sizeInBits="3" />
+            <FixedValueEntry name="packet_type" binaryValue="01" sizeInBits="1" />
+            <FixedValueEntry name="secondary_header_flag" binaryValue="01" sizeInBits="1" />
+            <ArgumentRefEntry argumentRef="apid" />
+            <FixedValueEntry name="sequence_flags" binaryValue="03" sizeInBits="2" />
+            <FixedValueEntry name="sequence_count" binaryValue="0000" sizeInBits="14" />
+            <FixedValueEntry name="packet_length" binaryValue="0000" sizeInBits="16" />
+            <FixedValueEntry name="pus_version" binaryValue="02" sizeInBits="4" />
+            <ArgumentRefEntry argumentRef="ack_flags" />
+            <ArgumentRefEntry argumentRef="service" />
+            <ArgumentRefEntry argumentRef="subtype" />
+            <ArgumentRefEntry argumentRef="source_id" />
+          </EntryList>
+        </CommandContainer>
+        <!-- Both windows count from the Command's release, which is when it is sent. Each verifier
+             matches a PUS 1 report by APID and sequence count, and its subtype: the stage for
+             success, the next subtype for failure, with the failure report's reason. -->
+        <VerifierSet>
+          <AcceptedVerifier name="Acceptance">
+            <CustomAlgorithm name="acceptance_report">
+              <AlgorithmText language="JavaScript">
+                var stage = 1;
+                function valueOf(input) {
+                  return input == null || input.value == null ? null : Number(input.value);
+                }
+                // A time-tagged Command goes up inside a TC[11,4], which the spacecraft answers under
+                // the wrapper's request ID; its own sequence count is only answered when it runs.
+                var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
+                if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
+                  return null;
+                }
+                if (valueOf(subtype) === stage) {
+                  return true;
+                }
+                if (valueOf(subtype) === stage + 1) {
+                  return reason == null || reason.value == null ? "no reason given" : String(reason.value);
+                }
+                return null;
+              </AlgorithmText>
+              <InputSet>
+                <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/pus11CcsdsSeqCount" inputName="wrapperSeq" />
+                <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
+                <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
+                <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />
+                <InputParameterInstanceRef parameterRef="failure_reason" inputName="reason" />
+              </InputSet>
+            </CustomAlgorithm>
+            <CheckWindow timeToStopChecking="PT10S" timeWindowIsRelativeTo="commandRelease" />
+          </AcceptedVerifier>
+          <CompleteVerifier name="Completion">
+            <CustomAlgorithm name="completion_report">
+              <AlgorithmText language="JavaScript">
+                var stage = 7;
+                function valueOf(input) {
+                  return input == null || input.value == null ? null : Number(input.value);
+                }
+                // A time-tagged Command goes up inside a TC[11,4], which the spacecraft answers under
+                // the wrapper's request ID; its own sequence count is only answered when it runs.
+                var seq = valueOf(wrapperSeq) !== null ? valueOf(wrapperSeq) : valueOf(sentSeq);
+                if (seq === null || valueOf(rcvdApid) !== valueOf(sentApid) || valueOf(rcvdSeq) !== seq) {
+                  return null;
+                }
+                if (valueOf(subtype) === stage) {
+                  return true;
+                }
+                if (valueOf(subtype) === stage + 1) {
+                  return reason == null || reason.value == null ? "no reason given" : String(reason.value);
+                }
+                return null;
+              </AlgorithmText>
+              <InputSet>
+                <InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
+                <InputParameterInstanceRef parameterRef="/yamcs/cmdHist/pus11CcsdsSeqCount" inputName="wrapperSeq" />
+                <InputParameterInstanceRef parameterRef="request_apid" inputName="rcvdApid" />
+                <InputParameterInstanceRef parameterRef="request_sequence_count" inputName="rcvdSeq" />
+                <InputParameterInstanceRef parameterRef="report_subtype" inputName="subtype" />
+                <InputParameterInstanceRef parameterRef="failure_reason" inputName="reason" />
+              </InputSet>
+            </CustomAlgorithm>
+            <CheckWindow timeToStopChecking="PT30S" timeWindowIsRelativeTo="commandRelease" />
+          </CompleteVerifier>
+        </VerifierSet>
+      </MetaCommand>
+
+      <!-- Thrax:Group is the group chip on the Commanding screen's Command library. -->
+      <MetaCommand name="PING" shortDescription="Ask the spacecraft to answer, to check it is listening.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TEST</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="17" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="PING">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 8,1: perform a function, named by a 16-bit function ID (Thrax assumption). -->
+      <MetaCommand name="perform_function" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="8" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="function_id" argumentTypeRef="uint16" />
+        </ArgumentList>
+        <CommandContainer name="perform_function">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="function_id" />
+          </EntryList>
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- Thrax:Risky says when the Commanding screen asks for a second confirmation. -->
+      <MetaCommand name="SET_MODE" shortDescription="Put the spacecraft in a Mode: NOMINAL, or SAFE to protect it.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">MODE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=SAFE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="mode" />
+        </ArgumentList>
+        <CommandContainer name="SET_MODE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="TX_ON" shortDescription="Switch the transmitter on, so Telemetry and waiting reports come down.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TRANSMITTER</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="2" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="TX_ON">
+          <EntryList />
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="TX_OFF" shortDescription="Switch the transmitter off after this Command's reports. Commands still get through.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TRANSMITTER</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="3" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="TX_OFF">
+          <EntryList />
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="ADCS_MODE" shortDescription="Set what the ADCS does: DETUMBLE a turning spacecraft, point the arrays at the SUN, or the imager at NADIR.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ADCS</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=DETUMBLE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="4" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="adcs_mode" />
+        </ArgumentList>
+        <CommandContainer name="ADCS_MODE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="ADCS_TARGET" shortDescription="Point the imager (-Z) at a place on the ground and follow it as the spacecraft passes: the ADCS goes to TARGET.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ADCS</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="latitude" argumentTypeRef="target_latitude" />
+          <Argument name="longitude" argumentTypeRef="target_longitude" />
+        </ArgumentList>
+        <CommandContainer name="ADCS_TARGET">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="latitude" />
+            <ArgumentRefEntry argumentRef="longitude" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="HEATER" shortDescription="Let the thermostat run the battery heater (AUTO), or keep it off (OFF).">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">THERMAL</AncillaryData>
+          <AncillaryData name="Thrax:Risky">mode=OFF</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="5" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="mode" argumentTypeRef="heater_mode" />
+        </ArgumentList>
+        <CommandContainer name="HEATER">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="mode" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="IMG_CAPTURE" shortDescription="Take one Image where -Z points: the panchromatic band (PAN, 25 MB) or every band (ALL, 200 MB).">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="6" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="bands" argumentTypeRef="image_bands" />
+        </ArgumentList>
+        <CommandContainer name="IMG_CAPTURE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="bands" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="SBAND_TX" shortDescription="Switch the S-band transmitter ON for File Downlinks, or OFF. ON draws 9 W and switches itself off after 15 minutes.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">S-BAND</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="9" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="state" argumentTypeRef="sband_switch" />
+        </ArgumentList>
+        <CommandContainer name="SBAND_TX">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="state" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="FS_DOWNLINK" shortDescription="Send one Image down over S-band by CFDP, after any asked for before it. It needs the S-band transmitter on and an S-band Pass.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">S-BAND</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="10" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="image_number" argumentTypeRef="image_number" />
+        </ArgumentList>
+        <CommandContainer name="FS_DOWNLINK">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="image_number" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="PAYLOAD_LIST" shortDescription="Ask for the list of Images in the Payload Store; it comes down in parts of 16.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="7" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="PAYLOAD_LIST">
+          <EntryList />
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="PAYLOAD_DELETE" shortDescription="Delete one Image from the Payload Store by its number, freeing its space. It can't be undone.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="perform_function">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="function_id" argumentValue="8" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="image_number" argumentTypeRef="image_number" />
+        </ArgumentList>
+        <CommandContainer name="PAYLOAD_DELETE">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="image_number" />
+          </EntryList>
+          <BaseContainer containerRef="perform_function" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 3: Housekeeping, on structure 1, the only one the spacecraft has. -->
+      <MetaCommand name="housekeeping_structure" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="3" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="structure_id" argumentTypeRef="uint8" initialValue="1" />
+        </ArgumentList>
+        <CommandContainer name="housekeeping_structure">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="structure_id" />
+          </EntryList>
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="HK_ON" shortDescription="Switch Housekeeping on, at its interval.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">HOUSEKEEPING</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="housekeeping_structure">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="5" />
+            <ArgumentAssignment argumentName="structure_id" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="HK_ON">
+          <EntryList />
+          <BaseContainer containerRef="housekeeping_structure" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="HK_OFF" shortDescription="Switch Housekeeping off. Reports still come down.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">HOUSEKEEPING</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="housekeeping_structure">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="6" />
+            <ArgumentAssignment argumentName="structure_id" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="HK_OFF">
+          <EntryList />
+          <BaseContainer containerRef="housekeeping_structure" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="HK_INTERVAL" shortDescription="Set how often Housekeeping comes down.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">HOUSEKEEPING</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="housekeeping_structure">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="31" />
+            <ArgumentAssignment argumentName="structure_id" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="interval" argumentTypeRef="interval" />
+        </ArgumentList>
+        <CommandContainer name="HK_INTERVAL">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="interval" />
+          </EntryList>
+          <BaseContainer containerRef="housekeeping_structure" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 11: the Onboard Schedule's own Commands, on its screen rather than in the library. -->
+      <MetaCommand name="schedule" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="schedule">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_LIST" shortDescription="Ask for the Onboard Schedule's entries.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="17" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_LIST">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_ENABLE" shortDescription="Let the Onboard Schedule run its entries again.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="1" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_ENABLE">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <MetaCommand name="SCHEDULE_DISABLE" shortDescription="Stop the Onboard Schedule: entries that fall due are skipped.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="2" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SCHEDULE_DISABLE">
+          <EntryList />
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[11,5]: delete by request ID, one at a time; mission control's source ID is 0. -->
+      <MetaCommand name="SCHEDULE_DELETE" shortDescription="Take one entry out of the Onboard Schedule.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">SCHEDULE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="schedule">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="5" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="entry_apid" argumentTypeRef="request_apid" />
+          <Argument name="entry_sequence_count" argumentTypeRef="request_sequence_count" />
+        </ArgumentList>
+        <CommandContainer name="SCHEDULE_DELETE">
+          <EntryList>
+            <FixedValueEntry name="instructions" binaryValue="01" sizeInBits="8" />
+            <FixedValueEntry name="request_source_id" binaryValue="0000" sizeInBits="16" />
+            <ArgumentRefEntry argumentRef="entry_apid" />
+            <ArgumentRefEntry argumentRef="entry_sequence_count" />
+          </EntryList>
+          <BaseContainer containerRef="schedule" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- PUS 15: the Onboard store. One store, ID 1 in one octet (Thrax assumption). -->
+      <MetaCommand name="onboard_store" abstract="true">
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="15" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="onboard_store">
+          <EntryList>
+            <FixedValueEntry name="packet_store_id" binaryValue="01" sizeInBits="8" />
+          </EntryList>
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[15,9]: by-time-range retrieval. It completes once the Dump has started; the packets
+           follow on virtual channel 1, 2 a second, for as long as the span takes. -->
+      <MetaCommand name="DUMP" shortDescription="Send down the Onboard store's packets recorded between two times.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ONBOARD STORE</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="onboard_store">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="9" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <ArgumentList>
+          <Argument name="from" argumentTypeRef="onboard_time" />
+          <Argument name="to" argumentTypeRef="onboard_time" />
+        </ArgumentList>
+        <CommandContainer name="DUMP">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="from" />
+            <ArgumentRefEntry argumentRef="to" />
+          </EntryList>
+          <BaseContainer containerRef="onboard_store" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[15,11]: delete everything recorded up to a time, fixed at the largest one, so all. -->
+      <MetaCommand name="CLEAR_STORE" shortDescription="Empty the Onboard store. Every recorded packet not yet dumped is lost.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">ONBOARD STORE</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="onboard_store">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="subtype" argumentValue="11" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="CLEAR_STORE">
+          <EntryList>
+            <FixedValueEntry name="up_to" binaryValue="FFFFFFFF" sizeInBits="32" />
+          </EntryList>
+          <BaseContainer containerRef="onboard_store" />
+        </CommandContainer>
+      </MetaCommand>
+
+      <!-- TC[9,128]: set onboard time. A Thrax-defined subtype (the first mission-specific one) and
+           a Thrax assumption: PUS-C has no set-time Command. It carries no time; the spacecraft
+           takes the Sim Clock when it arrives, so it is still right when released from the queue. -->
+      <MetaCommand name="SET_ONBOARD_TIME" shortDescription="Set the spacecraft's clock to the Sim Clock, so its offset is zero.">
+        <AncillaryDataSet>
+          <AncillaryData name="Thrax:Group">TIME</AncillaryData>
+          <AncillaryData name="Thrax:Risky">always</AncillaryData>
+        </AncillaryDataSet>
+        <BaseMetaCommand metaCommandRef="pus_tc">
+          <ArgumentAssignmentList>
+            <ArgumentAssignment argumentName="apid" argumentValue="100" />
+            <ArgumentAssignment argumentName="service" argumentValue="9" />
+            <ArgumentAssignment argumentName="subtype" argumentValue="128" />
+          </ArgumentAssignmentList>
+        </BaseMetaCommand>
+        <CommandContainer name="SET_ONBOARD_TIME">
+          <EntryList />
+          <BaseContainer containerRef="pus_tc" />
+        </CommandContainer>
+      </MetaCommand>
+    </MetaCommandSet>
+  </CommandMetaData>
+</SpaceSystem>

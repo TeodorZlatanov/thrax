@@ -14,7 +14,8 @@ dataDir: /var/lib/yamcs
 # thrax-scenario-test are only for `./manage.py test-yamcs`, so test Frames never reach the app's
 # realtime values or archive; thrax-scenario-test runs on simulation time, as thrax-scenario does.
 # thrax-replay holds the open CatSat Replay (from milestone 8), and thrax-replay-test is its tests';
-# thrax-replay-esa holds an open ESA week, and thrax-replay-esa-test is its tests'.
+# thrax-replay-esa holds an open ESA week, and thrax-replay-esa-test is its tests'. Every other
+# spacecraft's instance, such as thrax-62611, is made at runtime from instance-templates/spacecraft.
 instances:
   - thrax
   - thrax-scenario
@@ -26,16 +27,50 @@ instances:
   - thrax-replay-esa-test
 
 # Each instance's CFDP service lands the File Downlinks it receives in its own bucket. A bucket
-# holds 100 MB by default, less than one ALL Image (200 MB), so each is given room.
+# holds 100 MB by default, less than one ALL Image (200 MB), so each is given room. Only this file
+# can set that room, so payload-1 to payload-16 wait here for the spacecraft added after
+# BALKAN-2-SIM, one for each slot of the fleet.
 buckets:
   - name: payload
     maxSize: 2000000000
   - name: payload-scenario
     maxSize: 1000000000
+  - name: payload-1
+    maxSize: 2000000000
+  - name: payload-2
+    maxSize: 2000000000
+  - name: payload-3
+    maxSize: 2000000000
+  - name: payload-4
+    maxSize: 2000000000
+  - name: payload-5
+    maxSize: 2000000000
+  - name: payload-6
+    maxSize: 2000000000
+  - name: payload-7
+    maxSize: 2000000000
+  - name: payload-8
+    maxSize: 2000000000
+  - name: payload-9
+    maxSize: 2000000000
+  - name: payload-10
+    maxSize: 2000000000
+  - name: payload-11
+    maxSize: 2000000000
+  - name: payload-12
+    maxSize: 2000000000
+  - name: payload-13
+    maxSize: 2000000000
+  - name: payload-14
+    maxSize: 2000000000
+  - name: payload-15
+    maxSize: 2000000000
+  - name: payload-16
+    maxSize: 2000000000
   - name: payload-test
     maxSize: 500000000
   - name: payload-scenario-test
     maxSize: 500000000
 
 yamcs-web:
-  tag: "Thrax · BALKAN-2-SIM"
+  tag: "Thrax"
