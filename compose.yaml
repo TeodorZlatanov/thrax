@@ -61,7 +61,8 @@ services:
       - cache:/workspace/.cache
     command: ["sleep", "infinity"]
 
-  # The Live Mission clock and onboard state live in their own volume, so they survive a rebuild.
+  # Each spacecraft's clock and onboard state live in their own volume, so they survive a rebuild.
+  # One process flies the whole fleet, which Flight Dynamics keeps in orbit-data (fleet.json).
   sim:
     <<: *app
     command: ["python", "-m", "thrax.sim"]
@@ -69,7 +70,6 @@ services:
       THRAX_RELOAD: "1"
       THRAX_SIM_STATE: /var/lib/thrax/sim-state
       THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
-      THRAX_COMMANDS_PORT: "10020"
     # The Simulator flies the element sets Flight Dynamics stores; it never writes them.
     volumes:
       - .:/workspace
@@ -98,7 +98,7 @@ services:
     environment:
       THRAX_RELOAD: "1"
       THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
-      THRAX_SIM_CLOCK_URL: http://sim:8001/clock
+      THRAX_SIM_URL: http://sim:8001
     volumes:
       - .:/workspace
       - orbit-data:/var/lib/thrax/orbit-data
@@ -136,18 +136,15 @@ services:
     environment:
       THRAX_RELOAD: "1"
       THRAX_STATIONS_STATE: /var/lib/thrax/stations-state
-      THRAX_SIM_POSITION_URL: http://sim:8001/position
+      THRAX_ORBIT_DATA: /var/lib/thrax/orbit-data
+      THRAX_FLIGHT_DYNAMICS_URL: http://flight_dynamics:8002
       THRAX_YAMCS_HOST: yamcs
-      THRAX_YAMCS_FRAMES_PORT: "10015"
-      THRAX_YAMCS_SBAND_PORT: "10030"
-      THRAX_FRAMES_PORT: "10016"
-      THRAX_SBAND_FRAMES_PORT: "10034"
-      THRAX_COMMANDS_PORT: "10018"
       THRAX_SIM_HOST: sim
-      THRAX_SIM_COMMANDS_PORT: "10020"
+    # Each spacecraft's UDP ports come from the fleet (src/thrax/fleet/registry.py).
     volumes:
       - .:/workspace
       - stations-state:/var/lib/thrax/stations-state
+      - orbit-data:/var/lib/thrax/orbit-data:ro
       - venv:/workspace/.venv
       - node-modules:/workspace/node_modules
       - web-node-modules:/workspace/src/web/node_modules

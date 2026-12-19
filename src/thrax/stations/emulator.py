@@ -26,6 +26,7 @@ from thrax.astro.range_rate import doppler_shift, range_rate
 from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import GroundStation
 from thrax.ground_stations.status import InMaintenance, station_status
+from thrax.stations.allocation import Allocation, AlwaysFree
 from thrax.stations.outages import Outages
 from thrax.stations.pass_log import LoggedPass
 
@@ -201,6 +202,7 @@ class GroundStationEmulator:
         log_pass: Callable[[LoggedPass], object],
         sband: SbandRadio | None = None,
         forward_sband: Callable[[bytes], object] = lambda _: None,
+        allocation: Allocation | None = None,
     ) -> None:
         """Watch `stations` for `transmitter`, and pass the Prime station's Frames to `forward`.
 
@@ -208,7 +210,11 @@ class GroundStationEmulator:
         its LOS. The Prime S-band station's S-band Frames, decided by `sband`'s budget, go to
         `forward_sband`. `draws` decides each Frame's fate, either way; production seeds it from the
         system, tests fake it.
+
+        `allocation` says which stations serve this spacecraft while others want them too; without
+        one, it has every station to itself.
         """
+        self._allocation = allocation or AlwaysFree()
         self._stations = stations
         self._transmitter = transmitter
         self._forward = forward
@@ -259,7 +265,8 @@ class GroundStationEmulator:
         station; unknown, the patch is taken as pointing away.
 
         A station's Pass starts at the first position above its mask and ends at the first one
-        below it, or the first in a maintenance window. With no position, nothing is in contact
+        below it, the first in a maintenance window, or the first at which the station serves
+        another spacecraft. With no position, nothing is in contact
         but no Pass ends. The best Link margins of a Pass are the highest at any of its positions.
         """
         if teme is None:
@@ -275,7 +282,8 @@ class GroundStationEmulator:
                 isinstance(station_status(station, utc), InMaintenance)
                 or self.outages.offline_until(station.id, utc) is not None
             )
-            if angles.elevation_deg > station.elevation_mask.degrees and not unusable:
+            in_view = angles.elevation_deg > station.elevation_mask.degrees and not unusable
+            if self._allocation.serves(station.id, utc, in_view=in_view):
                 rate = range_rate(station.position(), earth_fixed)
                 uplink = self._uplink_figures.get(station.id)
                 in_contact.append(

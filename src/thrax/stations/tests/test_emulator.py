@@ -13,6 +13,7 @@ from thrax.astro.propagation import TemeState
 from thrax.astro.vector import Vector
 from thrax.ground_stations.catalogue import MaintenanceWindow, load_station_catalogue
 from thrax.spacecraft_model.figures import load_spacecraft_model
+from thrax.stations.allocation import SharedStations, StationChoices
 from thrax.stations.app import create_app
 from thrax.stations.emulator import GroundStationEmulator, UplinkRadio
 from thrax.stations.pass_log import PassLog
@@ -444,7 +445,13 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
     with TestClient(app) as client:
         contact = client.get("/contact").json()
 
-    online = {"status": "online", "maintenance": None, "offline_until": None, "can_transmit": True}
+    online = {
+        "status": "online",
+        "maintenance": None,
+        "offline_until": None,
+        "can_transmit": True,
+        "serving": None,
+    }
     assert contact["stations"] == [
         {"station_id": "plana", **online},
         {"station_id": "svalbard", **online},
@@ -459,6 +466,7 @@ def test_contact_gives_each_station_s_status_and_running_window_in_catalogue_ord
             },
             "offline_until": None,
             "can_transmit": True,
+            "serving": None,
         },
         {"station_id": "dubbo", **online},
         {"station_id": "satnogs-4111", **online, "can_transmit": False},
@@ -693,3 +701,40 @@ def test_contact_forwards_command_frames_from_yamcs_to_the_simulator(tmp_path):
     assert contact["uplink_station"] == "plana"
     assert contact["links"][0]["uplink"]["command_frames_sent"] >= 1
     assert contact["links"][0]["uplink"]["link_margin_db"] > 20
+
+
+def test_a_station_serving_another_spacecraft_hears_nothing_from_this_one(tmp_path):
+    shared = SharedStations(StationChoices(tmp_path), tmp_path)
+    heard: dict[int, list[bytes]] = {1: [], 2: []}
+    passes: list = []
+    emulators = {
+        number: GroundStationEmulator(
+            [PLANA],
+            TRANSMITTER,
+            heard[number].append,
+            random.Random(1),
+            uplink_radio=UPLINK_RADIO,
+            send_up=heard[number].append,
+            log_pass=passes.append,
+            allocation=shared.for_spacecraft(number),
+        )
+        for number in heard
+    }
+    later = NOW + timedelta(seconds=1)
+
+    emulators[1].update_position(NOW, overhead(PLANA, NOW))
+    emulators[2].update_position(NOW, overhead(PLANA, NOW))
+    for emulator in emulators.values():
+        emulator.receive(FRAME, NOW)
+        emulator.uplink(FRAME, NOW)
+
+    assert len(heard[1]) == 2
+    assert heard[2] == []
+    assert emulators[2].command_frames_dropped == 1
+
+    emulators[1].update_position(later, antipode(overhead(PLANA, later)))
+    emulators[2].update_position(later, overhead(PLANA, later))
+    emulators[2].receive(FRAME, later)
+
+    assert len(heard[2]) == 1
+    assert len(passes) == 1

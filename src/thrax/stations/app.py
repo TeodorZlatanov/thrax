@@ -1,4 +1,7 @@
-"""HTTP interface of the Ground Station Emulator, and the UDP links it carries Frames on."""
+"""HTTP interface of the Ground Station Emulator, and the UDP links it carries Frames on.
+
+It runs one app for each spacecraft, and shares the stations out between them.
+"""
 
 import asyncio
 import logging
@@ -14,6 +17,8 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from thrax.astro.link_budget import Transmitter
+from thrax.fleet.hosting import fleet_app
+from thrax.fleet.registry import FleetFile, FleetSpacecraft
 from thrax.ground_stations.catalogue import (
     GroundStation,
     MaintenanceWindow,
@@ -21,7 +26,14 @@ from thrax.ground_stations.catalogue import (
 )
 from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
-from thrax.spacecraft_model.figures import load_spacecraft_model
+from thrax.spacecraft_model.figures import SpacecraftModel, load_spacecraft_model
+from thrax.stations.allocation import (
+    Allocation,
+    SharedStations,
+    StationChoice,
+    StationChoices,
+)
+from thrax.stations.conflicts import ConflictSource, FlightDynamicsConflicts, PredictedConflict
 from thrax.stations.emulator import GroundStationEmulator, SbandRadio, UplinkRadio
 from thrax.stations.outages import ScheduledOutage, StationOutage
 from thrax.stations.pass_log import MOST_PASSES, LoggedPass, PassLog
@@ -29,6 +41,8 @@ from thrax.stations.scenario_time import ScenarioTime
 from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
 POSITION_EVERY_S = 1.0
+MOST_CHOICES = 50
+"""The most Station choices one read returns: far more than the Logbook falls behind by."""
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +132,8 @@ class StationStatusAnswer(BaseModel):
     offline_until: datetime | None = None
     """When an outage ends, while a Scenario run has the station Offline."""
     can_transmit: bool
+    serving: int | None = None
+    """The spacecraft the station serves now, by catalogue number; None when it is free."""
 
 
 class InjectedOutage(BaseModel):
@@ -145,7 +161,7 @@ class Contact(BaseModel):
 
 
 def _status_answer(
-    station: GroundStation, utc: datetime, offline_until: datetime | None
+    station: GroundStation, utc: datetime, offline_until: datetime | None, serving: int | None
 ) -> StationStatusAnswer:
     if offline_until is not None:
         return StationStatusAnswer(
@@ -162,12 +178,14 @@ def _status_answer(
             status="maintenance",
             maintenance=status.window,
             can_transmit=station.can_transmit,
+            serving=serving,
         )
     return StationStatusAnswer(
         station_id=station.id,
         status="online",
         maintenance=None,
         can_transmit=station.can_transmit,
+        serving=serving,
     )
 
 
@@ -198,8 +216,10 @@ def create_app(
     position_every_s: float = POSITION_EVERY_S,
     refresh_time: Callable[[], None] | None = None,
     scenario: bool = False,
+    allocation: Allocation | None = None,
+    serving: Callable[[str, datetime], int | None] = lambda _station_id, _utc: None,
 ) -> FastAPI:
-    """Build the emulator for `stations`, forwarding the Frames they hear to `yamcs_link`.
+    """Build one spacecraft's emulator for `stations`, forwarding what they hear to `yamcs_link`.
 
     It reads the true position from `read_position` every `position_every_s`, and listens for
     the Simulator's Frames on UDP `frames_port` and Yamcs's Command Frames on UDP
@@ -214,6 +234,9 @@ def create_app(
 
     The `scenario` form, a Scenario run's, adds the `/instructor/` reset that `ops` calls at each
     run's start.
+
+    `allocation` shares the stations out with the other spacecraft's emulators (None: they are all
+    this one's), and `serving` says which spacecraft a station serves, for its status.
     """
     emulator = GroundStationEmulator(
         stations,
@@ -225,6 +248,7 @@ def create_app(
         log_pass=pass_log.append,
         sband=sband_radio,
         forward_sband=yamcs_sband_link.send if yamcs_sband_link else lambda _: None,
+        allocation=allocation,
     )
 
     async def follow_the_spacecraft() -> None:
@@ -337,7 +361,10 @@ def create_app(
             else None,
             stations=[
                 _status_answer(
-                    station, current, emulator.outages.offline_until(station.id, current)
+                    station,
+                    current,
+                    emulator.outages.offline_until(station.id, current),
+                    serving(station.id, current),
                 )
                 for station in stations
             ],
@@ -388,59 +415,215 @@ def create_app(
     return app
 
 
-spacecraft_model = load_spacecraft_model()
-_scenario = os.environ.get("THRAX_SCENARIO") == "1"
-# A Scenario run's emulator times everything on the run's clock, read from its Simulator.
-_scenario_time = (
-    ScenarioTime(os.environ.get("THRAX_SIM_CLOCK_URL", "http://scenario-sim:8001/clock"))
-    if _scenario
-    else None
-)
-app = create_app(
-    stations=load_station_catalogue(),
-    transmitter=spacecraft_model.radio.transmitter(),
-    draws=random.Random(),  # seeded from the system
-    read_position=SimulatorPosition(
-        os.environ.get("THRAX_SIM_POSITION_URL", "http://sim:8001/position")
-    ).read,
-    yamcs_link=UdpFrameLink(
-        os.environ.get("THRAX_YAMCS_HOST", "yamcs"),
-        int(os.environ.get("THRAX_YAMCS_FRAMES_PORT", "10015")),
-    ),
-    frames_port=int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
-    uplink_radio=UplinkRadio(
-        frequency_mhz=spacecraft_model.radio.uplink_frequency_mhz.value,
-        data_rate_bps=spacecraft_model.radio.uplink_data_rate_bps.value,
-        spacecraft_antenna_gain_dbi=spacecraft_model.receiver.antenna_gain_dbi.value,
-        spacecraft_noise_temperature_k=spacecraft_model.receiver.system_noise_temperature_k.value,
-    ),
-    # The Simulator, which hands each Command Frame to the Onboard Software.
-    simulator_link=UdpFrameLink(
-        os.environ.get("THRAX_SIM_HOST", "sim"),
-        int(os.environ.get("THRAX_SIM_COMMANDS_PORT", "10020")),
-    ),
-    commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
-    sband_radio=SbandRadio(
-        frequency_mhz=spacecraft_model.sband.frequency_mhz.value,
-        power_dbm=spacecraft_model.sband.transmit_power_dbm.value,
-        data_rate_bps=spacecraft_model.sband.data_rate_bps.value,
-        boresight_gain_dbi=spacecraft_model.sband.antenna_gain_dbi.value,
-        beamwidth_deg=spacecraft_model.sband.beamwidth_deg.value,
-        losses_db=spacecraft_model.sband.polarisation_loss_db.value
-        + spacecraft_model.sband.atmospheric_loss_db.value
-        + spacecraft_model.sband.pointing_and_cable_loss_db.value,
-        required_eb_n0_db=spacecraft_model.sband.required_eb_n0_db.value,
-        implementation_loss_db=spacecraft_model.sband.implementation_loss_db.value,
-    ),
-    # Yamcs's S-band link, which hands the File Downlink's PDUs to its CFDP service.
-    yamcs_sband_link=UdpFrameLink(
-        os.environ.get("THRAX_YAMCS_HOST", "yamcs"),
-        int(os.environ.get("THRAX_YAMCS_SBAND_PORT", "10030")),
-        wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
-    ),
-    sband_frames_port=int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
-    pass_log=PassLog(Path(os.environ.get("THRAX_STATIONS_STATE", "/var/lib/thrax/stations-state"))),
-    now=_scenario_time.now if _scenario_time else lambda: datetime.now(UTC),
-    refresh_time=_scenario_time.refresh if _scenario_time else None,
-    scenario=_scenario,
-)
+class StationConflict(PredictedConflict):
+    """A Station conflict, and which spacecraft gets the station from the overlap on."""
+
+    gets_the_station: int
+    chosen_at: datetime | None
+    """When the Operator chose it; None while the station stays with the Pass that begins first."""
+    settled: bool
+    """The overlap has begun, so it can't be changed."""
+
+
+class NewChoice(BaseModel):
+    """The spacecraft to give the station to, by catalogue number."""
+
+    spacecraft: int
+
+
+def add_conflict_routes(
+    app: FastAPI,
+    *,
+    source: ConflictSource,
+    choices: StationChoices,
+    name_of: Callable[[int], str] = str,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> None:
+    """Add the Station conflicts `source` predicts to `app`, and choosing between their Passes.
+
+    `name_of` gives a spacecraft's name from its catalogue number, for a refusal to say.
+    """
+
+    def answered(conflict: PredictedConflict) -> StationConflict:
+        first, second = (each.spacecraft for each in conflict.passes)
+        choice = choices.settling(conflict.station_id, first, second, conflict.overlap_start)
+        return StationConflict(
+            **conflict.model_dump(),
+            gets_the_station=choice.chosen if choice else first,
+            chosen_at=choice.chosen_at if choice else None,
+            settled=now() >= conflict.overlap_start,
+        )
+
+    def predicted() -> list[PredictedConflict]:
+        conflicts = source.read()
+        if conflicts is None:
+            raise HTTPException(503, "Flight Dynamics isn't responding.")
+        return conflicts
+
+    @app.get("/conflicts", responses={503: {"description": "Flight Dynamics can't be read"}})
+    def list_conflicts() -> list[StationConflict]:
+        """Return the Station conflicts of the next 24 hours, soonest overlap first."""
+        return [answered(conflict) for conflict in predicted()]
+
+    @app.get("/choices")
+    def list_choices() -> list[StationChoice]:
+        """Return the Operator's newest choices, newest first, for the Logbook."""
+        return choices.newest(MOST_CHOICES)
+
+    @app.post(
+        "/conflicts/{conflict_id}/choice",
+        responses={
+            404: {"description": "No such conflict: it is over, or a new prediction moved it"},
+            409: {"description": "The overlap has begun"},
+            422: {"description": "That spacecraft isn't part of it"},
+        },
+    )
+    def choose(conflict_id: str, request: NewChoice) -> StationConflict:
+        """Give the station to one of the two spacecraft, until the overlap begins."""
+        conflict = next((each for each in predicted() if each.id == conflict_id), None)
+        if conflict is None:
+            raise HTTPException(404, "That Station conflict is over, or its times have moved.")
+        between = (conflict.passes[0].spacecraft, conflict.passes[1].spacecraft)
+        if request.spacecraft not in between:
+            raise HTTPException(422, f"{request.spacecraft} isn't part of this Station conflict")
+        current = answered(conflict)
+        if current.settled:
+            kept = next(
+                each for each in conflict.passes if each.spacecraft == current.gets_the_station
+            )
+            raise HTTPException(
+                409,
+                f"{conflict.station_id.upper()} stays with {name_of(kept.spacecraft)} "
+                f"until {kept.los:%H:%M} UTC.",
+            )
+        choices.add(
+            StationChoice(
+                station_id=conflict.station_id,
+                between=between,
+                overlap_start=conflict.overlap_start,
+                overlap_end=conflict.overlap_end,
+                chosen=request.spacecraft,
+                chosen_at=now(),
+            )
+        )
+        return answered(conflict)
+
+
+def _sband_radio(model: SpacecraftModel) -> SbandRadio:
+    sband = model.sband
+    return SbandRadio(
+        frequency_mhz=sband.frequency_mhz.value,
+        power_dbm=sband.transmit_power_dbm.value,
+        data_rate_bps=sband.data_rate_bps.value,
+        boresight_gain_dbi=sband.antenna_gain_dbi.value,
+        beamwidth_deg=sband.beamwidth_deg.value,
+        losses_db=sband.polarisation_loss_db.value
+        + sband.atmospheric_loss_db.value
+        + sband.pointing_and_cable_loss_db.value,
+        required_eb_n0_db=sband.required_eb_n0_db.value,
+        implementation_loss_db=sband.implementation_loss_db.value,
+    )
+
+
+def _uplink_radio(model: SpacecraftModel) -> UplinkRadio:
+    return UplinkRadio(
+        frequency_mhz=model.radio.uplink_frequency_mhz.value,
+        data_rate_bps=model.radio.uplink_data_rate_bps.value,
+        spacecraft_antenna_gain_dbi=model.receiver.antenna_gain_dbi.value,
+        spacecraft_noise_temperature_k=model.receiver.system_noise_temperature_k.value,
+    )
+
+
+def _scenario_app() -> FastAPI:
+    """Build a Scenario run's emulator, which times everything on the run's clock."""
+    model = load_spacecraft_model()
+    time = ScenarioTime(os.environ.get("THRAX_SIM_CLOCK_URL", "http://scenario-sim:8001/clock"))
+    yamcs = os.environ.get("THRAX_YAMCS_HOST", "yamcs")
+    return create_app(
+        stations=load_station_catalogue(),
+        transmitter=model.radio.transmitter(),
+        draws=random.Random(),  # seeded from the system
+        read_position=SimulatorPosition(
+            os.environ.get("THRAX_SIM_POSITION_URL", "http://scenario-sim:8001/position")
+        ).read,
+        yamcs_link=UdpFrameLink(yamcs, int(os.environ.get("THRAX_YAMCS_FRAMES_PORT", "10025"))),
+        frames_port=int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
+        uplink_radio=_uplink_radio(model),
+        simulator_link=UdpFrameLink(
+            os.environ.get("THRAX_SIM_HOST", "scenario-sim"),
+            int(os.environ.get("THRAX_SIM_COMMANDS_PORT", "10020")),
+        ),
+        commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10018")),
+        sband_radio=_sband_radio(model),
+        yamcs_sband_link=UdpFrameLink(
+            yamcs,
+            int(os.environ.get("THRAX_YAMCS_SBAND_PORT", "10033")),
+            wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
+        ),
+        sband_frames_port=int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
+        pass_log=PassLog(STATE),
+        now=time.now,
+        refresh_time=time.refresh,
+        scenario=True,
+    )
+
+
+def _live_app() -> FastAPI:
+    """Build the emulator of every spacecraft in the fleet, on the stations they share."""
+    catalogue = load_station_catalogue()
+    choices = StationChoices(STATE)
+    shared = SharedStations(choices, STATE)
+    yamcs = os.environ.get("THRAX_YAMCS_HOST", "yamcs")
+    simulator = os.environ.get("THRAX_SIM_HOST", "sim")
+
+    def fly(spacecraft: FleetSpacecraft) -> FastAPI:
+        """Build one spacecraft's emulator, on its own ports and pass log."""
+        model = load_spacecraft_model(spacecraft.model)
+        ports = spacecraft.ports
+        folder = spacecraft.folder_in(STATE)
+        folder.mkdir(exist_ok=True)
+        return create_app(
+            stations=catalogue,
+            transmitter=model.radio.transmitter(),
+            draws=random.Random(),  # seeded from the system
+            read_position=SimulatorPosition(
+                f"http://{simulator}:8001/{spacecraft.norad_id}/position"
+            ).read,
+            yamcs_link=UdpFrameLink(yamcs, ports.yamcs_frames),
+            frames_port=ports.stations_frames,
+            uplink_radio=_uplink_radio(model),
+            # The Simulator, which hands each Command Frame to the Onboard Software.
+            simulator_link=UdpFrameLink(simulator, ports.simulator_commands),
+            commands_port=ports.stations_commands,
+            sband_radio=_sband_radio(model),
+            # Yamcs's S-band link, which hands the File Downlink's PDUs to its CFDP service.
+            yamcs_sband_link=UdpFrameLink(
+                yamcs, ports.yamcs_sband, wait_for_room_s=SBAND_WAIT_FOR_ROOM_S
+            ),
+            sband_frames_port=ports.stations_sband,
+            pass_log=PassLog(folder),
+            allocation=shared.for_spacecraft(spacecraft.norad_id),
+            serving=shared.serving,
+        )
+
+    fleet = FleetFile(Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")))
+
+    def name_of(norad_id: int) -> str:
+        """Return the spacecraft's name, or its number when the fleet can't be read."""
+        known = {each.norad_id: each.name for each in fleet.read() or []}
+        return known.get(norad_id, str(norad_id))
+
+    hosting = fleet_app(title="Thrax Ground Station Emulator", read_fleet=fleet.read, build=fly)
+    add_conflict_routes(
+        hosting,
+        source=FlightDynamicsConflicts(
+            os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
+        ),
+        choices=choices,
+        name_of=name_of,
+    )
+    return hosting
+
+
+STATE = Path(os.environ.get("THRAX_STATIONS_STATE", "/var/lib/thrax/stations-state"))
+app = _scenario_app() if os.environ.get("THRAX_SCENARIO") == "1" else _live_app()
