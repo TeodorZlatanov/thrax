@@ -1,0 +1,330 @@
+# The figures a 3U flies with, such as one on BOTSAT-1's orbit (D10), each with its Provenance.
+# "Thrax assumption" marks a value no maker publishes. EnduroSat built BOTSAT-1 as a 3U with
+# Dragonfly Aerospace's Mantis imager. At rest the loads sum to 6 W with the transmitter off and
+# 11.5 W with it on, and to 4 W in safe mode. Body axes are the 6U's: +Z is the arrays' normal and
+# -Z carries the imager.
+power:
+  solar_generation:
+    watts: 25.2
+    source:
+      name: 'EnduroSat 3U deployable solar array: up to 25.2 W with two deployed panels, the Sun along +Z; that BOTSAT-1 carries it is a Thrax assumption'
+      url: https://www.endurosat.com/products/3u-deployable-solar-array/
+  onboard_computer_draw:
+    watts: 0.4
+    source:
+      name: 'EnduroSat OBC Type I: 104 mA at 3.3 V'
+  uhf_radio_draw:
+    watts: 1.2
+    source:
+      name: 'EnduroSat UHF Transceiver II: 1.2 W DC receiving'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  transmitter_draw:
+    watts: 5.5
+    source:
+      name: 'EnduroSat UHF Transceiver II: 5.5 W DC while transmitting, on top of receiving'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  adcs_draw:
+    watts: 0.4
+    source:
+      name: 'Thrax assumption: a little under the 6U''s, with smaller wheel electronics'
+  wheel_draw_per_1000_rpm:
+    watts: 0.05
+    source:
+      name: 'Thrax assumption: smaller wheels draw less at the same speed'
+  magnetorquer_draw:
+    watts: 0.3
+    source:
+      name: 'Thrax assumption: each magnetorquer''s coil while it is on'
+  heater_draw:
+    watts: 0.5
+    source:
+      name: 'Thrax assumption: half the 6U''s heater, for half its battery'
+  rest_of_platform_draw:
+    watts: 4.0
+    source:
+      name: 'Thrax assumption: the EPS, the idle payload and the other electronics; with the rest it makes 11.5 W transmitting'
+  imager_capturing_draw:
+    watts: 4.0
+    source:
+      name: 'Dragonfly Aerospace Mantis: under 6 W imaging, less a 2 W idle (Thrax estimate) in the rest of the platform'
+      url: https://satsearch.co/products/dragonfly-aerospace-mantis-imager
+  sband_transmitter_draw:
+    watts: 8.0
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 9 W DC transmitting, less a 1 W idle (Thrax estimate) in the rest of the platform'
+      url: https://www.satcatalog.com/component/s-band-transmitter/
+  rest_of_platform_draw_safe_mode:
+    watts: 2.0
+    source:
+      name: 'Thrax assumption: safe mode sheds the rest of the platform; no figure is published'
+  battery:
+    capacity_wh: 49.5
+    cells_in_series: 4
+    source:
+      name: 'Thrax inference: half of EnduroSat''s 99 Wh 4S2P pack, a 4S1P one, which its EPS page names in the mass; no 3U battery is published'
+      url: https://www.endurosat.com/products/cubesat-eps/
+  cell_voltage:
+    volts_by_state_of_charge:
+    - 3.264
+    - 3.475
+    - 3.566
+    - 3.605
+    - 3.632
+    - 3.669
+    - 3.758
+    - 3.844
+    - 3.944
+    - 4.05
+    - 4.176
+    source:
+      name: 'CALCE, University of Maryland: incremental OCV test of a Samsung INR18650-20R at 25 °C'
+      url: https://calce.umd.edu/battery-data
+radio:
+  frequency_mhz:
+    value: 401.36
+    source:
+      name: SatNOGS DB entry for BALKAN-2 (unconfirmed there; BALKAN-1 is received on it)
+      url: https://db.satnogs.org/
+  transmit_power_dbm:
+    value: 30.0
+    source:
+      name: 'EnduroSat UHF Transceiver II: 30 dBm in the 400 to 403 MHz band'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  data_rate_bps:
+    value: 9600
+    source:
+      name: 'EnduroSat UHF Transceiver II: GMSK, 1.2 to 19.6 kbit/s'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: 'EnduroSat UHF antenna: omnidirectional, "> 0 dBi", taken as 0 dBi'
+      url: https://endurosat.com/products/uhf-antenna-iii
+  uplink_frequency_mhz:
+    value: 401.36
+    source:
+      name: 'Thrax assumption: the downlink''s frequency; BALKAN-2''s uplink frequency isn''t public'
+  uplink_data_rate_bps:
+    value: 9600
+    source:
+      name: 'Thrax assumption: the downlink''s rate; EnduroSat gives one configurable rate for both'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+receiver:
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: 'EnduroSat UHF antenna: omnidirectional, "> 0 dBi", taken as 0 dBi'
+      url: https://endurosat.com/products/uhf-antenna-iii
+  system_noise_temperature_k:
+    value: 1000
+    source:
+      name: 'Thrax assumption: the antenna looks at the warm Earth, and EnduroSat publishes no receiver figure'
+onboard_clock:
+  drift_s_per_day:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: no published figure for the EnduroSat onboard computer''s clock'
+safe_mode:
+  low_state_of_charge_pct:
+    value: 20
+    source:
+      name: 'Thrax assumption: a typical CubeSat low-charge limit; NASA''s NOS3 low-power scenario uses 25%'
+  watchdog_hours:
+    value: 48
+    source:
+      name: 'Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures'
+attitude:
+  body:
+    size_mm:
+    - 100.0
+    - 100.0
+    - 340.5
+    mass_kg: 3.4
+    source:
+      name: EnduroSat 3U structure for the size; its 3U platform's 2.9 kg and an imager under 0.5 kg for the mass. BOTSAT-1's own mass isn't published
+      url: https://www.satcatalog.com/component/3u-cubesat-platform/
+  inertia_kg_m2:
+    value:
+    - 0.0357
+    - 0.0357
+    - 0.00567
+    source:
+      name: 'Thrax assumption: a uniform box of the body''s size and mass, deployed arrays left out'
+  reaction_wheels:
+    momentum_nms: 0.0057
+    speed_rpm: 6000
+    torque_nm: 0.0005
+    source:
+      name: 'Thrax assumption: a wheel of 5.7 mNms, a size made for a 3U; no EnduroSat figure is published, and the speed is the 6U''s'
+  magnetorquer_dipole_am2:
+    value: 0.1
+    source:
+      name: 'Thrax assumption: half the 6U''s, from shorter rods'
+  disturbance_torque_nm:
+    value: 1.0e-07
+    source:
+      name: 'Thrax assumption: constant about each body axis, the 6U''s shrunk with the body''s area'
+  detumble_above_deg_per_s:
+    value: 3.0
+    source:
+      name: 'Thrax assumption: no published EnduroSat figure'
+  detumble_until_deg_per_s:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: no published EnduroSat figure'
+  first_start_rate_deg_per_s:
+    value: 5.0
+    source:
+      name: 'Thrax assumption: a tumble after separation, which DETUMBLE ends within two orbits'
+  dump_above_pct:
+    value: 80
+    source:
+      name: 'Thrax assumption: momentum is dumped above 80% of a wheel''s momentum, about 4,800 rpm'
+  dump_until_pct:
+    value: 20
+    source:
+      name: 'Thrax assumption: a dump runs until every wheel is below 20%'
+  unresponsive_wheel_below_rpm:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: a wheel commanded to turn but held within 1 rpm of stopped isn''t answering'
+  unresponsive_wheel_after_s:
+    value: 10
+    source:
+      name: 'Thrax assumption: 10 s of not answering before the ADCS steers that axis with the magnetorquers'
+thermal:
+  solar_array:
+    mass_kg: 0.4
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 0.07
+    area_m2: 0.072
+    absorptivity: 0.91
+    emissivity: 0.85
+    source:
+      name: Azur Space 3G30-Advanced datasheet for the absorptivity; the area follows the 6U array's watts per m², the rest Thrax assumptions
+  structure:
+    mass_kg: 1.2
+    specific_heat_j_per_kg_k: 900
+    area_m2: 0.156
+    absorptivity: 0.7
+    emissivity: 0.8
+    source:
+      name: 'Thrax assumption: hard-anodized aluminium; the area is the body''s outside'
+  battery:
+    mass_kg: 0.3
+    specific_heat_j_per_kg_k: 1000
+    conductance_w_per_k: 0.025
+    source:
+      name: 'Thrax assumption: an insulated mount, so the 0.5 W heater can lift the battery 20 K'
+  onboard_computer:
+    mass_kg: 0.15
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 1.0
+    source:
+      name: 'Thrax assumption: a board bolted to the structure'
+  solar_constant_w_m2:
+    value: 1361
+    source:
+      name: The total solar irradiance at 1 au, a standard value
+  albedo:
+    value: 0.3
+    source:
+      name: The Earth's mean albedo, a standard value
+  earth_infrared_w_m2:
+    value: 237
+    source:
+      name: The Earth's mean outgoing infrared, a standard value
+  starting_temperature_c:
+    value: -5.0
+    source:
+      name: 'Thrax assumption: cold, as after a long eclipse, so the heater shows on the first start'
+  heater_on_below_c:
+    value: 0.0
+    source:
+      name: 'Thrax assumption: the battery''s lowest charging temperature'
+  heater_off_above_c:
+    value: 10.0
+    source:
+      name: 'Thrax assumption: 10 K above, so the heater doesn''t switch every few seconds'
+imager:
+  focal_length_mm:
+    value: 172
+    source:
+      name: 'Thrax inference: the focal length that gives the Mantis''s published 16 m from 500 km with 5.5 µm pixels; Dragonfly publishes neither'
+      url: https://dragonflyaerospace.com/products/mantis/
+  pixel_pitch_um:
+    value: 5.5
+    source:
+      name: 'Thrax assumption: a common CMOS pixel; the Mantis''s isn''t published'
+  pixels_across:
+    value: 2000
+    source:
+      name: 'Dragonfly Aerospace Mantis: a 32 km swath from 500 km at 16 m a pixel'
+      url: https://dragonflyaerospace.com/products/mantis/
+  bands:
+    value: 7
+    source:
+      name: 'Dragonfly Aerospace Mantis: six multispectral bands and a panchromatic one; its hyperspectral mode, which BOTSAT-1 is said to use, isn''t modelled'
+      url: https://www.satcatalog.com/component/mantis-imager/
+  image_mb_per_band:
+    value: 5
+    source:
+      name: 'Thrax estimate: a square 32 km scene, 2000 lines of 2000 samples of 10 bits'
+  payload_store_gb:
+    value: 128
+    source:
+      name: 'Dragonfly Aerospace Mantis: 128 GB inside the imager'
+      url: https://satsearch.co/products/dragonfly-aerospace-mantis-imager
+  off_nadir_limit_deg:
+    value: 30
+    source:
+      name: 'Thrax assumption: past it an Image is too oblique to use; Stage 27 works out its ground sample distance'
+sband:
+  frequency_mhz:
+    value: 2250
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 2200 to 2290 MHz; the band''s middle'
+      url: https://www.satcatalog.com/component/s-band-transmitter/
+  data_rate_bps:
+    value: 2000000
+    source:
+      name: 'Thrax choice inside EnduroSat''s up to 20 Mbit/s: QPSK at 2 Mbit/s, which the stack carries'
+  transmit_power_dbm:
+    value: 33
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 2 W RF'
+      url: https://ntnu.no/wiki/x/7gI1Bw
+  antenna_gain_dbi:
+    value: 5
+    source:
+      name: 'EnduroSat S-band Wideband patch antenna: 5 dBi or more, RHCP, on -Z (Thrax assumption: its face)'
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  beamwidth_deg:
+    value: 70
+    source:
+      name: 'EnduroSat S-band Wideband patch antenna: 70 degree half-power beamwidth'
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  timeout_minutes:
+    value: 15
+    source:
+      name: 'Thrax assumption: the transmitter switches itself off after 15 minutes on, to protect the battery'
+  polarisation_loss_db:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: circular at both ends'
+  atmospheric_loss_db:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: S-band through the atmosphere at low elevation'
+  pointing_and_cable_loss_db:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: the dish''s pointing and the cables'
+  required_eb_n0_db:
+    value: 9.6
+    source:
+      name: 'Textbook QPSK with coherent detection: 9.6 dB for a bit error rate of 1e-5'
+  implementation_loss_db:
+    value: 1.0
+    source:
+      name: Thrax assumption, as on UHF

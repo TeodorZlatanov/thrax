@@ -1,0 +1,335 @@
+# The figures an 8U flies with, such as one on CTC-0's orbit (D10), each with its Provenance.
+# "Thrax assumption" marks a value no maker publishes. EnduroSat built CTC-0 as an 8U of 2 x 4U for
+# direct-to-device links, with no imager, so it is added without one. At rest the loads sum to
+# 19.5 W with the transmitter off and 25 W with it on, and to 9.1 W in safe mode. The wheels, the
+# magnetorquers and the battery are the 6U's. Body axes are the 6U's: +Z is the arrays' normal and
+# -Z the imager's face.
+power:
+  solar_generation:
+    watts: 48.0
+    source:
+      name: 'EnduroSat 8U deployable solar array: up to 48 W, 24 W a side, with the Sun along +Z'
+      url: https://www.endurosat.com/products/8u-deployable-solar-array/
+  onboard_computer_draw:
+    watts: 0.4
+    source:
+      name: 'EnduroSat OBC Type I: 104 mA at 3.3 V'
+  uhf_radio_draw:
+    watts: 1.2
+    source:
+      name: 'EnduroSat UHF Transceiver II: 1.2 W DC receiving'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  transmitter_draw:
+    watts: 5.5
+    source:
+      name: 'EnduroSat UHF Transceiver II: 5.5 W DC while transmitting, on top of receiving'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  adcs_draw:
+    watts: 0.5
+    source:
+      name: 'Thrax assumption: the ADCS''s computer and sensors'
+  wheel_draw_per_1000_rpm:
+    watts: 0.1
+    source:
+      name: 'Thrax assumption: each wheel''s draw grows with its speed'
+  magnetorquer_draw:
+    watts: 0.5
+    source:
+      name: 'Thrax assumption: each magnetorquer''s coil while it is on'
+  heater_draw:
+    watts: 1.0
+    source:
+      name: 'Thrax assumption: an example battery heater from a CubeSat thermal paper'
+  rest_of_platform_draw:
+    watts: 17.4
+    source:
+      name: 'Thrax assumption: the EPS, the idle payload and the other electronics; with the rest it makes 25 W transmitting, the low end of EnduroSat''s 8U class (25 to 40 W)'
+      url: https://www.endurosat.com/products/8u-platform/
+  imager_capturing_draw:
+    watts: 3.75
+    source:
+      name: 'Simera Sense MultiScape100 CIS: 7.0 W imaging, less the 3.25 W idle in the rest of the platform'
+      url: https://simera-sense.com/products/multiscape100/
+  sband_transmitter_draw:
+    watts: 8.0
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 9 W DC transmitting, less a 1 W idle (Thrax estimate) in the rest of the platform'
+      url: https://www.satcatalog.com/component/s-band-transmitter/
+  rest_of_platform_draw_safe_mode:
+    watts: 7.0
+    source:
+      name: 'Thrax assumption: safe mode sheds the rest of the platform; no figure is published'
+  battery:
+    capacity_wh: 98.0
+    cells_in_series: 4
+    source:
+      name: 'EnduroSat 8U platform: 98 Wh; one 4S2P pack, as its EPS page gives for a 6U to 8U'
+      url: https://www.endurosat.com/products/8u-platform/
+  cell_voltage:
+    volts_by_state_of_charge:
+    - 3.264
+    - 3.475
+    - 3.566
+    - 3.605
+    - 3.632
+    - 3.669
+    - 3.758
+    - 3.844
+    - 3.944
+    - 4.05
+    - 4.176
+    source:
+      name: 'CALCE, University of Maryland: incremental OCV test of a Samsung INR18650-20R at 25 °C'
+      url: https://calce.umd.edu/battery-data
+radio:
+  frequency_mhz:
+    value: 401.36
+    source:
+      name: SatNOGS DB entry for BALKAN-2 (unconfirmed there; BALKAN-1 is received on it)
+      url: https://db.satnogs.org/
+  transmit_power_dbm:
+    value: 30.0
+    source:
+      name: 'EnduroSat UHF Transceiver II: 30 dBm in the 400 to 403 MHz band'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  data_rate_bps:
+    value: 9600
+    source:
+      name: 'EnduroSat UHF Transceiver II: GMSK, 1.2 to 19.6 kbit/s'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: 'EnduroSat UHF antenna: omnidirectional, "> 0 dBi", taken as 0 dBi'
+      url: https://endurosat.com/products/uhf-antenna-iii
+  uplink_frequency_mhz:
+    value: 401.36
+    source:
+      name: 'Thrax assumption: the downlink''s frequency; BALKAN-2''s uplink frequency isn''t public'
+  uplink_data_rate_bps:
+    value: 9600
+    source:
+      name: 'Thrax assumption: the downlink''s rate; EnduroSat gives one configurable rate for both'
+      url: https://endurosat.com/products/uhf-transceiver-ii
+receiver:
+  antenna_gain_dbi:
+    value: 0.0
+    source:
+      name: 'EnduroSat UHF antenna: omnidirectional, "> 0 dBi", taken as 0 dBi'
+      url: https://endurosat.com/products/uhf-antenna-iii
+  system_noise_temperature_k:
+    value: 1000
+    source:
+      name: 'Thrax assumption: the antenna looks at the warm Earth, and EnduroSat publishes no receiver figure'
+onboard_clock:
+  drift_s_per_day:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: no published figure for the EnduroSat onboard computer''s clock'
+safe_mode:
+  low_state_of_charge_pct:
+    value: 20
+    source:
+      name: 'Thrax assumption: a typical CubeSat low-charge limit; NASA''s NOS3 low-power scenario uses 25%'
+  watchdog_hours:
+    value: 48
+    source:
+      name: 'Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures'
+attitude:
+  body:
+    size_mm:
+    - 100.0
+    - 226.3
+    - 454.0
+    mass_kg: 9.75
+    source:
+      name: EnduroSat 8U structure for the size; Gunter's Space Page for CTC-0's mass
+      url: https://space.skyrocket.de/doc_sdat/ctc-0.htm
+  inertia_kg_m2:
+    value:
+    - 0.209
+    - 0.176
+    - 0.0497
+    source:
+      name: 'Thrax assumption: a uniform box of the body''s size and mass, deployed arrays left out'
+  reaction_wheels:
+    momentum_nms: 0.0162
+    speed_rpm: 6000
+    torque_nm: 0.001
+    source:
+      name: CubeSpace CW0162 through NASA's Small Spacecraft State of the Art (2026) for the momentum; a CubeWheel paper for the speed; the torque is a Thrax assumption
+      url: https://www.nasa.gov/smallsat-institute/sst-soa/guidance-navigation-and-control/
+  magnetorquer_dipole_am2:
+    value: 0.2
+    source:
+      name: 'Thrax assumption: the low end of the CubeTorquer range in NASA''s Small Spacecraft State of the Art (2026)'
+      url: https://www.nasa.gov/smallsat-institute/sst-soa/guidance-navigation-and-control/
+  disturbance_torque_nm:
+    value: 2.0e-07
+    source:
+      name: 'Thrax assumption: constant about each body axis, within the range typical of a 6U in low orbit'
+  detumble_above_deg_per_s:
+    value: 3.0
+    source:
+      name: 'Thrax assumption: no published EnduroSat figure'
+  detumble_until_deg_per_s:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: no published EnduroSat figure'
+  first_start_rate_deg_per_s:
+    value: 5.0
+    source:
+      name: 'Thrax assumption: a tumble after separation, which DETUMBLE ends within two orbits'
+  dump_above_pct:
+    value: 80
+    source:
+      name: 'Thrax assumption: momentum is dumped above 80% of a wheel''s momentum, about 4,800 rpm'
+  dump_until_pct:
+    value: 20
+    source:
+      name: 'Thrax assumption: a dump runs until every wheel is below 20%'
+  unresponsive_wheel_below_rpm:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: a wheel commanded to turn but held within 1 rpm of stopped isn''t answering'
+  unresponsive_wheel_after_s:
+    value: 10
+    source:
+      name: 'Thrax assumption: 10 s of not answering before the ADCS steers that axis with the magnetorquers'
+thermal:
+  solar_array:
+    mass_kg: 0.75
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 0.12
+    area_m2: 0.138
+    absorptivity: 0.91
+    emissivity: 0.85
+    source:
+      name: Azur Space 3G30-Advanced datasheet for the absorptivity; the area follows the 6U array's watts per m², the rest Thrax assumptions
+  structure:
+    mass_kg: 3.5
+    specific_heat_j_per_kg_k: 900
+    area_m2: 0.342
+    absorptivity: 0.7
+    emissivity: 0.8
+    source:
+      name: 'Thrax assumption: hard-anodized aluminium; the area is the body''s outside'
+  battery:
+    mass_kg: 0.6
+    specific_heat_j_per_kg_k: 1000
+    conductance_w_per_k: 0.05
+    source:
+      name: 'Thrax assumption: an insulated mount, so the 1 W heater can lift the battery 20 K'
+  onboard_computer:
+    mass_kg: 0.15
+    specific_heat_j_per_kg_k: 900
+    conductance_w_per_k: 1.0
+    source:
+      name: 'Thrax assumption: a board bolted to the structure'
+  solar_constant_w_m2:
+    value: 1361
+    source:
+      name: The total solar irradiance at 1 au, a standard value
+  albedo:
+    value: 0.3
+    source:
+      name: The Earth's mean albedo, a standard value
+  earth_infrared_w_m2:
+    value: 237
+    source:
+      name: The Earth's mean outgoing infrared, a standard value
+  starting_temperature_c:
+    value: -5.0
+    source:
+      name: 'Thrax assumption: cold, as after a long eclipse, so the heater shows on the first start'
+  heater_on_below_c:
+    value: 0.0
+    source:
+      name: 'Thrax assumption: the battery''s lowest charging temperature'
+  heater_off_above_c:
+    value: 10.0
+    source:
+      name: 'Thrax assumption: 10 K above, so the heater doesn''t switch every few seconds'
+imager:
+  focal_length_mm:
+    value: 580
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Simera Sense MultiScape100 CIS: 580 mm focal length, 95 mm aperture'
+      url: https://simera-sense.com/products/multiscape100/
+  pixel_pitch_um:
+    value: 5.5
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Simera Sense MultiScape100 CIS: CMOS detector with 5.5 µm pixels'
+      url: https://simera-sense.com/products/multiscape100/
+  pixels_across:
+    value: 4096
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Simera Sense MultiScape100 CIS: 4096 pixels across track'
+      url: https://simera-sense.com/products/multiscape100/
+  bands:
+    value: 8
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Simera Sense MultiScape100 CIS: one panchromatic and seven bands between 450 and 900 nm'
+      url: https://simera-sense.com/products/multiscape100/
+  image_mb_per_band:
+    value: 25
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Thrax estimate: a square scene of one swath, 4096 samples of 12 bits a line, a line every 4.75 m'
+  payload_store_gb:
+    value: 128
+    source:
+      name: 'Thrax assumption: an 8U that carries an imager has the 6U''s, which fits its payload bay. Simera Sense MultiScape100 CIS: 128 GB of EDAC-protected NAND for its Images'
+      url: https://simera-sense.com/products/multiscape100/
+  off_nadir_limit_deg:
+    value: 30
+    source:
+      name: 'Thrax assumption: past it an Image is too oblique to use; Stage 27 works out its ground sample distance'
+sband:
+  frequency_mhz:
+    value: 2250
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 2200 to 2290 MHz; the band''s middle'
+      url: https://www.satcatalog.com/component/s-band-transmitter/
+  data_rate_bps:
+    value: 2000000
+    source:
+      name: 'Thrax choice inside EnduroSat''s up to 20 Mbit/s: QPSK at 2 Mbit/s, which the stack carries'
+  transmit_power_dbm:
+    value: 33
+    source:
+      name: 'EnduroSat S-band transmitter, older datasheet: 2 W RF'
+      url: https://ntnu.no/wiki/x/7gI1Bw
+  antenna_gain_dbi:
+    value: 5
+    source:
+      name: 'EnduroSat S-band Wideband patch antenna: 5 dBi or more, RHCP, on -Z (Thrax assumption: its face)'
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  beamwidth_deg:
+    value: 70
+    source:
+      name: 'EnduroSat S-band Wideband patch antenna: 70 degree half-power beamwidth'
+      url: https://satsearch.co/products/endurosat-s-band-antenna-wideband
+  timeout_minutes:
+    value: 15
+    source:
+      name: 'Thrax assumption: the transmitter switches itself off after 15 minutes on, to protect the battery'
+  polarisation_loss_db:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: circular at both ends'
+  atmospheric_loss_db:
+    value: 0.5
+    source:
+      name: 'Thrax assumption: S-band through the atmosphere at low elevation'
+  pointing_and_cable_loss_db:
+    value: 1.0
+    source:
+      name: 'Thrax assumption: the dish''s pointing and the cables'
+  required_eb_n0_db:
+    value: 9.6
+    source:
+      name: 'Textbook QPSK with coherent detection: 9.6 dB for a bit error rate of 1e-5'
+  implementation_loss_db:
+    value: 1.0
+    source:
+      name: Thrax assumption, as on UHF

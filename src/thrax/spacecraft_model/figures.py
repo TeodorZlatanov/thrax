@@ -1,13 +1,22 @@
-"""The spacecraft model file (D10): the published figures BALKAN-2-SIM is modelled with."""
+"""The spacecraft model files (D10): the published figures each model flies with."""
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from thrax.astro.link_budget import Transmitter
 
-SPACECRAFT_MODEL_FILE = Path(__file__).with_name("spacecraft_model.yaml")
+type ModelName = Literal["3U", "6U", "8U", "16U"]
+"""A spacecraft model Thrax has figures for; every spacecraft flies one."""
+
+MODEL_FILES: dict[ModelName, Path] = {
+    "3U": Path(__file__).with_name("spacecraft_model_3u.yaml"),
+    "6U": Path(__file__).with_name("spacecraft_model.yaml"),
+    "8U": Path(__file__).with_name("spacecraft_model_8u.yaml"),
+    "16U": Path(__file__).with_name("spacecraft_model_16u.yaml"),
+}
 
 
 class _Strict(BaseModel):
@@ -224,7 +233,7 @@ class SbandModel(_Strict):
 
 
 class SpacecraftModel(_Strict):
-    """Every figure the Simulator and the Ground Station Emulator model BALKAN-2-SIM with."""
+    """Every figure the Simulator and the Ground Station Emulator model a spacecraft with."""
 
     power: PowerModel
     radio: Radio
@@ -237,6 +246,6 @@ class SpacecraftModel(_Strict):
     sband: SbandModel
 
 
-def load_spacecraft_model(path: Path = SPACECRAFT_MODEL_FILE) -> SpacecraftModel:
-    """Read and check the model file; raises pydantic's ValidationError naming a bad figure."""
-    return SpacecraftModel.model_validate(yaml.safe_load(path.read_text()))
+def load_spacecraft_model(name: ModelName = "6U") -> SpacecraftModel:
+    """Read and check a model's file; raises pydantic's ValidationError naming a bad figure."""
+    return SpacecraftModel.model_validate(yaml.safe_load(MODEL_FILES[name].read_text()))
