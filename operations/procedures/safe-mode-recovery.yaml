@@ -1,9 +1,9 @@
-# Bring BALKAN-2-SIM back from safe mode, which it enters by itself on low charge or when the
+# Bring a spacecraft back from safe mode, which it enters by itself on low charge or when the
 # watchdog runs out, and which the Operator can command.
 id: safe-mode-recovery
 title: Safe mode recovery
 version: 1
-purpose: Bring BALKAN-2-SIM back to NOMINAL after safe mode, with its schedule and pointing.
+purpose: Bring the spacecraft back to NOMINAL after safe mode, with its schedule and pointing.
 steps:
   - instruction: On Telemetry, read why safe mode began and when, and write both in the Logbook.
     note: LOW_CHARGE, WATCHDOG or COMMANDED; the cause decides whether NOMINAL is safe yet.

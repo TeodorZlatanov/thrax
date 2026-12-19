@@ -2,7 +2,7 @@
 id: pass-operations
 title: Pass operations
 version: 1
-purpose: Check BALKAN-2-SIM's health and the link at the start of every Pass.
+purpose: Check the spacecraft's health and the link at the start of every Pass.
 steps:
   - instruction: On Ground Stations, confirm the station is in contact and Frames are arriving.
     note: No Frames after a minute of contact means a link problem; say so in the Logbook.
