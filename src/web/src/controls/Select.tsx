@@ -42,7 +42,8 @@ function placeList(trigger: DOMRect, list: { width: number; height: number }): P
 /**
  * The dropdown every Thrax screen uses: a button that opens a list of options, with the
  * keyboard behaviour of the WAI-ARIA select-only combobox. Focus stays on the button while the
- * list is open. The list is portalled to the body so a panel's overflow can't clip it.
+ * list is open. The list is portalled to the body so a panel's overflow can't clip it, or to the
+ * modal dialog it is in, as everything outside one is behind it and can't be clicked.
  */
 export function Select<T extends string>({
   label,
@@ -60,6 +61,7 @@ export function Select<T extends string>({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [placement, setPlacement] = useState<Placement | null>(null);
+  const [host, setHost] = useState<Element>(document.body);
 
   const selectedIndex = Math.max(
     0,
@@ -69,6 +71,7 @@ export function Select<T extends string>({
 
   const openAt = (index: number) => {
     setActiveIndex(index);
+    setHost(triggerRef.current?.closest("dialog") ?? document.body);
     setOpen(true);
   };
   const close = () => {
@@ -91,6 +94,12 @@ export function Select<T extends string>({
 
   useLayoutEffect(() => {
     if (!open) return;
+    // In the top layer a dialog neither clips the list nor moves where it is placed.
+    // Set here rather than in the markup: without showPopover, as in a test, it would stay hidden.
+    if (listRef.current && "showPopover" in listRef.current) {
+      listRef.current.popover = "manual";
+      listRef.current.showPopover();
+    }
     const place = () => {
       if (triggerRef.current === null || listRef.current === null) return;
       const list = listRef.current;
@@ -212,7 +221,7 @@ export function Select<T extends string>({
               </li>
             ))}
           </ul>,
-          document.body,
+          host,
         )}
     </div>
   );

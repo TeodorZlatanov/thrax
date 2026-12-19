@@ -87,4 +87,24 @@ describe("Select", () => {
 
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("opens its list inside the modal dialog it is in, as one outside can't be clicked", () => {
+    render(
+      <dialog open>
+        <Select
+          label="Model"
+          value="6U"
+          options={[
+            { value: "6U", label: "6U" },
+            { value: "16U", label: "16U" },
+          ]}
+          onChange={vi.fn()}
+        />
+      </dialog>,
+    );
+
+    fireEvent.click(screen.getByRole("combobox"));
+
+    expect(screen.getByRole("listbox", { hidden: true }).closest("dialog")).not.toBeNull();
+  });
 });
