@@ -1,11 +1,15 @@
 import { useState } from "react";
 
-import type { MissionAddresses } from "../mission/missionAddresses";
+import { type MissionAddresses, spacecraftAddresses } from "../mission/missionAddresses";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { flyingOf, useFleet } from "../mission/useFleet";
+import { useScenarioRun } from "../mission/useScenarioRun";
 import { isLost, usePoll } from "../polling/usePoll";
+import { usePollEach } from "../polling/usePollEach";
 import type { Bands } from "./payloadApi";
 import { Skeleton } from "./Skeleton";
 import { opportunitiesUrl, parseOpportunities, parseTargets, targetsUrl } from "./targetsApi";
-import { areaRows, noOpportunityText } from "./targetsView";
+import { areaRows, earlierOpportunity, noOpportunityText } from "./targetsView";
 
 // The files are read once at start, and the opportunities change only with a new element set.
 const TARGETS_POLL_MS = 60_000;
@@ -36,6 +40,26 @@ export function AreasOfInterestCard({
     parseOpportunities,
     { refreshKey: addresses.mission },
   );
+  const fleet = useFleet();
+  const inScenario = useScenarioRun() !== null;
+  const others = inScenario
+    ? []
+    : flyingOf(fleet).filter(
+        (each) => each.hasImager && each.noradId !== addresses.spacecraft.noradId,
+      );
+  const theirs = usePollEach(
+    others.map((each) => ({
+      key: each.mission,
+      url: opportunitiesUrl(spacecraftAddresses(each)),
+    })),
+    OPPORTUNITIES_POLL_MS,
+    parseOpportunities,
+    { partial: true },
+  );
+  const otherAnswers = others.flatMap((spacecraft) => {
+    const answer = theirs.latest?.find((each) => each.key === spacecraft.mission)?.answer;
+    return answer ? [{ spacecraft, answer }] : [];
+  });
   const [open, setOpen] = useState<string | null>(null);
   const [bands, setBands] = useState<Record<string, Bands>>({});
   const [line, setLine] = useState<string | null>(null);
@@ -74,6 +98,7 @@ export function AreasOfInterestCard({
           <ul className="area-rows">
             {areaRows(targets.latest, opportunities.latest, nowMs).map((row) => {
               const expanded = open === row.area.id;
+              const earlier = earlierOpportunity(row.area.id, row.next, otherAnswers, nowMs);
               return (
                 <li key={row.area.id}>
                   <button
@@ -97,6 +122,12 @@ export function AreasOfInterestCard({
                         <span className="muted">
                           {row.next.offNadir} · {row.next.sun}
                         </span>
+                      </span>
+                    )}
+                    {earlier && (
+                      <span className="area-earlier">
+                        <SpacecraftName spacecraft={earlier.spacecraft} /> passes it first,{" "}
+                        <span className="mono">{earlier.when}</span>
                       </span>
                     )}
                   </button>

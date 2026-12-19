@@ -401,3 +401,9 @@
     justify-self: start;
   }
 }
+
+.area-earlier {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}

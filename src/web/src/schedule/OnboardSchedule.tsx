@@ -11,7 +11,7 @@ import {
 import {
   commandListUrl,
   COMMAND_HISTORY,
-  inLibrary,
+  libraryFor,
   issueCommand,
   type LibraryCommand,
   parseCommandList,
@@ -172,7 +172,7 @@ function AddEntry({ commands, offset, contact, yamcsLost, nowMs, onClose }: AddE
         </button>
       </div>
       <p className="command-description">
-        BALKAN-2-SIM stores the Command and runs it at this time, with or without a station in
+        The spacecraft stores the Command and runs it at this time, with or without a station in
         contact.
       </p>
       <form
@@ -284,6 +284,7 @@ function AddEntry({ commands, offset, contact, yamcsLost, nowMs, onClose }: AddE
       )}
       {confirming && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={confirming.title}
           confirm={confirming.confirm}
           onConfirm={() => void add(confirming.sendNow)}
@@ -714,7 +715,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
         )}
         {adding && library.latest && (
           <AddEntry
-            commands={library.latest.filter(inLibrary)}
+            commands={libraryFor(library.latest, addresses.spacecraft)}
             offset={offset.latest}
             contact={view}
             yamcsLost={yamcsLost}
@@ -733,6 +734,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
       </div>
       {confirmingDisable && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={DISABLE_CONFIRMATION.title}
           confirm={DISABLE_CONFIRMATION.confirm}
           onConfirm={() => {

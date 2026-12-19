@@ -183,6 +183,7 @@ export function ImagingPlanCard({
       )}
       {confirming && confirmation !== null && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={confirmation.title}
           confirm="Uplink plan"
           onConfirm={() => void uplink()}

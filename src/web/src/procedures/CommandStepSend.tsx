@@ -122,7 +122,7 @@ export function CommandStepSend({
           aria-describedby={sendBlocked ? `send-blocked-${index}` : undefined}
           onClick={submit}
         >
-          {unrecorded === null ? "Send" : "Record the sent Command"}
+          {unrecorded === null ? `Send to ${addresses.spacecraft.name}` : "Record the sent Command"}
         </button>
         {sendBlocked && unrecorded === null && (
           <span id={`send-blocked-${index}`} className="muted">
@@ -137,6 +137,7 @@ export function CommandStepSend({
       )}
       {confirming && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={confirming.title}
           confirm={confirming.confirm}
           onConfirm={() => void send()}

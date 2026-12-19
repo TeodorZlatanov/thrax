@@ -280,6 +280,7 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
       )}
       {confirming && toDelete.length > 0 && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={confirmation.title}
           confirm={confirmation.confirm}
           typed={confirmation.typed ?? undefined}
@@ -456,8 +457,30 @@ type PayloadProps = {
   onOpenImage: (image: Image) => void;
 };
 
-/** S15, Payload: the Images onboard and on the ground, and the Payload Store. */
-export function Payload({ passes, stations, contact, nowMs, onOpenImage }: PayloadProps) {
+/** S15, Payload: the Active spacecraft's imager, or that it carries none. */
+export function Payload(props: PayloadProps) {
+  const { name, hasImager } = useMissionAddresses().spacecraft;
+  if (hasImager) return <ImagerScreen {...props} />;
+  return (
+    <section className="screen payload" aria-labelledby="payload-title">
+      <header className="screen-head">
+        <div>
+          <h1 id="payload-title">Payload</h1>
+          <p className="screen-line">No imager</p>
+        </div>
+      </header>
+      <section className="glass card">
+        <p className="empty-state">
+          {name} carries no imager, as its Real Counterpart carries none that is published. It takes
+          no Images and has no Payload Store.
+        </p>
+      </section>
+    </section>
+  );
+}
+
+/** The Images onboard and on the ground, the Imaging Plan and the Payload Store. */
+function ImagerScreen({ passes, stations, contact, nowMs, onOpenImage }: PayloadProps) {
   const addresses = useMissionAddresses();
   const downlinks = usePoll(fileDownlinksUrl(addresses), DOWNLINKS_POLL_MS, parseFileDownlinks, {
     refreshKey: addresses.mission,

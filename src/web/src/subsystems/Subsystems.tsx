@@ -19,6 +19,7 @@ import {
   type SubsystemId,
   sparklinePaths,
   subsystemCards,
+  withoutImager,
 } from "./subsystemsView";
 import { SPARKLINE_BUCKETS, SPARKLINE_WINDOW_MS, useSparklines } from "./useSparklines";
 import "./Subsystems.css";
@@ -204,13 +205,14 @@ export function Subsystems({ passes, stations, contact, nowMs, onOpen }: Subsyst
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
   const paused = view.kind === "unreachable" || (values?.paused ?? false);
-  const cards = subsystemCards(
+  const every = subsystemCards(
     values?.snapshot ?? {},
     offsetPoll.latest,
     knownContact,
     passLog.latest?.[0] ?? null,
     passLog.latest?.find((each) => typeof each.best_sband_margin_db === "number") ?? null,
   );
+  const cards = addresses.spacecraft.hasImager ? every : withoutImager(every);
   const sparklines = useSparklines(
     cards.map((card) => card.sparkline),
     nowMs,

@@ -53,7 +53,7 @@ export function uplinkConfirmation(
     title: `Uplink ${draft.commands.length} Commands to the Onboard Schedule?`,
     body: sendNow
       ? "They go up now and run at their times onboard. Delete an entry on Onboard Schedule to stop it."
-      : "No station hears BALKAN-2-SIM now: they wait in the next-pass queue and go up at the next Pass.",
+      : "No station hears the spacecraft now: they wait in the next-pass queue and go up at the next Pass.",
   };
 }
 

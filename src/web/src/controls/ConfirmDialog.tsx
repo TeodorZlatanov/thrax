@@ -1,5 +1,7 @@
 import { type ReactNode, useId, useRef, useState } from "react";
 
+import type { SpacecraftIdentity } from "../mission/fleetApi";
+import { SpacecraftName } from "../mission/SpacecraftName";
 import { ModalDialog } from "./ModalDialog";
 import "./ConfirmDialog.css";
 
@@ -13,6 +15,8 @@ type ConfirmDialogProps = {
   onCancel: () => void;
   /** What the Operator must type before confirming, for what can't be undone or got back. */
   typed?: string;
+  /** The spacecraft a Command goes to; left out where no Command is sent. */
+  to?: SpacecraftIdentity;
 };
 
 /**
@@ -26,12 +30,18 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   typed,
+  to,
 }: ConfirmDialogProps) {
   const typedId = useId();
   const [typing, setTyping] = useState("");
   const cancel = useRef<HTMLButtonElement>(null);
   return (
     <ModalDialog title={title} onClose={onCancel} initialFocus={cancel}>
+      {to && (
+        <p className="confirm-to">
+          To <SpacecraftName spacecraft={to} />
+        </p>
+      )}
       <div className="confirm-body">{children}</div>
       {typed !== undefined && (
         <div className="confirm-typed">

@@ -205,7 +205,7 @@ export function scheduleNotice(
       : contact.sendBlocked === null
         ? "now, during this pass."
         : "during the next pass.";
-    return `No list from BALKAN-2-SIM yet. Request one ${when}`;
+    return `No list from the spacecraft yet. Request one ${when}`;
   }
   if (rows.length === 0)
     return "The Onboard Schedule is empty. Add an entry to time-tag a Command.";
@@ -254,7 +254,7 @@ export function scheduleStateView(
         ? {
             chip: "SUSPENDED",
             tone: "warning",
-            line: "Suspended: BALKAN-2-SIM is in safe mode. Entries that fall due are skipped.",
+            line: "Suspended: the spacecraft is in safe mode. Entries that fall due are skipped.",
             action: null,
           }
         : {

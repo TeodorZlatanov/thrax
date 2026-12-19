@@ -54,6 +54,36 @@ export function areaRows(
   });
 }
 
+/** Another spacecraft that images an Area of Interest before the Active one does. */
+export type EarlierOpportunity<T> = { spacecraft: T; when: string };
+
+/**
+ * The spacecraft whose next opportunity over `areaId` is sooner than the Active one's, the
+ * soonest of them; null when the Active one is first, or nobody else has one.
+ */
+export function earlierOpportunity<T>(
+  areaId: string,
+  own: OpportunityText | null,
+  others: readonly { spacecraft: T; answer: OpportunitiesAnswer }[],
+  nowMs: number,
+): EarlierOpportunity<T> | null {
+  const bestMs = (each: OpportunityText) => Date.parse(each.opportunity.best_at);
+  const sooner = others
+    .flatMap(({ spacecraft, answer }) => {
+      const next =
+        answer.kind === "opportunities"
+          ? answer.opportunities.find(
+              (each) => each.area_id === areaId && Date.parse(each.end) > nowMs,
+            )
+          : undefined;
+      return next ? [{ spacecraft, text: opportunityText(next, nowMs) }] : [];
+    })
+    .filter(({ text }) => own === null || bestMs(text) < bestMs(own))
+    .toSorted((a, b) => bestMs(a.text) - bestMs(b.text));
+  const [first] = sooner;
+  return first ? { spacecraft: first.spacecraft, when: first.text.when } : null;
+}
+
 /** Why an Area of Interest's row has no opportunity: still predicting, or none in 7 days. */
 export function noOpportunityText(answer: OpportunitiesAnswer | null): string {
   if (answer === null || answer.kind === "computing") return "Predicting…";

@@ -94,16 +94,16 @@ type RiskyWords = Confirmation & { queue: string; schedule: string; effect: stri
 // ADCS_MODE and HEATER, the mode.
 const CONFIRMATIONS: Record<string, RiskyWords> = {
   "SET_MODE SAFE": {
-    title: "Switch BALKAN-2-SIM to safe mode?",
-    body: "The platform draw drops to 6 W, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
+    title: "Switch to safe mode?",
+    body: "The platform sheds load, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
     confirm: "Send SET_MODE SAFE",
     queue: "Queue SET_MODE SAFE",
     schedule: "Schedule SET_MODE SAFE",
-    effect: "Safe mode: 6 W, Housekeeping every 10 s",
+    effect: "Safe mode: sheds load, Housekeeping every 10 s",
   },
   "ADCS_MODE DETUMBLE": {
     title: "Switch the ADCS to DETUMBLE?",
-    body: "BALKAN-2-SIM stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
+    body: "The spacecraft stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
     confirm: "Send ADCS_MODE DETUMBLE",
     queue: "Queue ADCS_MODE DETUMBLE",
     schedule: "Schedule ADCS_MODE DETUMBLE",
@@ -135,7 +135,7 @@ const CONFIRMATIONS: Record<string, RiskyWords> = {
   },
   SET_ONBOARD_TIME: {
     title: "Set onboard time?",
-    body: "BALKAN-2-SIM's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
+    body: "The spacecraft's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
     confirm: "Set onboard time",
     queue: "Queue setting onboard time",
     schedule: "Schedule setting onboard time",

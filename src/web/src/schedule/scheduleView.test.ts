@@ -205,10 +205,10 @@ const CONTACT = {
 describe("what the table says without rows", () => {
   it("asks for a list at the next pass before any has come down", () => {
     expect(scheduleNotice(null, [], CONTACT)).toBe(
-      "No list from BALKAN-2-SIM yet. Request one during the next pass: PLANA in 1:23:45.",
+      "No list from the spacecraft yet. Request one during the next pass: PLANA in 1:23:45.",
     );
     expect(scheduleNotice(null, [], { ...CONTACT, sendBlocked: null, nextUplink: null })).toBe(
-      "No list from BALKAN-2-SIM yet. Request one now, during this pass.",
+      "No list from the spacecraft yet. Request one now, during this pass.",
     );
   });
 
@@ -255,7 +255,7 @@ describe("the schedule's state", () => {
     expect(scheduleStateView("SUSPENDED", "SAFE")).toEqual({
       chip: "SUSPENDED",
       tone: "warning",
-      line: "Suspended: BALKAN-2-SIM is in safe mode. Entries that fall due are skipped.",
+      line: "Suspended: the spacecraft is in safe mode. Entries that fall due are skipped.",
       action: null,
     });
     expect(scheduleStateView("SUSPENDED", "NOMINAL")).toMatchObject({

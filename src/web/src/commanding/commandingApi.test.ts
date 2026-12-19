@@ -4,10 +4,13 @@ import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   commandArgs,
   issueCommand,
+  COMMAND_HISTORY,
   parseCommandHistory,
   parseCommandList,
   parseQueue,
   parseVerificationReports,
+  libraryFor,
+  type LibraryCommand,
 } from "./commandingApi";
 
 // Trimmed from Yamcs 5.13.7's real answers.
@@ -213,6 +216,24 @@ describe("Yamcs's Command list", () => {
 });
 
 describe("Yamcs's command history", () => {
+  it("hears changes to Commands queued before the screen opened, such as their release", () => {
+    expect(COMMAND_HISTORY.subscription({ yamcsInstance: "thrax" }).options).toMatchObject({
+      ignorePastCommands: false,
+    });
+    const queued = parseCommandHistory(HISTORY);
+
+    // Yamcs 5.13.7 sends only what changed of a Command issued before the subscription.
+    const [released] = COMMAND_HISTORY.change(queued, {
+      id: "1793283176651-172.26.0.8-0",
+      commandName: "/BALKAN2/PING",
+      generationTime: "2026-10-29T14:12:19.651Z",
+      attr: [{ name: "Acknowledge_Released_Status", value: { type: "STRING", stringValue: "OK" } }],
+    });
+
+    expect(released.attributes.Acknowledge_Released_Status).toBe("OK");
+    expect(released.arguments).toEqual(queued[0].arguments);
+  });
+
   it("reads each Command's name, arguments and attributes, times in ms", () => {
     expect(parseCommandHistory(HISTORY)).toEqual([
       {
@@ -332,5 +353,29 @@ describe("issuing Commands", () => {
       ([, init]) => (JSON.parse(String(init?.body)) as { sequenceNumber: number }).sequenceNumber,
     );
     expect(numbers[1]).toBe(numbers[0] + 1);
+  });
+});
+
+describe("the library of a spacecraft", () => {
+  const command = (name: string, group: string): LibraryCommand => ({
+    name,
+    group,
+    qualifiedName: `/BALKAN2/${name}`,
+    description: "",
+    risky: { kind: "never" },
+    arguments: [],
+  });
+  const all = [
+    command("PING", "TEST"),
+    command("IMG_CAPTURE", "PAYLOAD"),
+    command("FS_DOWNLINK", "S-BAND"),
+    command("SCHEDULE_ADD", "SCHEDULE"),
+  ];
+
+  it("has no imager Commands when it carries none", () => {
+    const names = (hasImager: boolean) => libraryFor(all, { hasImager }).map((each) => each.name);
+
+    expect(names(true)).toEqual(["PING", "IMG_CAPTURE", "FS_DOWNLINK"]);
+    expect(names(false)).toEqual(["PING"]);
   });
 });

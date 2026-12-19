@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ImagingOpportunity, OpportunityList, Targets } from "./targetsApi";
-import { areaRows, noOpportunityText, opportunityText } from "./targetsView";
+import { areaRows, earlierOpportunity, noOpportunityText, opportunityText } from "./targetsView";
 
 const NOW = Date.parse("2026-10-30T07:00:00Z");
 
@@ -82,5 +82,33 @@ describe("the Areas of Interest card", () => {
     expect(noOpportunityText(ANSWER)).toBe("No Imaging Opportunity in the next 7 days");
     expect(noOpportunityText(null)).toBe("Predicting…");
     expect(noOpportunityText({ kind: "computing", sim_clock_utc: "" })).toBe("Predicting…");
+  });
+});
+
+describe("which spacecraft passes an Area of Interest first", () => {
+  const own = areaRows(TARGETS, ANSWER, NOW)[0].next;
+  const other = (best: string) => ({
+    spacecraft: "BALKAN-1-SIM",
+    answer: {
+      ...ANSWER,
+      opportunities: [opportunity("theirs", best, best, "2026-10-30T23:00:00Z")],
+    },
+  });
+
+  it("is another one only when its best moment is sooner", () => {
+    expect(earlierOpportunity("sofia", own, [other("2026-10-30T08:00:00Z")], NOW)).toEqual({
+      spacecraft: "BALKAN-1-SIM",
+      when: "08:00:00 UTC",
+    });
+    expect(earlierOpportunity("sofia", own, [other("2026-10-30T10:00:00Z")], NOW)).toBeNull();
+  });
+
+  it("is another one when the Active one never passes", () => {
+    const found = earlierOpportunity("sofia", null, [other("2026-10-30T10:00:00Z")], NOW);
+
+    expect(found?.spacecraft).toBe("BALKAN-1-SIM");
+    expect(
+      earlierOpportunity("longyearbyen", null, [other("2026-10-30T10:00:00Z")], NOW),
+    ).toBeNull();
   });
 });

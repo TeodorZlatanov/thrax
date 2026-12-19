@@ -25,7 +25,7 @@ import {
 import {
   COMMAND_HISTORY,
   commandListUrl,
-  inLibrary,
+  libraryFor,
   type LibraryCommand,
   NEXT_PASS_QUEUE,
   parseCommandList,
@@ -236,7 +236,7 @@ function CommandForm({ command, initialValues, choice, sendBlocked, yamcsLost }:
               disabled={sendBlocked !== null || sending}
               aria-describedby={sendBlocked ? "send-blocked" : undefined}
             >
-              Send
+              Send to {addresses.spacecraft.name}
             </button>
             <button
               type="button"
@@ -261,6 +261,7 @@ function CommandForm({ command, initialValues, choice, sendBlocked, yamcsLost }:
       )}
       {confirming && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={confirming.title}
           confirm={confirming.confirm}
           typed={confirming.typed}
@@ -629,7 +630,7 @@ export function Commanding({
       )}
       <div className="grid commanding-cards">
         <Library
-          commands={library.latest?.filter(inLibrary) ?? null}
+          commands={library.latest && libraryFor(library.latest, addresses.spacecraft)}
           chosen={chosen}
           onChoose={(command) => choose(command)}
         />
@@ -653,6 +654,7 @@ export function Commanding({
       </div>
       {confirmingRelease && (
         <ConfirmDialog
+          to={addresses.spacecraft}
           title={`Release ${queued.length} queued ${queued.length === 1 ? "Command" : "Commands"}?`}
           confirm="Release queue"
           onConfirm={() => void releaseQueue()}

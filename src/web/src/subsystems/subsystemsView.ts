@@ -277,6 +277,11 @@ export function subsystemCards(
   ];
 }
 
+/** `cards` for a spacecraft with no imager, whose PAYLOAD card would read as an idle one. */
+export function withoutImager(cards: readonly SubsystemCard[]): SubsystemCard[] {
+  return cards.filter((card) => card.id !== "PAYLOAD");
+}
+
 /** One bucket of Yamcs's downsampled archive: its start and its mean. */
 export type SparkSample = { timeMs: number; value: number };
 

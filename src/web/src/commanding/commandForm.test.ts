@@ -87,8 +87,8 @@ describe("risky Commands", () => {
 
   it("names the action and what follows, in the app flow's words", () => {
     expect(confirmationFor(SET_MODE, { mode: "SAFE" })).toEqual({
-      title: "Switch BALKAN-2-SIM to safe mode?",
-      body: "The platform draw drops to 6 W, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
+      title: "Switch to safe mode?",
+      body: "The platform sheds load, Housekeeping comes down every 10 s and the Onboard Schedule stops. Only SET_MODE NOMINAL brings it back.",
       confirm: "Send SET_MODE SAFE",
     });
     expect(confirmationFor(command("TX_OFF", { risky: { kind: "always" } }), {})).toMatchObject({
@@ -108,7 +108,7 @@ describe("risky Commands", () => {
       confirmationFor(command("SET_ONBOARD_TIME", { risky: { kind: "always" } }), {}, "queue"),
     ).toEqual({
       title: "Set onboard time?",
-      body: "BALKAN-2-SIM's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
+      body: "The spacecraft's clock jumps to the Sim Clock. Onboard Schedule entries run by the corrected time.",
       confirm: "Queue setting onboard time",
     });
     expect(confirmationFor(SET_MODE, { mode: "NOMINAL" })).toBeNull();
@@ -123,7 +123,7 @@ describe("ADCS_MODE", () => {
   it("asks again for DETUMBLE, in the app flow's words, and not for SUN or NADIR", () => {
     expect(confirmationFor(ADCS_MODE, { mode: "DETUMBLE" })).toEqual({
       title: "Switch the ADCS to DETUMBLE?",
-      body: "BALKAN-2-SIM stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
+      body: "The spacecraft stops pointing while its magnetorquers slow it down. Solar input falls until it is back in SUN.",
       confirm: "Send ADCS_MODE DETUMBLE",
     });
     expect(confirmationFor(ADCS_MODE, { mode: "SUN" })).toBeNull();

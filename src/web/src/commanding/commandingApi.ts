@@ -1,4 +1,5 @@
 import { parseTimeText } from "../clock/timeText";
+import type { SpacecraftIdentity } from "../mission/fleetApi";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
@@ -278,7 +279,7 @@ export const COMMAND_HISTORY: YamcsRecord<HistoryEntry[]> = {
   parse: parseCommandHistory,
   subscription: ({ yamcsInstance }) => ({
     topic: "commands",
-    options: { instance: yamcsInstance, processor: "realtime", ignorePastCommands: true },
+    options: { instance: yamcsInstance, processor: "realtime", ignorePastCommands: false },
   }),
   change: withHistoryEntry,
 };
@@ -386,9 +387,19 @@ export const VERIFICATION_REPORTS: YamcsRecord<VerificationReport[]> = {
 /** The Onboard Schedule's own Commands' group: on its screen, not in S5's library. */
 export const SCHEDULE_GROUP = "SCHEDULE";
 
-/** Whether S5's library, and the add entry form, offer `command`. */
-export function inLibrary(command: LibraryCommand): boolean {
-  return command.group !== SCHEDULE_GROUP;
+/** What only a spacecraft with an imager answers to: its captures and its Payload Store. */
+const IMAGER_COMMANDS = ["IMG_CAPTURE", "PAYLOAD_LIST", "PAYLOAD_DELETE", "FS_DOWNLINK"];
+
+/** The Commands S5's library, and the add entry form, offer for `spacecraft`. */
+export function libraryFor(
+  commands: readonly LibraryCommand[],
+  spacecraft: Pick<SpacecraftIdentity, "hasImager">,
+): LibraryCommand[] {
+  return commands.filter(
+    (each) =>
+      each.group !== SCHEDULE_GROUP &&
+      (spacecraft.hasImager || !IMAGER_COMMANDS.includes(each.name)),
+  );
 }
 
 /** Yamcs's Command list, for the library. */
