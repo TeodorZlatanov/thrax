@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -7,6 +7,15 @@ import "./NotesDrawer.css";
 
 // The drawer's own heading is an H2, so a note's `##` sections sit under it as H3.
 const NOTE_HEADINGS = { h1: "h3", h2: "h3", h3: "h4", h4: "h5" } as const;
+
+/** A note's text, turned from Markdown once: the screen behind the drawer redraws every second. */
+const NoteText = memo(function NoteText({ body }: { body: string }) {
+  return (
+    <Markdown remarkPlugins={[remarkGfm]} components={NOTE_HEADINGS}>
+      {body}
+    </Markdown>
+  );
+});
 
 type NotesDrawerProps = {
   /** The notes behind the screen the drawer was opened from, at least one. */
@@ -87,9 +96,7 @@ export function NotesDrawer({ notes, open, onClose, returnFocusTo }: NotesDrawer
         </nav>
         <p className="notes-notebook mono">Notebook: {note.notebook}</p>
         <article className="note" aria-label={note.title} tabIndex={0}>
-          <Markdown remarkPlugins={[remarkGfm]} components={NOTE_HEADINGS}>
-            {note.body}
-          </Markdown>
+          <NoteText body={note.body} />
         </article>
       </div>
     </dialog>

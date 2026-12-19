@@ -7,18 +7,23 @@ export function formatDuration(seconds: number): string {
   return minutes > 0 ? `${minutes} min ${whole % 60} s` : `${whole} s`;
 }
 
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sept Oct Nov Dec".split(" ");
+
+/** A UTC day as "29 Oct". The browser's own formatter is far too slow for every row each second. */
+function formatDay(when: Date): string {
+  return `${when.getUTCDate()} ${MONTHS[when.getUTCMonth()]}`;
+}
+
 /**
  * A pass time in UTC, `HH:MM:SS`, with the date before it ("29 Oct 03:14:05") when it falls on
  * another day than the Sim Clock's.
  */
 export function formatPassTime(utc: string, simClockMs: number): string {
   const when = new Date(utc);
-  const time = when.toISOString().slice(11, 19);
-  const sameDay =
-    when.toISOString().slice(0, 10) === new Date(simClockMs).toISOString().slice(0, 10);
-  if (sameDay) return time;
-  const month = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
-  return `${when.getUTCDate()} ${month} ${time}`;
+  const iso = when.toISOString();
+  const time = iso.slice(11, 19);
+  const sameDay = iso.slice(0, 10) === new Date(simClockMs).toISOString().slice(0, 10);
+  return sameDay ? time : `${formatDay(when)} ${time}`;
 }
 
 /** The passes that haven't ended by `nowMs`; one leaves the list on the second of its LOS. */
@@ -70,6 +75,5 @@ export function nextPass(
 /** A pass's AOS as a short date and time for messages about later days: "30 Oct 03:14 UTC". */
 export function formatLaterAos(pass: PassSummary): string {
   const when = new Date(pass.aos);
-  const month = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
-  return `${when.getUTCDate()} ${month} ${when.toISOString().slice(11, 16)} UTC`;
+  return `${formatDay(when)} ${when.toISOString().slice(11, 16)} UTC`;
 }

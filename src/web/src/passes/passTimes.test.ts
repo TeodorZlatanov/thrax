@@ -128,3 +128,14 @@ describe("the next pass and the passes in progress", () => {
     );
   });
 });
+
+describe("the month beside a later day's time", () => {
+  it("is named as the browser's own British formatter names it", () => {
+    for (let month = 0; month < 12; month += 1) {
+      const when = new Date(Date.UTC(2027, month, 5, 3, 14, 5));
+      const named = when.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+
+      expect(formatPassTime(when.toISOString(), 0)).toBe(`5 ${named} 03:14:05`);
+    }
+  });
+});
