@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
@@ -111,27 +111,62 @@ function follow<T>(
   };
 }
 
+/** Whose record it is, and the Yamcs instance that keeps it. */
+export type RecordOwner = Pick<MissionAddresses, "yamcsInstance" | "mission">;
+
+const UNREAD: KnownRecord<never> = { latest: null, lost: false };
+
+/**
+ * The same record of several missions' Yamcs instances, kept up by the Yamcs feed, by mission.
+ * `record` must be a constant, such as one defined at module level.
+ */
+export function useYamcsRecords<T>(
+  record: YamcsRecord<T>,
+  owners: readonly RecordOwner[],
+): ReadonlyMap<string, KnownRecord<T>> {
+  // Every Scenario run has the same instance, so the mission says whose record this is.
+  const [known, setKnown] = useState<ReadonlyMap<string, KnownRecord<T>>>(new Map());
+  const wanted = owners.map((each) => `${each.mission} ${each.yamcsInstance}`).join("\n");
+  const followed = useRef(new Map<string, () => void>());
+  useEffect(() => {
+    const running = followed.current;
+    const now = new Set(wanted.split("\n"));
+    // One that joins or leaves doesn't interrupt the others.
+    for (const [owner, stop] of running) if (!now.has(owner)) stop();
+    for (const owner of now) {
+      if (running.has(owner)) continue;
+      const [mission, yamcsInstance] = owner.split(" ");
+      const stop = follow(record, { yamcsInstance }, (changed) =>
+        setKnown((previous) =>
+          new Map(previous).set(mission, { ...(previous.get(mission) ?? UNREAD), ...changed }),
+        ),
+      );
+      running.set(owner, () => {
+        stop();
+        running.delete(owner);
+        setKnown((previous) => {
+          const left = new Map(previous);
+          left.delete(mission);
+          return left;
+        });
+      });
+    }
+  }, [record, wanted]);
+  useEffect(() => {
+    const running = followed.current;
+    return () => {
+      for (const stop of running.values()) stop();
+    };
+  }, []);
+  return known;
+}
+
 /**
  * A record of the mission's Yamcs, kept up by the Yamcs feed. `record` must be a constant, such
  * as one defined at module level.
  */
 export function useYamcsRecord<T>(record: YamcsRecord<T>): KnownRecord<T> {
   const { yamcsInstance, mission } = useMissionAddresses();
-  // Every Scenario run has the same instance, so the mission says whose record this is.
-  const [state, setState] = useState<KnownRecord<T> & { mission: string }>({
-    mission,
-    latest: null,
-    lost: false,
-  });
-  useEffect(
-    () =>
-      follow(record, { yamcsInstance }, (changed) =>
-        setState((previous) => ({
-          ...(previous.mission === mission ? previous : { mission, latest: null, lost: false }),
-          ...changed,
-        })),
-      ),
-    [record, yamcsInstance, mission],
-  );
-  return state.mission === mission ? state : { latest: null, lost: false };
+  const owners = useMemo(() => [{ yamcsInstance, mission }], [yamcsInstance, mission]);
+  return useYamcsRecords(record, owners).get(mission) ?? UNREAD;
 }

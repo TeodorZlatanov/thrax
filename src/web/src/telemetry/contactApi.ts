@@ -60,6 +60,8 @@ export type StationStatusEntry = {
   /** When an outage ends, while a Scenario run has the station Offline; absent on older answers. */
   offline_until?: string | null;
   can_transmit: boolean;
+  /** The spacecraft it serves now, by catalogue number; null when free, absent on older answers. */
+  serving?: number | null;
 };
 
 /** The Ground Station Emulator's `/contact`: each live link, the Prime station, and the last Frame. */

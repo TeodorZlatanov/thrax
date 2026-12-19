@@ -9,11 +9,18 @@ import { useMissionAddresses } from "./useMissionAddresses";
 describe("the mission's addresses", () => {
   it("are the Live Mission's services and Yamcs instance", () => {
     expect(LIVE_ADDRESSES).toEqual({
-      sim: "/api/sim",
-      flightDynamics: "/api/fd",
-      stations: "/api/stations",
+      sim: "/api/sim/69024",
+      flightDynamics: "/api/fd/69024",
+      stations: "/api/stations/69024",
       yamcsInstance: "thrax",
       mission: "live",
+      spacecraft: {
+        noradId: 69024,
+        name: "BALKAN-2-SIM",
+        colour: "white",
+        model: "6U",
+        hasImager: true,
+      },
     });
   });
 
@@ -24,6 +31,7 @@ describe("the mission's addresses", () => {
       stations: "/api/scenario/stations",
       yamcsInstance: "thrax-scenario",
       mission: "7",
+      spacecraft: LIVE_ADDRESSES.spacecraft,
     });
   });
 
