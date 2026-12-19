@@ -13,7 +13,7 @@ from thrax.ops.yamcs_client import YamcsClient
 
 pytestmark = pytest.mark.yamcs
 
-YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs")
 
 # Yamcs can't delete an instance, so every run uses this one, on the last slot's ports, and leaves
 # it stopped. No real satellite has the number.
