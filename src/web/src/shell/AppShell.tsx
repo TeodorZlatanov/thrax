@@ -14,7 +14,9 @@ import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
 import { ApertureIcon, Payload } from "../payload/Payload";
 import { HistoryIcon, Replay } from "../replay/Replay";
 import { Instructor } from "../instructor/Instructor";
-import { scenarioAddresses } from "../mission/missionAddresses";
+import { SPACECRAFT_COLOURS } from "../mission/fleetApi";
+import { isLive, type MissionAddresses, scenarioAddresses } from "../mission/missionAddresses";
+import { type Arrival, flyingOf, useFleet } from "../mission/useFleet";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import { useRunEnding } from "../mission/useRunEnding";
 import { useScenarioRun } from "../mission/useScenarioRun";
@@ -39,7 +41,10 @@ import { type AosNotice, aosNoticeText, nextAosNotice } from "../commanding/aosN
 import { Commanding } from "../commanding/Commanding";
 import { OnboardSchedule } from "../schedule/OnboardSchedule";
 import { NEXT_PASS_QUEUE } from "../commanding/commandingApi";
+import { CONFLICTS_URL, parseConflicts } from "../stations/conflictsApi";
 import { GroundStations } from "../stations/GroundStations";
+import { SatelliteIcon, SpacecraftScreen } from "../spacecraft/SpacecraftScreen";
+import { servingOther } from "../stations/servingOther";
 import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
@@ -52,6 +57,8 @@ import { ThraxMark } from "./ThraxMark";
 const HEALTH_POLL_MS = 2000;
 // Once a second, for live link values during a pass; it also gives each Station status.
 const CONTACT_POLL_MS = 1000;
+// They move only with an element set or a choice, which asks again at once.
+const CONFLICTS_POLL_MS = 15_000;
 
 function parseHealth(body: unknown): "ok" {
   if ((body as { status?: unknown } | null)?.status !== "ok") throw new Error("Not healthy");
@@ -191,6 +198,11 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
     name: "Replay",
     icon: <HistoryIcon />,
   },
+  {
+    screen: "spacecraft",
+    name: "Spacecraft",
+    icon: <SatelliteIcon />,
+  },
 ];
 
 /** The rail and top bar around every screen. */
@@ -206,6 +218,11 @@ export function AppShell() {
     }
   }, [screen]);
   const addresses = useMissionAddresses();
+  const fleet = useFleet();
+  // Read once: the screens open on it, and a later remount starts as usual.
+  const [arrival] = useState<Arrival | null>(fleet.arrival);
+  const { arrived } = fleet;
+  useEffect(() => arrived(), [arrived]);
   const clock = useSimClock();
   const flightDynamicsHealth = usePoll(
     `${addresses.flightDynamics}/health`,
@@ -226,7 +243,31 @@ export function AppShell() {
   // Station status, and Offline must reach them all at the same moment.
   const contact = usePoll(`${addresses.stations}/contact`, CONTACT_POLL_MS, parseContact);
   const emulatorLost = isLost(contact);
-  const greying = useMemo(() => ({ emulatorLost }), [emulatorLost]);
+  // Keyed by text, so the screens redraw when a station changes hands, not every second.
+  const servingText = JSON.stringify(
+    servingOther(passes.latest, contact.latest, fleet.spacecraft, addresses.spacecraft, nowMs),
+  );
+  const greying = useMemo(
+    () => ({
+      emulatorLost,
+      servingOther: new Map(JSON.parse(servingText) as [string, string][]),
+    }),
+    [emulatorLost, servingText],
+  );
+  const [choices, setChoices] = useState(0);
+  const shared = scenarioRun === null && flyingOf(fleet).length > 1;
+  const conflicts = usePoll(shared ? CONFLICTS_URL : null, CONFLICTS_POLL_MS, parseConflicts, {
+    refreshKey: String(choices),
+  });
+  const [conflictWanted, setConflictWanted] = useState<string | null>(null);
+  const conflictShown = useCallback(() => setConflictWanted(null), []);
+  const openConflict = useCallback(
+    (conflictId: string) => {
+      setConflictWanted(conflictId);
+      openScreen("ground-stations");
+    },
+    [openScreen],
+  );
   const status = passStatus(passes.latest, isLost(passes), nowMs, stationsLoad.stations, greying);
   // A station card asked for across screens: S4's card from Orbit Tracking, or the globe's from S4.
   const [groundStationsCardWanted, setGroundStationsCardWanted] = useState<string | null>(null);
@@ -236,8 +277,12 @@ export function AppShell() {
   const [primeNotice, setPrimeNotice] = useState<PassNotice | null>(null);
   // The day the Logbook was asked to open on, from S8's event log; null is today.
   const [logbookDayWanted, setLogbookDayWanted] = useState<string | null>(null);
+  // The spacecraft whose entries the Logbook was asked to open on, from S17; null is every one's.
+  const [logbookMissionWanted, setLogbookMissionWanted] = useState<string | null>(null);
   // The run whose record S10 was asked to open on, from a Logbook entry; null is the active run.
-  const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(null);
+  const [procedureRunWanted, setProcedureRunWanted] = useState<number | null>(
+    arrival?.procedureRun ?? null,
+  );
   // The Anomaly S12 was asked to open on, from a Logbook entry or Open Anomaly; null is the newest.
   const [anomalyWanted, setAnomalyWanted] = useState<number | null>(null);
   const [debriefWanted, setDebriefWanted] = useState<number | null>(null);
@@ -277,7 +322,9 @@ export function AppShell() {
   // The handover S11 was asked to open, from S8's handover card; null opens none.
   const [handoverWanted, setHandoverWanted] = useState<number | null>(null);
   // The range S3 was asked to plot, from a saved Telemetry view; null is the last 24 hours.
-  const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(null);
+  const [plotRangeWanted, setPlotRangeWanted] = useState<PlotRange | null>(
+    arrival?.plotRange ?? null,
+  );
   const activeAlarms = useAlarms();
   const heldQueue = useYamcsRecord(NEXT_PASS_QUEUE);
   const uplinkStation = emulatorLost ? null : (contact.latest?.uplink_station ?? null);
@@ -316,6 +363,38 @@ export function AppShell() {
       openScreen("telemetry");
     },
     [openScreen],
+  );
+  /**
+   * Open a screen that shows one spacecraft on the one `owner` is, making it active first.
+   * `here` opens it when that is the Active spacecraft already, or in a past run's records.
+   */
+  const openOn = useCallback(
+    (
+      owner: Pick<MissionAddresses, "spacecraft" | "mission">,
+      to: Screen,
+      here: () => void,
+      opensOn: Arrival = {},
+    ) => {
+      const { noradId } = owner.spacecraft;
+      if (!isLive({ ...addresses, ...owner }) || noradId === addresses.spacecraft.noradId) {
+        here();
+        return;
+      }
+      openScreen(to);
+      fleet.activate(noradId, opensOn);
+    },
+    [addresses, fleet, openScreen],
+  );
+  const openTelemetryOf = useCallback(
+    (
+      parameter: string,
+      owner: Pick<MissionAddresses, "spacecraft" | "mission">,
+      range: PlotRange | null = null,
+    ) => {
+      savePlotParameter(parameter);
+      openOn(owner, "telemetry", () => openTelemetry(parameter, range), { plotRange: range });
+    },
+    [openOn, openTelemetry],
   );
   // S12 opens on an Anomaly just opened from S9 or S11.
   const openAnomalyScreen = useCallback(
@@ -400,6 +479,7 @@ export function AppShell() {
                   // The rail opens the Logbook on today, whatever day an event log entry chose.
                   if (entry.screen === "logbook") {
                     setLogbookDayWanted(null);
+                    setLogbookMissionWanted(null);
                     setHandoverWanted(null);
                   }
                   if (entry.screen === "procedures") setProcedureRunWanted(null);
@@ -435,13 +515,17 @@ export function AppShell() {
               contact={contact}
               nowMs={nowMs}
               pastEclipses={pastEclipses.latest}
+              alarms={activeAlarms}
+              greying={greying}
               onOpenNextPass={openPassCard}
               onOpenStation={openGroundStationsCard}
               onOpenLogbook={(day) => {
+                setLogbookMissionWanted(null);
                 setLogbookDayWanted(day);
                 openScreen("logbook");
               }}
               onReadHandover={(id) => {
+                setLogbookMissionWanted(null);
                 setLogbookDayWanted(null);
                 setHandoverWanted(id);
                 openScreen("logbook");
@@ -464,6 +548,9 @@ export function AppShell() {
               imageToShow={imageWanted}
               onImageShown={imageShown}
               onOpenGroundStations={openGroundStationsCard}
+              greying={greying}
+              conflicts={conflicts.latest ?? []}
+              onOpenConflict={openConflict}
             />
           )}
           {screen === "telemetry" && (
@@ -497,6 +584,11 @@ export function AppShell() {
               onStationFocused={groundStationsCardShown}
               onShowOnGlobe={showStationOnGlobe}
               onPrimeChange={announcePrimeChange}
+              greying={greying}
+              conflicts={conflicts}
+              conflictWanted={conflictWanted}
+              onConflictShown={conflictShown}
+              onConflictChosen={() => setChoices((count) => count + 1)}
             />
           )}
           {screen === "commanding" && (
@@ -512,22 +604,33 @@ export function AppShell() {
           {screen === "logbook" &&
             inPastRun(
               <Logbook
-                key={`${logbookDayWanted ?? "today"}:${handoverWanted ?? "none"}`}
+                key={`${logbookDayWanted ?? "today"}:${handoverWanted ?? "none"}:${logbookMissionWanted}`}
                 nowMs={nowMs}
                 initialDay={logbookDayWanted}
-                onOpen={(target) => {
+                onOpen={(target, owner) => {
                   if (target.screen === "ground-stations") openGroundStationsCard(target.stationId);
                   else if (target.screen === "procedures") {
-                    setProcedureRunWanted(target.runId);
-                    openScreen("procedures");
+                    const { runId } = target;
+                    openOn(
+                      owner,
+                      "procedures",
+                      () => {
+                        setProcedureRunWanted(runId);
+                        openScreen("procedures");
+                      },
+                      { procedureRun: runId },
+                    );
                   } else if (target.screen === "anomalies") {
                     setAnomalyWanted(target.number);
                     openScreen("anomalies");
-                  } else if (target.screen === "telemetry") openTelemetry(target.plot);
-                  else openScreen(target.screen);
+                  } else if (target.screen === "telemetry") openTelemetryOf(target.plot, owner);
+                  else if (target.screen === "commanding") {
+                    openOn(owner, "commanding", () => openScreen("commanding"));
+                  } else openScreen(target.screen);
                 }}
                 onOpenAnomaly={openAnomalyScreen}
-                alarms={activeAlarms.alarms}
+                alarms={activeAlarms}
+                initialMission={logbookMissionWanted}
                 initialHandover={handoverWanted}
               />,
             )}
@@ -536,7 +639,9 @@ export function AppShell() {
               active={activeAlarms}
               passes={passes.latest}
               nowMs={nowMs}
-              onOpenParameter={(parameter) => openTelemetry(parameter)}
+              onOpenParameter={(parameter, spacecraft) =>
+                openTelemetryOf(parameter, { spacecraft, mission: addresses.mission })
+              }
               onOpenAnomaly={openAnomalyScreen}
             />
           )}
@@ -547,11 +652,28 @@ export function AppShell() {
                 nowMs={nowMs}
                 initialNumber={anomalyWanted}
                 openAlarms={activeAlarms.alarms ?? []}
-                onOpenTelemetry={openTelemetry}
-                onOpenLink={(opens) => {
-                  if (opens.screen === "logbook") setLogbookDayWanted(opens.day);
-                  if (opens.screen === "procedures") setProcedureRunWanted(opens.runId);
-                  openScreen(opens.screen);
+                onOpenTelemetry={(parameter, range, owner) =>
+                  openTelemetryOf(parameter, owner, range)
+                }
+                onOpenLink={(opens, owner) => {
+                  if (opens.screen === "logbook") {
+                    setLogbookDayWanted(opens.day);
+                    setLogbookMissionWanted(null);
+                  }
+                  if (opens.screen !== "procedures") {
+                    openScreen(opens.screen);
+                    return;
+                  }
+                  const { runId } = opens;
+                  openOn(
+                    owner,
+                    "procedures",
+                    () => {
+                      setProcedureRunWanted(runId);
+                      openScreen("procedures");
+                    },
+                    { procedureRun: runId },
+                  );
                 }}
               />,
             )}
@@ -564,6 +686,20 @@ export function AppShell() {
             />
           )}
           {screen === "replay" && <Replay />}
+          {screen === "spacecraft" && (
+            <SpacecraftScreen
+              alarms={activeAlarms}
+              nowMs={nowMs}
+              stations={stationsLoad.stations}
+              onOpenLogbook={(mission) => {
+                setLogbookDayWanted(null);
+                setHandoverWanted(null);
+                setLogbookMissionWanted(mission);
+                openScreen("logbook");
+              }}
+              onOpenOverview={() => openScreen("mission-overview")}
+            />
+          )}
           {screen === "payload" && (
             <Payload
               passes={passes.latest}
@@ -636,8 +772,18 @@ export function AppShell() {
               </div>
             )}
           </PassNotices>
+          <div
+            className="active-spacecraft-line"
+            style={{ background: SPACECRAFT_COLOURS[addresses.spacecraft.colour] }}
+            aria-hidden="true"
+          />
           <header className="topbar">
-            <MissionMenu onInstructor={() => openScreen("instructor")} />
+            <MissionMenu
+              alarms={activeAlarms}
+              justSwitched={arrival !== null}
+              onInstructor={() => openScreen("instructor")}
+              onManage={() => openScreen("spacecraft")}
+            />
             <PassStatusPill status={status} onShow={openPassCard} />
             <AlarmCount active={activeAlarms} onOpen={() => openScreen("alarms")} />
             <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">

@@ -16,6 +16,7 @@ export type Screen =
   | "debriefs"
   | "payload"
   | "replay"
+  | "spacecraft"
   | "instructor";
 
 /** Each screen's address, so a reload or a shared link opens the same screen. */
@@ -34,6 +35,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   debriefs: "/debriefs",
   payload: "/payload",
   replay: "/replay",
+  spacecraft: "/spacecraft",
   instructor: "/instructor",
 };
 

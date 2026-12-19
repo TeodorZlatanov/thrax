@@ -15,11 +15,33 @@ import { formatOffset, type OnboardOffset } from "../telemetry/onboardTime";
 import { adcsModeTone, STORE_SAMPLE_S, storeFill } from "../telemetry/telemetryView";
 import type { TelemetrySnapshot } from "../telemetry/yamcsApi";
 
+const EARTH_RADIUS_KM = 6378.137;
+/** The Earth's oblateness turns an orbit's plane by this × a^-3.5 × cos i, in degrees a day. */
+const PLANE_TURN = -2.06474e14;
+/** The Sun's mean motion round the sky: an orbit whose plane keeps up with it is Sun-synchronous. */
+const SUN_DEG_PER_DAY = 0.9856;
+const KEEPS_UP_WITHIN_DEG_PER_DAY = 0.05;
+
+/** Whether the orbit's plane keeps its angle to the Sun, as a near-circular one's does. */
+export function isSunSynchronous(altitudeKm: number, inclinationDeg: number): boolean {
+  const turn =
+    PLANE_TURN *
+    (EARTH_RADIUS_KM + altitudeKm) ** -3.5 *
+    Math.cos((inclinationDeg * Math.PI) / 180);
+  return Math.abs(turn - SUN_DEG_PER_DAY) < KEEPS_UP_WITHIN_DEG_PER_DAY;
+}
+
 /** The line under the screen's title, with the orbit's figures once an element set is in use. */
-export function overviewSubtitle(elementSet: CurrentElementSet | NoOrbitData | null): string {
-  if (elementSet?.kind !== "element_set") return "BALKAN-2-SIM";
+export function overviewSubtitle(
+  elementSet: CurrentElementSet | NoOrbitData | null,
+  name: string,
+): string {
+  if (elementSet?.kind !== "element_set") return name;
   const altitude = Math.round(elementSet.mean_altitude_km);
-  return `BALKAN-2-SIM · LEO ${altitude} km · Sun-synchronous ${elementSet.inclination_deg.toFixed(1)}°`;
+  const kind = isSunSynchronous(elementSet.mean_altitude_km, elementSet.inclination_deg)
+    ? "Sun-synchronous"
+    : "Inclination";
+  return `${name} · LEO ${altitude} km · ${kind} ${elementSet.inclination_deg.toFixed(1)}°`;
 }
 
 /** The Next Pass card: a Pass in progress, the next AOS, or why there is neither. */

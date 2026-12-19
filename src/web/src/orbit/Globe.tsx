@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { SPACECRAFT_COLOURS, type SpacecraftIdentity } from "../mission/fleetApi";
 import type { GroundStation, SpacecraftState } from "./flightDynamicsApi";
 import { formatLatitude, formatLongitude } from "./formatPosition";
 import {
   type GlobeFootprint,
+  type GlobeOtherSpacecraft,
   type GlobePlannedCapture,
   type GlobeSelectedPass,
   type GlobeSun,
@@ -29,10 +31,19 @@ const TOP_BAR_OFFSET = 30;
 const PASS_PANEL_WIDTH = 340;
 // The size of the invisible button over each station dot.
 const STATION_BUTTON_PX = 22;
+const EARTH_RADIUS_KM = 6378.137;
 
 type ViewState = { centreLongitude: number; centreLatitude: number; zoom: number };
 
 type GlobeProps = {
+  /** The Active spacecraft, whose position `state` is. */
+  active: SpacecraftIdentity;
+  /** The rest of the fleet, with the one pointed at. */
+  others: readonly GlobeOtherSpacecraft[];
+  /** The pointer or the keyboard is on another spacecraft, by catalogue number; null off it. */
+  onPointAt: (noradId: number | null) => void;
+  /** Make another spacecraft the Active one. */
+  onActivate: (noradId: number) => void;
   state: SpacecraftState | null;
   stale: boolean;
   sun: GlobeSun | null;
@@ -80,15 +91,22 @@ function globeViewFor(size: { width: number; height: number }, view: ViewState):
 function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
   // Draw at device resolution, capped at 2x as in the mock, so lines stay crisp.
   const scale = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
+  const pixelsWide = Math.round(width * scale);
+  const pixelsHigh = Math.round(height * scale);
+  // Setting a canvas's size throws its memory away, even when the size is the same.
+  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
   const context = canvas.getContext("2d");
   context?.setTransform(scale, 0, 0, scale, 0, 0);
   return context;
 }
 
-/** The Earth in the mock's style, with BALKAN-2-SIM on it, which the operator can turn and zoom. */
+/** The Earth in the mock's style, with the fleet on it, which the operator can turn and zoom. */
 export function Globe({
+  active,
+  others,
+  onPointAt,
+  onActivate,
   state,
   stale,
   sun,
@@ -219,6 +237,8 @@ export function Globe({
       zoom: shownView.zoom,
     });
     const spacecraft = state && {
+      name: active.name,
+      colour: SPACECRAFT_COLOURS[active.colour],
       longitudeDeg: state.longitude_deg,
       latitudeDeg: state.latitude_deg,
       altitudeKm: state.altitude_km,
@@ -227,6 +247,7 @@ export function Globe({
     };
     const scene = {
       spacecraft,
+      others,
       track,
       ring,
       stale,
@@ -245,6 +266,8 @@ export function Globe({
     shownView.centreLongitude,
     shownView.centreLatitude,
     shownView.zoom,
+    active,
+    others,
     state,
     stale,
     sun,
@@ -338,8 +361,22 @@ export function Globe({
   const openStation = shownStations.find(({ station }) => station.id === openStationId);
 
   const description = state
-    ? `Globe with BALKAN-2-SIM over ${formatLatitude(state.latitude_deg)}, ${formatLongitude(state.longitude_deg)}`
-    : "Globe; BALKAN-2-SIM's position is not known yet";
+    ? `Globe with ${active.name} over ${formatLatitude(state.latitude_deg)}, ${formatLongitude(state.longitude_deg)}`
+    : `Globe; ${active.name}'s position is not known yet`;
+
+  // A real button over each other spacecraft, so a keyboard can reach it too.
+  const otherButtons =
+    size.width > 0
+      ? others.flatMap(({ noradId, spacecraft }) => {
+          const point = projectAboveEarth(
+            spacecraft.longitudeDeg,
+            spacecraft.latitudeDeg,
+            (EARTH_RADIUS_KM + spacecraft.altitudeKm) / EARTH_RADIUS_KM,
+            globeView,
+          );
+          return point.visible ? [{ noradId, name: spacecraft.name, x: point.x, y: point.y }] : [];
+        })
+      : [];
 
   return (
     <div ref={containerRef} className="globe">
@@ -371,6 +408,21 @@ export function Globe({
               : { left: x, top: y }
           }
           onClick={() => setOpenStationId(station.id)}
+        />
+      ))}
+      {otherButtons.map(({ noradId, name, x, y }) => (
+        <button
+          key={noradId}
+          type="button"
+          className="spacecraft-button"
+          aria-label={`Work with ${name}`}
+          title={`Work with ${name}`}
+          style={{ left: x, top: y }}
+          onPointerEnter={() => onPointAt(noradId)}
+          onPointerLeave={() => onPointAt(null)}
+          onFocus={() => onPointAt(noradId)}
+          onBlur={() => onPointAt(null)}
+          onClick={() => onActivate(noradId)}
         />
       ))}
       {openStation && (

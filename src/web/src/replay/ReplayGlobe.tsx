@@ -79,6 +79,7 @@ export function ReplayGlobe({ stretch, atIso, onElementSetKept }: ReplayGlobePro
     context.setTransform(scale, 0, 0, scale, 0, 0);
     drawGlobe(context, { width, height: GLOBE_HEIGHT_PX }, view, {
       spacecraft: scene.spacecraft,
+      others: [],
       track: scene.track,
       ring: scene.ring,
       stale: false,

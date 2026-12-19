@@ -1,3 +1,4 @@
+import type { SpacecraftModel } from "../mission/fleetApi";
 import { gsdM } from "./footprint";
 import type { Image, ViewedScene } from "./payloadApi";
 
@@ -47,8 +48,8 @@ function dayText(at: Date): string {
   });
 }
 
-/** The caption of `image`'s View, which shows `scene`. */
-export function viewCaption(image: Image, scene: ViewedScene): ViewCaption {
+/** The caption of the View of `image`, which a `model`'s imager took; it shows `scene`. */
+export function viewCaption(image: Image, scene: ViewedScene, model: SpacecraftModel): ViewCaption {
   const at = new Date(scene.at);
   const age = ageText(Date.parse(image.captured_at) - at.getTime());
   const pixel = `${Number(scene.metres_per_pixel.toFixed(1))} m a pixel.`;
@@ -56,7 +57,9 @@ export function viewCaption(image: Image, scene: ViewedScene): ViewCaption {
   return {
     taken: `Sentinel-2, ${dayText(at)} ${at.toISOString().slice(11, 16)} UTC · ${age} before this Image`,
     resolution:
-      range === null ? pixel : `${pixel} The imager's GSD here: ${gsdM(range).toFixed(1)} m.`,
+      range === null
+        ? pixel
+        : `${pixel} The imager's GSD here: ${gsdM(range, model).toFixed(1)} m.`,
     notice: `Contains modified Copernicus Sentinel data ${at.getUTCFullYear()}`,
     alternative: `Sentinel-2 scene of the ground ${image.file_name} covered, ${dayText(at)}`,
   };

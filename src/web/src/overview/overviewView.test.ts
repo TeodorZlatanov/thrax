@@ -70,13 +70,25 @@ const ELEMENT_SET: CurrentElementSet = {
 
 describe("the overview's subtitle", () => {
   it("gives the mean altitude and inclination from the element set", () => {
-    expect(overviewSubtitle(ELEMENT_SET)).toBe("BALKAN-2-SIM · LEO 502 km · Sun-synchronous 97.4°");
+    expect(overviewSubtitle(ELEMENT_SET, "BALKAN-2-SIM")).toBe(
+      "BALKAN-2-SIM · LEO 502 km · Sun-synchronous 97.4°",
+    );
+  });
+
+  it("calls an orbit Sun-synchronous only when its plane keeps up with the Sun", () => {
+    // CTC-0's: -2.06474e14 x 6805^-3.5 x cos 45° = -5.6° a day, the other way and too fast.
+    const ctc0 = { ...ELEMENT_SET, mean_altitude_km: 427, inclination_deg: 44.971 };
+
+    expect(overviewSubtitle(ctc0, "CTC-0-SIM")).toBe("CTC-0-SIM · LEO 427 km · Inclination 45.0°");
   });
 
   it("names only the spacecraft without an element set", () => {
-    expect(overviewSubtitle(null)).toBe("BALKAN-2-SIM");
+    expect(overviewSubtitle(null, "BALKAN-2-SIM")).toBe("BALKAN-2-SIM");
     expect(
-      overviewSubtitle({ kind: "no_orbit_data", last_attempt: null, next_fetch_at: "x" }),
+      overviewSubtitle(
+        { kind: "no_orbit_data", last_attempt: null, next_fetch_at: "x" },
+        "BALKAN-2-SIM",
+      ),
     ).toBe("BALKAN-2-SIM");
   });
 });

@@ -13,6 +13,7 @@ import {
   raisedText,
   shelveChoices,
 } from "./alarmsView";
+import type { MissionAlarm } from "./useAlarms";
 import {
   RECORDED_ALARMS,
   RECORDED_DUMP_ALARMS,
@@ -23,7 +24,12 @@ import {
 
 const NOW = Date.parse("2021-11-02T09:00:00Z");
 
-const SAFE: Alarm = {
+/** The alarms as BALKAN-2-SIM's, which the screens hold them as. */
+const live = (alarms: readonly Alarm[]): MissionAlarm[] =>
+  alarms.map((alarm) => ({ ...alarm, mission: "live" }));
+
+const SAFE: MissionAlarm = {
+  mission: "live",
   processor: "realtime",
   kind: "parameter",
   name: "/BALKAN2/OBC_MODE",
@@ -38,7 +44,8 @@ const SAFE: Alarm = {
   shelvedUntil: null,
 };
 
-const LOW_CHARGE: Alarm = {
+const LOW_CHARGE: MissionAlarm = {
+  mission: "live",
   processor: "realtime",
   kind: "parameter",
   name: "/BALKAN2/BAT_SOC",
@@ -53,7 +60,7 @@ const LOW_CHARGE: Alarm = {
   shelvedUntil: null,
 };
 
-const WARM_BATTERY: Alarm = {
+const WARM_BATTERY: MissionAlarm = {
   ...LOW_CHARGE,
   name: "/BALKAN2/BAT_T",
   seqNum: 3,
@@ -66,11 +73,11 @@ const WARM_BATTERY: Alarm = {
 
 describe("Yamcs's active alarms", () => {
   it("are read from the recorded answer: an enumeration alarm and a limit alarm", () => {
-    expect(parseAlarms(RECORDED_ALARMS, "realtime")).toEqual([SAFE, LOW_CHARGE]);
+    expect(live(parseAlarms(RECORDED_ALARMS, "realtime"))).toEqual([SAFE, LOW_CHARGE]);
   });
 
   it("are read from the dump processor, at the time the sample was recorded", () => {
-    const [dumped] = parseAlarms(RECORDED_DUMP_ALARMS, "dump");
+    const [dumped] = live(parseAlarms(RECORDED_DUMP_ALARMS, "dump"));
     expect(dumped).toMatchObject({
       processor: "dump",
       name: "/BALKAN2/BAT_SOC",
@@ -112,7 +119,8 @@ describe("the open alarms card", () => {
   it("gives each row its value, limit, time and state", () => {
     expect(alarmRows([LOW_CHARGE, SAFE], NOW)).toEqual([
       {
-        key: "realtime:/BALKAN2/OBC_MODE:10",
+        key: "live:realtime:/BALKAN2/OBC_MODE:10",
+        mission: "live",
         level: "ALARM",
         subject: "OBC_MODE",
         plot: "OBC_MODE",
@@ -126,7 +134,8 @@ describe("the open alarms card", () => {
         now: "Out of limits",
       },
       {
-        key: "realtime:/BALKAN2/BAT_SOC:9",
+        key: "live:realtime:/BALKAN2/BAT_SOC:9",
+        mission: "live",
         level: "ALARM",
         subject: "BAT_SOC",
         plot: "BAT_SOC",
@@ -193,7 +202,11 @@ describe("the alarm notice", () => {
   });
 
   it("says when a dumped sample happened", () => {
-    const dumped: Alarm = { ...LOW_CHARGE, processor: "dump", receivedAt: "2026-10-30T13:40:00Z" };
+    const dumped: MissionAlarm = {
+      ...LOW_CHARGE,
+      processor: "dump",
+      receivedAt: "2026-10-30T13:40:00Z",
+    };
     expect(alarmNotice([SAFE, dumped])?.dumped).toBe("Seen in a Dump, at 04:17 UTC");
   });
 
@@ -203,11 +216,11 @@ describe("the alarm notice", () => {
   });
 });
 
-const SHELVED: Alarm = { ...WARM_BATTERY, shelvedUntil: "2021-11-02T10:04:45.742Z" };
+const SHELVED: MissionAlarm = { ...WARM_BATTERY, shelvedUntil: "2021-11-02T10:04:45.742Z" };
 
 describe("a shelved alarm", () => {
   it("is read with when its shelve ends", () => {
-    const [pointing] = parseAlarms(RECORDED_SHELVED_ALARMS, "realtime");
+    const [pointing] = live(parseAlarms(RECORDED_SHELVED_ALARMS, "realtime"));
     expect(pointing?.shelvedUntil).toBe("2026-10-30T15:04:45.742Z");
   });
 
@@ -287,7 +300,7 @@ describe("the history card", () => {
 });
 
 describe("an alarm from an ops event", () => {
-  const [stale] = parseAlarms(RECORDED_EVENT_ALARMS, "realtime");
+  const [stale] = live(parseAlarms(RECORDED_EVENT_ALARMS, "realtime"));
 
   it("is read with its message", () => {
     expect(stale).toMatchObject({

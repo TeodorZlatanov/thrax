@@ -6,17 +6,21 @@ import { parseCommandHistory, parseQueue } from "../commanding/commandingApi";
 import { parseLogbook } from "../logbook/logbookApi";
 import { parsePassLog } from "../stations/passLogApi";
 import { parseHandover } from "./handoverApi";
-import { type DraftInputs, handoverDraft, reportSections } from "./handoverDraft";
+import { type DraftInputs, handoverDraft, joinReports, reportSections } from "./handoverDraft";
 import { RECORDED_DRAFT_SOURCES } from "./recordedDraftSources";
 
 const FROM = Date.parse("2026-10-30T09:00:00Z");
 const TO = Date.parse("2026-10-31T09:15:00Z");
 
 const recorded: DraftInputs = {
+  spacecraft: "BALKAN-2-SIM",
   fromMs: FROM,
   toMs: TO,
   passLog: parsePassLog(RECORDED_DRAFT_SOURCES.passLog),
-  alarms: parseAlarms(RECORDED_DRAFT_SOURCES.realtimeAlarms, "realtime"),
+  alarms: parseAlarms(RECORDED_DRAFT_SOURCES.realtimeAlarms, "realtime").map((alarm) => ({
+    ...alarm,
+    mission: "live",
+  })),
   anomalies: parseAnomalies(RECORDED_DRAFT_SOURCES.anomalies),
   history: parseCommandHistory(RECORDED_DRAFT_SOURCES.history),
   queue: parseQueue(RECORDED_DRAFT_SOURCES.queue),
@@ -52,12 +56,14 @@ describe("a handover draft", () => {
   it("lists the Commands sent in the range, oldest first, and none from before it", () => {
     expect(draft.commands_sent).toEqual([
       {
+        spacecraft: "BALKAN-2-SIM",
         command: "DUMP",
         arguments: "from=2026-10-30 08:40:00 to=2026-10-30 09:12:00",
         sent_at: "2026-10-30T09:13:52.927Z",
         stage: "COMPLETED",
       },
       {
+        spacecraft: "BALKAN-2-SIM",
         command: "DUMP",
         arguments: "from=2026-10-31 06:54:00 to=2026-10-31 08:54:00",
         sent_at: "2026-10-31T08:54:19.692Z",
@@ -122,5 +128,20 @@ describe("a report in words", () => {
     expect(sections[2].lines[2]).toBe(
       "AN-0001 · Browser test: sequence count jump on APID 100 · OPEN",
     );
+  });
+
+  it("names the spacecraft on each line once there are two", () => {
+    const other = handoverDraft({ ...recorded, spacecraft: "BALKAN-1-SIM", passLog: [] });
+    const joined = joinReports([handoverDraft(recorded), other]);
+
+    const [passes, , , commands] = reportSections(joined, TO);
+
+    expect(passes.lines[0]).toMatch(/^BALKAN-2-SIM · Plana · /);
+    expect(commands.lines.map((line) => line.slice(0, 12))).toEqual([
+      "BALKAN-2-SIM",
+      "BALKAN-1-SIM",
+      "BALKAN-2-SIM",
+      "BALKAN-1-SIM",
+    ]);
   });
 });

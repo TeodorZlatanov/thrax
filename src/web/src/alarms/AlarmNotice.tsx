@@ -1,10 +1,13 @@
 import { useState } from "react";
 
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { isLive } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { AcknowledgeForm } from "./AcknowledgeForm";
 import { alarmKey, alarmNotice } from "./alarmsView";
 import { noticeClosed, readNoticeClosedThrough, saveNoticeClosedThrough } from "./noticeDismissal";
-import type { ActiveAlarms } from "./useAlarms";
+import { type ActiveAlarms, spacecraftOfAlarm } from "./useAlarms";
 
 /**
  * The newest unacknowledged alarm, on every screen. It never dismisses itself and makes no
@@ -13,18 +16,24 @@ import type { ActiveAlarms } from "./useAlarms";
  * top bar and S9 still show every alarm waiting.
  */
 export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: () => void }) {
-  const { mission } = useMissionAddresses();
+  const addresses = useMissionAddresses();
+  // The shift closes one notice for the whole fleet, whichever spacecraft is active.
+  const mission = isLive(addresses) ? "live" : addresses.mission;
   const notice = active.alarms && alarmNotice(active.alarms);
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
   const [closedThroughMs, setClosedThroughMs] = useState(() => readNoticeClosedThrough(mission));
   if (!notice || noticeClosed(notice.alarm, closedThroughMs)) return null;
   const key = alarmKey(notice.alarm);
   const tone = notice.alarm.level === "ALARM" ? "alarm" : "warning";
+  const raisedBy = active.missions.find((each) => each.mission === notice.alarm.mission);
+  const spacecraft = spacecraftOfAlarm(active.missions, notice.alarm);
+  const lost = active.unheard.has(notice.alarm.mission);
 
   return (
-    <div className={`alarm-notice ${tone}${active.lost ? " greyed" : ""}`}>
+    <div className={`alarm-notice ${tone}${lost ? " greyed" : ""}`}>
       <div className="alarm-notice-head">
         <span className={`chip ${tone}`}>{notice.alarm.level}</span>
+        {spacecraft && <SpacecraftName spacecraft={spacecraft} />}
         <span className="alarm-notice-parameter">{notice.subject}</span>
         {notice.reading && <span className="alarm-notice-reading">{notice.reading}</span>}
         <button
@@ -44,18 +53,20 @@ export function AlarmNotice({ active, onOpen }: { active: ActiveAlarms; onOpen: 
       {notice.dumped && <p className="alarm-notice-line">{notice.dumped}</p>}
       {notice.more > 0 && <p className="alarm-notice-line">+{notice.more} more</p>}
       {acknowledging === key ? (
-        <AcknowledgeForm
-          alarm={notice.alarm}
-          disabled={active.lost}
-          onAcknowledged={() => setAcknowledging(null)}
-          onCancel={() => setAcknowledging(null)}
-        />
+        <MissionAddressesProvider addresses={raisedBy ?? addresses}>
+          <AcknowledgeForm
+            alarm={notice.alarm}
+            disabled={lost}
+            onAcknowledged={() => setAcknowledging(null)}
+            onCancel={() => setAcknowledging(null)}
+          />
+        </MissionAddressesProvider>
       ) : (
         <div className="alarm-notice-actions">
           <button
             type="button"
             className="button small"
-            disabled={active.lost}
+            disabled={lost}
             onClick={() => setAcknowledging(key)}
           >
             Acknowledge

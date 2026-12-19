@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { LookAnglesNow, PassesAnswer, PassList, PassSummary } from "./passesApi";
@@ -11,6 +11,11 @@ import {
 } from "./passFilter";
 import { Select } from "../controls/Select";
 import { LightIcon } from "../eclipses/LightIcon";
+import type { SpacecraftIdentity } from "../mission/fleetApi";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import type { OtherPasses } from "../orbit/useOtherPasses";
+import type { StationConflict } from "../stations/conflictsApi";
+import { conflictOf } from "../stations/conflictsView";
 import "./PassPanel.css";
 import { formatGreyedReason, greyedReason, type GreyingContext, usablePasses } from "./passGreying";
 import { passIllumination, passIlluminationChanges } from "./passIllumination";
@@ -27,6 +32,9 @@ import {
   passesStillToEnd,
 } from "./passTimes";
 
+/** A pass, by the spacecraft that flies it and its id: two spacecraft can share an id. */
+export type ChosenPass = { noradId: number; id: string };
+
 type PassPanelProps = {
   answer: PassesAnswer | null;
   stale: boolean;
@@ -40,8 +48,14 @@ type PassPanelProps = {
   /** Whether the look angles have stopped arriving. */
   lookAnglesStale: boolean;
   /** The expanded row's pass, highlighted on the globe; null when none is. */
-  selectedPassId: string | null;
-  onSelectPass: (passId: string | null) => void;
+  selectedPass: ChosenPass | null;
+  onSelectPass: (pass: ChosenPass | null) => void;
+  /** The Active spacecraft, whose passes `answer` holds. */
+  spacecraft: SpacecraftIdentity;
+  /** The rest of the fleet's passes, listed beside them. */
+  others: readonly OtherPasses[];
+  conflicts: readonly StationConflict[];
+  onOpenConflict: (conflictId: string) => void;
 };
 
 function stationName(stations: readonly GroundStation[], id: string): string {
@@ -51,11 +65,32 @@ function stationName(stations: readonly GroundStation[], id: string): string {
 type PassRowProps = {
   pass: PassSummary;
   name: string;
-  nowMs: number;
-  greying: GreyingContext;
+  /** Its AOS as the list shows it. */
+  aos: string;
+  /** How far through it is, from 0 to 1; null when it isn't a contact in progress. */
+  progress: number | null;
+  /** Why it brings nothing down; null when it does. */
+  greyed: string | null;
   expanded: boolean;
-  onToggle: () => void;
+  noradId: number;
+  onSelect: (pass: ChosenPass | null) => void;
+  /** Whose pass it is; null while one spacecraft flies, and nothing needs telling apart. */
+  spacecraft: SpacecraftIdentity | null;
+  conflictId: string | null;
+  /** When the conflict begins and who gets the station. */
+  conflictLine: string | null;
+  onOpenConflict: (conflictId: string) => void;
 };
+
+/** Whether a row would look the same: a new poll's answer holds equal Passes in new objects. */
+function sameRow(before: PassRowProps, after: PassRowProps): boolean {
+  const { pass, ...others } = before;
+  const keys = Object.keys(others) as (keyof typeof others)[];
+  return (
+    keys.every((key) => Object.is(before[key], after[key])) &&
+    (pass === after.pass || JSON.stringify(pass) === JSON.stringify(after.pass))
+  );
+}
 
 /** The light during a pass: "Sunlit", "Eclipse", or its changes ("Sunlit → eclipse"). */
 function PassLight({ pass }: { pass: PassSummary }) {
@@ -68,11 +103,26 @@ function PassLight({ pass }: { pass: PassSummary }) {
   );
 }
 
-function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProps) {
-  const greyed = greyedReason(pass, greying);
-  // A greyed pass brings nothing down, so it isn't shown as a contact in progress.
-  const inProgress = greyed === null && isInProgress(pass, nowMs);
-  const detailId = `pass-detail-${pass.id}`;
+/**
+ * One Pass of the list. A full fleet has over a hundred and the Sim Clock ticks every second, so
+ * a row takes what it shows, not the time, and is drawn again only when that changes.
+ */
+const PassRow = memo(function PassRow({
+  pass,
+  name,
+  aos,
+  progress,
+  greyed,
+  expanded,
+  noradId,
+  onSelect,
+  spacecraft,
+  conflictId,
+  conflictLine,
+  onOpenConflict,
+}: PassRowProps) {
+  const inProgress = progress !== null;
+  const detailId = `pass-detail-${spacecraft?.noradId ?? "only"}-${pass.id}`;
   const rowState = greyed ? " greyed" : inProgress ? " in-progress" : "";
   return (
     <li className={`pass-row${rowState}${expanded ? " expanded" : ""}`}>
@@ -81,17 +131,22 @@ function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProp
         className="pass-row-head"
         aria-expanded={expanded}
         aria-controls={detailId}
-        onClick={onToggle}
+        onClick={() => onSelect(expanded ? null : { noradId, id: pass.id })}
       >
         <span className="pass-station">{name}</span>
         {inProgress && <span className="chip nominal">IN PROGRESS</span>}
         <span className="pass-aos">
           <span className="visually-hidden">AOS </span>
           <time className="mono" dateTime={pass.aos}>
-            {formatPassTime(pass.aos, nowMs)}
+            {aos}
           </time>
         </span>
       </button>
+      {spacecraft && (
+        <p className="pass-spacecraft">
+          <SpacecraftName spacecraft={spacecraft} />
+        </p>
+      )}
       <dl className="pass-row-values">
         <div>
           <dt>LOS</dt>
@@ -108,7 +163,7 @@ function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProp
       </dl>
       {inProgress && (
         <div className="pass-progress" aria-hidden="true">
-          <i style={{ width: `${passProgress(pass, nowMs) * 100}%` }} />
+          <i style={{ width: `${progress * 100}%` }} />
         </div>
       )}
       <div className="pass-row-foot">
@@ -120,12 +175,14 @@ function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProp
             Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
           </span>
         </p>
-        {greyed ? (
-          <p className="pass-greyed-reason">{formatGreyedReason(greyed, nowMs)}</p>
-        ) : (
-          <PassLight pass={pass} />
-        )}
+        {greyed ? <p className="pass-greyed-reason">{greyed}</p> : <PassLight pass={pass} />}
       </div>
+      {conflictId && (
+        <button type="button" className="pass-conflict" onClick={() => onOpenConflict(conflictId)}>
+          <span className="chip warning">CONFLICT</span>
+          {conflictLine}
+        </button>
+      )}
       {expanded && (
         <dl id={detailId} className="pass-row-detail">
           <div>
@@ -153,7 +210,7 @@ function PassRow({ pass, name, nowMs, greying, expanded, onToggle }: PassRowProp
       )}
     </li>
   );
-}
+}, sameRow);
 
 function SkeletonRows() {
   return (
@@ -289,7 +346,11 @@ function emptyMessage(
     : `No passes over ${name} in the next 24 hours.`;
 }
 
-type PassListBodyProps = PassPanelProps & { filter: PassFilter };
+type PassListBodyProps = PassPanelProps & {
+  filter: PassFilter;
+  /** Whose passes to list, by catalogue number; null lists every spacecraft's. */
+  onlySpacecraft: number | null;
+};
 
 function PassListBody({
   answer,
@@ -300,8 +361,13 @@ function PassListBody({
   filter,
   lookAngles,
   lookAnglesStale,
-  selectedPassId,
+  selectedPass,
   onSelectPass,
+  spacecraft,
+  others,
+  onlySpacecraft,
+  conflicts,
+  onOpenConflict,
 }: PassListBodyProps) {
   if (answer === null || answer.kind === "computing") {
     return (
@@ -321,8 +387,31 @@ function PassListBody({
   }
   const shows = (stationId: string) => filterShows(filter, stationId);
   const passes = passesStillToEnd(answer.passes, nowMs).filter((pass) => shows(pass.station_id));
-  if (passes.length === 0) {
-    return <p className="pass-empty">{emptyMessage(answer, filter, stations, greying)}</p>;
+  const rows = [
+    { spacecraft, passes },
+    ...others.map((each) => ({
+      spacecraft: each.spacecraft,
+      passes: passesStillToEnd(each.passes, nowMs).filter((pass) => shows(pass.station_id)),
+    })),
+  ]
+    .filter((each) => onlySpacecraft === null || each.spacecraft.noradId === onlySpacecraft)
+    .flatMap((each) => each.passes.map((pass) => ({ pass, spacecraft: each.spacecraft })))
+    .toSorted((a, b) => Date.parse(a.pass.aos) - Date.parse(b.pass.aos));
+  const nameOf = (noradId: number) =>
+    [spacecraft, ...others.map((each) => each.spacecraft)].find((each) => each.noradId === noradId)
+      ?.name ?? null;
+  if (rows.length === 0) {
+    const other = others.find((each) => each.spacecraft.noradId === onlySpacecraft);
+    const whose = other ? other.answer : answer;
+    return (
+      <p className="pass-empty">
+        {whose?.kind === "passes"
+          ? emptyMessage(whose, filter, stations, greying)
+          : whose?.kind === "no_orbit_data"
+            ? `No orbit data for ${other?.spacecraft.name} yet.`
+            : `Predicting ${other?.spacecraft.name}'s passes.`}
+      </p>
+    );
   }
   const usable = usablePasses(passes, greying);
   const current = passesInProgress(usable, nowMs);
@@ -343,17 +432,37 @@ function PassListBody({
         )
       )}
       <ol className="pass-list">
-        {passes.map((pass) => (
-          <PassRow
-            key={pass.id}
-            pass={pass}
-            name={stationName(stations, pass.station_id)}
-            nowMs={nowMs}
-            greying={greying}
-            expanded={pass.id === selectedPassId}
-            onToggle={() => onSelectPass(pass.id === selectedPassId ? null : pass.id)}
-          />
-        ))}
+        {rows.map(({ pass, spacecraft: flies }) => {
+          const { noradId } = flies;
+          const expanded = selectedPass?.id === pass.id && selectedPass.noradId === noradId;
+          const conflict = conflictOf(conflicts, noradId, pass.id);
+          const reason = greyedReason(
+            pass,
+            noradId === spacecraft.noradId ? greying : { emulatorLost: greying.emulatorLost },
+          );
+          // A greyed pass brings nothing down, so it isn't shown as a contact in progress.
+          const inProgress = reason === null && isInProgress(pass, nowMs);
+          return (
+            <PassRow
+              key={`${noradId}-${pass.id}`}
+              pass={pass}
+              name={stationName(stations, pass.station_id)}
+              aos={formatPassTime(pass.aos, nowMs)}
+              progress={inProgress ? passProgress(pass, nowMs) : null}
+              greyed={reason && formatGreyedReason(reason, nowMs)}
+              expanded={expanded}
+              noradId={noradId}
+              onSelect={onSelectPass}
+              spacecraft={others.length > 0 ? flies : null}
+              conflictId={conflict?.id ?? null}
+              conflictLine={
+                conflict &&
+                `${formatPassTime(conflict.overlapStart, nowMs)} · ${nameOf(conflict.getsTheStation)} gets the station`
+              }
+              onOpenConflict={onOpenConflict}
+            />
+          );
+        })}
       </ol>
     </div>
   );
@@ -388,7 +497,8 @@ function StationFilter({
 
 /** The pass panel on the right of Orbit Tracking: every pass in the next 24 hours, soonest first. */
 export function PassPanel(props: PassPanelProps) {
-  const { stale, stations } = props;
+  const { stale, stations, spacecraft, others } = props;
+  const [onlySpacecraft, setOnlySpacecraft] = useState<number | null>(null);
   const stationIds = stations.map((station) => station.id).join(" ");
   // The saved filter can only be checked against the catalogue once the stations have loaded.
   const savedFilter = useMemo(
@@ -420,12 +530,28 @@ export function PassPanel(props: PassPanelProps) {
       </div>
       <h2 id="pass-panel-title">Next 24 hours</h2>
       <StationFilter filter={filter} stations={stations} onChange={changeFilter} />
+      {others.length > 0 && (
+        <div className="pass-filter">
+          <Select
+            label="Spacecraft"
+            value={String(onlySpacecraft ?? "")}
+            options={[
+              { value: "", label: "Every spacecraft" },
+              ...[spacecraft, ...others.map((each) => each.spacecraft)].map((each) => ({
+                value: String(each.noradId),
+                label: each.name,
+              })),
+            ]}
+            onChange={(noradId) => setOnlySpacecraft(noradId === "" ? null : Number(noradId))}
+          />
+        </div>
+      )}
       {stale && (
         <p className="pass-problem" role="status">
           Predictions paused: Flight Dynamics isn't responding. Retrying.
         </p>
       )}
-      <PassListBody {...props} filter={filter} />
+      <PassListBody {...props} filter={filter} onlySpacecraft={onlySpacecraft} />
     </aside>
   );
 }

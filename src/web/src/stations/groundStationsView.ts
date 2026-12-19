@@ -126,6 +126,8 @@ export type GroundStationsInputs = {
   passesLost: boolean;
   contact: Contact | null;
   contactLost: boolean;
+  /** The passes in progress whose station serves another spacecraft, as greying takes them. */
+  servingOther?: GreyingContext["servingOther"];
   /** Each fetched pass's sky path, by pass id. */
   skyPaths: ReadonlyMap<string, readonly SkyPathPoint[]>;
   nowMs: number;
@@ -366,7 +368,7 @@ export function groundStationsView(inputs: GroundStationsInputs): GroundStations
   }
   if (contact === null && !contactLost) return { kind: "loading" };
   const knownContact = contactLost ? null : contact;
-  const greying = { emulatorLost: contactLost };
+  const greying = { emulatorLost: contactLost, servingOther: inputs.servingOther };
   const cards = stations.map((station): StationCardView => {
     const status = stationStatus(station.id, contact, contactLost);
     return {

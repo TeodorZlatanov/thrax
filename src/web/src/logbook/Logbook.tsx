@@ -1,8 +1,8 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { SirenIcon } from "../alarms/Alarms";
 import { DatePicker } from "../controls/DatePicker";
-import type { Alarm } from "../alarms/alarmsApi";
+import type { ActiveAlarms } from "../alarms/useAlarms";
 import { SearchCheckIcon } from "../anomalies/Anomalies";
 import { HandoverPanel, type HandoverShown } from "../handover/HandoverPanel";
 import { anomalyFromEntry } from "../anomalies/anomaliesView";
@@ -24,6 +24,17 @@ import {
   KIND_FILTERS,
   utcDay,
 } from "./logbookView";
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
+import {
+  isLive,
+  type MissionAddresses,
+  shiftRecords,
+  spacecraftAddresses,
+} from "../mission/missionAddresses";
+import { SpacecraftFilter } from "../mission/SpacecraftFilter";
+import { useSpacecraftFilter } from "../mission/useSpacecraftFilter";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { spacecraftOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import "./Logbook.css";
@@ -105,11 +116,16 @@ type LogbookProps = {
   /** The UTC day to open on, `YYYY-MM-DD`; null opens today. */
   initialDay: string | null;
   /** Open the screen an entry is about; a handover opens here, in the panel. */
-  onOpen: (target: Exclude<NonNullable<EntryTarget>, { screen: "handover" }>) => void;
+  onOpen: (
+    target: Exclude<NonNullable<EntryTarget>, { screen: "handover" }>,
+    owner: MissionAddresses,
+  ) => void;
   /** S9's active alarms, the handover draft's open alarms; null until Yamcs has answered. */
-  alarms: readonly Alarm[] | null;
+  alarms: ActiveAlarms;
   /** A handover to open in the panel first, as S8's handover card asks; null opens none. */
   initialHandover: number | null;
+  /** The spacecraft whose entries it opens on, by mission; null shows every one's. */
+  initialMission?: string | null;
   /** Open S12 on an Anomaly just opened from an entry. */
   onOpenAnomaly: (number: number) => void;
 };
@@ -135,8 +151,22 @@ export function Logbook({
   onOpenAnomaly,
   alarms,
   initialHandover,
+  initialMission = null,
 }: LogbookProps) {
   const addresses = useMissionAddresses();
+  const fleet = useFleet();
+  const records = shiftRecords(addresses);
+  // Retired ones too: their entries stay in the shift's Logbook.
+  const owners = useMemo(
+    () => (isLive(addresses) ? fleet.spacecraft.map(spacecraftAddresses) : [addresses]),
+    [addresses, fleet.spacecraft],
+  );
+  const filter = useSpacecraftFilter(owners, initialMission);
+  const ownerOf = (mission: string) => owners.find((each) => each.mission === mission) ?? addresses;
+  // A retired spacecraft has no screens to open, only its records, and those don't change.
+  const isRetired = (mission: string) => (spacecraftOf(fleet, mission)?.retiredAt ?? null) !== null;
+  const canOpen = (target: NonNullable<EntryTarget>, mission: string) =>
+    ["ground-stations", "anomalies", "handover"].includes(target.screen) || !isRetired(mission);
   const scenarioRun = useScenarioRun();
   const composerId = useId();
   const today = utcDay(nowMs);
@@ -144,7 +174,7 @@ export function Logbook({
   const day = chosenDay ?? today;
   const [kinds, setKinds] = useState<EntryKind[]>([]);
   const [saved, setSaved] = useState(0);
-  const poll = usePoll(logbookDayUrl(addresses, day, kinds), LOGBOOK_POLL_MS, parseLogbook, {
+  const poll = usePoll(logbookDayUrl(records, day, kinds), LOGBOOK_POLL_MS, parseLogbook, {
     refreshKey: String(saved),
   });
   const lost = isLost(poll);
@@ -155,14 +185,16 @@ export function Logbook({
   const [handover, setHandover] = useState<HandoverShown | null>(
     initialHandover === null ? null : { kind: "signed", id: initialHandover },
   );
-  const entries = poll.latest ?? [];
+  const entries = (poll.latest ?? []).filter((entry) => filter.shows(entry.mission));
   const rows = entryRows(entries);
 
   const save = async () => {
     setSaving(true);
     setProblem(null);
     try {
-      await addNote(addresses, text.trim(), corrects?.id ?? null);
+      // A correction goes with the note it puts right, whichever spacecraft is active.
+      const owner = corrects ? { mission: corrects.mission } : addresses;
+      await addNote(owner, text.trim(), corrects?.id ?? null);
       setText("");
       setCorrects(null);
       setChosenDay(null);
@@ -223,7 +255,11 @@ export function Logbook({
         }}
       >
         <label htmlFor={composerId} className="field-label">
-          {corrects ? correctionStart(corrects).replace(/: $/, "") : "Note"}
+          {corrects
+            ? correctionStart(corrects).replace(/: $/, "")
+            : owners.length > 1
+              ? `Note on ${addresses.spacecraft.name}`
+              : "Note"}
         </label>
         <textarea
           id={composerId}
@@ -270,6 +306,7 @@ export function Logbook({
             </button>
           ))}
         </div>
+        <SpacecraftFilter filter={filter} />
         <DatePicker
           label="Day (UTC)"
           value={day}
@@ -301,13 +338,18 @@ export function Logbook({
                 <li key={row.id} className={`logbook-entry ${row.kind}`}>
                   <KindIcon kind={row.kind} tone={row.tone} />
                   <div className="logbook-line">
-                    <p>{row.text}</p>
+                    <p>
+                      {owners.length > 1 && (
+                        <SpacecraftName spacecraft={ownerOf(row.mission).spacecraft} />
+                      )}{" "}
+                      {row.text}
+                    </p>
                     {row.correction && <small className="muted">{row.correction}</small>}
                   </div>
                   <time className="mono muted" dateTime={entry?.at}>
                     {row.time}
                   </time>
-                  {row.target && (
+                  {row.target && canOpen(row.target, row.mission) && (
                     <button
                       type="button"
                       className="text-link logbook-open"
@@ -316,22 +358,27 @@ export function Logbook({
                         if (!target) return;
                         if (target.screen === "handover")
                           setHandover({ kind: "signed", id: target.id });
-                        else onOpen(target);
+                        else onOpen(target, ownerOf(row.mission));
                       }}
                     >
                       {OPENS[row.target.screen]}
                     </button>
                   )}
                   {/* A note is the Operator's own words, and an Anomaly entry is one already. */}
-                  {row.kind !== "note" && row.kind !== "anomaly" && entry && (
-                    <OpenAnomalyButton
-                      start={() => anomalyFromEntry(entry, nowMs)}
-                      subject={row.text}
-                      disabled={lost}
-                      onOpened={onOpenAnomaly}
-                    />
-                  )}
-                  {row.kind === "note" && entry && (
+                  {row.kind !== "note" &&
+                    row.kind !== "anomaly" &&
+                    entry &&
+                    !isRetired(row.mission) && (
+                      <MissionAddressesProvider addresses={ownerOf(row.mission)}>
+                        <OpenAnomalyButton
+                          start={() => anomalyFromEntry(entry, nowMs)}
+                          subject={row.text}
+                          disabled={lost}
+                          onOpened={onOpenAnomaly}
+                        />
+                      </MissionAddressesProvider>
+                    )}
+                  {row.kind === "note" && entry && !isRetired(row.mission) && (
                     <button
                       type="button"
                       className="button small"

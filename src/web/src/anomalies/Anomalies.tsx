@@ -1,6 +1,17 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
-import type { Alarm } from "../alarms/alarmsApi";
+import type { MissionAlarm } from "../alarms/useAlarms";
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
+import {
+  isLive,
+  type MissionAddresses,
+  shiftRecords,
+  spacecraftAddresses,
+} from "../mission/missionAddresses";
+import { SpacecraftFilter } from "../mission/SpacecraftFilter";
+import { useSpacecraftFilter } from "../mission/useSpacecraftFilter";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { spacecraftOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import type { PlotRange } from "../telemetry/plotRange";
@@ -129,9 +140,9 @@ function TextForm({
 /** What the evidence needs from the rest of the console. */
 type EvidenceLinks = {
   /** S9's open alarms, for the Link picker. */
-  openAlarms: readonly Alarm[];
-  onOpenTelemetry: (parameter: string, range: PlotRange) => void;
-  onOpenLink: (opens: LinkOpens) => void;
+  openAlarms: readonly MissionAlarm[];
+  onOpenTelemetry: (parameter: string, range: PlotRange, owner: MissionAddresses) => void;
+  onOpenLink: (opens: LinkOpens, owner: MissionAddresses) => void;
 };
 
 type AnomalyCardProps = EvidenceLinks & {
@@ -154,6 +165,7 @@ function AnomalyCard({
   onOpenLink,
 }: AnomalyCardProps) {
   const addresses = useMissionAddresses();
+  const retired = (spacecraftOf(useFleet(), addresses.mission)?.retiredAt ?? null) !== null;
   const poll = usePoll(anomalyUrl(addresses, number), ANOMALIES_POLL_MS, parseAnomaly, {
     refreshKey,
   });
@@ -193,6 +205,9 @@ function AnomalyCard({
         </h3>
         <span className={`chip ${STATE_TONES[anomaly.state]}`}>{anomaly.state}</span>
       </div>
+      <p className="anomaly-spacecraft">
+        <SpacecraftName spacecraft={addresses.spacecraft} />
+      </p>
       {greyed && (
         <p className="anomalies-retrying" role="status">
           The ops service isn&apos;t responding. Retrying.
@@ -291,8 +306,9 @@ function AnomalyCard({
         openAlarms={openAlarms}
         disabled={greyed}
         onChanged={onChanged}
-        onOpenTelemetry={onOpenTelemetry}
-        onOpenLink={onOpenLink}
+        retired={retired}
+        onOpenTelemetry={(parameter, range) => onOpenTelemetry(parameter, range, addresses)}
+        onOpenLink={(opens) => onOpenLink(opens, addresses)}
       />
       <h4 className="anomaly-section">History</h4>
       <ol className="anomaly-history">
@@ -322,14 +338,23 @@ export function Anomalies({
 }: AnomaliesProps) {
   const addresses = useMissionAddresses();
   const [changes, setChanges] = useState(0);
-  const list = usePoll(anomaliesUrl(addresses), ANOMALIES_POLL_MS, parseAnomalies, {
+  const fleet = useFleet();
+  const owners = useMemo(
+    () => (isLive(addresses) ? fleet.spacecraft.map(spacecraftAddresses) : [addresses]),
+    [addresses, fleet.spacecraft],
+  );
+  const filter = useSpacecraftFilter(owners);
+  const ownerOf = (mission: string) => owners.find((each) => each.mission === mission) ?? addresses;
+  const list = usePoll(anomaliesUrl(shiftRecords(addresses)), ANOMALIES_POLL_MS, parseAnomalies, {
     refreshKey: String(changes),
   });
   const [chosen, setChosen] = useState<number | null>(initialNumber);
   const [opening, setOpening] = useState(false);
   const lost = isLost(list);
-  const rows = list.latest && anomalyRows(list.latest, nowMs);
+  const rows =
+    list.latest && anomalyRows(list.latest, nowMs).filter((row) => filter.shows(row.mission));
   const shown = chosen ?? rows?.[0]?.number ?? null;
+  const shownMission = list.latest?.find((each) => each.number === shown)?.mission;
   const onChanged = (anomaly: Anomaly) => {
     setChosen(anomaly.number);
     setChanges((count) => count + 1);
@@ -345,6 +370,7 @@ export function Anomalies({
           </p>
         </div>
         <div className="actions">
+          <SpacecraftFilter filter={filter} />
           <button
             type="button"
             className="button primary"
@@ -365,7 +391,7 @@ export function Anomalies({
           </div>
           {opening && (
             <TextForm
-              label="Title"
+              label={owners.length > 1 ? `Title, for ${addresses.spacecraft.name}` : "Title"}
               submit="Open Anomaly"
               more={{ label: "Description, optional", initial: "" }}
               disabled={lost}
@@ -408,6 +434,9 @@ export function Anomalies({
                       <span className={`chip ${row.tone}`}>{row.state}</span>
                     </span>
                     <span className="anomaly-row-title">{row.title}</span>
+                    {owners.length > 1 && (
+                      <SpacecraftName spacecraft={ownerOf(row.mission).spacecraft} />
+                    )}
                     <span className="mono muted anomaly-row-times">
                       Opened {row.opened} · changed {row.changed}
                     </span>
@@ -417,18 +446,20 @@ export function Anomalies({
             </ul>
           )}
         </section>
-        {shown !== null ? (
-          <AnomalyCard
-            key={shown}
-            number={shown}
-            nowMs={nowMs}
-            refreshKey={String(changes)}
-            lost={lost}
-            onChanged={onChanged}
-            openAlarms={openAlarms}
-            onOpenTelemetry={onOpenTelemetry}
-            onOpenLink={onOpenLink}
-          />
+        {shown !== null && shownMission !== undefined ? (
+          <MissionAddressesProvider addresses={ownerOf(shownMission)}>
+            <AnomalyCard
+              key={shown}
+              number={shown}
+              nowMs={nowMs}
+              refreshKey={String(changes)}
+              lost={lost}
+              onChanged={onChanged}
+              openAlarms={openAlarms}
+              onOpenTelemetry={onOpenTelemetry}
+              onOpenLink={onOpenLink}
+            />
+          </MissionAddressesProvider>
         ) : (
           rows !== null && (
             <section className="glass card anomaly-card" aria-label="Anomaly">

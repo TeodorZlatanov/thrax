@@ -1,19 +1,20 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import { anomalyFromAlarm } from "../anomalies/anomaliesView";
 import { OpenAnomalyButton } from "../anomalies/OpenAnomalyButton";
+import { SpacecraftFilter } from "../mission/SpacecraftFilter";
+import { useSpacecraftFilter } from "../mission/useSpacecraftFilter";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import type { SpacecraftIdentity } from "../mission/fleetApi";
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
-import { isLost, usePoll } from "../polling/usePoll";
+import { isLost } from "../polling/usePoll";
+import { usePollEach } from "../polling/usePollEach";
 import { AcknowledgeForm } from "./AcknowledgeForm";
-import {
-  type Alarm,
-  parsePastAlarms,
-  pastAlarmsUrl,
-  shelveAlarm,
-  unshelveAlarm,
-} from "./alarmsApi";
+import { parsePastAlarms, pastAlarmsUrl, shelveAlarm, unshelveAlarm } from "./alarmsApi";
 import {
   type AlarmRow,
   alarmKey,
@@ -23,7 +24,7 @@ import {
   type ShelveChoice,
   shelveChoices,
 } from "./alarmsView";
-import type { ActiveAlarms } from "./useAlarms";
+import { type ActiveAlarms, type MissionAlarm, unheardNames } from "./useAlarms";
 import "./Alarms.css";
 
 // The history gains an alarm only when one ends, and is read again then, or when Yamcs is back.
@@ -52,12 +53,12 @@ type RowPanel = { key: string; kind: "acknowledge" | "shelve" } | null;
 
 type OpenAlarmProps = {
   row: AlarmRow;
-  alarm: Alarm;
+  alarm: MissionAlarm;
   active: ActiveAlarms;
   choices: ShelveChoice[];
   panel: RowPanel;
   onPanel: (panel: RowPanel) => void;
-  onOpenParameter: (parameter: string) => void;
+  onOpenParameter: (parameter: string, spacecraft: SpacecraftIdentity) => void;
   onOpenAnomaly: (number: number) => void;
   nowMs: number;
 };
@@ -74,6 +75,7 @@ function OpenAlarm({
   nowMs,
 }: OpenAlarmProps) {
   const addresses = useMissionAddresses();
+  const lost = active.unheard.has(addresses.mission);
   const tone = LEVEL_TONE[row.level];
   const [problem, setProblem] = useState<string | null>(null);
   const opened = panel?.key === row.key ? panel.kind : null;
@@ -90,13 +92,16 @@ function OpenAlarm({
         <td>
           <span className={`chip ${tone}`}>{row.level}</span>
         </td>
+        <td>
+          <SpacecraftName spacecraft={addresses.spacecraft} />
+        </td>
         <td className="alarm-parameter">
           {row.plot ? (
             <button
               type="button"
               className="text-link"
               title={`Plot ${row.plot} in Telemetry`}
-              onClick={() => row.plot && onOpenParameter(row.plot)}
+              onClick={() => row.plot && onOpenParameter(row.plot, addresses.spacecraft)}
             >
               {row.subject}
             </button>
@@ -124,7 +129,7 @@ function OpenAlarm({
             <button
               type="button"
               className="button small"
-              disabled={active.lost}
+              disabled={lost}
               aria-label={`Acknowledge ${row.subject}`}
               onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
             >
@@ -135,7 +140,7 @@ function OpenAlarm({
             <button
               type="button"
               className="button small"
-              disabled={active.lost}
+              disabled={lost}
               aria-label={`Unshelve ${row.subject}`}
               onClick={() => change(unshelveAlarm(addresses, alarm))}
             >
@@ -145,7 +150,7 @@ function OpenAlarm({
             <button
               type="button"
               className="button small"
-              disabled={active.lost}
+              disabled={lost}
               aria-expanded={opened === "shelve"}
               aria-label={`Shelve ${row.subject}`}
               onClick={() => onPanel(opened === "shelve" ? null : { key: row.key, kind: "shelve" })}
@@ -156,17 +161,17 @@ function OpenAlarm({
           <OpenAnomalyButton
             start={() => anomalyFromAlarm(alarm, nowMs)}
             subject={row.subject}
-            disabled={active.lost}
+            disabled={lost}
             onOpened={onOpenAnomaly}
           />
         </td>
       </tr>
       {opened === "acknowledge" && (
         <tr className="acknowledge-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             <AcknowledgeForm
               alarm={alarm}
-              disabled={active.lost}
+              disabled={lost}
               onAcknowledged={() => onPanel(null)}
               onCancel={() => onPanel(null)}
             />
@@ -175,7 +180,7 @@ function OpenAlarm({
       )}
       {opened === "shelve" && (
         <tr className="acknowledge-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             <div className="shelve-choices" role="group" aria-label={`Shelve ${row.subject}`}>
               <span className="muted">Shelve for</span>
               {choices.map((choice) => (
@@ -183,7 +188,7 @@ function OpenAlarm({
                   key={choice.label}
                   type="button"
                   className="button small"
-                  disabled={active.lost || choice.durationMs === null}
+                  disabled={lost || choice.durationMs === null}
                   title={choice.durationMs === null ? "No Pass predicted yet" : undefined}
                   onClick={() =>
                     choice.durationMs !== null &&
@@ -202,7 +207,7 @@ function OpenAlarm({
       )}
       {problem && (
         <tr className="acknowledge-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             <p className="acknowledge-problem" role="alert">
               {problem}
             </p>
@@ -215,20 +220,37 @@ function OpenAlarm({
 
 function History({
   active,
+  missions,
   nowMs,
   onOpenAnomaly,
 }: {
   active: ActiveAlarms;
+  missions: readonly MissionAddresses[];
   nowMs: number;
   onOpenAnomaly: (number: number) => void;
 }) {
-  const addresses = useMissionAddresses();
   const open = active.alarms?.map(alarmKey).join(" ");
-  const poll = usePoll(pastAlarmsUrl(addresses, nowMs), HISTORY_POLL_MS, parsePastAlarms, {
+  const requests = missions.map((each) => ({
+    key: each.mission,
+    url: pastAlarmsUrl(each, nowMs),
+  }));
+  const poll = usePollEach(requests, HISTORY_POLL_MS, parsePastAlarms, {
     refreshKey: `${active.lost} ${open}`,
+    partial: true,
   });
-  const past = poll.latest;
-  const rows = past && pastAlarmRows(past, nowMs);
+  const past = poll.latest
+    ?.flatMap(({ key, answer }) => {
+      const mission = missions.find((each) => each.mission === key);
+      return mission ? answer.map((alarm) => ({ alarm, mission })) : [];
+    })
+    .toSorted((one, other) => other.alarm.triggeredAt.localeCompare(one.alarm.triggeredAt));
+  const rows =
+    past === undefined
+      ? null
+      : pastAlarmRows(
+          past.map(({ alarm }) => alarm),
+          nowMs,
+        );
   return (
     <section className="glass card past-alarms" aria-labelledby="past-alarms-title">
       <div className="card-head">
@@ -248,6 +270,7 @@ function History({
           <thead>
             <tr>
               <th scope="col">Level</th>
+              <th scope="col">Spacecraft</th>
               <th scope="col">Parameter or event</th>
               <th scope="col">Value</th>
               <th scope="col">Raised (UTC)</th>
@@ -261,9 +284,12 @@ function History({
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={row.key}>
+              <tr key={`${past?.[index]?.mission.mission} ${row.key}`}>
                 <td>
                   <span className={`chip ${LEVEL_TONE[row.level]}`}>{row.level}</span>
+                </td>
+                <td>
+                  {past?.[index] && <SpacecraftName spacecraft={past[index].mission.spacecraft} />}
                 </td>
                 <td className="alarm-parameter">{row.subject}</td>
                 <td className="mono">{row.value}</td>
@@ -276,12 +302,14 @@ function History({
                 <td className="muted">{row.comment}</td>
                 <td className="row-actions">
                   {past?.[index] && (
-                    <OpenAnomalyButton
-                      start={() => anomalyFromAlarm(past[index], nowMs)}
-                      subject={row.subject}
-                      disabled={isLost(poll)}
-                      onOpened={onOpenAnomaly}
-                    />
+                    <MissionAddressesProvider addresses={past[index].mission}>
+                      <OpenAnomalyButton
+                        start={() => anomalyFromAlarm(past[index].alarm, nowMs)}
+                        subject={row.subject}
+                        disabled={isLost(poll)}
+                        onOpened={onOpenAnomaly}
+                      />
+                    </MissionAddressesProvider>
                   )}
                 </td>
               </tr>
@@ -297,14 +325,22 @@ type AlarmsProps = {
   active: ActiveAlarms;
   passes: PassesAnswer | null;
   nowMs: number;
-  onOpenParameter: (parameter: string) => void;
+  /** Plot a parameter of a spacecraft on S3, which shows the Active spacecraft. */
+  onOpenParameter: (parameter: string, spacecraft: SpacecraftIdentity) => void;
   onOpenAnomaly: (number: number) => void;
 };
 
 /** S9: the alarms that still need the Operator, and the ones that ended this week. */
 export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }: AlarmsProps) {
-  const rows = active.alarms && alarmRows(active.alarms, nowMs);
+  const filter = useSpacecraftFilter(active.missions);
+  const missions = useMemo(
+    () => active.missions.filter((each) => filter.shows(each.mission)),
+    [active.missions, filter],
+  );
+  const rows =
+    active.alarms && alarmRows(active.alarms, nowMs).filter((row) => filter.shows(row.mission));
   const byKey = new Map(active.alarms?.map((alarm) => [alarmKey(alarm), alarm]));
+  const unheard = unheardNames(active);
   const [panel, setPanel] = useState<RowPanel>(null);
   const choices = shelveChoices(passes, nowMs);
   return (
@@ -317,12 +353,18 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           </p>
         </div>
         <div className="actions">
+          <SpacecraftFilter filter={filter} />
           <NotesButton screen="alarms" className="screen-notes-button" />
         </div>
       </header>
       {active.lost && (
         <p className="alarms-retrying" role="status">
           Yamcs isn&apos;t responding. Retrying.
+        </p>
+      )}
+      {unheard && (
+        <p className="alarms-retrying" role="status">
+          Yamcs isn&apos;t answering for {unheard}, so its alarms may be missing. Retrying.
         </p>
       )}
       <section className="glass card open-alarms" aria-labelledby="open-alarms-title">
@@ -336,12 +378,15 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
             ))}
           </div>
         ) : rows.length === 0 ? (
-          <p className="empty-state">No alarms. Every parameter is in limits.</p>
+          <p className="empty-state">
+            {unheard ? "No alarms from the others." : "No alarms. Every parameter is in limits."}
+          </p>
         ) : (
           <table className={active.lost ? "alarms-table greyed" : "alarms-table"}>
             <thead>
               <tr>
                 <th scope="col">Level</th>
+                <th scope="col">Spacecraft</th>
                 <th scope="col">Parameter or event</th>
                 <th scope="col">Value and limit</th>
                 <th scope="col">Raised (UTC)</th>
@@ -355,20 +400,23 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
             <tbody>
               {rows.map((row) => {
                 const alarm = byKey.get(row.key);
+                const raisedBy = missions.find((each) => each.mission === row.mission);
                 return (
-                  alarm && (
-                    <OpenAlarm
-                      key={row.key}
-                      row={row}
-                      alarm={alarm}
-                      active={active}
-                      choices={choices}
-                      panel={panel}
-                      onPanel={setPanel}
-                      onOpenParameter={onOpenParameter}
-                      onOpenAnomaly={onOpenAnomaly}
-                      nowMs={nowMs}
-                    />
+                  alarm &&
+                  raisedBy && (
+                    <MissionAddressesProvider key={row.key} addresses={raisedBy}>
+                      <OpenAlarm
+                        row={row}
+                        alarm={alarm}
+                        active={active}
+                        choices={choices}
+                        panel={panel}
+                        onPanel={setPanel}
+                        onOpenParameter={onOpenParameter}
+                        onOpenAnomaly={onOpenAnomaly}
+                        nowMs={nowMs}
+                      />
+                    </MissionAddressesProvider>
                   )
                 );
               })}
@@ -376,7 +424,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           </table>
         )}
       </section>
-      <History active={active} nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
+      <History active={active} missions={missions} nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
     </section>
   );
 }

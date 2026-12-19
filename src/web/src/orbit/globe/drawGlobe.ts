@@ -6,6 +6,7 @@ import landTopology from "world-atlas/land-110m.json";
 
 import type { GroundStation } from "../flightDynamicsApi";
 import type { LayerSettings } from "../layers";
+import { SPACECRAFT_COLOURS } from "../../mission/fleetApi";
 import type { StationStatusKind } from "../../stations/stationStatus";
 import { COUNTRY_BORDERS, COUNTRY_LABEL_POINTS } from "./countries";
 import { type CountryLabelCandidate, type ScreenBox, chooseCountryLabels } from "./countryLabels";
@@ -32,16 +33,39 @@ const STATION_MIN_FACING = 0.05;
 const STATION_NAME_MIN_FACING = 0.25;
 // Country names near the limb would crowd together as the land foreshortens.
 const COUNTRY_NAME_MIN_FACING = 0.25;
+const STALE_COLOUR = "#ffc155";
+// The other spacecraft's footprints are this much fainter than the Active one's.
+const OTHER_FOOTPRINT_STRENGTH = 0.45;
+/** How an orbit's trail fades, from just behind the spacecraft back round to it. */
+type Trail = { brightest: number; faintest: number; width: number };
+const ACTIVE_TRAIL: Trail = { brightest: 1, faintest: 0.12, width: 2 };
+// Thinner and even all the way round, so it can be followed without competing with the Active one's.
+const OTHER_TRAIL: Trail = { brightest: 0.45, faintest: 0.45, width: 1.4 };
+
+/** "#ff9edb" as "255, 158, 219", for a colour with an opacity. */
+function channels(hex: string): string {
+  return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(", ");
+}
 
 /** The spacecraft as the globe draws it. */
 export type GlobeSpacecraft = {
-  /** Its name tag; BALKAN-2-SIM unless another spacecraft is drawn, as on S16. */
-  name?: string;
+  name: string;
+  /** Its colour as "#rrggbb", which its marker, tag and orbit share. */
+  colour: string;
   longitudeDeg: number;
   latitudeDeg: number;
   altitudeKm: number;
   footprintRadiusDeg: number;
   stale: boolean;
+};
+
+/** A spacecraft beside the Active one: quieter, with its ground track only while it is pointed at. */
+export type GlobeOtherSpacecraft = {
+  noradId: number;
+  spacecraft: GlobeSpacecraft;
+  ring: Ring | null;
+  track: SplitTrack | null;
+  pointedAt: boolean;
 };
 
 /** Where the Sun is overhead, in degrees. */
@@ -50,6 +74,8 @@ export type GlobeSun = { latitudeDeg: number; longitudeDeg: number };
 /** Everything the globe draws besides the Earth itself. */
 export type GlobeScene = {
   spacecraft: GlobeSpacecraft | null;
+  /** The other flying spacecraft; none on S16. */
+  others: readonly GlobeOtherSpacecraft[];
   track: SplitTrack | null;
   ring: Ring | null;
   /** Whether the track and ring are from a Flight Dynamics that has stopped answering. */
@@ -81,7 +107,13 @@ export type GlobeFootprint = {
 };
 
 /** A pass to highlight: its id, its station, and the points under the spacecraft as [lon, lat]. */
-export type GlobeSelectedPass = { id: string; stationId: string; track: [number, number][] };
+export type GlobeSelectedPass = {
+  id: string;
+  stationId: string;
+  track: [number, number][];
+  /** Its spacecraft's colour; the Accent colour without one. */
+  colour?: string;
+};
 
 /** Scatter fixed stars over the background canvas; drawn once per size. */
 export function drawStars(context: CanvasRenderingContext2D, width: number, height: number) {
@@ -182,8 +214,8 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
     context.fill();
   }
 
-  if (layers.groundTrack && scene.track) {
-    const colour = scene.stale ? "255, 193, 85" : "200, 240, 255";
+  const drawTrack = (track: SplitTrack, hex: string) => {
+    const colour = channels(hex);
     context.lineWidth = 1.2;
     const drawRuns = (runs: readonly TrackRun[], opacity: number) => {
       context.strokeStyle = `rgba(${colour}, ${opacity})`;
@@ -195,32 +227,47 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
       }
       context.setLineDash([]);
     };
-    drawRuns(scene.track.past, 0.18);
-    drawRuns(scene.track.future, 0.4);
+    drawRuns(track.past, 0.18);
+    drawRuns(track.future, 0.4);
+  };
+  if (layers.groundTrack) {
+    for (const other of scene.others) {
+      if (other.pointedAt && other.track) drawTrack(other.track, other.spacecraft.colour);
+    }
+    if (scene.track) {
+      const own = scene.spacecraft?.colour ?? SPACECRAFT_COLOURS.white;
+      drawTrack(scene.track, scene.stale ? STALE_COLOUR : own);
+    }
   }
 
   if (layers.groundTrack && scene.selectedPass) {
     context.lineWidth = 2;
     context.beginPath();
     path({ type: "LineString", coordinates: scene.selectedPass.track });
-    context.strokeStyle = "#6cc4ff";
+    context.strokeStyle = scene.selectedPass.colour ?? "#6cc4ff";
     context.stroke();
   }
 
-  const { spacecraft } = scene;
-  if (layers.footprint && spacecraft) {
+  const drawFootprint = (spacecraft: GlobeSpacecraft, strength: number) => {
+    const colour = channels(spacecraft.stale ? STALE_COLOUR : spacecraft.colour);
     const footprint = geoCircle()
       .center([spacecraft.longitudeDeg, spacecraft.latitudeDeg])
       .radius(spacecraft.footprintRadiusDeg)();
     context.beginPath();
     path(footprint);
-    context.fillStyle = spacecraft.stale ? "rgba(255, 193, 85, 0.1)" : "rgba(130, 215, 255, 0.12)";
+    context.fillStyle = `rgba(${colour}, ${0.1 * strength})`;
     context.fill();
     context.setLineDash([3, 4]);
-    context.strokeStyle = spacecraft.stale ? "rgba(255, 193, 85, 0.6)" : "rgba(170, 230, 255, 0.6)";
+    context.strokeStyle = `rgba(${colour}, ${0.6 * strength})`;
     context.lineWidth = 1;
     context.stroke();
     context.setLineDash([]);
+  };
+  if (layers.footprint) {
+    for (const other of scene.others) {
+      drawFootprint(other.spacecraft, other.pointedAt ? 1 : OTHER_FOOTPRINT_STRENGTH);
+    }
+    if (scene.spacecraft) drawFootprint(scene.spacecraft, 1);
   }
 
   if (layers.images) {
@@ -291,8 +338,7 @@ function placeSpacecraft(
     view,
   );
   if (!point.visible) return null;
-  const name = spacecraft.name ?? "BALKAN-2-SIM";
-  const label = spacecraft.stale ? `${name} · stale` : name;
+  const label = spacecraft.stale ? `${spacecraft.name} · stale` : spacecraft.name;
   context.font = LABEL_FONT;
   const left = point.x + 14;
   const top = point.y - 30;
@@ -305,16 +351,21 @@ function placeSpacecraft(
   };
 }
 
-function drawTag(context: CanvasRenderingContext2D, tag: ScreenBox, text: string, stale: boolean) {
+function drawTag(
+  context: CanvasRenderingContext2D,
+  tag: ScreenBox,
+  text: string,
+  { stale, colour }: Pick<GlobeSpacecraft, "stale" | "colour">,
+) {
   context.font = LABEL_FONT;
   context.fillStyle = "rgba(8, 30, 70, 0.8)";
-  context.strokeStyle = stale ? "rgba(255, 193, 85, 0.7)" : "rgba(160, 215, 255, 0.6)";
+  context.strokeStyle = `rgba(${channels(stale ? STALE_COLOUR : colour)}, 0.65)`;
   context.lineWidth = 1;
   context.beginPath();
   context.roundRect(tag.left, tag.top, tag.right - tag.left, tag.bottom - tag.top, 5);
   context.fill();
   context.stroke();
-  context.fillStyle = stale ? "#ffc155" : "#eaf5ff";
+  context.fillStyle = stale ? STALE_COLOUR : colour;
   context.fillText(text, tag.left + 7, tag.top + 14);
 }
 
@@ -322,32 +373,58 @@ function drawSpacecraft(
   context: CanvasRenderingContext2D,
   point: SpacecraftPlacement,
   spacecraft: GlobeSpacecraft,
+  size: "active" | "other" = "active",
 ) {
   // Stale data is amber in the design brief.
-  const glowColour = spacecraft.stale ? "255, 193, 85" : "170, 225, 255";
-  const glow = context.createRadialGradient(point.x, point.y, 0, point.x, point.y, 22);
-  glow.addColorStop(0, spacecraft.stale ? "rgba(255, 220, 160, 0.9)" : "rgba(255, 255, 255, 0.9)");
+  const colour = spacecraft.stale ? STALE_COLOUR : spacecraft.colour;
+  const glowColour = channels(colour);
+  const reach = size === "active" ? 22 : 12;
+  const glow = context.createRadialGradient(point.x, point.y, 0, point.x, point.y, reach);
+  glow.addColorStop(0, `rgba(${glowColour}, 0.9)`);
   glow.addColorStop(0.25, `rgba(${glowColour}, 0.5)`);
   glow.addColorStop(1, `rgba(${glowColour}, 0)`);
   context.fillStyle = glow;
   context.beginPath();
-  context.arc(point.x, point.y, 22, 0, 2 * Math.PI);
+  context.arc(point.x, point.y, reach, 0, 2 * Math.PI);
   context.fill();
-  context.fillStyle = spacecraft.stale ? "#ffc155" : "#ffffff";
+  context.fillStyle = colour;
   context.beginPath();
-  context.arc(point.x, point.y, 4, 0, 2 * Math.PI);
+  context.arc(point.x, point.y, size === "active" ? 4.5 : 3, 0, 2 * Math.PI);
   context.fill();
-  drawTag(context, point.tag, point.label, spacecraft.stale);
+  drawTag(context, point.tag, point.label, spacecraft);
 }
 
-function drawRing(context: CanvasRenderingContext2D, view: GlobeView, ring: Ring, stale: boolean) {
+function drawRing(
+  context: CanvasRenderingContext2D,
+  view: GlobeView,
+  ring: Ring,
+  colour: string,
+  trail: Trail = ACTIVE_TRAIL,
+) {
   const at = (index: number) => {
     const point = ring.points[index];
     const radiusRatio = (EARTH_RADIUS_KM + point.altitudeKm) / EARTH_RADIUS_KM;
     return projectAboveEarth(point.longitudeDeg, point.latitudeDeg, radiusRatio, view);
   };
-  const glow = stale ? "255, 193, 85" : "150, 215, 255";
-  const line = stale ? "255, 210, 140" : "235, 248, 255";
+  const line = channels(colour);
+  if (trail.brightest === trail.faintest) {
+    // An even trail is one line, drawn at once: a stroke for each step is slow for a whole fleet.
+    context.beginPath();
+    let joined = false;
+    for (let index = 0; index < ring.points.length; index++) {
+      const point = at(index);
+      if (point.visible && joined) context.lineTo(point.x, point.y);
+      else if (point.visible) context.moveTo(point.x, point.y);
+      joined = point.visible;
+    }
+    context.strokeStyle = `rgba(${line}, ${trail.brightest * 0.25})`;
+    context.lineWidth = 7;
+    context.stroke();
+    context.strokeStyle = `rgba(${line}, ${trail.brightest})`;
+    context.lineWidth = trail.width;
+    context.stroke();
+    return;
+  }
   // The last point is one period on, back where the ring started, so it closes the loop.
   const steps = ring.points.length - 1;
   // The mock's trail: brightest just behind the spacecraft, fading back round the orbit.
@@ -356,15 +433,16 @@ function drawRing(context: CanvasRenderingContext2D, view: GlobeView, ring: Ring
     const index = (((ring.trailStart - back) % steps) + steps) % steps;
     const current = at(back === steps ? ring.trailStart : index);
     if (previous.visible && current.visible) {
-      const alpha = 0.12 + 0.88 * Math.pow(1 - back / steps, 2.4);
+      const alpha =
+        trail.faintest + (trail.brightest - trail.faintest) * Math.pow(1 - back / steps, 2.4);
       context.beginPath();
       context.moveTo(previous.x, previous.y);
       context.lineTo(current.x, current.y);
-      context.strokeStyle = `rgba(${glow}, ${alpha * 0.25})`;
+      context.strokeStyle = `rgba(${line}, ${alpha * 0.25})`;
       context.lineWidth = 7;
       context.stroke();
       context.strokeStyle = `rgba(${line}, ${alpha})`;
-      context.lineWidth = 2;
+      context.lineWidth = trail.width;
       context.stroke();
     }
     previous = current;
@@ -552,12 +630,18 @@ export function drawGlobe(
     ? placeStations(context, view, scene.stations, layers.stationNames)
     : [];
   const spacecraft = scene.spacecraft && placeSpacecraft(context, view, scene.spacecraft);
+  const others = scene.others.map((each) => ({
+    ...each,
+    placed: placeSpacecraft(context, view, each.spacecraft),
+  }));
   if (layers.countryNames) {
     const blocked: ScreenBox[] = stations.flatMap((station) => [
       boxAround(station.x, station.y, 8),
       ...(station.name ? [station.name.box] : []),
     ]);
-    if (spacecraft) blocked.push(boxAround(spacecraft.x, spacecraft.y, 8), spacecraft.tag);
+    for (const placed of [spacecraft, ...others.map((each) => each.placed)]) {
+      if (placed) blocked.push(boxAround(placed.x, placed.y, 8), placed.tag);
+    }
     drawCountryNames(context, view, blocked);
   }
   if (layers.groundStations) {
@@ -565,7 +649,20 @@ export function drawGlobe(
     drawContactLines(context, view, scene);
   }
   if (layers.plannedCaptures) drawPlannedCaptures(context, view, scene.plannedCaptures);
-  if (layers.orbitPath && scene.ring) drawRing(context, view, scene.ring, scene.stale);
+  if (layers.orbitPath) {
+    for (const { ring, spacecraft: other, pointedAt } of others) {
+      if (!ring) continue;
+      const colour = other.stale ? STALE_COLOUR : other.colour;
+      drawRing(context, view, ring, colour, pointedAt ? ACTIVE_TRAIL : OTHER_TRAIL);
+    }
+    if (scene.ring) {
+      const own = scene.spacecraft?.colour ?? SPACECRAFT_COLOURS.white;
+      drawRing(context, view, scene.ring, scene.stale ? STALE_COLOUR : own);
+    }
+  }
+  for (const { placed, spacecraft: other } of others) {
+    if (placed) drawSpacecraft(context, placed, other, "other");
+  }
   if (scene.spacecraft && spacecraft) drawSpacecraft(context, spacecraft, scene.spacecraft);
 }
 

@@ -61,6 +61,7 @@ describe("S12's list", () => {
     expect(anomalyRows(list, SAME_DAY)).toEqual([
       {
         number: 1,
+        mission: "live",
         name: "AN-0001",
         title: "Battery cold after HEATER OFF",
         state: "INVESTIGATING",
@@ -70,6 +71,7 @@ describe("S12's list", () => {
       },
       {
         number: 2,
+        mission: "live",
         name: "AN-0002",
         title: "Frames lost at Plana",
         state: "OPEN",
@@ -79,6 +81,7 @@ describe("S12's list", () => {
       },
       {
         number: 3,
+        mission: "live",
         name: "AN-0003",
         title: "Command failed: TX_OFF",
         state: "CLOSED",
@@ -185,6 +188,7 @@ describe("an Anomaly's evidence", () => {
       subject_kind: "command",
       subject_id: "1",
       corrects_entry_id: null,
+      mission: "live",
     };
     const run = {
       id: 4,
@@ -273,6 +277,7 @@ describe("Open Anomaly", () => {
       subject_kind: "command",
       subject_id: "1",
       corrects_entry_id: null,
+      mission: "live",
     };
 
     expect(anomalyFromEntry(entry, SAME_DAY)).toEqual({

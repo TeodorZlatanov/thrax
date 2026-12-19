@@ -3,7 +3,7 @@ import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresse
 const ANOMALIES_PATH = "/api/ops/anomalies";
 
 /** The mission's Anomalies. */
-export function anomaliesUrl(addresses: MissionAddresses): string {
+export function anomaliesUrl(addresses: Pick<MissionAddresses, "mission">): string {
   return opsMissionUrl(addresses, ANOMALIES_PATH);
 }
 
@@ -42,6 +42,8 @@ export type AnomalySummary = {
   state: AnomalyState;
   opened_at: string;
   changed_at: string;
+  /** Whose it is: a spacecraft's Live Mission, or a Scenario run. */
+  mission: string;
 };
 
 /** One Anomaly with its evidence and history. */
@@ -71,6 +73,7 @@ function isSummary(value: unknown): value is AnomalySummary {
   return (
     isRecord(value) &&
     typeof value.number === "number" &&
+    isText(value.mission) &&
     isText(value.title) &&
     STATES.includes(value.state as string) &&
     isTime(value.opened_at) &&

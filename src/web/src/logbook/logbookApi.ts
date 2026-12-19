@@ -4,7 +4,7 @@ const LOGBOOK_PATH = "/api/ops/logbook";
 
 /** The mission's Logbook, read with `query` (such as `limit`, `since` or `kind`). */
 export function logbookUrl(
-  addresses: MissionAddresses,
+  addresses: Pick<MissionAddresses, "mission">,
   query: URLSearchParams | Record<string, string> = {},
 ): string {
   const text = new URLSearchParams(query).toString();
@@ -44,12 +44,15 @@ export type LogbookEntry = {
   subject_id: string | null;
   /** For a correction note, the id of the note it corrects. */
   corrects_entry_id: number | null;
+  /** Whose it is: a spacecraft's Live Mission, or a Scenario run. */
+  mission: string;
 };
 
 function isEntry(value: unknown): value is LogbookEntry {
   const entry = value as LogbookEntry | null;
   return (
     typeof entry?.id === "number" &&
+    typeof entry.mission === "string" &&
     !Number.isNaN(Date.parse(entry.at)) &&
     KINDS.includes(entry.kind) &&
     typeof entry.text === "string" &&
@@ -67,7 +70,7 @@ export function parseLogbook(body: unknown): LogbookEntry[] {
 
 /** A UTC day's entries, `YYYY-MM-DD`, of the chosen kinds; every kind when none is chosen. */
 export function logbookDayUrl(
-  addresses: MissionAddresses,
+  addresses: Pick<MissionAddresses, "mission">,
   day: string,
   kinds: readonly EntryKind[],
 ): string {
@@ -78,7 +81,7 @@ export function logbookDayUrl(
 
 /** Save a note; `corrects` is the id of the note it puts right. Rejects with the service's reason. */
 export async function addNote(
-  addresses: MissionAddresses,
+  addresses: Pick<MissionAddresses, "mission">,
   text: string,
   corrects: number | null,
 ): Promise<LogbookEntry> {

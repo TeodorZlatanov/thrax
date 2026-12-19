@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { ModalDialog } from "../controls/ModalDialog";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import type { Image, ViewedScene } from "./payloadApi";
 import { QualityChips } from "./QualityChips";
 import { viewCaption } from "./sentinelView";
@@ -20,7 +21,8 @@ type SentinelViewDialogProps = {
 export function SentinelViewDialog({ image, scene, pictureUrl, onClose }: SentinelViewDialogProps) {
   const close = useRef<HTMLButtonElement>(null);
   const [picture, setPicture] = useState<"loading" | "shown" | "failed">("loading");
-  const caption = viewCaption(image, scene);
+  const { spacecraft } = useMissionAddresses();
+  const caption = viewCaption(image, scene, spacecraft.model);
   return (
     <ModalDialog
       title={image.file_name}
@@ -50,7 +52,8 @@ export function SentinelViewDialog({ image, scene, pictureUrl, onClose }: Sentin
       <div className="view-details">
         <p>{caption.resolution}</p>
         <p>
-          Not taken by BALKAN-2-SIM: a real scene of the same ground, standing in for the Image.
+          Not taken by {spacecraft.name}: a real scene of the same ground, standing in for the
+          Image.
         </p>
       </div>
       <QualityChips image={image} />

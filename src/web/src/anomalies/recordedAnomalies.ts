@@ -8,6 +8,7 @@ export const RECORDED_ANOMALIES = {
       state: "INVESTIGATING",
       opened_at: "2026-10-31T09:00:00Z",
       changed_at: "2026-10-31T09:15:00Z",
+      mission: "live",
     },
     {
       number: 2,
@@ -15,6 +16,7 @@ export const RECORDED_ANOMALIES = {
       state: "OPEN",
       opened_at: "2026-10-31T09:05:00Z",
       changed_at: "2026-10-31T09:05:00Z",
+      mission: "live",
     },
     {
       number: 3,
@@ -22,6 +24,7 @@ export const RECORDED_ANOMALIES = {
       state: "CLOSED",
       opened_at: "2026-10-31T09:10:00Z",
       changed_at: "2026-10-31T09:25:00Z",
+      mission: "live",
     },
   ],
   investigating: {
@@ -30,6 +33,7 @@ export const RECORDED_ANOMALIES = {
     state: "INVESTIGATING",
     opened_at: "2026-10-31T09:00:00Z",
     changed_at: "2026-10-31T09:15:00Z",
+    mission: "live",
     description: "Fell to -2 °C.",
     resolution: null,
     views: [
@@ -83,6 +87,7 @@ export const RECORDED_ANOMALIES = {
     state: "CLOSED",
     opened_at: "2026-10-31T09:10:00Z",
     changed_at: "2026-10-31T09:25:00Z",
+    mission: "live",
     description: "",
     resolution: "Timed out between passes",
     views: [],

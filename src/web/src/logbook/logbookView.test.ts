@@ -12,6 +12,7 @@ const NOTE: LogbookEntry = {
   subject_kind: null,
   subject_id: null,
   corrects_entry_id: null,
+  mission: "live",
 };
 const CORRECTION: LogbookEntry = {
   ...NOTE,
@@ -19,6 +20,7 @@ const CORRECTION: LogbookEntry = {
   at: "2026-10-30T14:02:11Z",
   text: "Correction to the note of 13:58 UTC: it was TX ON",
   corrects_entry_id: 7,
+  mission: "live",
 };
 
 describe("the Logbook answer", () => {
@@ -48,6 +50,7 @@ describe("the Logbook's rows", () => {
     expect(entryRows([CORRECTION, NOTE])).toEqual([
       {
         id: 8,
+        mission: "live",
         time: "14:02:11",
         day: "2026-10-30",
         kind: "note",
@@ -58,6 +61,7 @@ describe("the Logbook's rows", () => {
       },
       {
         id: 7,
+        mission: "live",
         time: "13:58:40",
         day: "2026-10-30",
         kind: "note",

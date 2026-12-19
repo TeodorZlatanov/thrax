@@ -68,8 +68,8 @@
   transition-delay: 120ms;
 }
 
-/* Twelve 44 px entries need about 700 px; a shorter window gets 38 px ones, which fit 620 px. */
-@media (max-height: 720px) {
+/* Fifteen 44 px entries need about 840 px; a shorter window gets 38 px ones, which fit 711 px. */
+@media (max-height: 850px) {
   .shell {
     --rail-item: 38px;
   }
@@ -235,6 +235,15 @@ a.rail-item {
 
 .topbar > * {
   pointer-events: auto;
+}
+
+/* Whose screen this is, at a glance: the Active spacecraft's colour along the top. */
+.active-spacecraft-line {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto 0;
+  height: 2px;
+  pointer-events: none;
 }
 
 .spacecraft {

@@ -29,6 +29,8 @@ export type EntryTarget =
 /** One row of the Logbook list. */
 export type EntryRow = {
   id: number;
+  /** Whose entry it is. */
+  mission: string;
   /** UTC, "14:02:11". */
   time: string;
   /** The UTC day it is on, `YYYY-MM-DD`, for opening the Logbook there. */
@@ -88,6 +90,7 @@ export function entryRows(entries: readonly LogbookEntry[]): EntryRow[] {
     }
     return {
       id: entry.id,
+      mission: entry.mission,
       time: timeOf(entry.at),
       day: utcDay(Date.parse(entry.at)),
       kind: entry.kind,

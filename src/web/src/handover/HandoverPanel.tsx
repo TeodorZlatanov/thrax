@@ -1,10 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import type { Alarm } from "../alarms/alarmsApi";
+import { type ActiveAlarms, alarmsOf } from "../alarms/useAlarms";
 import { anomaliesUrl, parseAnomalies } from "../anomalies/anomaliesApi";
 import { NEXT_PASS_QUEUE, parseCommandHistory, YAMCS_API } from "../commanding/commandingApi";
 import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
-import { LIVE_ADDRESSES, type MissionAddresses } from "../mission/missionAddresses";
+import type { MissionAddresses } from "../mission/missionAddresses";
+import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
+import { useShiftMissions } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { isLost, usePoll } from "../polling/usePoll";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
@@ -21,7 +23,7 @@ import {
   parseHandover,
   signHandover,
 } from "./handoverApi";
-import { handoverDraft, reportSections } from "./handoverDraft";
+import { handoverDraft, joinReports, reportSections } from "./handoverDraft";
 import "../notes/NotesDrawer.css";
 import "./HandoverPanel.css";
 
@@ -62,26 +64,29 @@ function ReportSections({ report, nowMs }: { report: HandoverReport; nowMs: numb
   );
 }
 
-type DraftProps = {
-  nowMs: number;
-  alarms: readonly Alarm[] | null;
-  onSigned: (handover: Handover) => void;
-};
+/** One spacecraft's part of the draft: null until everything it is built from has answered. */
+type DraftPart = { report: HandoverReport | null; lost: boolean };
 
-/** The draft since the last handover, rebuilt as it changes, with the summary and Sign handover. */
-function Draft({ nowMs, alarms, onSigned }: DraftProps) {
+/** Reads what one spacecraft's part is built from, and hands each new one to `onPart`. */
+function PartReader({
+  fromMs,
+  nowMs,
+  alarms,
+  onPart,
+}: {
+  fromMs: number;
+  nowMs: number;
+  alarms: ActiveAlarms;
+  onPart: (mission: string, part: DraftPart) => void;
+}) {
   const addresses = useMissionAddresses();
-  const summaryId = useId();
-  const start = usePoll(DRAFT_START_URL, DRAFT_POLL_MS, parseDraftStart);
-  const fromMs = start.latest?.coversFromMs ?? null;
-  // The Onboard Schedule names its entries from the history, so it reads a day back at least.
-  const historyFromMs = fromMs === null ? null : Math.min(fromMs, nowMs - DAY_MS);
+  const { mission, spacecraft } = addresses;
+  const openAlarms = alarmsOf(alarms, mission);
   const passLog = usePoll(passLogUrl(addresses), DRAFT_POLL_MS, parsePassLog);
-  // A handover is signed on the Live Mission only, so its draft reads the Live Mission's
-  // Anomalies and notes, never a Scenario run's.
-  const anomalies = usePoll(anomaliesUrl(LIVE_ADDRESSES), DRAFT_POLL_MS, parseAnomalies);
+  const anomalies = usePoll(anomaliesUrl(addresses), DRAFT_POLL_MS, parseAnomalies);
+  // The Onboard Schedule names its entries from the history, so it reads a day back at least.
   const history = usePoll(
-    historyFromMs === null ? null : commandsSinceUrl(addresses, historyFromMs),
+    commandsSinceUrl(addresses, Math.min(fromMs, nowMs - DAY_MS)),
     DRAFT_POLL_MS,
     parseCommandHistory,
   );
@@ -89,20 +94,16 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
   const schedule = usePoll(scheduleReportUrl(addresses), DRAFT_POLL_MS, parseReport);
   const offset = usePoll(newestHousekeepingUrl(addresses), DRAFT_POLL_MS, parseOnboardOffset);
   const notes = usePoll(
-    fromMs === null
-      ? null
-      : logbookUrl(LIVE_ADDRESSES, { since: new Date(fromMs).toISOString(), kind: "note" }),
+    logbookUrl(addresses, { since: new Date(fromMs).toISOString(), kind: "note" }),
     DRAFT_POLL_MS,
     parseLogbook,
   );
-  const [summary, setSummary] = useState("");
-  const [signing, setSigning] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const polls = [start, passLog, anomalies, history, schedule, notes];
-  const lost = queue.lost || polls.some(isLost);
+  const lost =
+    alarms.unheard.has(mission) ||
+    queue.lost ||
+    [passLog, anomalies, history, schedule, notes].some(isLost);
   const report =
-    fromMs !== null &&
-    alarms !== null &&
+    openAlarms !== null &&
     passLog.latest &&
     anomalies.latest &&
     history.latest &&
@@ -110,10 +111,11 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
     schedule.latest &&
     notes.latest
       ? handoverDraft({
+          spacecraft: spacecraft.name,
           fromMs,
           toMs: nowMs,
           passLog: passLog.latest,
-          alarms,
+          alarms: openAlarms,
           anomalies: anomalies.latest,
           history: history.latest,
           queue: queue.latest,
@@ -121,21 +123,72 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
           notes: notes.latest,
         })
       : null;
+  // The report is built anew every second with the clock; only a changed one is handed on.
+  const text = JSON.stringify({ report, lost });
+  useEffect(() => onPart(mission, JSON.parse(text) as DraftPart), [onPart, mission, text]);
+  return null;
+}
+
+type DraftProps = {
+  nowMs: number;
+  alarms: ActiveAlarms;
+  onSigned: (handover: Handover) => void;
+};
+
+/**
+ * The draft since the last handover, every flying spacecraft's part in one report, rebuilt as it
+ * changes, with the summary and Sign handover.
+ */
+function Draft({ nowMs, alarms, onSigned }: DraftProps) {
+  const missions = useShiftMissions();
+  const summaryId = useId();
+  const start = usePoll(DRAFT_START_URL, DRAFT_POLL_MS, parseDraftStart);
+  const fromMs = start.latest?.coversFromMs ?? null;
+  const [parts, setParts] = useState<ReadonlyMap<string, DraftPart>>(new Map());
+  const takePart = useCallback(
+    (mission: string, part: DraftPart) =>
+      setParts((previous) => new Map(previous).set(mission, part)),
+    [],
+  );
+  const [summary, setSummary] = useState("");
+  const [signing, setSigning] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const read = missions.map((each) => parts.get(each.mission) ?? null);
+  const lost = isLost(start) || read.some((part) => part?.lost === true);
+  const silent = missions.filter((each) => parts.get(each.mission)?.lost === true);
+  const reports = read.flatMap((part) => (part?.report ? [part.report] : []));
+  const report = reports.length === missions.length ? joinReports(reports) : null;
+  const readers =
+    fromMs !== null &&
+    missions.map((each) => (
+      <MissionAddressesProvider key={each.mission} addresses={each}>
+        <PartReader fromMs={fromMs} nowMs={nowMs} alarms={alarms} onPart={takePart} />
+      </MissionAddressesProvider>
+    ));
   if (fromMs === null || report === null) {
-    return lost ? (
-      <p className="handover-retrying" role="status">
-        A service isn&apos;t responding, so the draft can&apos;t be built. Retrying.
-      </p>
-    ) : (
-      <div className="handover-skeleton" aria-busy="true">
-        {[0, 1, 2, 3].map((row) => (
-          <span key={row} className="skeleton" />
-        ))}
-      </div>
+    return (
+      <>
+        {readers}
+        {lost ? (
+          <p className="handover-retrying" role="status">
+            {silent.length === 0
+              ? "A service isn't responding"
+              : `A service isn't responding for ${silent.map((each) => each.spacecraft.name).join(", ")}`}
+            , so the draft can&apos;t be built. Retrying.
+          </p>
+        ) : (
+          <div className="handover-skeleton" aria-busy="true">
+            {[0, 1, 2, 3].map((row) => (
+              <span key={row} className="skeleton" />
+            ))}
+          </div>
+        )}
+      </>
     );
   }
   return (
     <>
+      {readers}
       <p className="handover-covers muted">
         Since {new Date(fromMs).toISOString().slice(0, 16).replace("T", " ")} UTC
       </p>
@@ -229,8 +282,8 @@ export type HandoverShown = { kind: "draft" } | { kind: "signed"; id: number };
 type HandoverPanelProps = {
   shown: HandoverShown | null;
   nowMs: number;
-  /** S9's active alarms, the draft's open alarms; null until Yamcs has answered. */
-  alarms: readonly Alarm[] | null;
+  /** S9's active alarms, for the draft's open alarms. */
+  alarms: ActiveAlarms;
   onClose: () => void;
   onSigned: (handover: Handover) => void;
 };

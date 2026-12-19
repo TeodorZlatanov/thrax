@@ -338,3 +338,38 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+.pass-spacecraft {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Above the row's own button, which covers the whole row. */
+.pass-conflict {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: 4px 0 0;
+  border: 0;
+  border-top: 1px solid var(--divider);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pass-conflict:hover {
+  text-decoration: underline;
+}
+
+.pass-conflict:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

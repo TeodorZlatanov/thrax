@@ -196,6 +196,17 @@
   border-radius: var(--radius-tag);
 }
 
+.spacecraft-button {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+}
+
 .station-card {
   position: absolute;
   z-index: 2;

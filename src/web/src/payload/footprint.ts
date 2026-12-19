@@ -1,20 +1,22 @@
+import type { SpacecraftModel } from "../mission/fleetApi";
+import { IMAGERS } from "./imagers";
 import type { Image } from "./payloadApi";
 
-/** The MultiScape100's detector across track and its pixels, and its focal length, in km. */
-const PIXELS_ACROSS = 4096;
-const PIXEL_PITCH_KM = 5.5e-9;
-const FOCAL_LENGTH_KM = 0.58e-3;
 const KM_PER_DEGREE = 111.32;
 const DAY_MS = 86_400_000;
 
-/** The swath, the side of a square scene, at `slantRangeKm`: 19.4 km at 500 km. */
-export function footprintSideKm(slantRangeKm: number): number {
-  return (PIXELS_ACROSS * PIXEL_PITCH_KM * slantRangeKm) / FOCAL_LENGTH_KM;
+/** The swath, the side of a square scene, at `slantRangeKm`: at 500 km, 19.4 km for the 6U. */
+export function footprintSideKm(slantRangeKm: number, model: SpacecraftModel): number {
+  return (gsdM(slantRangeKm, model) * IMAGERS[model].pixelsAcross) / 1000;
 }
 
-/** The GSD at `slantRangeKm`, at right angles to any tilt, in metres: 4.7 m at 500 km. */
-export function gsdM(slantRangeKm: number): number {
-  return (footprintSideKm(slantRangeKm) * 1000) / PIXELS_ACROSS;
+/**
+ * The GSD at `slantRangeKm`, at right angles to any tilt, in metres: at 500 km, 4.7 m for the 6U
+ * and 1.5 m for the 16U.
+ */
+export function gsdM(slantRangeKm: number, model: SpacecraftModel): number {
+  const { pixelPitchUm, focalLengthMm } = IMAGERS[model];
+  return (pixelPitchUm * slantRangeKm) / focalLengthMm;
 }
 
 /** An Image's footprint on the globe: its number, and its outline as [lon, lat], closed. */
@@ -25,7 +27,7 @@ export type Footprint = { number: number; outline: [number, number][]; centre: [
  * ground track's heading. A scene is under 20 km across, so the Earth is taken as flat across it.
  * Null for an Image with no footprint.
  */
-export function footprint(image: Image): Footprint | null {
+export function footprint(image: Image, model: SpacecraftModel): Footprint | null {
   const {
     latitude_deg: lat,
     longitude_deg: lon,
@@ -33,7 +35,7 @@ export function footprint(image: Image): Footprint | null {
     heading_deg: heading,
   } = image;
   if (lat === null || lon === null || range === null || heading === null) return null;
-  const half = footprintSideKm(range) / 2;
+  const half = footprintSideKm(range, model) / 2;
   const along = (heading * Math.PI) / 180;
   // Along track, then across it to the right, each as km north and km east.
   const ahead = [Math.cos(along), Math.sin(along)];
@@ -49,12 +51,16 @@ export function footprint(image: Image): Footprint | null {
 }
 
 /** The footprints of the Images captured in the 24 hours up to `nowMs`, deleted ones too. */
-export function recentFootprints(images: readonly Image[], nowMs: number): Footprint[] {
+export function recentFootprints(
+  images: readonly Image[],
+  nowMs: number,
+  model: SpacecraftModel,
+): Footprint[] {
   return images
     .filter((image) => {
       const age = nowMs - Date.parse(image.captured_at);
       return age >= 0 && age <= DAY_MS;
     })
-    .map(footprint)
+    .map((image) => footprint(image, model))
     .filter((each) => each !== null);
 }

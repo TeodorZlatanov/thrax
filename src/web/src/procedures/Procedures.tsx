@@ -12,6 +12,7 @@ import {
   type HistoryRow,
   historyRows,
 } from "../commanding/commandingView";
+import { OtherRuns } from "./OtherRuns";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
@@ -555,6 +556,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
           <NotesButton screen="procedures" className="screen-notes-button" />
         </div>
       </header>
+      <OtherRuns />
       <div className="procedures-layout">
         <section
           className={`glass card procedure-list${lost ? " greyed" : ""}`}

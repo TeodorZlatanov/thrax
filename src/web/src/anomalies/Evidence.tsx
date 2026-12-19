@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import type { Alarm } from "../alarms/alarmsApi";
+import type { MissionAlarm } from "../alarms/useAlarms";
 import { parsePastAlarms, pastAlarmsUrl } from "../alarms/alarmsApi";
 import { Select } from "../controls/Select";
 import { logbookUrl, parseLogbook } from "../logbook/logbookApi";
@@ -135,7 +135,7 @@ type LinkPickerProps = {
   anomaly: Anomaly;
   nowMs: number;
   /** S9's open alarms, which the archive doesn't list until they are over. */
-  openAlarms: readonly Alarm[];
+  openAlarms: readonly MissionAlarm[];
   disabled: boolean;
   onLinked: (anomaly: Anomaly) => void;
   onClose: () => void;
@@ -162,8 +162,10 @@ function LinkPicker({ anomaly, nowMs, openAlarms, disabled, onLinked, onClose }:
     parseRunSummaries,
   );
   const linked = new Set(anomaly.links.map((link) => `${link.kind}:${link.target}`));
+  // The archive and the open list both hold this spacecraft's alarms only.
+  const own = openAlarms.filter((alarm) => alarm.mission === addresses.mission);
   let choices: LinkChoice[] | null = null;
-  if (tab === "alarm") choices = alarmChoices([...openAlarms, ...(past.latest ?? [])], nowMs);
+  if (tab === "alarm") choices = alarmChoices([...own, ...(past.latest ?? [])], nowMs);
   if (tab === "entry") choices = entries.latest && entryChoices(entries.latest, nowMs);
   if (tab === "run") choices = runs.latest && runChoices(runs.latest, nowMs);
   return (
@@ -232,8 +234,10 @@ const LINK_KINDS: Record<LinkKind, string> = { alarm: "Alarm", entry: "Entry", r
 type EvidenceProps = {
   anomaly: Anomaly;
   nowMs: number;
-  openAlarms: readonly Alarm[];
+  openAlarms: readonly MissionAlarm[];
   disabled: boolean;
+  /** Its spacecraft is retired: its records can be opened, and no screen that shows it flying. */
+  retired: boolean;
   onChanged: (anomaly: Anomaly) => void;
   onOpenTelemetry: (parameter: string, range: PlotRange) => void;
   onOpenLink: (opens: LinkOpens) => void;
@@ -245,6 +249,7 @@ export function Evidence({
   nowMs,
   openAlarms,
   disabled,
+  retired,
   onChanged,
   onOpenTelemetry,
   onOpenLink,
@@ -260,13 +265,15 @@ export function Evidence({
           {anomaly.views.map((view) => (
             <li key={view.id}>
               <span className="mono">{viewText(view)}</span>
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => onOpenTelemetry(view.parameter, viewRange(view))}
-              >
-                Open in Telemetry
-              </button>
+              {!retired && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => onOpenTelemetry(view.parameter, viewRange(view))}
+                >
+                  Open in Telemetry
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -281,7 +288,7 @@ export function Evidence({
             return (
               <li key={link.id}>
                 <span className="chip">{LINK_KINDS[link.kind]}</span>
-                {opens ? (
+                {opens && !(retired && opens.screen === "procedures") ? (
                   <button type="button" className="text-link" onClick={() => onOpenLink(opens)}>
                     {link.label}
                   </button>

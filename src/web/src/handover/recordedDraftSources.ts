@@ -583,6 +583,7 @@ export const RECORDED_DRAFT_SOURCES = {
       state: "OPEN",
       opened_at: "2026-10-31T09:09:32.570791Z",
       changed_at: "2026-10-31T09:09:32.570791Z",
+      mission: "live",
     },
     {
       number: 2,
@@ -590,6 +591,7 @@ export const RECORDED_DRAFT_SOURCES = {
       state: "OPEN",
       opened_at: "2026-10-31T09:09:20.756342Z",
       changed_at: "2026-10-31T09:09:20.756342Z",
+      mission: "live",
     },
     {
       number: 1,
@@ -597,6 +599,7 @@ export const RECORDED_DRAFT_SOURCES = {
       state: "OPEN",
       opened_at: "2026-10-31T08:55:57.182348Z",
       changed_at: "2026-10-31T08:56:19.483946Z",
+      mission: "live",
     },
   ],
   history: {
@@ -1476,6 +1479,7 @@ export const RECORDED_DRAFT_SOURCES = {
       subject_kind: null,
       subject_id: null,
       corrects_entry_id: null,
+      mission: "live",
     },
     {
       id: 2,
@@ -1485,6 +1489,7 @@ export const RECORDED_DRAFT_SOURCES = {
       subject_kind: null,
       subject_id: null,
       corrects_entry_id: 1,
+      mission: "live",
     },
     {
       id: 3,
@@ -1494,6 +1499,7 @@ export const RECORDED_DRAFT_SOURCES = {
       subject_kind: null,
       subject_id: null,
       corrects_entry_id: 1,
+      mission: "live",
     },
   ],
 };

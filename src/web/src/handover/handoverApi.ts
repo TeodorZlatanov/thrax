@@ -3,9 +3,12 @@ export const HANDOVERS_URL = "/api/ops/handovers";
 export const DRAFT_START_URL = `${HANDOVERS_URL}/draft-start`;
 export const UNREAD_HANDOVER_URL = `${HANDOVERS_URL}/unread`;
 
-/** The report as drafted, section by section; times are ISO UTC text. */
+/** One item of a report, and the name of the spacecraft it is about. */
+type OfSpacecraft<T> = T & { spacecraft: string };
+
+/** The report as drafted, section by section, every spacecraft's; times are ISO UTC text. */
 export type HandoverReport = {
-  passes: {
+  passes: OfSpacecraft<{
     station: string;
     aos: string;
     los: string;
@@ -13,13 +16,23 @@ export type HandoverReport = {
     frames_lost: number;
     best_link_margin_db: number;
     cut: boolean;
-  }[];
-  open_alarms: { level: string; subject: string; raised_at: string; state: string }[];
-  open_anomalies: { number: number; title: string; state: string }[];
-  commands_sent: { command: string; arguments: string; sent_at: string; stage: string }[];
-  commands_queued: { command: string; arguments: string }[];
-  schedule: { runs_at: string; command: string; arguments: string }[];
-  notes: { at: string; text: string }[];
+  }>[];
+  open_alarms: OfSpacecraft<{
+    level: string;
+    subject: string;
+    raised_at: string;
+    state: string;
+  }>[];
+  open_anomalies: OfSpacecraft<{ number: number; title: string; state: string }>[];
+  commands_sent: OfSpacecraft<{
+    command: string;
+    arguments: string;
+    sent_at: string;
+    stage: string;
+  }>[];
+  commands_queued: OfSpacecraft<{ command: string; arguments: string }>[];
+  schedule: OfSpacecraft<{ runs_at: string; command: string; arguments: string }>[];
+  notes: OfSpacecraft<{ at: string; text: string }>[];
 };
 
 /** A signed handover. */
@@ -38,7 +51,8 @@ const isTime = (value: unknown) => isText(value) && !Number.isNaN(Date.parse(val
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const listOf = (value: unknown, check: (item: Record<string, unknown>) => boolean) =>
-  Array.isArray(value) && value.every((item) => isRecord(item) && check(item));
+  Array.isArray(value) &&
+  value.every((item) => isRecord(item) && isText(item.spacecraft) && check(item));
 
 function isReport(value: unknown): value is HandoverReport {
   return (

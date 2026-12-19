@@ -1,0 +1,110 @@
+.station-conflicts {
+  margin-bottom: var(--space-4);
+}
+
+.conflict-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-strong);
+}
+
+.conflict:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.conflict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.conflict-head {
+  cursor: pointer;
+}
+
+.conflict-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A summary laid out as a row loses its marker, so it draws its own. */
+.conflict-head::before {
+  content: "▸";
+  color: var(--muted);
+}
+
+details[open] > .conflict-head::before {
+  content: "▾";
+}
+
+.conflict-reason {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.conflict-sides {
+  margin-top: var(--space-3);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.conflict-side {
+  padding: var(--space-3);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+}
+
+.conflict-side.chosen {
+  border-color: var(--border-strong);
+}
+
+.conflict-side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 24px;
+  font-weight: 600;
+}
+
+.conflict-side dl {
+  display: grid;
+  gap: 4px;
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: 13px;
+}
+
+.conflict-side dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.conflict-side dt {
+  color: var(--muted);
+}
+
+.conflict-side dd {
+  margin: 0;
+}
+
+.station-conflicts.greyed :is(.conflict-head, .conflict-side dd) {
+  color: var(--inactive);
+}
+
+.conflicts-more {
+  margin-top: var(--space-3);
+}

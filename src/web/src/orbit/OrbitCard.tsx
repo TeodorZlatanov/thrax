@@ -1,3 +1,5 @@
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
 import type { SpacecraftState } from "./flightDynamicsApi";
 import { formatAltitude, formatLatitude, formatLongitude, formatSpeed } from "./formatPosition";
 import { formatLookAhead } from "./lookAhead";
@@ -12,8 +14,9 @@ function statusLine(state: SpacecraftState, stale: boolean): string {
   return "At Sim Clock time";
 }
 
-/** The mock's orbit card, bottom left: BALKAN-2-SIM's exact position and speed. */
+/** The mock's orbit card, bottom left: the Active spacecraft's exact position and speed. */
 export function OrbitCard({ state, stale }: OrbitCardProps) {
+  const { spacecraft } = useMissionAddresses();
   const values: [string, string][] = [
     ["LAT", formatLatitude(state.latitude_deg)],
     ["LON", formatLongitude(state.longitude_deg)],
@@ -24,8 +27,9 @@ export function OrbitCard({ state, stale }: OrbitCardProps) {
   return (
     <section
       className={`glass orbit-card${stale ? " stale" : ""}`}
-      aria-label="BALKAN-2-SIM position"
+      aria-label={`${spacecraft.name} position`}
     >
+      <SpacecraftName spacecraft={spacecraft} />
       <dl>
         {values.map(([label, value]) => (
           <div key={label}>

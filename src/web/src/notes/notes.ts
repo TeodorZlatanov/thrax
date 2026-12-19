@@ -14,6 +14,7 @@ const SCREEN_NOTES: Record<Screen, string[]> = {
   // The Instructor screen steers a run and S14 reviews it; neither teaches a formula.
   instructor: [],
   debriefs: [],
+  spacecraft: ["sixteen-u"],
   payload: ["sband-data-volume", "ground-sample-distance"],
   replay: ["catsat-beacon"],
   alarms: ["time-to-limit"],

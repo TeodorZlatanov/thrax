@@ -3,11 +3,15 @@ import { useCallback, useMemo, useState } from "react";
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { IlluminationBadge } from "../eclipses/IlluminationBadge";
 import { illuminationBadge } from "../eclipses/illumination";
+import { SPACECRAFT_COLOURS } from "../mission/fleetApi";
+import { spacecraftAddresses } from "../mission/missionAddresses";
+import { useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
+import type { StationConflict } from "../stations/conflictsApi";
 import { NotesButton } from "../notes/NotesButton";
-import { PassPanel } from "../passes/PassPanel";
+import { type ChosenPass, PassPanel } from "../passes/PassPanel";
 import { type PassesAnswer, parseLookAngles, parsePassDetail } from "../passes/passesApi";
-import { usablePasses } from "../passes/passGreying";
+import { type GreyingContext, usablePasses } from "../passes/passGreying";
 import {
   stationStatus,
   stationStatusLine,
@@ -31,6 +35,8 @@ import { MapLayersPanel } from "./MapLayersPanel";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
 import "./OrbitTracking.css";
+import { useOtherPasses } from "./useOtherPasses";
+import { useOtherSpacecraft } from "./useOtherSpacecraft";
 import type { StationsLoad } from "./useStations";
 
 const STATE_POLL_MS = 1000;
@@ -56,9 +62,13 @@ type OrbitTrackingProps = {
   /** An Image to face, by number, asked for from S15; `onImageShown` says it has been. */
   imageToShow: number | null;
   onImageShown: () => void;
+  greying: GreyingContext;
+  /** The Station conflicts of the next 24 hours, marked on the Passes they are between. */
+  conflicts: readonly StationConflict[];
+  onOpenConflict: (conflictId: string) => void;
 };
 
-/** Orbit Tracking: the globe with BALKAN-2-SIM on it, the pass panel, and the orbit readouts. */
+/** Orbit Tracking: the globe with the fleet on it, the pass panel, and the orbit readouts. */
 export function OrbitTracking({
   passes,
   eclipses,
@@ -70,9 +80,13 @@ export function OrbitTracking({
   onOpenGroundStations,
   imageToShow,
   onImageShown,
+  greying,
+  conflicts,
+  onOpenConflict,
 }: OrbitTrackingProps) {
   const addresses = useMissionAddresses();
-  const { flightDynamics } = addresses;
+  const { flightDynamics, spacecraft: active } = addresses;
+  const { spacecraft: fleet, activate } = useFleet();
   const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
     refreshKey: addresses.mission,
   });
@@ -82,12 +96,21 @@ export function OrbitTracking({
   // The Image last asked for from S15 stays the bright one until another is.
   const [chosenImage, setChosenImage] = useState<number | null>(imageToShow);
   if (imageToShow !== null && imageToShow !== chosenImage) setChosenImage(imageToShow);
-  // The globe redraws every second with the spacecraft anyway, so these needn't be kept.
-  const recent = recentFootprints(imagesPoll.latest ?? [], nowMs);
-  const footprints = recent.map((each) => ({ ...each, chosen: each.number === chosenImage }));
+  // By the minute, so the globe isn't redrawn for them each time the clock or a poll ticks.
+  const minuteMs = Math.floor(nowMs / 60_000) * 60_000;
+  const recent = useMemo(
+    () => recentFootprints(imagesPoll.latest ?? [], minuteMs, active.model),
+    [imagesPoll.latest, minuteMs, active.model],
+  );
+  const footprints = useMemo(
+    () => recent.map((each) => ({ ...each, chosen: each.number === chosenImage })),
+    [recent, chosenImage],
+  );
   const requested = recent.find((each) => each.number === imageToShow) ?? null;
   const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
   const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
+  const { others, pointAt } = useOtherSpacecraft(lookAhead);
+  const otherPasses = useOtherPasses();
   const statePoll = usePoll(
     `${flightDynamics}/spacecraft-state${lookAhead}`,
     STATE_POLL_MS,
@@ -135,7 +158,6 @@ export function OrbitTracking({
   const elementSet = latest?.kind === "no_orbit_data" ? latest : elementSetPoll.latest;
 
   const emulatorLost = isLost(contact);
-  const greying = useMemo(() => ({ emulatorLost }), [emulatorLost]);
   const statusOf = (stationId: string) => stationStatus(stationId, contact.latest, emulatorLost);
   // Keyed by text, so the globe redraws when a status changes, not on every `/contact` answer.
   const statusKey = stations
@@ -166,33 +188,55 @@ export function OrbitTracking({
   const contactKey = lookAheadMinutes > 0 ? "" : inContact.map((pass) => pass.station_id).join(" ");
   const contacts = useMemo(() => (contactKey === "" ? [] : contactKey.split(" ")), [contactKey]);
 
-  const [chosenPassId, setChosenPassId] = useState<string | null>(null);
+  const [chosenPass, setChosenPass] = useState<ChosenPass | null>(null);
   // A pass that leaves the list (its LOS, or a recompute that moves its AOS) closes its row.
-  const selectedPassId =
-    chosenPassId !== null && passList?.passes.some((pass) => pass.id === chosenPassId)
-      ? chosenPassId
+  const listed = [
+    { noradId: active.noradId, passes: passList?.passes ?? [] },
+    ...otherPasses.map((each) => ({ noradId: each.spacecraft.noradId, passes: each.passes })),
+  ];
+  const selected =
+    chosenPass !== null &&
+    listed.some(
+      (each) =>
+        each.noradId === chosenPass.noradId &&
+        each.passes.some((pass) => pass.id === chosenPass.id),
+    )
+      ? chosenPass
       : null;
+  const selectedPassId = selected?.id ?? null;
+  const flownBy = fleet.find((each) => each.noradId === selected?.noradId);
   const passDetailPoll = usePoll(
-    selectedPassId === null
+    selected === null
       ? null
-      : `${flightDynamics}/passes/${encodeURIComponent(selectedPassId)}`,
+      : `${
+          selected.noradId === active.noradId || flownBy === undefined
+            ? flightDynamics
+            : spacecraftAddresses(flownBy).flightDynamics
+        }/passes/${encodeURIComponent(selected.id)}`,
     PASS_DETAIL_POLL_MS,
     parsePassDetail,
   );
   const passDetail = passDetailPoll.latest;
+  const selectedColour = flownBy ? SPACECRAFT_COLOURS[flownBy.colour] : undefined;
   const selectedPass = useMemo(
     () =>
       passDetail && passDetail.id === selectedPassId
         ? {
             id: passDetail.id,
             stationId: passDetail.station_id,
+            colour: selectedColour,
             track: passDetail.ground_track.map((point): [number, number] => [
               point.longitude_deg,
               point.latitude_deg,
             ]),
           }
         : null,
-    [passDetail, selectedPassId],
+    [passDetail, selectedPassId, selectedColour],
+  );
+
+  const plannedCaptures = useMemo(
+    () => plannedCaptureMarks(plansPoll.latest, minuteMs),
+    [plansPoll.latest, minuteMs],
   );
 
   const changeLookAhead = useCallback((minutes: number) => setLookAheadMinutes(minutes), []);
@@ -210,6 +254,10 @@ export function OrbitTracking({
   return (
     <div className="orbit-tracking">
       <Globe
+        active={active}
+        others={others}
+        onPointAt={pointAt}
+        onActivate={activate}
         state={state}
         stale={stale}
         sun={sun}
@@ -230,7 +278,7 @@ export function OrbitTracking({
         onStationShown={onStationShown}
         onOpenGroundStations={onOpenGroundStations}
         footprints={footprints}
-        plannedCaptures={plannedCaptureMarks(plansPoll.latest, nowMs)}
+        plannedCaptures={plannedCaptures}
         imageToShow={requested}
         onImageShown={onImageShown}
       />
@@ -246,8 +294,12 @@ export function OrbitTracking({
         greying={greying}
         lookAngles={lookAngles}
         lookAnglesStale={inContact.length > 0 && isLost(lookAnglesPoll)}
-        selectedPassId={selectedPassId}
-        onSelectPass={setChosenPassId}
+        selectedPass={selected}
+        onSelectPass={setChosenPass}
+        spacecraft={active}
+        others={otherPasses}
+        conflicts={conflicts}
+        onOpenConflict={onOpenConflict}
       />
       <NotesButton screen="orbit-tracking" className="notes-button" />
       <div className="orbit-tracking-bottom">

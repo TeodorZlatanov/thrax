@@ -1,3 +1,4 @@
+import { SPACECRAFT_COLOURS } from "../mission/fleetApi";
 import type { GlobeSpacecraft, GlobeSun } from "../orbit/globe/drawGlobe";
 import { ringAt, type Ring, type SplitTrack, splitTrack } from "../orbit/globe/track";
 import type { ArchivePage } from "../telemetry/archivedSeries";
@@ -453,6 +454,7 @@ export function replayGlobeScene(
   return {
     spacecraft: {
       name: "CatSat",
+      colour: SPACECRAFT_COLOURS.white,
       longitudeDeg: position.longitude_deg,
       latitudeDeg: position.latitude_deg,
       altitudeKm: position.altitude_km,

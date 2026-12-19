@@ -1,8 +1,10 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BALKAN_2, type Spacecraft } from "../mission/fleetApi";
+import { FleetContext } from "../mission/useFleet";
 import { type FakeSocket, stubSockets } from "../yamcsFeed/fakeSocket";
-import { useAlarms } from "./useAlarms";
+import { alarmsOf, unheardNames, useAlarms } from "./useAlarms";
 
 let sockets: FakeSocket[];
 let fetched: ReturnType<typeof vi.fn>;
@@ -137,5 +139,97 @@ describe("the active alarms", () => {
 
     expect(result.current.lost).toBe(true);
     expect(result.current.alarms).toHaveLength(1);
+  });
+
+  it("of the others stay known while one spacecraft's Yamcs never answers", async () => {
+    const added: Spacecraft = {
+      ...BALKAN_2,
+      noradId: 69903,
+      name: "BALKAN-3-SIM",
+      yamcsInstance: "thrax-69903",
+      mission: "live-69903",
+    };
+    const fleet = {
+      spacecraft: [BALKAN_2, added],
+      lost: false,
+      activate: () => {},
+      arrival: null,
+      arrived: () => {},
+      refresh: () => {},
+    };
+    fetched.mockImplementation(async (url: string) =>
+      url.includes("thrax-69903")
+        ? new Response("No such instance", { status: 404 })
+        : Response.json({}),
+    );
+    const { result } = renderHook(() => useAlarms(), {
+      wrapper: ({ children }) => <FleetContext value={fleet}>{children}</FleetContext>,
+    });
+    const calls: Record<string, number> = {};
+    act(() => {
+      sockets[0].onopen?.();
+      for (const request of sockets[0].requests("alarms")) {
+        const { instance, processor } = request.options as Record<string, string>;
+        calls[`${instance} ${processor}`] = sockets[0].accept(request);
+      }
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    act(() =>
+      sockets[0].say({ type: "alarms", call: calls["thrax realtime"], data: alarm("TRIGGERED") }),
+    );
+
+    expect(alarmsOf(result.current, "live")).toHaveLength(1);
+    expect(alarmsOf(result.current, "live-69903")).toBeNull();
+    expect(alarmsOf(result.current, "another run")).toBeNull();
+
+    for (let second = 0; second < 5; second += 1) {
+      await act(async () => {
+        sockets[0].tick();
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    }
+    expect(result.current.lost).toBe(false);
+    expect(unheardNames(result.current)).toBe("BALKAN-3-SIM");
+  });
+
+  it("cover every flying spacecraft, each alarm with whose it is", async () => {
+    const balkan1: Spacecraft = {
+      ...BALKAN_2,
+      noradId: 62611,
+      name: "BALKAN-1-SIM",
+      yamcsInstance: "thrax-62611",
+      mission: "live-62611",
+    };
+    const fleet = {
+      spacecraft: [BALKAN_2, balkan1],
+      lost: false,
+      activate: () => {},
+      arrival: null,
+      arrived: () => {},
+      refresh: () => {},
+    };
+    const { result } = renderHook(() => useAlarms(), {
+      wrapper: ({ children }) => <FleetContext value={fleet}>{children}</FleetContext>,
+    });
+    const calls: Record<string, number> = {};
+    act(() => {
+      sockets[0].onopen?.();
+      for (const request of sockets[0].requests("alarms")) {
+        const { instance, processor } = request.options as Record<string, string>;
+        calls[`${instance} ${processor}`] = sockets[0].accept(request);
+      }
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    act(() =>
+      sockets[0].say({
+        type: "alarms",
+        call: calls["thrax-62611 realtime"],
+        data: alarm("TRIGGERED"),
+      }),
+    );
+
+    expect(Object.keys(calls)).toHaveLength(4);
+    expect(result.current.alarms?.map((each) => each.mission)).toEqual(["live-62611"]);
   });
 });

@@ -4,6 +4,7 @@ import { nextPass } from "../passes/passTimes";
 import { PARAMETERS } from "../telemetry/parameters";
 import { formatValue } from "../telemetry/telemetryView";
 import type { Alarm, AlarmLevel, CrossedLimit, PastAlarm } from "./alarmsApi";
+import type { MissionAlarm } from "./useAlarms";
 
 /** An alarm's state, as its chip says it. */
 export type AlarmState = "UNACKNOWLEDGED" | "ACKNOWLEDGED" | "SHELVED";
@@ -14,6 +15,8 @@ const HOUR_MS = 3_600_000;
 /** One row of S9's open alarms card. */
 export type AlarmRow = {
   key: string;
+  /** Whose alarm it is. */
+  mission: string;
   level: AlarmLevel;
   /** The parameter's name in the XTCE, "BAT_SOC", or the event's message. */
   subject: string;
@@ -54,7 +57,7 @@ export type ShelveChoice = { label: string; durationMs: number | null };
 
 /** What the alarm notice shows: the newest alarm waiting, and how many others wait. */
 export type AlarmNoticeView = {
-  alarm: Alarm;
+  alarm: MissionAlarm;
   subject: string;
   /** "18.2 % · below 20 %": the value and the limit it crossed; empty for an event. */
   reading: string;
@@ -109,7 +112,7 @@ export function raisedText(atIso: string, nowMs: number): string {
 }
 
 /** Worst first, then newest: the order of S9's open card. */
-export function byUrgency(alarms: readonly Alarm[]): Alarm[] {
+export function byUrgency<T extends Alarm>(alarms: readonly T[]): T[] {
   return [...alarms].sort(
     (a, b) =>
       LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] ||
@@ -123,21 +126,22 @@ function stateOf(alarm: Alarm): AlarmState {
 }
 
 /** Alarms that wait for the Operator: neither acknowledged nor shelved. */
-function waitingOf(alarms: readonly Alarm[]): Alarm[] {
+function waitingOf<T extends Alarm>(alarms: readonly T[]): T[] {
   return alarms.filter((alarm) => !alarm.acknowledged && alarm.shelvedUntil === null);
 }
 
-/** Which alarm a row or the notice is: its processor, parameter and Yamcs's number for it. */
-export function alarmKey(alarm: Alarm): string {
-  return `${alarm.processor}:${alarm.name}:${alarm.seqNum}`;
+/** Which alarm a row or the notice is: whose, its processor, parameter and Yamcs's number. */
+export function alarmKey(alarm: MissionAlarm): string {
+  return `${alarm.mission}:${alarm.processor}:${alarm.name}:${alarm.seqNum}`;
 }
 
 /** The open card's rows. Yamcs's active list is exactly what the card holds. */
-export function alarmRows(alarms: readonly Alarm[], nowMs: number): AlarmRow[] {
+export function alarmRows(alarms: readonly MissionAlarm[], nowMs: number): AlarmRow[] {
   return byUrgency(alarms).map((alarm) => {
     const { subject, value } = describe(alarm);
     return {
       key: alarmKey(alarm),
+      mission: alarm.mission,
       level: alarm.level,
       subject,
       plot: alarm.kind === "parameter" ? subject : null,
@@ -183,7 +187,7 @@ export function headerLine(alarms: readonly Alarm[]): string {
  * The notice's alarm: the newest to arrive of those waiting to be acknowledged, so a Dump's old
  * sample is shown when it comes down, not buried under its own early time.
  */
-export function alarmNotice(alarms: readonly Alarm[]): AlarmNoticeView | null {
+export function alarmNotice(alarms: readonly MissionAlarm[]): AlarmNoticeView | null {
   const waiting = waitingOf(alarms).sort(
     (a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt),
   );

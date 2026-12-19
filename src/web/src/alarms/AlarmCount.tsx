@@ -1,4 +1,4 @@
-import type { ActiveAlarms } from "./useAlarms";
+import { type ActiveAlarms, unheardNames } from "./useAlarms";
 import { alarmCount } from "./alarmsView";
 import "./Alarms.css";
 
@@ -20,7 +20,10 @@ function BellIcon() {
   );
 }
 
-/** The top bar's count of unacknowledged alarms: hidden at zero, a dash when Yamcs is silent. */
+/**
+ * The top bar's count of unacknowledged alarms: hidden at zero, a dash when Yamcs is silent, and
+ * "3+" when one spacecraft's alarms aren't known.
+ */
 export function AlarmCount({ active, onOpen }: { active: ActiveAlarms; onOpen: () => void }) {
   if (active.lost) {
     return (
@@ -37,18 +40,21 @@ export function AlarmCount({ active, onOpen }: { active: ActiveAlarms; onOpen: (
     );
   }
   const count = active.alarms && alarmCount(active.alarms);
-  if (!count) return null;
-  const label = `${count.count} unacknowledged ${count.count === 1 ? "alarm" : "alarms"}`;
+  const unheard = unheardNames(active);
+  if (!count && unheard === null) return null;
+  const waiting = count?.count ?? 0;
+  const known = `${waiting} unacknowledged ${waiting === 1 ? "alarm" : "alarms"}`;
+  const label = unheard === null ? known : `${known}. Not known for ${unheard}`;
   return (
     <button
       type="button"
-      className={`alarm-count ${count.tone}`}
+      className={`alarm-count ${count?.tone ?? "unknown"}`}
       title={label}
       aria-label={`${label}. Open Alarms`}
       onClick={onOpen}
     >
       <BellIcon />
-      <span className="mono">{count.count}</span>
+      <span className="mono">{count ? `${waiting}${unheard === null ? "" : "+"}` : "–"}</span>
     </button>
   );
 }

@@ -21,19 +21,23 @@ const HANDOVER: Handover = {
     ...EMPTY_REPORT,
     open_alarms: [
       {
+        spacecraft: "BALKAN-2-SIM",
         level: "WARN",
         subject: "Command failed: PING",
         raised_at: "2026-10-30T14:15:49Z",
         state: "UNACKNOWLEDGED",
       },
       {
+        spacecraft: "BALKAN-2-SIM",
         level: "WARN",
         subject: "Command failed: TX_ON",
         raised_at: "2026-10-30T14:15:49Z",
         state: "UNACKNOWLEDGED",
       },
     ],
-    open_anomalies: [{ number: 2, title: "Frames lost at Plana", state: "OPEN" }],
+    open_anomalies: [
+      { spacecraft: "BALKAN-2-SIM", number: 2, title: "Frames lost at Plana", state: "OPEN" },
+    ],
   },
   summary: "Quiet night.",
   signed_at: "2026-10-31T07:58:12Z",

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { NotesButton } from "../notes/NotesButton";
+import type { SpacecraftIdentity } from "../mission/fleetApi";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost, type Poll } from "../polling/usePoll";
 import type { Contact } from "../telemetry/contactApi";
@@ -20,6 +21,12 @@ import { SkyPlot } from "./SkyPlot";
 import { showStationCard, stationCardId } from "./stationCard";
 import { STATION_STATUS_TONES, type StationStatusKind } from "./stationStatus";
 import { useSkyPaths } from "./useSkyPaths";
+import { ConflictsCard } from "./ConflictsCard";
+import type { StationConflict } from "./conflictsApi";
+import { SpacecraftName } from "../mission/SpacecraftName";
+import { flyingOf, useFleet } from "../mission/useFleet";
+import { useMissionAddresses } from "../mission/useMissionAddresses";
+import type { GreyingContext } from "../passes/passGreying";
 
 const SKELETON_CARDS = 6;
 
@@ -34,6 +41,12 @@ type GroundStationsProps = {
   onStationFocused: () => void;
   onShowOnGlobe: (stationId: string) => void;
   onPrimeChange: (text: string) => void;
+  greying: GreyingContext;
+  conflicts: Poll<StationConflict[]>;
+  /** A Station conflict to bring into view, from a Pass it is marked on. */
+  conflictWanted: string | null;
+  onConflictShown: () => void;
+  onConflictChosen: () => void;
 };
 
 /** The mock's dish icon, the Lucide `satellite-dish`. */
@@ -171,10 +184,13 @@ function MaintenanceLine({ line }: { line: MaintenanceLineView }) {
 function GroundStationCard({
   card,
   emulatorLost,
+  serves,
   onShowOnGlobe,
 }: {
   card: StationCardView;
   emulatorLost: boolean;
+  /** The spacecraft it serves now; null when it is free, and while one spacecraft flies. */
+  serves: Pick<SpacecraftIdentity, "name" | "colour"> | null;
   onShowOnGlobe: (stationId: string) => void;
 }) {
   const nameId = `${stationCardId(card.stationId)}-name`;
@@ -201,6 +217,11 @@ function GroundStationCard({
           <StatusChip status={card.status} />
         </div>
       </div>
+      {serves && (
+        <p className="station-serves">
+          Serves <SpacecraftName spacecraft={serves} /> now
+        </p>
+      )}
       {card.outage && <p className="station-offline">{card.outage}</p>}
       {emulatorLost && (
         <p className="station-offline">
@@ -282,11 +303,18 @@ export function GroundStations({
   onStationFocused,
   onShowOnGlobe,
   onPrimeChange,
+  greying,
+  conflicts,
+  conflictWanted,
+  onConflictShown,
+  onConflictChosen,
 }: GroundStationsProps) {
+  const fleet = useFleet();
+  const { spacecraft } = useMissionAddresses();
   const contactLost = isLost(contact);
   usePrimeChange(contactLost ? null : contact.latest, onPrimeChange);
   const skyPaths = useSkyPaths(
-    skyPlotPassIds(passes.latest, stationsLoad.stations, nowMs, { emulatorLost: contactLost }),
+    skyPlotPassIds(passes.latest, stationsLoad.stations, nowMs, greying),
   );
   const view = groundStationsView({
     stations: stationsLoad.stations,
@@ -295,6 +323,7 @@ export function GroundStations({
     passesLost: isLost(passes),
     contact: contact.latest,
     contactLost,
+    servingOther: greying.servingOther,
     skyPaths,
     nowMs,
   });
@@ -312,7 +341,10 @@ export function GroundStations({
       <header className="screen-head">
         <div>
           <h1 id="ground-stations-title">Ground Stations</h1>
-          <p className="screen-line">{headline}</p>
+          <p className="screen-line">
+            {headline}
+            {flyingOf(fleet).length > 1 && ` · Links and passes are ${spacecraft.name}'s`}
+          </p>
         </div>
         <div className="actions">
           <NotesButton screen="ground-stations" className="screen-notes-button" />
@@ -329,6 +361,14 @@ export function GroundStations({
           The station list isn&apos;t loaded: Flight Dynamics isn&apos;t responding. Retrying.
         </p>
       )}
+      <ConflictsCard
+        conflicts={conflicts}
+        stations={stationsLoad.stations}
+        nowMs={nowMs}
+        wanted={conflictWanted}
+        onShown={onConflictShown}
+        onChosen={onConflictChosen}
+      />
       <div className="station-grid" aria-busy={view.kind === "loading"}>
         {view.kind === "loading" &&
           Array.from({ length: SKELETON_CARDS }, (_, index) => <SkeletonCard key={index} />)}
@@ -338,6 +378,17 @@ export function GroundStations({
               key={card.stationId}
               card={card}
               emulatorLost={view.emulatorLost}
+              serves={
+                flyingOf(fleet).length < 2
+                  ? null
+                  : (fleet.spacecraft.find(
+                      (each) =>
+                        each.noradId ===
+                        contact.latest?.stations.find(
+                          (station) => station.station_id === card.stationId,
+                        )?.serving,
+                    ) ?? null)
+              }
               onShowOnGlobe={onShowOnGlobe}
             />
           ))}

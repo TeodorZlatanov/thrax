@@ -45,6 +45,8 @@ export function headerLine(anomalies: readonly AnomalySummary[]): string {
 /** One row of S12's list. */
 export type AnomalyRow = {
   number: number;
+  /** Whose Anomaly it is. */
+  mission: string;
   name: string;
   title: string;
   state: AnomalyState;
@@ -57,6 +59,7 @@ export type AnomalyRow = {
 export function anomalyRows(anomalies: readonly AnomalySummary[], nowMs: number): AnomalyRow[] {
   return anomalies.map((anomaly) => ({
     number: anomaly.number,
+    mission: anomaly.mission,
     name: anomalyName(anomaly.number),
     title: anomaly.title,
     state: anomaly.state,

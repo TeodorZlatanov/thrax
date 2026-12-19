@@ -9,7 +9,10 @@ import type { Contact } from "../telemetry/contactApi";
 import { newestHousekeepingUrl, parseOnboardOffset } from "../telemetry/onboardTime";
 import { telemetryView } from "../telemetry/telemetryView";
 import { useCurrentValues } from "../telemetry/useCurrentValues";
+import type { ActiveAlarms } from "../alarms/useAlarms";
 import { HandoverCard } from "../handover/HandoverCard";
+import type { GreyingContext } from "../passes/passGreying";
+import { FleetCard } from "../spacecraft/FleetCard";
 import {
   fileDownlinksUrl,
   imagesUrl,
@@ -62,6 +65,9 @@ type MissionOverviewProps = {
   contact: Poll<Contact>;
   /** Flight Dynamics' eclipses of the last 24 hours, for the power card. */
   pastEclipses: EclipsesAnswer | null;
+  /** The whole fleet's active alarms, for the Fleet card. */
+  alarms: ActiveAlarms;
+  greying: GreyingContext;
   nowMs: number;
   /** Open Orbit Tracking on its pass card, as the pass status pill does. */
   onOpenNextPass: () => void;
@@ -155,7 +161,7 @@ function OrbitCard({ view, stale }: { view: OrbitView; stale: boolean }) {
 }
 
 /**
- * The Mission Overview screen (S8), where a shift starts: how BALKAN-2-SIM is and what happened
+ * The Mission Overview screen (S8), where a shift starts: how the Active spacecraft is and what happened
  * since yesterday. Each card has its own source, so one service down greys only its cards.
  */
 export function MissionOverview({
@@ -163,6 +169,8 @@ export function MissionOverview({
   stations,
   contact,
   pastEclipses,
+  alarms,
+  greying,
   nowMs,
   onOpenNextPass,
   onOpen,
@@ -178,9 +186,7 @@ export function MissionOverview({
     parseElementSet,
   );
   const elementSet = elementSetPoll.latest;
-  const nextPass = nextPassView(passes.latest, isLost(passes), nowMs, stations, {
-    emulatorLost: isLost(contact),
-  });
+  const nextPass = nextPassView(passes.latest, isLost(passes), nowMs, stations, greying);
 
   // The newest values as S3 and S7 have them: realtime in a pass, the archive's between passes.
   const current = useCurrentValues();
@@ -249,10 +255,11 @@ export function MissionOverview({
       <header className="screen-head">
         <div>
           <h1 id="overview-title">Mission Overview</h1>
-          <p className="screen-line">{overviewSubtitle(elementSet)}</p>
+          <p className="screen-line">{overviewSubtitle(elementSet, addresses.spacecraft.name)}</p>
         </div>
       </header>
       {scenarioRun === null && <HandoverCard nowMs={nowMs} onRead={onReadHandover} />}
+      <FleetCard alarms={alarms} stations={stations} nowMs={nowMs} />
       <div className="overview-kpis">
         {telemetry.kind === "loading" ? (
           <SkeletonKpi />
@@ -351,7 +358,16 @@ export function MissionOverview({
         )}
       </div>
       <div className="overview-kpis">
-        {telemetry.kind === "loading" ? (
+        {!addresses.spacecraft.hasImager ? (
+          <KpiCard
+            label="Payload"
+            opens="Payload"
+            value="None"
+            line="It carries no imager"
+            greyed={false}
+            onOpen={() => onOpen({ screen: "payload" })}
+          />
+        ) : telemetry.kind === "loading" ? (
           <SkeletonKpi />
         ) : (
           <KpiCard
