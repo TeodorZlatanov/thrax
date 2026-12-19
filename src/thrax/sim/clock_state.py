@@ -33,8 +33,10 @@ class ClockStateStore:
         """Keep the state in `folder`, which must exist and be writable."""
         self._file = folder / STATE_FILE_NAME
 
-    def load_or_start_fresh(self, now: datetime) -> ClockState:
-        """Return the saved state, or a fresh Live Mission if the file is missing or unreadable."""
+    def load_or_start_fresh(
+        self, now: datetime, *, started_on: date = LIVE_MISSION_START
+    ) -> ClockState:
+        """Return the saved state, or one started on `started_on` if there is no readable file."""
         try:
             saved = json.loads(self._file.read_text())
             return ClockState(
@@ -49,7 +51,7 @@ class ClockStateStore:
                 self._file,
                 error,
             )
-        return ClockState(live_mission_start=LIVE_MISSION_START, saved_at=now)
+        return ClockState(live_mission_start=started_on, saved_at=now)
 
     def save(self, state: ClockState) -> None:
         """Write the state, replacing the file in one step so a crash never leaves half of it."""

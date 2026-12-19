@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import Protocol
 
-from thrax.sim.ccsds import pus_tm_packet
+from thrax.sim.ccsds import SPACECRAFT_ID, pus_tm_packet
 from thrax.sim.housekeeping import (
     HeaterMode,
     HeaterState,
@@ -240,6 +240,12 @@ class Outgoing(Protocol):
         ...
 
 
+IMAGER_FUNCTIONS = frozenset(
+    {IMG_CAPTURE_FUNCTION, PAYLOAD_LIST_FUNCTION, PAYLOAD_DELETE_FUNCTION, FS_DOWNLINK_FUNCTION}
+)
+"""What only a spacecraft with an imager answers to: its captures and its Payload Store."""
+
+
 class FailureReason(IntEnum):
     """Why a Command failed, as its failure report carries it (Thrax assumption, as in XTCE)."""
 
@@ -419,15 +425,19 @@ class OnboardSoftware:
         clock_drift_s_per_day: float,
         adcs: AdcsFigures,
         thermostat: ThermostatFigures,
-        imager: ImagerFigures,
+        imager: ImagerFigures | None,
         sband: SbandFigures,
         state: SoftwareState | None = None,
+        spacecraft_id: int = SPACECRAFT_ID,
     ) -> None:
         """Start from `state` (a fresh spacecraft without one) with nothing waiting.
 
         Housekeeping's uptime counts from `live_mission_start`. The onboard clock gains
-        `clock_drift_s_per_day` seconds a day from when it was last set.
+        `clock_drift_s_per_day` seconds a day from when it was last set. A Command Frame that
+        isn't for `spacecraft_id` is dropped unread. With no `imager` every imager Command is an
+        unknown one.
         """
+        self._spacecraft_id = spacecraft_id
         self._live_mission_start = live_mission_start
         self._clock_drift_s_per_day = clock_drift_s_per_day
         self._transmit_power_dbm = transmit_power_dbm
@@ -675,6 +685,7 @@ class OnboardSoftware:
         The Image is reported once the scene is finished, timed at its start.
         """
         if self._capture_wanted is not None and self._capturing is None:
+            assert self._imager is not None
             bands, held = self._capture_wanted
             self._capture_wanted = None
             state = self._state
@@ -764,7 +775,9 @@ class OnboardSoftware:
                 heater=HeaterState.ON if state.heater_on else HeaterState.OFF,
                 imager=ImagerState.CAPTURING if self._capturing else ImagerState.IDLE,
                 payload_used_mb=self.payload_used_bytes // 1_000_000,
-                payload_fill_pct=100 * self.payload_used_bytes / self._imager.store_bytes,
+                payload_fill_pct=0
+                if self._imager is None
+                else 100 * self.payload_used_bytes / self._imager.store_bytes,
                 payload_files=len(state.payload_store),
                 sband_transmitter=TransmitterState.ON
                 if state.sband_on_since is not None
@@ -810,7 +823,7 @@ class OnboardSoftware:
         A CFDP PDU goes to the File Downlink under way instead, with no reports.
         """
         try:
-            command = decode_uplink_frame(frame)
+            command = decode_uplink_frame(frame, self._spacecraft_id)
         except DroppedFrame as reason:
             logger.info("Dropped an uplink Frame: %s", reason)
             return
@@ -1119,6 +1132,8 @@ class OnboardSoftware:
             return self._accept_heater(arguments)
         if function == SBAND_FUNCTION:
             return self._accept_sband(arguments)
+        if self._imager is None and function in IMAGER_FUNCTIONS:
+            raise CommandRefused(FailureReason.UNKNOWN_COMMAND)
         if function == IMG_CAPTURE_FUNCTION:
             return self._accept_capture(arguments)
         if function == PAYLOAD_LIST_FUNCTION:
@@ -1192,6 +1207,7 @@ class OnboardSoftware:
         if len(arguments) != 1 or arguments[0] not in iter(Bands):
             raise CommandRefused(FailureReason.ARGUMENT_OUT_OF_RANGE)
         bands = Bands(arguments[0])
+        assert self._imager is not None
         self._refuse_in_safe_mode()
         if self._capturing is not None or self._capture_wanted is not None:
             raise CommandRefused(FailureReason.IMAGER_BUSY)

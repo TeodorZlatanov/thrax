@@ -14,6 +14,7 @@ from thrax.sim.ccsds import (
     SBAND_CHANNEL,
     SBAND_FRAME_LENGTH,
     SMALLEST_IDLE_PACKET,
+    SPACECRAFT_ID,
     space_packet,
     tm_frame,
 )
@@ -68,15 +69,18 @@ class Downlink:
         spacecraft: Spacecraft,
         onboard_software: OnboardSoftware,
         send: Callable[[bytes], object],
+        *,
+        spacecraft_id: int = SPACECRAFT_ID,
     ) -> None:
         """Downlink what `onboard_software` has waiting on `spacecraft` through `send`.
 
-        S-band's Frames, the File Downlink's, wait in `sband_frames` for the caller to send
-        across the second.
+        Every Frame carries `spacecraft_id`. S-band's Frames, the File Downlink's, wait in
+        `sband_frames` for the caller to send across the second.
         """
         self._spacecraft = spacecraft
         self._onboard_software = onboard_software
         self._send = send
+        self._spacecraft_id = spacecraft_id
         self._sband_count = 0
         self.sband_frames: list[bytes] = []
         """This second's S-band Frames, made by the last `transmit`."""
@@ -121,6 +125,7 @@ class Downlink:
             master_count=sent_before.frames_sent + 1,
             virtual_count=virtual_count + 1,
             virtual_channel=channel,
+            spacecraft_id=self._spacecraft_id,
         )
         self._spacecraft.count_downlink(len(packets), dumped=channel == DUMP_CHANNEL)
         self._send(frame)
@@ -149,6 +154,7 @@ class Downlink:
             virtual_count=count,
             virtual_channel=SBAND_CHANNEL,
             frame_length=SBAND_FRAME_LENGTH,
+            spacecraft_id=self._spacecraft_id,
         )
 
     def _apply_switches(self) -> None:

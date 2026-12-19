@@ -1,4 +1,4 @@
-"""HTTP interface of the Simulator."""
+"""HTTP interface of the Simulator: one app for each spacecraft it flies."""
 
 import asyncio
 import logging
@@ -14,14 +14,17 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from thrax.element_sets.store import ElementSetStore
+from thrax.element_sets.store import BALKAN_2_CATALOGUE_NUMBER, ElementSetStore
+from thrax.fleet.hosting import fleet_app
+from thrax.fleet.registry import FleetFile, FleetSpacecraft
 from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
 from thrax.sim.attitude import tumbling
 from thrax.sim.catch_up import catch_up
+from thrax.sim.ccsds import SPACECRAFT_ID
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
 from thrax.sim.downlink import Downlink, FrameLink, send_paced
-from thrax.sim.flight import onboard_software_from, spacecraft_from
+from thrax.sim.flight import commissioned, onboard_software_from, spacecraft_from
 from thrax.sim.onboard_state import OnboardStateStore
 from thrax.sim.power import PowerFigures
 from thrax.sim.thermal import Temperatures
@@ -43,7 +46,7 @@ class ClockReading(BaseModel):
 
 
 class Position(BaseModel):
-    """BALKAN-2-SIM's true position and velocity at a Sim Clock time, in the TEME frame."""
+    """The spacecraft's true position and velocity at a Sim Clock time, in the TEME frame."""
 
     kind: Literal["position"] = "position"
     utc: datetime
@@ -82,15 +85,24 @@ def create_app(
     spacecraft_model: SpacecraftModel | None = None,
     save_every: timedelta = SAVE_EVERY,
     transmit_every: timedelta = TRANSMIT_EVERY,
+    catalogue_number: int = BALKAN_2_CATALOGUE_NUMBER,
+    spacecraft_id: int = SPACECRAFT_ID,
+    added_at: datetime | None = None,
+    has_imager: bool = True,
 ) -> FastAPI:
-    """Build the Simulator, keeping its state in `state_folder` and reading time from `now`.
+    """Build one spacecraft's Simulator, with its state in `state_folder` and time from `now`.
 
-    It flies the newest element set in `orbit_data_folder`, which it only reads. On start it
-    reads the saved state, carries the clock on at the current time and works the battery forward
-    through the time it was off. While running it sends one Frame on each whole `transmit_every`
-    through `frame_link` (none: the Frames go nowhere) and S-band's through `sband_link`, hands
-    each Command Frame that arrives on UDP `commands_port` to the Onboard Software (none: no
-    listener), and saves the state every `save_every` and once more on shutdown.
+    It flies `catalogue_number`'s newest element set in `orbit_data_folder`, which it only reads.
+    On start it reads the saved state, carries the clock on at the current time and works the
+    battery forward through the time it was off. While running it sends one Frame on each whole
+    `transmit_every` through `frame_link` (none: the Frames go nowhere) and S-band's through
+    `sband_link`, hands each Command Frame that arrives on UDP `commands_port` to the Onboard
+    Software (none: no listener), and saves the state every `save_every` and once more on shutdown.
+
+    Its Frames carry `spacecraft_id`, and it drops a Command Frame for another. A spacecraft
+    `added_at` a time starts commissioned, its mission counted from that day; without one, a first
+    start is BALKAN-2-SIM's, tumbling after separation. Without `has_imager` it refuses the imager
+    Commands.
     """
     clock = SimClock(utc_now=now)
     store = ClockStateStore(state_folder)
@@ -98,6 +110,8 @@ def create_app(
     model = spacecraft_model or load_spacecraft_model()
     figures = PowerFigures.from_model(model.power)
     first_rate = math.radians(model.attitude.first_start_rate_deg_per_s.value)
+    if added_at is not None:
+        onboard_store.start_with(commissioned(model, clock.now()))
     spacecraft = spacecraft_from(
         onboard_store.load_or_start_full(
             clock.now(),
@@ -106,13 +120,17 @@ def create_app(
             first_temperatures=Temperatures.all_at(model.thermal.starting_temperature_c.value),
         ),
         model,
-        TruePosition(ElementSetStore(orbit_data_folder)),
+        TruePosition(ElementSetStore(orbit_data_folder, catalogue_number)),
     )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         now = clock.now()
-        saved = store.load_or_start_fresh(now)
+        saved = (
+            store.load_or_start_fresh(now)
+            if added_at is None
+            else store.load_or_start_fresh(now, started_on=added_at.date())
+        )
         logger.info("Live Mission resumes; the clock was last saved %s ago", now - saved.saved_at)
         state = replace(saved, saved_at=now)
         store.save(state)
@@ -120,6 +138,8 @@ def create_app(
             spacecraft.state,
             model,
             live_mission_start=datetime.combine(saved.live_mission_start, time(), tzinfo=UTC),
+            spacecraft_id=spacecraft_id,
+            has_imager=has_imager,
         )
 
         def save_onboard_state() -> None:
@@ -135,7 +155,10 @@ def create_app(
             onboard_software.state.adcs_mode.name,
         )
         downlink = Downlink(
-            spacecraft, onboard_software, frame_link.send if frame_link else lambda _: None
+            spacecraft,
+            onboard_software,
+            frame_link.send if frame_link else lambda _: None,
+            spacecraft_id=spacecraft_id,
         )
 
         # The S-band sends still spreading their Frames across a second.
@@ -224,21 +247,32 @@ def create_app(
     return app
 
 
-app = create_app(
-    state_folder=Path(os.environ.get("THRAX_SIM_STATE", "/var/lib/thrax/sim-state")),
-    orbit_data_folder=Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data")),
-    now=lambda: datetime.now(UTC),
-    # The Ground Station Emulator, which forwards the Frames a station hears to Yamcs.
-    frame_link=UdpFrameLink(
-        os.environ.get("THRAX_FRAMES_HOST", "stations"),
-        int(os.environ.get("THRAX_FRAMES_PORT", "10016")),
-    ),
-    # S-band's Frames, the File Downlink's, to the same emulator on a stream of their own.
-    sband_link=UdpFrameLink(
-        os.environ.get("THRAX_FRAMES_HOST", "stations"),
-        int(os.environ.get("THRAX_SBAND_FRAMES_PORT", "10034")),
-        wait_for_room_s=SBAND_WAIT_FOR_ROOM_S,
-    ),
-    # Command Frames from the Ground Station Emulator's uplink station.
-    commands_port=int(os.environ.get("THRAX_COMMANDS_PORT", "10020")),
-)
+def fly(spacecraft: FleetSpacecraft) -> FastAPI:
+    """Build the Simulator of one spacecraft of the fleet, on its own ports and state folder."""
+    state_folder = spacecraft.folder_in(
+        Path(os.environ.get("THRAX_SIM_STATE", "/var/lib/thrax/sim-state"))
+    )
+    state_folder.mkdir(exist_ok=True)
+    stations = os.environ.get("THRAX_FRAMES_HOST", "stations")
+    return create_app(
+        state_folder=state_folder,
+        orbit_data_folder=ORBIT_DATA,
+        now=lambda: datetime.now(UTC),
+        # The Ground Station Emulator, which forwards the Frames a station hears to Yamcs.
+        frame_link=UdpFrameLink(stations, spacecraft.ports.stations_frames),
+        # S-band's Frames, the File Downlink's, to the same emulator on a stream of their own.
+        sband_link=UdpFrameLink(
+            stations, spacecraft.ports.stations_sband, wait_for_room_s=SBAND_WAIT_FOR_ROOM_S
+        ),
+        # Command Frames from the Ground Station Emulator's uplink station.
+        commands_port=spacecraft.ports.simulator_commands,
+        spacecraft_model=load_spacecraft_model(spacecraft.model),
+        catalogue_number=spacecraft.norad_id,
+        spacecraft_id=spacecraft.spacecraft_id,
+        has_imager=spacecraft.has_imager,
+        added_at=None if spacecraft.slot == 0 else spacecraft.added_at,
+    )
+
+
+ORBIT_DATA = Path(os.environ.get("THRAX_ORBIT_DATA", "/var/lib/thrax/orbit-data"))
+app = fleet_app(title="Thrax Simulator", read_fleet=FleetFile(ORBIT_DATA).read, build=fly)

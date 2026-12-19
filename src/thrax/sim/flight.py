@@ -2,20 +2,39 @@
 
 from datetime import datetime, timedelta
 
-from thrax.sim.attitude import AttitudeFigures, adcs_figures
+from thrax.sim.attitude import AttitudeFigures, AttitudeState, adcs_figures
+from thrax.sim.ccsds import SPACECRAFT_ID
+from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import ImagerFigures
 from thrax.sim.onboard.software import (
     OnboardSoftware,
     SafeModeFigures,
     SbandFigures,
+    SoftwareState,
     ThermostatFigures,
 )
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
-from thrax.sim.thermal import ThermalFigures
+from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.sim.true_position import OrbitSource
 from thrax.spacecraft_model.figures import SpacecraftModel
+
+
+def commissioned(model: SpacecraftModel, now: datetime) -> OnboardState:
+    """Return the state a spacecraft added to the fleet starts in: in NOMINAL, ready to work.
+
+    Its battery is full, it points at the Sun, and it has no Images and nothing recorded.
+    """
+    return OnboardState(
+        energy_wh=model.power.battery.capacity_wh,
+        at=now,
+        frames_sent=0,
+        packets_sent=0,
+        software=SoftwareState(last_valid_command=now, clock_set_at=now, adcs_mode=AdcsMode.SUN),
+        attitude=AttitudeState(),
+        temperatures=Temperatures.all_at(model.thermal.heater_off_above_c.value),
+    )
 
 
 def spacecraft_from(
@@ -32,7 +51,12 @@ def spacecraft_from(
 
 
 def onboard_software_from(
-    state: OnboardState, model: SpacecraftModel, *, live_mission_start: datetime
+    state: OnboardState,
+    model: SpacecraftModel,
+    *,
+    live_mission_start: datetime,
+    spacecraft_id: int = SPACECRAFT_ID,
+    has_imager: bool = True,
 ) -> OnboardSoftware:
     """Return the Onboard Software running from `state`, its uptime counted from the launch."""
     return OnboardSoftware(
@@ -48,9 +72,10 @@ def onboard_software_from(
             on_below_c=model.thermal.heater_on_below_c.value,
             off_above_c=model.thermal.heater_off_above_c.value,
         ),
-        imager=imager_figures(model),
+        imager=imager_figures(model) if has_imager else None,
         sband=sband_figures(model),
         state=state.software,
+        spacecraft_id=spacecraft_id,
     )
 
 

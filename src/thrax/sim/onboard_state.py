@@ -287,6 +287,11 @@ class OnboardStateStore:
         """Keep the state in `folder`, which must exist and be writable."""
         self._file = folder / STATE_FILE_NAME
 
+    def start_with(self, state: OnboardState) -> None:
+        """Save `state` as the first one, unless there is a file already."""
+        if not self._file.exists():
+            self.save(state)
+
     def load_or_start_full(
         self,
         now: datetime,

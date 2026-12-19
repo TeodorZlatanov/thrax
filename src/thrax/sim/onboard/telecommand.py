@@ -48,12 +48,14 @@ class GroundPdu:
     pdu: bytes
 
 
-def decode_uplink_frame(frame: bytes) -> Telecommand | GroundPdu:
-    """Return what a TC Frame carries: a Command, or a CFDP PDU on its own APID.
+def decode_uplink_frame(
+    frame: bytes, spacecraft_id: int = SPACECRAFT_ID
+) -> Telecommand | GroundPdu:
+    """Return what a TC Frame to `spacecraft_id` carries: a Command, or a CFDP PDU on its own APID.
 
     Raises DroppedFrame when anything in the Frame or its packet is wrong.
     """
-    packet = _frame_data(frame)
+    packet = _frame_data(frame, spacecraft_id)
     if len(packet) >= 2 and int.from_bytes(packet[:2]) & 0x7FF == CFDP_APID:
         return _decode_cfdp_packet(packet)
     return decode_tc_packet(packet)
@@ -77,10 +79,10 @@ def decode_tc_frame(frame: bytes) -> Telecommand:
     Raises DroppedFrame when anything in the Frame or its packet is wrong, so a corrupted or
     misdirected Command can never run.
     """
-    return decode_tc_packet(_frame_data(frame))
+    return decode_tc_packet(_frame_data(frame, SPACECRAFT_ID))
 
 
-def _frame_data(frame: bytes) -> bytes:
+def _frame_data(frame: bytes, expected_id: int) -> bytes:
     """Check a TC Frame and return its data field; raises DroppedFrame."""
     if len(frame) < _FRAME_HEADER.size + _CRC_LENGTH:
         raise DroppedFrame(f"a {len(frame)}-octet Frame is shorter than its header")
@@ -93,7 +95,7 @@ def _frame_data(frame: bytes) -> bytes:
     frame_length = (channel_and_length & 0x3FF) + 1
     if version != 0:
         raise DroppedFrame(f"Frame version {version}")
-    if spacecraft_id != SPACECRAFT_ID:
+    if spacecraft_id != expected_id:
         raise DroppedFrame(f"spacecraft ID {spacecraft_id:#05x}")
     if virtual_channel != VIRTUAL_CHANNEL:
         raise DroppedFrame(f"virtual channel {virtual_channel}")

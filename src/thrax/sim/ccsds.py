@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 FRAME_LENGTH = 256
 SPACECRAFT_ID = 0x0B2
-"""Thrax assumption: BALKAN-2's real CCSDS spacecraft ID isn't published."""
+"""BALKAN-2-SIM's: a Thrax assumption, as the real one isn't published."""
 
 LIVE_CHANNEL = 0
 """The virtual channel for live Telemetry and reports."""
@@ -146,6 +146,7 @@ def tm_frame(
     virtual_count: int,
     virtual_channel: int = LIVE_CHANNEL,
     frame_length: int = FRAME_LENGTH,
+    spacecraft_id: int = SPACECRAFT_ID,
 ) -> bytes:
     """Return one TM transfer Frame on `virtual_channel` carrying `packets` in order.
 
@@ -158,7 +159,7 @@ def tm_frame(
     if fill < SMALLEST_IDLE_PACKET:
         raise ValueError(f"{len(carried)} octets of packets leave no room for the idle packet")
     # Version 0, spacecraft ID, the virtual channel, no operational control field.
-    identification = (0 << 14) | (SPACECRAFT_ID << 4) | (virtual_channel << 1) | 0
+    identification = (0 << 14) | (spacecraft_id << 4) | (virtual_channel << 1) | 0
     # No secondary header, packets in order, segment length ID 11, a packet starts at octet 0.
     data_field_status = (0b11 << 11) | 0
     header = struct.pack(
