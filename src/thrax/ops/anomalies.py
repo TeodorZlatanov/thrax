@@ -5,6 +5,7 @@ reopened. Each state change is written with its Logbook entry in one transaction
 an Anomaly is ever deleted: views and links are only added.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -73,6 +74,8 @@ class AnomalySummary(BaseModel):
     state: AnomalyState
     opened_at: datetime
     changed_at: datetime
+    mission: str
+    """Whose it is: a spacecraft's Live Mission, or a Scenario run."""
 
 
 class Anomaly(AnomalySummary):
@@ -102,19 +105,23 @@ def anomaly_name(number: int) -> str:
     return f"AN-{number:04d}"
 
 
-_SUMMARY_COLUMNS = "number, title, state, opened_at, changed_at"
+_SUMMARY_COLUMNS = "number, title, state, opened_at, changed_at, mission"
 
 
 class Anomalies:
     """The Anomalies in PostgreSQL; the database refuses to delete any of them."""
 
-    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
+    def __init__(
+        self, pool: ConnectionPool, mission: str = LIVE, *, reads: Sequence[str] | None = None
+    ) -> None:
         """Read and write `mission`'s Anomalies through `pool`, whose database is at head.
 
-        The numbers run on across missions, so an AN- number names one Anomaly anywhere.
+        The numbers run on across missions, so an AN- number names one Anomaly anywhere. With
+        `reads`, the list holds those missions' together.
         """
         self._pool = pool
         self._mission = mission
+        self._reads = [mission] if reads is None else list(reads)
 
     def open(
         self,
@@ -147,9 +154,9 @@ class Anomalies:
             connection.cursor(row_factory=class_row(AnomalySummary)) as cursor,
         ):
             cursor.execute(
-                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly WHERE mission = %s "
+                f"SELECT {_SUMMARY_COLUMNS} FROM anomaly WHERE mission = ANY(%s) "
                 "ORDER BY state = 'CLOSED', changed_at DESC, number DESC",
-                (self._mission,),
+                (self._reads,),
             )
             return cursor.fetchall()
 
@@ -299,6 +306,7 @@ class Anomalies:
             state=state,
             opened_at=opened_at,
             changed_at=changed_at,
+            mission=self._mission,
             description=description,
             resolution=resolution,
             views=views,

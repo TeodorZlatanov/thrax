@@ -280,8 +280,8 @@ class FileDownlink(BaseModel):
 
 
 def of_mission(transfers: list[FileTransfer], mission: str) -> list[FileTransfer]:
-    """The transfers of `mission`: the Live Mission's all, a run's those in its own block."""
-    if mission == LIVE:
+    """The transfers of `mission`: a Live Mission's all, a run's those in its own block."""
+    if mission.startswith(LIVE):
         return transfers
     first = int(mission) * TRANSACTIONS_PER_RUN
     return [each for each in transfers if first <= each.transaction < first + TRANSACTIONS_PER_RUN]

@@ -50,6 +50,7 @@ def test_a_note_is_saved_with_its_time_and_listed_on_its_day(database_url):
         "subject_kind": None,
         "subject_id": None,
         "corrects_entry_id": None,
+        "mission": "live",
     }
     assert today == [saved.json()]
     assert yesterday == []

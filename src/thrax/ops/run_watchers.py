@@ -1,7 +1,7 @@
-"""A Scenario run's watchers: the Live Mission's, pointed at the run's services and clock.
+"""One mission's watchers: a Scenario run's, or those of a spacecraft added to the fleet.
 
-They write the run's Pass, Command, Mode and alarm entries in its own Logbook, timed on the
-Scenario clock, and post its events to its own Yamcs instance. The Live watchers never stop.
+They write the mission's Pass, Command, Mode and alarm entries in its own Logbook, timed on its
+clock, and post its events to its own Yamcs instance. BALKAN-2-SIM's Live watchers never stop.
 """
 
 import logging
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 class RunWatchers:
-    """One run's watchers, made fresh for each run so none carries the last run's state."""
+    """One mission's watchers, made fresh for each so none carries another's state."""
 
     def __init__(
         self,
@@ -41,7 +41,7 @@ class RunWatchers:
         plans: ImagingPlanStore,
         cloud_cover: tuple[CloudCoverCache, CloudCoverSource, Callable[[], datetime]] | None,
     ) -> None:
-        """Watch run `mission`'s services, writing to its `logbook`, `images` and `plans`.
+        """Watch `mission`'s services, writing to its `logbook`, `images` and `plans`.
 
         `cloud_cover` is the cache, Open-Meteo and the wall clock its Images' weather comes from;
         None leaves their cloud cover unknown.
@@ -72,4 +72,6 @@ class RunWatchers:
             try:
                 check()
             except Exception:
-                logger.exception("A check of run %s failed; it runs again next time", self.mission)
+                logger.exception(
+                    "A check of mission %s failed; it runs again next time", self.mission
+                )

@@ -22,7 +22,12 @@ class _Item(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ReportedPass(_Item):
+class _OfSpacecraft(_Item):
+    spacecraft: str = "BALKAN-2-SIM"
+    """Whose it is; a handover from when only BALKAN-2-SIM flew doesn't say."""
+
+
+class ReportedPass(_OfSpacecraft):
     """A Pass that ended in the handover's range."""
 
     station: str
@@ -34,7 +39,7 @@ class ReportedPass(_Item):
     cut: bool
 
 
-class ReportedAlarm(_Item):
+class ReportedAlarm(_OfSpacecraft):
     """An alarm still open when the report was drafted."""
 
     level: str
@@ -43,7 +48,7 @@ class ReportedAlarm(_Item):
     state: str
 
 
-class ReportedAnomaly(_Item):
+class ReportedAnomaly(_OfSpacecraft):
     """An Anomaly still OPEN or INVESTIGATING."""
 
     number: int
@@ -51,7 +56,7 @@ class ReportedAnomaly(_Item):
     state: str
 
 
-class ReportedCommand(_Item):
+class ReportedCommand(_OfSpacecraft):
     """A Command sent in the range, and how far it got."""
 
     command: str
@@ -60,14 +65,14 @@ class ReportedCommand(_Item):
     stage: str
 
 
-class QueuedCommand(_Item):
+class QueuedCommand(_OfSpacecraft):
     """A Command still held for the next Pass."""
 
     command: str
     arguments: str
 
 
-class ScheduledCommand(_Item):
+class ScheduledCommand(_OfSpacecraft):
     """An entry of the Onboard Schedule."""
 
     runs_at: datetime
@@ -75,7 +80,7 @@ class ScheduledCommand(_Item):
     arguments: str
 
 
-class ReportedNote(_Item):
+class ReportedNote(_OfSpacecraft):
     """One of the Operator's notes in the range."""
 
     at: datetime

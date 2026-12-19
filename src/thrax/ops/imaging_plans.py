@@ -16,7 +16,12 @@ from pydantic import BaseModel
 from thrax.ops.flight_dynamics_client import AreaOfInterest, ImagingOpportunity
 from thrax.ops.images import Images
 from thrax.ops.logbook import LIVE
-from thrax.spacecraft_model.figures import load_spacecraft_model
+from thrax.spacecraft_model.figures import (
+    MODEL_FILES,
+    ImagerModel,
+    ModelName,
+    load_spacecraft_model,
+)
 
 type Bands = Literal["PAN", "ALL"]
 type EndingMode = Literal["NADIR", "SUN"]
@@ -37,14 +42,21 @@ MATCHED_WITHIN = timedelta(seconds=10)
 MISSED_AFTER = timedelta(hours=12)
 """A capture with no report this long after its time is missed: held reports come down sooner."""
 
-_IMAGER = load_spacecraft_model().imager
-BAND_BYTES = int(_IMAGER.image_mb_per_band.value) * 1_000_000
-STORE_BYTES = int(_IMAGER.payload_store_gb.value) * 1_000_000_000
+_IMAGERS: dict[ModelName, ImagerModel] = {
+    model: load_spacecraft_model(model).imager for model in MODEL_FILES
+}
 
 
-def image_bytes(bands: Bands) -> int:
-    """The size of an Image of `bands`: one band, or all eight."""
-    return BAND_BYTES * (1 if bands == "PAN" else int(_IMAGER.bands.value))
+def store_bytes(model: ModelName) -> int:
+    """The size of the Payload Store a spacecraft model carries."""
+    return int(_IMAGERS[model].payload_store_gb.value) * 1_000_000_000
+
+
+def image_bytes(bands: Bands, model: ModelName = "6U") -> int:
+    """The size of an Image of `bands` from `model`'s imager: one band, or all of them."""
+    imager = _IMAGERS[model]
+    band_bytes = int(imager.image_mb_per_band.value) * 1_000_000
+    return band_bytes * (1 if bands == "PAN" else int(imager.bands.value))
 
 
 class PlannedCapture(BaseModel):
@@ -167,6 +179,7 @@ def plan_problems(
     opportunities: list[ImagingOpportunity] | None,
     free_bytes: int | None,
     schedule_entries: int | None,
+    model: ModelName = "6U",
 ) -> list[PlanProblem]:
     """Return every reason the plan can't fly, soonest capture first; empty when it can.
 
@@ -213,7 +226,7 @@ def plan_problems(
                         capture_ids=[capture.id],
                     )
                 )
-    total = sum(image_bytes(capture.bands) for capture in ordered)
+    total = sum(image_bytes(capture.bands, model) for capture in ordered)
     if free_bytes is not None and total > free_bytes:
         problems.append(
             PlanProblem(
@@ -243,10 +256,12 @@ def _size(octets: int) -> str:
     return f"{octets / 1e9:.1f} GB" if octets >= 1_000_000_000 else f"{octets // 1_000_000} MB"
 
 
-def capture_view(capture: PlannedCapture) -> CaptureView:
+def capture_view(capture: PlannedCapture, model: ModelName = "6U") -> CaptureView:
     """`capture` with its size and slew, as S15 shows it."""
     return CaptureView(
-        **capture.model_dump(), size_bytes=image_bytes(capture.bands), slew_at=capture.slew_from
+        **capture.model_dump(),
+        size_bytes=image_bytes(capture.bands, model),
+        slew_at=capture.slew_from,
     )
 
 
@@ -260,10 +275,11 @@ _CAPTURE_COLUMNS = (
 class ImagingPlanStore:
     """One mission's Imaging Plans in PostgreSQL."""
 
-    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
-        """Keep `mission`'s plans in the database behind `pool`."""
+    def __init__(self, pool: ConnectionPool, mission: str = LIVE, model: ModelName = "6U") -> None:
+        """Keep `mission`'s plans, flown by a `model`, in the database behind `pool`."""
         self._pool = pool
         self.mission = mission
+        self._model: ModelName = model
 
     def draft_id(self, now: datetime) -> int:
         """Return the Draft's id, starting an empty one at `now` if there is none."""
@@ -366,7 +382,7 @@ class ImagingPlanStore:
             ).fetchall()
         by_plan: dict[int, list[CaptureView]] = {}
         for plan_id, *row in captures:
-            by_plan.setdefault(plan_id, []).append(capture_view(_capture(tuple(row))))
+            by_plan.setdefault(plan_id, []).append(capture_view(_capture(tuple(row)), self._model))
         found = [
             ImagingPlan(
                 id=plan_id,

@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
+from thrax.fleet.registry import BALKAN_2, FleetSpacecraft, first_fleet
 from thrax.ops.alarm_entries import AlarmWatcher
 from thrax.ops.anomalies import (
     Anomalies,
@@ -29,6 +30,7 @@ from thrax.ops.anomalies import (
     NewView,
 )
 from thrax.ops.checks import read_check
+from thrax.ops.choice_entries import ChoicesClient, ChoicesSource, ChoiceWatcher
 from thrax.ops.cloud_cover import (
     OPEN_METEO_URL,
     CloudCoverCache,
@@ -53,6 +55,8 @@ from thrax.ops.debriefs import (
 from thrax.ops.earth_search import EARTH_SEARCH_URL, EarthSearchClient, SceneSearch
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
+from thrax.ops.fleet_client import FleetClient, FleetSource, KnownFleet
+from thrax.ops.fleet_watchers import FleetWatchers, InstanceStatus
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.handovers import (
     DraftOutOfDate,
@@ -74,13 +78,13 @@ from thrax.ops.images import (
     payload_store,
 )
 from thrax.ops.imaging_plans import (
-    STORE_BYTES,
     CaptureWatcher,
     DraftPlan,
     ImagingPlans,
     ImagingPlanStore,
     plan_commands,
     plan_problems,
+    store_bytes,
 )
 from thrax.ops.kept_views import CataloguedImage, SentinelViews, ViewReader, ViewWatcher
 from thrax.ops.live_start import LiveStart, live_start
@@ -135,8 +139,10 @@ from thrax.ops.scenario_services import (
 )
 from thrax.ops.scenarios import load_scenarios
 from thrax.ops.sentinel_view import sentinel_view
+from thrax.ops.spacecraft_instances import SpacecraftInstances, YamcsInstances
 from thrax.ops.stations_client import StationsClient, StationsSource
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
+from thrax.spacecraft_model.figures import ModelName
 
 CONTACT_EVERY_S = 5.0
 PASSES_EVERY_S = 30.0
@@ -160,6 +166,8 @@ CLOUD_COVER_EVERY_S = 60.0
 VIEWS_EVERY_S = 60.0
 # A paused File Downlink loses the Pass's seconds until it resumes, so look often.
 RESUME_EVERY_S = 3.0
+# Every check of an added spacecraft runs on one beat, the Live Mission's for contact.
+FLEET_EVERY_S = 5.0
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -181,8 +189,30 @@ class NewNote(BaseModel):
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-type Mission = Annotated[str, Query(pattern=r"^(live|[0-9]+)$")]
-"""Whose records a request reads or writes: `live`, or a Scenario run's id."""
+type Mission = Annotated[str, Query(pattern=r"^(live(-[0-9]+)?|[0-9]+)$")]
+"""Whose records a request reads or writes: `live` for BALKAN-2-SIM's Live Mission, `live-` and the
+catalogue number for another spacecraft's, or a Scenario run's id."""
+
+type MissionOrFleet = Annotated[str, Query(pattern=r"^(fleet|live(-[0-9]+)?|[0-9]+)$")]
+"""Whose records a request reads: one mission's, or with `fleet` every spacecraft's together."""
+
+FLEET = "fleet"
+
+
+@dataclass(frozen=True)
+class SpacecraftServices:
+    """One added spacecraft's services, as the ops service reads them."""
+
+    stations: StationsSource
+    flight_dynamics: FlightDynamicsSource
+    yamcs: YamcsSource
+
+
+class _OnlyTheFirst:
+    """The fleet when none is given: BALKAN-2-SIM alone."""
+
+    def read(self) -> list[FleetSpacecraft]:
+        return first_fleet(datetime.now(UTC))[:1]
 
 
 @dataclass(frozen=True)
@@ -196,6 +226,9 @@ class MissionRecords:
     now: Callable[[], datetime]
     flight_dynamics: FlightDynamicsSource | None = None
     """None for a run with no Scenario Flight Dynamics, as in tests."""
+    model: ModelName = "6U"
+    has_imager: bool = True
+    """The spacecraft model the mission flies."""
 
 
 class NewCapture(BaseModel):
@@ -387,6 +420,11 @@ def create_app(
     procedures_directory: Path = PROCEDURES_DIRECTORY,
     scenarios_directory: Path = SCENARIOS_DIRECTORY,
     spacecraft_database: Path = SPACECRAFT_DATABASE,
+    fleet: FleetSource | None = None,
+    instances: SpacecraftInstances | None = None,
+    services_of: Callable[[FleetSpacecraft], SpacecraftServices] | None = None,
+    fleet_every_s: float = FLEET_EVERY_S,
+    station_choices: ChoicesSource | None = None,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
@@ -399,6 +437,11 @@ def create_app(
     the element set stale from `flight_dynamics`, every `element_set_every_s`. `now` times the
     Operator's notes and Procedure runs. The Live Mission's Sim Clock runs at real time, so the
     service's own UTC clock is the Sim Clock's.
+
+    `stations`, `flight_dynamics` and `yamcs` are BALKAN-2-SIM's. For every other spacecraft
+    `fleet` says is flying, it keeps a Yamcs instance through `instances` and, every
+    `fleet_every_s`, writes that spacecraft's records from what `services_of` gives, and the
+    Operator's choices between two spacecraft at a station, from `station_choices`.
 
     Each request names its mission: `live`, or a Scenario run whose records are kept apart, its
     checks read from `scenario_yamcs` (none: `yamcs`) and its times from the run's clock. While a
@@ -436,7 +479,8 @@ def create_app(
     captures = CaptureWatcher(ImagingPlanStore(pool), Images(pool), now)
     weather = None if cloud_cover is None else (CloudCoverCache(pool), cloud_cover, wall_clock)
     live_weather = None if weather is None else CloudCoverWatcher(Images(pool), *weather)
-    sentinel_views = SentinelViews(pool)
+    known_fleet = KnownFleet(fleet or _OnlyTheFirst())
+    sentinel_views = SentinelViews(pool, lambda mission: model_of(mission))
     view_watcher = (
         None
         if scene_search is None
@@ -491,6 +535,45 @@ def create_app(
         flight_dynamics=flight_dynamics,
     )
 
+    def model_of(mission: str) -> ModelName | None:
+        """The spacecraft model a mission flies; None while its spacecraft isn't known yet.
+
+        Every Scenario run flies BALKAN-2-SIM's.
+        """
+        if mission == LIVE or not mission.startswith(LIVE):
+            return "6U"
+        spacecraft = known_fleet.of_mission(mission)
+        return None if spacecraft is None else spacecraft.model
+
+    def watch(spacecraft: FleetSpacecraft) -> RunWatchers:
+        """Return the watchers of a spacecraft added beside BALKAN-2-SIM."""
+        assert services_of is not None
+        services = services_of(spacecraft)
+        mission = spacecraft.mission
+        return RunWatchers(
+            mission,
+            Logbook(pool, mission),
+            stations=services.stations,
+            flight_dynamics=services.flight_dynamics,
+            yamcs=services.yamcs,
+            now=now,
+            images=Images(pool, mission),
+            plans=ImagingPlanStore(pool, mission, spacecraft.model),
+            cloud_cover=weather,
+        )
+
+    fleet_watchers = (
+        None
+        if instances is None or services_of is None
+        else FleetWatchers(known_fleet, instances, watch)
+    )
+
+    choice_watcher = (
+        None
+        if station_choices is None
+        else ChoiceWatcher(station_choices, known_fleet, lambda mission: Logbook(pool, mission))
+    )
+
     run_watchers: RunWatchers | None = None
 
     def watch_the_run() -> None:
@@ -531,6 +614,8 @@ def create_app(
         """Return `mission`'s records; writing to a run that has ended is refused with 409."""
         if mission == LIVE:
             return live
+        if mission.startswith(LIVE):
+            return of_spacecraft(mission, writing=writing)
         active = scenario_runs.active()
         if writing and (active is None or str(active.id) != mission):
             raise HTTPException(409, "The run has ended.")
@@ -542,6 +627,33 @@ def create_app(
             now=scenario_now,
             flight_dynamics=scenario_flight_dynamics,
         )
+
+    def of_spacecraft(mission: str, *, writing: bool) -> MissionRecords:
+        """Return an added spacecraft's records; writing to a retired one's is refused."""
+        spacecraft = known_fleet.of_mission(mission)
+        if spacecraft is None and services_of is not None and not known_fleet.is_known:
+            raise HTTPException(503, "Flight Dynamics isn't responding, so the fleet isn't known.")
+        if spacecraft is None or services_of is None:
+            raise HTTPException(404, f"There is no mission {mission}")
+        if writing and spacecraft.retired_at is not None:
+            raise HTTPException(409, f"{spacecraft.name} is retired. Its records don't change.")
+        services = services_of(spacecraft)
+        return MissionRecords(
+            logbook=Logbook(pool, mission),
+            runs=Runs(pool, mission),
+            anomalies=Anomalies(pool, mission),
+            yamcs=services.yamcs,
+            now=now,
+            flight_dynamics=services.flight_dynamics,
+            model=spacecraft.model,
+            has_imager=spacecraft.has_imager,
+        )
+
+    def logbook_of(mission: str) -> Logbook:
+        """Return `mission`'s Logbook to read, or with `fleet` every spacecraft's as one."""
+        if mission == FLEET:
+            return Logbook(pool, reads=known_fleet.live_missions())
+        return of(mission).logbook
 
     def checked_view(view: NewView) -> NewView:
         """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
@@ -571,6 +683,10 @@ def create_app(
             asyncio.create_task(_every(resume_every_s, resumer.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
         ]
+        if fleet_watchers is not None:
+            watchers.append(asyncio.create_task(_every(fleet_every_s, fleet_watchers.check)))
+        if choice_watcher is not None:
+            watchers.append(asyncio.create_task(_every(fleet_every_s, choice_watcher.check)))
         if live_weather is not None:
             watchers.append(asyncio.create_task(_every(cloud_cover_every_s, live_weather.check)))
         if view_watcher is not None:
@@ -591,21 +707,26 @@ def create_app(
         """Report that the service is up."""
         return {"status": "ok"}
 
+    @app.get("/fleet-status")
+    def read_fleet_status() -> list[InstanceStatus]:
+        """Return whether each added spacecraft's Yamcs instance is up."""
+        return [] if fleet_watchers is None else fleet_watchers.statuses()
+
     @app.get("/logbook", responses={422: {"description": "No day, limit or start"}})
     def read_logbook(
         day: date | None = None,
         kind: Annotated[list[EntryKind] | None, Query()] = None,
         limit: Annotated[int | None, Query(ge=1, le=NEWEST_AT_MOST)] = None,
         since: datetime | None = None,
-        mission: Mission = LIVE,
+        mission: MissionOrFleet = LIVE,
     ) -> list[LogbookEntry]:
         """Return a day's entries or the newest `limit`, newest first; or `since`, oldest first."""
         if day is not None:
-            return of(mission).logbook.on_day(day, frozenset(kind) if kind else None)
+            return logbook_of(mission).on_day(day, frozenset(kind) if kind else None)
         if since is not None:
-            return of(mission).logbook.since(since, frozenset(kind) if kind else None)
+            return logbook_of(mission).since(since, frozenset(kind) if kind else None)
         if limit is not None:
-            return of(mission).logbook.newest(limit)
+            return logbook_of(mission).newest(limit)
         raise HTTPException(422, "Ask for a day, a limit or a start")
 
     @app.post(
@@ -1187,7 +1308,7 @@ def create_app(
         """The mission's Draft, with its Commands and problems as of now, and its uplinked plans."""
         records = of(mission)
         now = records.now()
-        draft, uplinked = ImagingPlanStore(pool, mission).plans(now)
+        draft, uplinked = ImagingPlanStore(pool, mission, records.model).plans(now)
         store = payload_store(records.yamcs, None)
         entries = records.yamcs.received_value("SCHEDULE_COUNT")
         opportunities = (
@@ -1195,7 +1316,11 @@ def create_app(
             if records.flight_dynamics is None
             else records.flight_dynamics.imaging_opportunities()
         )
-        free = None if store.used_mb is None else STORE_BYTES - store.used_mb * 1_000_000
+        free = (
+            None
+            if store.used_mb is None
+            else store_bytes(records.model) - store.used_mb * 1_000_000
+        )
         return ImagingPlans(
             draft=DraftPlan(
                 **draft.model_dump(),
@@ -1212,6 +1337,7 @@ def create_app(
                         if entries is None or isinstance(entries.value, str)
                         else int(entries.value)
                     ),
+                    model=records.model,
                 ),
             ),
             uplinked=uplinked,
@@ -1225,11 +1351,17 @@ def create_app(
     @app.post(
         "/imaging-plans/draft/captures",
         status_code=201,
-        responses={404: {"description": "No such opportunity"}, 503: {"description": "No FD"}},
+        responses={
+            404: {"description": "No such opportunity"},
+            409: {"description": "The spacecraft carries no imager"},
+            503: {"description": "No FD"},
+        },
     )
     def add_capture(request: NewCapture, mission: Mission = LIVE) -> ImagingPlans:
         """Add a capture of an Imaging Opportunity at its best moment to the Draft."""
         records = of(mission, writing=True)
+        if not records.has_imager:
+            raise HTTPException(409, "This spacecraft carries no imager.")
         source = records.flight_dynamics
         opportunities = None if source is None else source.imaging_opportunities()
         areas = None if source is None else source.areas_of_interest()
@@ -1280,8 +1412,10 @@ def create_app(
         return imaging_plans(mission)
 
     @app.get("/anomalies")
-    def list_anomalies(mission: Mission = LIVE) -> list[AnomalySummary]:
+    def list_anomalies(mission: MissionOrFleet = LIVE) -> list[AnomalySummary]:
         """Return every Anomaly: OPEN and INVESTIGATING first, then CLOSED."""
+        if mission == FLEET:
+            return Anomalies(pool, reads=known_fleet.live_missions()).all()
         return of(mission).anomalies.all()
 
     @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
@@ -1387,18 +1521,29 @@ def _names(spacecraft_database: Path) -> MdbNames:
         return MdbNames(parameters={}, commands={})
 
 
+STATIONS_URL = os.environ.get("THRAX_STATIONS_URL", "http://stations:8003")
+FLIGHT_DYNAMICS_URL = os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
+YAMCS_URL = os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")
+
+
+def _services_of(spacecraft: FleetSpacecraft) -> SpacecraftServices:
+    return SpacecraftServices(
+        stations=StationsClient(f"{STATIONS_URL}/{spacecraft.norad_id}"),
+        flight_dynamics=FlightDynamicsClient(f"{FLIGHT_DYNAMICS_URL}/{spacecraft.norad_id}"),
+        yamcs=YamcsClient(YAMCS_URL, instance=spacecraft.yamcs_instance),
+    )
+
+
 app = create_app(
     database_url=os.environ.get("THRAX_DATABASE_URL", ""),
-    stations=StationsClient(os.environ.get("THRAX_STATIONS_URL", "http://stations:8003")),
+    stations=StationsClient(f"{STATIONS_URL}/{BALKAN_2}"),
     replay_truth=ReplayTruthClient(os.environ.get("THRAX_REPLAY_URL", "http://replay:8005")),
-    flight_dynamics=FlightDynamicsClient(
-        os.environ.get("THRAX_FLIGHT_DYNAMICS_URL", "http://flight_dynamics:8002")
-    ),
-    yamcs=YamcsClient(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+    flight_dynamics=FlightDynamicsClient(f"{FLIGHT_DYNAMICS_URL}/{BALKAN_2}"),
+    yamcs=YamcsClient(YAMCS_URL),
     cloud_cover=OpenMeteoClient(os.environ.get("THRAX_OPEN_METEO_URL", OPEN_METEO_URL)),
     scene_search=EarthSearchClient(os.environ.get("THRAX_EARTH_SEARCH_URL", EARTH_SEARCH_URL)),
     scenario_yamcs=YamcsClient(
-        os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs"),
+        YAMCS_URL,
         instance=SCENARIO_YAMCS_INSTANCE,
     ),
     scenario_stations=StationsClient(
@@ -1415,6 +1560,10 @@ app = create_app(
             os.environ.get("THRAX_SCENARIO_FLIGHT_DYNAMICS_URL", "http://scenario-fd:8002"),
             os.environ.get("THRAX_SCENARIO_STATIONS_URL", "http://scenario-stations:8003"),
         ),
-        yamcs=ScenarioYamcs(os.environ.get("THRAX_YAMCS_URL", "http://yamcs:8090/yamcs")),
+        yamcs=ScenarioYamcs(YAMCS_URL),
     ),
+    fleet=FleetClient(FLIGHT_DYNAMICS_URL),
+    instances=YamcsInstances(YAMCS_URL),
+    services_of=_services_of,
+    station_choices=ChoicesClient(STATIONS_URL),
 )

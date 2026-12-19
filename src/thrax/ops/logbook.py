@@ -1,5 +1,6 @@
 """The Logbook (D16): the mission's time-ordered record, written once and never changed."""
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
@@ -31,10 +32,13 @@ class LogbookEntry(BaseModel):
     subject_id: str | None
     corrects_entry_id: int | None
     """For a correction note, the note it corrects."""
+    mission: str
+    """Whose it is: a spacecraft's Live Mission, or a Scenario run."""
 
 
 LIVE = "live"
-"""The Live Mission's records' mission; a Scenario run's are its id as text."""
+"""BALKAN-2-SIM's Live Mission; another spacecraft's is `live-` and its catalogue number, and a
+Scenario run's is its id as text."""
 
 
 class AutomaticEntry(BaseModel):
@@ -54,16 +58,22 @@ class NotANote(Exception):
     """A correction named an entry that isn't a note, or doesn't exist."""
 
 
-_COLUMNS = "id, at, kind, text, subject_kind, subject_id, corrects_entry_id"
+_COLUMNS = "id, at, kind, text, subject_kind, subject_id, corrects_entry_id, mission"
 
 
 class Logbook:
     """One mission's Logbook in PostgreSQL: entries are only added, the database refuses more."""
 
-    def __init__(self, pool: ConnectionPool, mission: str = LIVE) -> None:
-        """Read and write `mission`'s entries through `pool`, whose database is at head."""
+    def __init__(
+        self, pool: ConnectionPool, mission: str = LIVE, *, reads: Sequence[str] | None = None
+    ) -> None:
+        """Read and write `mission`'s entries through `pool`, whose database is at head.
+
+        With `reads`, it reads those missions' entries together, as one shift's Logbook does.
+        """
         self._pool = pool
         self._mission = mission
+        self._reads = [mission] if reads is None else list(reads)
 
     def add_note(self, text: str, at: datetime, corrects: int | None = None) -> LogbookEntry:
         """Save the Operator's note at `at`; `corrects` is the id of a note it puts right."""
@@ -99,10 +109,10 @@ class Logbook:
         ):
             cursor.execute(
                 f"SELECT {_COLUMNS} FROM logbook_entry "
-                "WHERE mission = %s AND at >= %s AND at < %s "
+                "WHERE mission = ANY(%s) AND at >= %s AND at < %s "
                 "AND (%s::text[] IS NULL OR kind = ANY(%s)) "
                 "ORDER BY at DESC, id DESC",
-                (self._mission, start, start + timedelta(days=1), _kinds(kinds), _kinds(kinds)),
+                (self._reads, start, start + timedelta(days=1), _kinds(kinds), _kinds(kinds)),
             )
             return cursor.fetchall()
 
@@ -117,9 +127,9 @@ class Logbook:
         ):
             cursor.execute(
                 f"SELECT {_COLUMNS} FROM logbook_entry "
-                "WHERE mission = %s AND at >= %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
+                "WHERE mission = ANY(%s) AND at >= %s AND (%s::text[] IS NULL OR kind = ANY(%s)) "
                 "ORDER BY at, id LIMIT %s",
-                (self._mission, start, _kinds(kinds), _kinds(kinds), SINCE_AT_MOST),
+                (self._reads, start, _kinds(kinds), _kinds(kinds), SINCE_AT_MOST),
             )
             return cursor.fetchall()
 
@@ -130,9 +140,9 @@ class Logbook:
             connection.cursor(row_factory=class_row(LogbookEntry)) as cursor,
         ):
             cursor.execute(
-                f"SELECT {_COLUMNS} FROM logbook_entry WHERE mission = %s "
+                f"SELECT {_COLUMNS} FROM logbook_entry WHERE mission = ANY(%s) "
                 "ORDER BY at DESC, id DESC LIMIT %s",
-                (self._mission, limit),
+                (self._reads, limit),
             )
             return cursor.fetchall()
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from thrax.ops.earth_search import Scene, SceneSearch, newest_whole
 from thrax.ops.images import Image
 from thrax.ops.sentinel_view import ImageFootprint, SceneUnreadable, SentinelView
+from thrax.spacecraft_model.figures import ModelName
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +65,18 @@ class WaitingImage:
 class SentinelViews:
     """Every mission's Views in PostgreSQL."""
 
-    def __init__(self, pool: ConnectionPool) -> None:
-        """Keep the Views in the database behind `pool`."""
+    def __init__(
+        self,
+        pool: ConnectionPool,
+        model_of: Callable[[str], ModelName | None] = lambda _mission: "6U",
+    ) -> None:
+        """Keep the Views in the database behind `pool`.
+
+        `model_of` gives the spacecraft model a mission flies, which sets its Images' footprints.
+        While it is None the mission's Images wait: a View is kept for good, so it can't be a guess.
+        """
         self._pool = pool
+        self._model_of = model_of
 
     def of_mission(self, mission: str) -> dict[int, KeptView]:
         """Return the mission's Views by Image number, without reading a picture."""
@@ -111,8 +121,14 @@ class SentinelViews:
                 "ORDER BY downlinked_at DESC, number DESC"
             ).fetchall()
         return [
-            WaitingImage(mission, number, captured_at, ImageFootprint(*footprint))
+            WaitingImage(
+                mission,
+                number,
+                captured_at,
+                ImageFootprint(*footprint, model=model),
+            )
             for mission, number, captured_at, *footprint in rows
+            if (model := self._model_of(mission)) is not None
         ]
 
     def keep(

@@ -15,14 +15,20 @@ from rasterio.warp import reproject, transform, transform_bounds
 from rasterio.windows import Window, from_bounds, intersect
 
 from thrax.astro.image_geometry import Optics
-from thrax.spacecraft_model.figures import load_spacecraft_model
+from thrax.spacecraft_model.figures import MODEL_FILES, ModelName, load_spacecraft_model
 
-_IMAGER = load_spacecraft_model().imager
-OPTICS = Optics(
-    focal_length_mm=_IMAGER.focal_length_mm.value,
-    pixel_pitch_um=_IMAGER.pixel_pitch_um.value,
-    pixels_across=int(_IMAGER.pixels_across.value),
-)
+
+def optics_of(model: ModelName) -> Optics:
+    """Return the optics of the imager a spacecraft model carries."""
+    imager = load_spacecraft_model(model).imager
+    return Optics(
+        focal_length_mm=imager.focal_length_mm.value,
+        pixel_pitch_um=imager.pixel_pitch_um.value,
+        pixels_across=int(imager.pixels_across.value),
+    )
+
+
+OPTICS: dict[ModelName, Optics] = {model: optics_of(model) for model in MODEL_FILES}
 
 SCENE_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"
 """Element 84's bucket. A scene's address comes from a search, so no other host is asked.
@@ -58,11 +64,14 @@ class ImageFootprint:
     longitude_deg: float
     slant_range_km: float
     heading_deg: float
+    model: ModelName = "6U"
+    """The spacecraft model whose imager took it."""
 
     @property
     def side_m(self) -> float:
-        """The detector line's angle times the slant range: 19.4 km at 500 km."""
-        return OPTICS.pixels_across * OPTICS.pixel_angle_rad * self.slant_range_km * 1000
+        """The detector line's angle times the slant range: 19.4 km at 500 km for the 6U."""
+        optics = OPTICS[self.model]
+        return optics.pixels_across * optics.pixel_angle_rad * self.slant_range_km * 1000
 
     @property
     def projection(self) -> str:
