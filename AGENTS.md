@@ -1,11 +1,11 @@
 # Thrax
 
-Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly BALKAN-2-SIM, a simulated 6U imaging CubeSat that follows the real orbit of EnduroSat's BALKAN-2 (NORAD 69024). The orbit, the ground stations and the cloud cover over imaging targets are real; everything onboard is simulated. Each formula is built test-first against a library reference where one exists, and checked against an independent hand calculation that becomes a test case.
+Thrax is a training-grade mission control platform. Thrax Orbital (fictional) uses it to fly a fleet of simulated imaging CubeSats, each on a real satellite's orbit: BALKAN-2-SIM, a 6U on the orbit of EnduroSat's BALKAN-2 (NORAD 69024), BALKAN-1-SIM, a 16U, and any added on screen. The orbits, the ground stations and the cloud cover over imaging targets are real; everything onboard is simulated. Each formula is built test-first against a library reference where one exists, and checked against an independent hand calculation that becomes a test case.
 
 ## Read first
 
 - `GLOSSARY.md`: the project's language. Use its terms; avoid the ones it lists under _Avoid_.
-- `docs/adr/`: decisions that are hard to reverse (the hybrid Simulator, Yamcs as the core, the canvas globe).
+- `docs/adr/`: decisions that are hard to reverse (the hybrid Simulator, Yamcs as the core, the canvas globe, one Yamcs instance per spacecraft).
 - `docs/blueprint/` (local only, not in git): what is being built now and in what order.
 
 ## Layout
@@ -13,9 +13,10 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
 - `src/thrax/`: one Python package, one process per service (`python -m thrax.<service>`).
   - `astro`: shared orbit and physics maths
   - `element_sets`, `ground_stations` and `spacecraft_model`: shared data, the stored element sets (only Flight Dynamics writes them), the station catalogue and the spacecraft model figures
+  - `fleet`: shared, which spacecraft fly (`fleet.json` in the `orbit-data` volume, written only by Flight Dynamics) and `fleet_app`, which hosts one app per spacecraft at `/<NORAD number>/` in `sim`, `flight_dynamics` and `stations` (ADR 0005). A service's app for one spacecraft knows nothing of the others; the Scenario services run it bare, without the number
   - `sim`: the Simulator, which owns the true position and the Sim Clock, and runs the Onboard Software (`sim.onboard`), kept from the physics by an import rule; from milestone 7 the Onboard Software holds the imager and its Payload Store, and the ADCS's TARGET mode
   - `flight_dynamics`: pass and eclipse prediction; from milestone 7 it reads the Areas of Interest and predicts their Imaging Opportunities
-  - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs
+  - `stations`: the Ground Station Emulator, which forwards the Frames a station can hear to Yamcs, and shares each station between the spacecraft, one at a time (`allocation.py`)
   - a Scenario run (from milestone 6) flies on a second set of the same three services, `scenario-sim`, `scenario-fd` and `scenario-stations` (`THRAX_SCENARIO=1`), and Yamcs's `thrax-scenario` instance; `ops` drives them through their `/instructor/` endpoints, which Caddy never routes. `scenario-sim` doesn't reload on a code change, since that would lose the run: restart it by hand
   - `replay` (from milestone 8): fetches CatSat's Frames from SatNOGS DB with the operator's token (`THRAX_SATNOGS_TOKEN` in `.env`), keeps each stretch in its own volume, and feeds an opened one to Yamcs's `thrax-replay` instance, where a replay processor (`replay`, of type `replay-archive`) plays it from the playhead S16 moves; the instance decodes CatSat's CSP beacons through `catsat.xml` and a Java preprocessor in `src/yamcs/src/main/java/`. It sends no Command
   - `links`: shared, the UDP link Frames travel on

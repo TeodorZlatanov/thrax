@@ -33,7 +33,7 @@ Frames travel between the services over UDP, one Frame per datagram. None of the
 | Port | Listener | What arrives |
 |---|---|---|
 | 10015 | Yamcs, `thrax` instance | TM Frames the Prime station decoded, from the Ground Station Emulator |
-| 10016 | Ground Station Emulator | Every TM Frame BALKAN-2-SIM sends, from the Simulator |
+| 10016 | Ground Station Emulator | Every TM Frame BALKAN-2-SIM sends, from the Simulator. Every other spacecraft has ten ports of its own from 11010 (`Ports` in `src/thrax/fleet/registry.py`) |
 | 10017 | Yamcs, `thrax-test` instance | TM Frames from `./manage.py test-yamcs` |
 | 10018 | Ground Station Emulator | TC Frames from Yamcs's `thrax` instance |
 | 10019 | `./manage.py test-yamcs`, at `localhost` in Yamcs's network namespace | TC Frames from Yamcs's `thrax-test` instance |

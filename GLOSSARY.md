@@ -22,6 +22,22 @@ _Avoid_: BALKAN-2 (that is the real EnduroSat satellite), the satellite, the sat
 The real satellite whose published orbit a `-SIM` spacecraft shadows, e.g. BALKAN-2 (NORAD 69024) for BALKAN-2-SIM.
 _Avoid_: the real one, reference satellite
 
+**BALKAN-1-SIM**:
+The simulated 16U imaging CubeSat that follows BALKAN-1 (NORAD 62611). It takes the same Commands as BALKAN-2-SIM, with its own mass, power, wheels, imager and limits.
+_Avoid_: BALKAN-1 (that is the real EnduroSat satellite)
+
+**Fleet**:
+Every spacecraft Thrax Orbital flies, and those it has retired. Each is known by its Real Counterpart's catalogue number.
+_Avoid_: constellation, the satellites
+
+**Active spacecraft**:
+The one spacecraft a browser window works with: its Telemetry, Commands, Procedures and Images are on screen. Two windows can have different ones.
+_Avoid_: selected satellite, current spacecraft
+
+**Spacecraft model**:
+The design a spacecraft flies, 3U, 6U, 8U or 16U: its figures, each with its Provenance, and its limits.
+_Avoid_: type, class, bus
+
 **Simulator**:
 The model of the spacecraft's physics, onboard software and environment that stands in for the hardware in orbit.
 _Avoid_: digital twin, emulator, mock
@@ -141,6 +157,10 @@ _Avoid_: availability, health, station state
 **Prime station**:
 The one station whose Frames are forwarded to mission control while several are in contact at once. It is the one with the best Link margin.
 _Avoid_: main station, active station, primary station
+
+**Station conflict**:
+Two spacecraft in one station's view at once. The station serves one of them: the one the Operator chose, or else the one whose Pass began first.
+_Avoid_: clash, double booking, collision
 
 **Link margin**:
 How far the received signal-to-noise ratio is above what the modem needs to decode Frames, in dB. Near zero, Frames start to be lost.
@@ -323,7 +343,7 @@ The single clock the whole platform runs on. It defaults to real time and can be
 _Avoid_: game time, wall clock
 
 **Live Mission**:
-The continuous run of BALKAN-2-SIM on the real-time Sim Clock. It keeps flying while the platform is off and catches up on restart.
+The continuous run of a spacecraft on the real-time Sim Clock; each spacecraft of the Fleet has its own. It keeps flying while the platform is off and catches up on restart.
 _Avoid_: production, main sim, real mission
 
 ## Training

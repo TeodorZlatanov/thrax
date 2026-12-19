@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Plana: BALKAN-2-SIM over the globe with its footprint and ground track, and the Pass Monitor"></p>
+<p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Svalbard: HUBBLE 7-SIM over the globe, the rest of the fleet on their own orbits in their own colours, and the Pass Monitor for every spacecraft"></p>
 
 <p align="center">
   <a href="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml" title="CI"><img src="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -17,16 +17,18 @@
 
 # Thrax
 
-A mission control platform for a small imaging satellite. Thrax flies **BALKAN-2-SIM**, a simulated
-6U CubeSat that follows the **real orbit of the BALKAN-2 satellite** (NORAD 69024), fetched from
-CelesTrak every two hours. The orbit, the ground stations, the cloud cover over imaging targets and
+A mission control platform for small imaging satellites. Thrax flies a fleet: **BALKAN-2-SIM**, a
+simulated 6U CubeSat, and **BALKAN-1-SIM**, a 16U, each on the **real orbit of its satellite**
+(NORAD 69024 and 62611), fetched from CelesTrak every two hours. More are added on screen by their
+NORAD number, up to eight at a time, as a 3U, 6U, 8U or 16U. The orbits, the ground stations, the cloud cover over imaging targets and
 the scenes of the ground they show are real. Everything on board is simulated: power, thermal,
 attitude control, the imager, the onboard store and the radio.
 
 Thrax models the ground segment in software. Flight Dynamics predicts Passes and eclipses from the
 element sets. The Simulator flies the spacecraft and sends CCSDS Telemetry Frames over UDP. A Ground
 Station Emulator passes them on only while a station can see the spacecraft, and Yamcs decodes them,
-checks limits, raises alarms and archives them. Commands take the same path back. An operations
+checks limits, raises alarms and archives them, each spacecraft in an instance of its own. A station
+serves one spacecraft at a time, so when two want it at once the Operator decides who gets it. Commands take the same path back. An operations
 service keeps Procedures, the Logbook, Anomalies and shift handovers in PostgreSQL.
 
 Two more modes sit beside the live mission. **Scenarios** are training runs on a separate copy of
@@ -39,6 +41,7 @@ from SatNOGS, and a week of ESA's anomaly benchmark dataset to mark up and score
 - [What is real and what is simulated](#what-is-real-and-what-is-simulated)
 - [Top level architecture](#top-level-architecture)
 - [One Pass, end to end](#one-pass-end-to-end)
+- [Several spacecraft](#several-spacecraft)
 - [The services](#the-services)
 - [How the work is checked](#how-the-work-is-checked)
 - [Built with AI coding agents](#built-with-ai-coding-agents)
@@ -54,7 +57,8 @@ from SatNOGS, and a week of ESA's anomaly benchmark dataset to mark up and score
 
 | Data | Source | Freshness |
 |---|---|---|
-| Orbit of BALKAN-2 | CelesTrak element sets | Live, refreshed every 2 hours |
+| Orbit of every spacecraft | CelesTrak element sets of BALKAN-2, BALKAN-1 and any satellite added | Live, refreshed every 2 hours |
+| Spacecraft figures (3U, 6U, 8U and 16U) | EnduroSat's and other makers' datasheets, each with its source; the rest marked "Thrax assumption" | Fixed, in `src/thrax/spacecraft_model/` |
 | Ground stations | Real sites: Plana, Svalbard, Punta Arenas, Hartebeesthoek, Dubbo, a SatNOGS station | Fixed catalogue |
 | Cloud cover over imaging targets | Open-Meteo archive API | Live, cached |
 | Sentinel-2 View of each downlinked Image | Copernicus Sentinel-2, through Element 84's Earth Search | The latest clear scene before the Image, kept |
@@ -143,21 +147,43 @@ scene from before the capture, cut to the same square the globe draws.
 <p align="center"><img src="docs/images/sentinel-2-view.jpg" width="900" alt="The Sentinel-2 View of an Image of Chengdu on the Payload screen: the real city from 22 July 2026, joined from four Sentinel-2 tiles, with its date, its resolution and the note that BALKAN-2-SIM didn't take it"></p>
 <p align="center"><sub>Chengdu, joined from four Sentinel-2 tiles. Contains modified Copernicus Sentinel data 2026.</sub></p>
 
+## Several spacecraft
+
+Each service is one process that hosts an app for every flying spacecraft, at `/69024/`, `/62611/`
+and so on. Flight Dynamics keeps the fleet. The others pick up a new spacecraft within a second or
+two, and `ops` makes its Yamcs instance from a template, so adding one restarts nothing. A part that
+isn't ready is tried again until it is.
+
+- **One spacecraft is active in each browser window.** Telemetry, Commands, Procedures and Images
+  are its alone, and every Send button names it. Changing it clears any half-filled Command. The
+  globe, the Passes, the alarms, the Logbook and the handover cover the whole fleet.
+- **Station conflicts** are found a day ahead. Without a choice the station stays with the
+  spacecraft whose Pass began first, to the end of that Pass.
+- **Four models, 3U, 6U, 8U and 16U**, take the same Commands and send the same packets. Their
+  mass, power, wheels, imager and limits differ. Sizes, masses, arrays and imagers come from
+  EnduroSat's and other makers' pages where they are published. What isn't comes from comparable
+  products, and each figure says which.
+- **Some carry no imager.** A communications satellite such as CTC-0 is added without one. It then
+  has no imager Commands, no Images and no Imaging Plans.
+
+<p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: PLATFORM-6-SIM and BALKAN-1-SIM both want Punta Arenas, with each one's Pass side by side and a button to give the station to the other"></p>
+
 ## The services
 
 | Service | Owns | Talks to |
 |---|---|---|
-| `flight_dynamics` | Element sets, Pass and eclipse prediction, Imaging Opportunities over the Areas of Interest | CelesTrak, the Sim Clock |
+| `flight_dynamics` | The fleet, element sets, Station conflicts, Pass and eclipse prediction, Imaging Opportunities over the Areas of Interest | CelesTrak, the Sim Clock |
 | `sim` | The true position, the Sim Clock, and the Onboard Software: power, thermal, ADCS (DETUMBLE, SUN, NADIR, TARGET), imager, onboard store, schedule | `stations` over UDP |
-| `stations` | Which station can hear the spacecraft, link margin, Frame loss | `sim` and Yamcs over UDP |
+| `stations` | Which station can hear a spacecraft and which one it serves, link margin, Frame loss | `sim` and Yamcs over UDP, `flight_dynamics` |
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
 | `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `links` the
-UDP link, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
+UDP link, `fleet` the spacecraft flown and how a service hosts them, and `element_sets`,
+`ground_stations` and `spacecraft_model` the shared data.
 
-<p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Plana: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
+<p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves HUBBLE 7-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
 
 ## How the work is checked
 
@@ -170,10 +196,10 @@ UDP link, and `element_sets`, `ground_stations` and `spacecraft_model` the share
 - **Architecture rules as code.** Three `import-linter` contracts: services are independent,
   shared packages depend on no service, and the Onboard Software never reaches into the physics.
 - **Decisions are written down.** `docs/adr/` records the choices that are hard to reverse: a
-  hybrid Simulator shadowing the real orbit, Yamcs as the core, and a canvas globe instead of
-  Cesium.
+  hybrid Simulator shadowing the real orbit, Yamcs as the core, a canvas globe instead of Cesium,
+  and one Yamcs instance per spacecraft.
 - **One command checks everything.** `./manage.py check` runs format, lint, types (`ty`, `tsc`),
-  the import contracts, about 1,000 Python tests and 700 web tests. The pre-commit hook runs it on
+  the import contracts, about 1,150 Python tests and 800 web tests. The pre-commit hook runs it on
   every commit, and CI runs the same steps on every push, plus the tests against a real Yamcs and a
   scan of the history for secrets.
 
@@ -270,7 +296,7 @@ thrax/
       astro/                                 orbit and physics maths
       sim/  sim/onboard/                     the Simulator and the Onboard Software
       flight_dynamics/  stations/  ops/  replay/
-      links/  element_sets/  ground_stations/  spacecraft_model/
+      fleet/  links/  element_sets/  ground_stations/  spacecraft_model/
     web/                                     React 19 + Vite, the operator UI
     yamcs/                                   Yamcs config, XTCE databases, Java extensions
   tools/                                     the Playwright browsers for UI tests
@@ -300,14 +326,14 @@ anywhere. This is what is still to do before it could run as a production servic
   WebSocket. Thrax's own services are still polled, and `ops` should push its changes the same way.
 - **Delivery.** CI checks every push, but there is no production image and no deploy yet. The
   images need building, hardening and scanning first.
-- **Telemetry at scale.** Yamcs's archive serves one spacecraft's operations. Long-term and
-  cross-mission queries need a store keyed by spacecraft, parameter and time.
-- **Many spacecraft.** Records are already kept by mission. A fleet needs a spacecraft key beside
-  it, one Yamcs instance per spacecraft, and predictions for every element set.
+- **Telemetry at scale.** Each spacecraft has its own Yamcs archive. Long-term and cross-fleet
+  queries need a store keyed by spacecraft, parameter and time.
+- **A larger fleet.** Eight spacecraft fly in one process of each service. Past that the Simulator and
+  the Ground Station Emulator need sharding by spacecraft.
 
 ## Data sources
 
-- Orbits: [CelesTrak](https://celestrak.org/) GP data for NORAD 69024.
+- Orbits: [CelesTrak](https://celestrak.org/) GP data for each satellite flown, by its NORAD number.
 - Cloud cover: [Open-Meteo](https://open-meteo.com/) historical weather API, the measured cloud
   cover at each Image's place and hour.
 - Sentinel-2 Views: true-colour Level-2A scenes from the
