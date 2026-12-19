@@ -20,16 +20,17 @@
 A mission control platform for small imaging satellites. Thrax flies a fleet: **BALKAN-2-SIM**, a
 simulated 6U CubeSat, and **BALKAN-1-SIM**, a 16U, each on the **real orbit of its satellite**
 (NORAD 69024 and 62611), fetched from CelesTrak every two hours. More are added on screen by their
-NORAD number, up to eight at a time, as a 3U, 6U, 8U or 16U. The orbits, the ground stations, the cloud cover over imaging targets and
-the scenes of the ground they show are real. Everything on board is simulated: power, thermal,
-attitude control, the imager, the onboard store and the radio.
+NORAD number, up to eight at a time, as a 3U, 6U, 8U or 16U. The orbits, the ground stations, the
+cloud cover over imaging targets and the scenes of the ground they show are real. Everything on
+board is simulated: power, thermal, attitude control, the imager, the onboard store and the radio.
 
 Thrax models the ground segment in software. Flight Dynamics predicts Passes and eclipses from the
 element sets. The Simulator flies the spacecraft and sends CCSDS Telemetry Frames over UDP. A Ground
 Station Emulator passes them on only while a station can see the spacecraft, and Yamcs decodes them,
 checks limits, raises alarms and archives them, each spacecraft in an instance of its own. A station
-serves one spacecraft at a time, so when two want it at once the Operator decides who gets it. Commands take the same path back. An operations
-service keeps Procedures, the Logbook, Anomalies and shift handovers in PostgreSQL.
+serves one spacecraft at a time, so when two want it at once the Operator decides who gets it.
+Commands take the same path back. An operations service keeps Procedures, the Logbook, Anomalies and
+shift handovers in PostgreSQL.
 
 Two more modes sit beside the live mission. **Scenarios** are training runs on a separate copy of
 the spacecraft that inject faults (a degrading battery cell, a seized reaction wheel, a silent
@@ -78,7 +79,7 @@ flowchart TD
 
     subgraph services["Ground services · FastAPI"]
         direction LR
-        FD["flight_dynamics<br/>passes · eclipses<br/>imaging opportunities"]
+        FD["flight_dynamics<br/>fleet · passes · eclipses<br/>imaging opportunities"]
         Ops["ops<br/>logbook · procedures · anomalies<br/>handovers · scenarios · images"]
         Replay["replay<br/>CatSat · ESA weeks"]
     end
@@ -165,6 +166,9 @@ isn't ready is tried again until it is.
   products, and each figure says which.
 - **Some carry no imager.** A communications satellite such as CTC-0 is added without one. It then
   has no imager Commands, no Images and no Imaging Plans.
+- **Retiring a spacecraft is permanent.** Its records stay readable, and it can't fly again. Thrax
+  keeps at most 17 spacecraft over its life, retired ones included. BALKAN-2-SIM can't be retired,
+  because the Scenarios fly it.
 
 <p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: PLATFORM-6-SIM and BALKAN-1-SIM both want Punta Arenas, with each one's Pass side by side and a button to give the station to the other"></p>
 
@@ -237,8 +241,8 @@ cp .env.example .env
 ```
 
 `up` builds the images, installs exactly what the lockfiles say into Docker volumes and starts the
-stack. `ops` migrates its database when it starts. The first start downloads Yamcs from Maven Central and takes a few
-minutes. `docker compose logs -f yamcs` shows the progress.
+stack. `ops` migrates its database when it starts. The first start downloads Yamcs from Maven
+Central and takes a few minutes. `docker compose logs -f yamcs` shows the progress.
 
 | | |
 |---|---|
@@ -328,8 +332,8 @@ anywhere. This is what is still to do before it could run as a production servic
   images need building, hardening and scanning first.
 - **Telemetry at scale.** Each spacecraft has its own Yamcs archive. Long-term and cross-fleet
   queries need a store keyed by spacecraft, parameter and time.
-- **A larger fleet.** Eight spacecraft fly in one process of each service. Past that the Simulator and
-  the Ground Station Emulator need sharding by spacecraft.
+- **A larger fleet.** Eight spacecraft fly in one process of each service. Past that the
+  Simulator and the Ground Station Emulator need sharding by spacecraft.
 
 ## Data sources
 
@@ -343,7 +347,7 @@ anywhere. This is what is still to do before it could run as a production servic
   data 2026.
 - CatSat Frames: [SatNOGS DB](https://db.satnogs.org/), CC BY-SA 4.0.
 - ESA anomaly dataset: [ESA-ADB](https://zenodo.org/records/12528696), CC BY 3.0 IGO.
-- Thrax Orbital and BALKAN-2-SIM are fictional. Only the orbit they follow is real.
+- Thrax Orbital and its spacecraft are fictional. Only the orbits they follow are real.
 
 ## License
 
