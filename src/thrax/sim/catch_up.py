@@ -1,4 +1,4 @@
-"""Running BALKAN-2-SIM through the time Thrax was off, so it starts where it would have been."""
+"""Running a spacecraft through the time Thrax was off, or asleep with its computer."""
 
 import math
 from dataclasses import replace
@@ -37,6 +37,22 @@ body follows the Sun by a degree a day, a ten-thousandth of one in a step."""
 
 DETUMBLE_WITHIN = timedelta(minutes=190)
 """Two orbits: how long DETUMBLE is given to bring 5 °/s to rest (tech.md)."""
+
+
+ASLEEP_AFTER = timedelta(seconds=STEP_S)
+"""A running Simulator this far behind the clock was stopped with its computer, not merely late."""
+
+
+def wake(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> bool:
+    """Catch up when the spacecraft is `ASLEEP_AFTER` behind `now`; return whether it was.
+
+    A computer that sleeps stops the Simulator between two seconds. Flown as one long step, the
+    wheels would hold their last torque for all of it and leave the spacecraft tumbling.
+    """
+    if now - spacecraft.state.at <= ASLEEP_AFTER:
+        return False
+    catch_up(spacecraft, onboard_software, now)
+    return True
 
 
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:

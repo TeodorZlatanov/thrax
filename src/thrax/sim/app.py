@@ -19,7 +19,7 @@ from thrax.fleet.hosting import fleet_app
 from thrax.fleet.registry import FleetFile, FleetSpacecraft
 from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
 from thrax.sim.attitude import tumbling
-from thrax.sim.catch_up import catch_up
+from thrax.sim.catch_up import catch_up, wake
 from thrax.sim.ccsds import SPACECRAFT_ID
 from thrax.sim.clock import SimClock
 from thrax.sim.clock_state import ClockStateStore
@@ -94,10 +94,11 @@ def create_app(
 
     It flies `catalogue_number`'s newest element set in `orbit_data_folder`, which it only reads.
     On start it reads the saved state, carries the clock on at the current time and works the
-    battery forward through the time it was off. While running it sends one Frame on each whole
-    `transmit_every` through `frame_link` (none: the Frames go nowhere) and S-band's through
-    `sband_link`, hands each Command Frame that arrives on UDP `commands_port` to the Onboard
-    Software (none: no listener), and saves the state every `save_every` and once more on shutdown.
+    battery forward through the time it was off, as it does again whenever the computer has slept.
+    While running it sends one Frame on each whole `transmit_every` through `frame_link` (none: the
+    Frames go nowhere) and S-band's through `sband_link`, hands each Command Frame that arrives on
+    UDP `commands_port` to the Onboard Software (none: no listener), and saves the state every
+    `save_every` and once more on shutdown.
 
     Its Frames carry `spacecraft_id`, and it drops a Command Frame for another. A spacecraft
     `added_at` a time starts commissioned, its mission counted from that day; without one, a first
@@ -142,8 +143,19 @@ def create_app(
             has_imager=has_imager,
         )
 
+        def wake_at(moment: datetime) -> None:
+            asleep_since = spacecraft.state.at
+            if wake(spacecraft, onboard_software, moment):
+                logger.info(
+                    "Caught up with %s asleep; ADCS in %s",
+                    moment - asleep_since,
+                    onboard_software.state.adcs_mode.name,
+                )
+
         def save_onboard_state() -> None:
-            spacecraft.advance_to(clock.now())
+            moment = clock.now()
+            wake_at(moment)
+            spacecraft.advance_to(moment)
             onboard_store.save(replace(spacecraft.state, software=onboard_software.state))
 
         catch_up(spacecraft, onboard_software, now)
@@ -169,8 +181,11 @@ def create_app(
             while True:
                 await asyncio.sleep(interval - clock.now().timestamp() % interval)
                 # The sleep ends a little after the tick; the packet is stamped with the tick.
-                tick = round(clock.now().timestamp() / interval) * interval
-                downlink.transmit(datetime.fromtimestamp(tick, UTC))
+                tick = datetime.fromtimestamp(
+                    round(clock.now().timestamp() / interval) * interval, UTC
+                )
+                wake_at(tick)
+                downlink.transmit(tick)
                 if sband_link and downlink.sband_frames:
                     pacing.add(
                         asyncio.create_task(send_paced(downlink.sband_frames, sband_link.send))
