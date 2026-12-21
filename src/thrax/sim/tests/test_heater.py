@@ -44,8 +44,8 @@ def test_the_heater_warms_the_battery_and_goes_off_above_10_degrees(tmp_path):
 
     battery = flight.spacecraft.state.temperatures.battery_c
     assert battery == pytest.approx(10.0, abs=0.01)
-    # Measured: 2 h 01 min 27 s from -5 °C.
-    assert took == pytest.approx(7287, abs=60)
+    # Measured: 2 h 00 min 42 s from -5 °C.
+    assert took == pytest.approx(7242, abs=60)
     assert flight.spacecraft.power_readings().heater_load_w == 0
 
 
@@ -105,7 +105,7 @@ def test_through_a_gap_the_thermostat_switches_and_the_store_records_its_draw(tm
     assert heater[-1] == 0
     switched_off = heater.index(0)
     # Off after 2 h 01 min, as one-second steps have it.
-    assert switched_off in (121, 122)
+    assert switched_off in (120, 121)
     assert not software.heater_on
     assert spacecraft.state.temperatures.battery_c > 9
 

@@ -117,14 +117,27 @@ class HeatFlows:
 
 
 def plate_view_factor(normal: Vec3, surroundings: Surroundings) -> float:
-    """Return how much of a flat face's view the Earth fills, (R/r)² times the cosine to nadir.
+    """Return how much of a small flat face's view the Earth fills, exact at any tilt.
 
-    The face is taken as never seeing past the horizon, which holds within a few percent at
-    BALKAN-2's height.
+    While the face sees the whole Earth it is (R/r)² times the cosine to nadir. Tilted further,
+    the face's own plane cuts the Earth's disc, and the part still in front of it counts: edge-on
+    at 507 km it is 0.27. The closed form is the standard one from a differential element to a
+    sphere.
     """
     if surroundings.nadir_direction is None:
         return 0.0
-    return surroundings.earth_ratio**2 * max(0.0, dot(normal, surroundings.nadir_direction))
+    ratio = surroundings.earth_ratio
+    cosine = max(-1.0, min(1.0, dot(normal, surroundings.nadir_direction)))
+    tilt, earth_radius = math.acos(cosine), math.asin(ratio)
+    if tilt <= math.pi / 2 - earth_radius:
+        return ratio**2 * cosine
+    if tilt >= math.pi / 2 + earth_radius:
+        return 0.0
+    to_horizon = math.sqrt(1 / ratio**2 - 1)
+    cut = -to_horizon / math.tan(tilt)
+    across = math.sin(tilt) * math.sqrt(max(0.0, 1 - cut**2))
+    disc = cosine * math.acos(max(-1.0, min(1.0, cut))) - to_horizon * across
+    return (ratio**2 * disc + math.atan2(across, to_horizon)) / math.pi
 
 
 def sphere_view_factor(surroundings: Surroundings) -> float:
@@ -143,7 +156,7 @@ def heat_flows(
     """Return the net heat into each node at one moment.
 
     The array's two faces take the Sun by their cosine to it, and the Earth's infrared and
-    albedo through a flat plate's view factor; it loses the solar input it delivers. The
+    albedo through a flat face's view factor; it loses the solar input it delivers. The
     structure takes the Sun on a quarter of its area whatever the attitude, as an average convex
     body does, and the Earth through a sphere's view factor; the array's shadow on it is left
     out. Both radiate to space. Every node conducts to the structure.

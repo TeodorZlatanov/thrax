@@ -5,6 +5,7 @@ import math
 from dataclasses import replace
 from datetime import timedelta
 
+import numpy as np
 import pytest
 
 from thrax.element_sets.store import ElementSetStore
@@ -24,6 +25,7 @@ from thrax.sim.thermal import (
     Surroundings,
     Temperatures,
     heat_flows,
+    plate_view_factor,
     step,
 )
 from thrax.sim.true_position import TruePosition
@@ -73,6 +75,64 @@ def test_in_eclipse_the_array_cools_toward_the_earths_infrared_equilibrium():
     hand_k = (THERMAL.earth_infrared_w_m2 * ratio**2 / (2 * STEFAN_BOLTZMANN)) ** 0.25
 
     assert settled_array_c(eclipse) + KELVIN == pytest.approx(hand_k, abs=0.1)
+
+
+EARTH_RADIUS_KM = 6378.137
+
+
+def view_factor(tilt_deg: float, height_km: float) -> float:
+    """The model's view factor of a face whose normal is `tilt_deg` from straight down."""
+    tilt = math.radians(tilt_deg)
+    surroundings = Surroundings(
+        sun_direction=(0.0, 0.0, 1.0),
+        sunlit=False,
+        nadir_direction=(0.0, 0.0, -1.0),
+        earth_ratio=EARTH_RADIUS_KM / (EARTH_RADIUS_KM + height_km),
+    )
+    return plate_view_factor((math.sin(tilt), 0.0, -math.cos(tilt)), surroundings)
+
+
+def earths_disc_piece_by_piece(tilt_deg: float, height_km: float) -> float:
+    """The view factor added up over the Earth's disc: each piece by its cosine to the face."""
+    pieces = 400
+    radius = math.asin(EARTH_RADIUS_KM / (EARTH_RADIUS_KM + height_km))
+    from_nadir = (radius * (np.arange(pieces) + 0.5) / pieces)[:, None]
+    around = 2 * math.pi * (np.arange(pieces) + 0.5) / pieces
+    tilt = math.radians(tilt_deg)
+    cosine = math.cos(tilt) * np.cos(from_nadir) + math.sin(tilt) * np.sin(from_nadir) * np.cos(
+        around
+    )
+    piece_sr = np.sin(from_nadir) * (radius / pieces) * (2 * math.pi / pieces)
+    return float((np.maximum(cosine, 0.0) * piece_sr).sum() / math.pi)
+
+
+@pytest.mark.parametrize("height_km", [400, 507, 700])
+@pytest.mark.parametrize("tilt_deg", range(0, 181, 15))
+def test_a_tilted_face_sees_what_the_earths_disc_adds_up_to(tilt_deg, height_km):
+    assert view_factor(tilt_deg, height_km) == pytest.approx(
+        earths_disc_piece_by_piece(tilt_deg, height_km), abs=0.001
+    )
+
+
+def test_a_face_edge_on_to_the_earth_still_sees_a_quarter_of_it():
+    assert view_factor(90, 507) == pytest.approx(0.27, abs=0.005)
+
+
+@pytest.mark.parametrize("tilt_deg", [0, 10, 20])
+def test_with_the_whole_earth_in_front_the_view_falls_by_the_cosine(tilt_deg):
+    # At 507 km the Earth's edge is 67.9° from straight down, so past 22.1° a face loses some.
+    whole = (EARTH_RADIUS_KM / (EARTH_RADIUS_KM + 507)) ** 2
+
+    assert view_factor(tilt_deg, 507) == pytest.approx(
+        whole * math.cos(math.radians(tilt_deg)), abs=1e-12
+    )
+
+
+@pytest.mark.parametrize("tilt_deg", range(0, 181, 15))
+def test_the_two_faces_together_never_see_more_than_the_whole_earth(tilt_deg):
+    whole = view_factor(0, 507)
+
+    assert view_factor(tilt_deg, 507) + view_factor(180 - tilt_deg, 507) <= whole + 1e-12
 
 
 def test_the_sun_heats_each_face_by_its_cosine():
@@ -147,8 +207,9 @@ def test_over_an_orbit_the_array_swings_with_the_eclipse_and_the_battery_holds(t
 
     array = [t.solar_array_c for _, t in seen]
     battery = [t.battery_c for _, t in seen]
-    # Measured: the array from -53 to +65 °C, the battery from 10.1 to 11.9 °C.
-    assert max(array) - min(array) > 80
+    assert min(array) == pytest.approx(-50.8, abs=0.5)
+    assert max(array) == pytest.approx(65.8, abs=0.5)
+    # Measured: the battery from 10.4 to 12.2 °C.
     # Coldest as the eclipse ends; the first sunlit minute is the one after it.
     eclipsed = [t.solar_array_c for lit, t in seen if not lit]
     assert min(eclipsed) == pytest.approx(min(array), abs=10)
@@ -182,7 +243,7 @@ def test_an_orbit_caught_up_ends_near_an_orbit_at_one_second_steps(tmp_path):
     catch_up(spacecraft, onboard_software(SoftwareState()), NOW + timedelta(seconds=ORBIT_S))
 
     flown, caught = flight.spacecraft.state.temperatures, spacecraft.state.temperatures
-    # Measured: 0.04 K apart for the array, 0.02 K for the structure, 0.003 K for the battery.
+    # Measured: 0.06 K apart for the array, 0.02 K for the structure, 0.003 K for the battery.
     assert caught.solar_array_c == pytest.approx(flown.solar_array_c, abs=0.2)
     assert caught.structure_c == pytest.approx(flown.structure_c, abs=0.1)
     assert caught.battery_c == pytest.approx(flown.battery_c, abs=0.02)
