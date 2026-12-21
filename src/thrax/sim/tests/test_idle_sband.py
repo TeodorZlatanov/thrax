@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime, timedelta
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import CFDP_APID, IDLE_APID, SBAND_CHANNEL, SBAND_FRAME_LENGTH
 from thrax.sim.downlink import SBAND_FRAMES_PER_SECOND
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import Bands, ImageRecord
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.tests.flight import NOW, Flight, pointed

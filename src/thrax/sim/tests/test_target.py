@@ -8,12 +8,12 @@ import pytest
 
 from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
 from thrax.astro.propagation import Orbit
+from thrax.pointing.law import AdcsMode
+from thrax.pointing.rotation import angle_between
 from thrax.sim.housekeeping import SafeReason
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import FailureReason, OnboardSoftware, SoftwareState
 from thrax.sim.onboard.target import GroundTarget, target_sight
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
-from thrax.sim.rotation import angle_between
 from thrax.sim.tests.flight import NOW, Flight, pointed
 from thrax.sim.tests.onboard import COLD, TUMBLING, onboard_software
 from thrax.sim.tests.recorded_adcs import ADCS_MODE_SUN

@@ -8,13 +8,13 @@ import pytest
 from thrax.astro.propagation import Orbit
 from thrax.astro.sun import sun_position
 from thrax.element_sets.store import ElementSetStore
+from thrax.pointing.law import AdcsMode, target_axes
+from thrax.pointing.rotation import Vec3, from_axes, scale, unit
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
-from thrax.sim.onboard.adcs import AdcsMode, target_axes
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import NOMINAL
-from thrax.sim.rotation import Vec3, from_axes, scale, unit
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.tests.flight import FIGURES
 from thrax.sim.tests.onboard import ATTITUDE, THERMAL, onboard_software

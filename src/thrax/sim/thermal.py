@@ -7,14 +7,13 @@ conduct to the structure.
 import math
 from dataclasses import dataclass
 
-from thrax.sim.rotation import Vec3, dot
+from thrax.pointing.law import ARRAYS_AXIS
+from thrax.pointing.rotation import Vec3, dot, scale
 from thrax.spacecraft_model.figures import ThermalModel, ThermalNode
 
 STEFAN_BOLTZMANN = 5.670374419e-8
 """W/(m²·K⁴)."""
 KELVIN = 273.15
-PLUS_Z: Vec3 = (0.0, 0.0, 1.0)
-MINUS_Z: Vec3 = (0.0, 0.0, -1.0)
 
 
 @dataclass(frozen=True)
@@ -180,7 +179,7 @@ def heat_flows(
             * array.area_m2
             * max(0.0, dot(face, surroundings.sun_direction))
             + from_earth(array, plate_view_factor(face, surroundings))
-            for face in (PLUS_Z, MINUS_Z)
+            for face in (ARRAYS_AXIS, scale(ARRAYS_AXIS, -1))
         )
         - heating.solar_input_w
         - array.emissivity * STEFAN_BOLTZMANN * 2 * array.area_m2 * array_k**4

@@ -4,12 +4,12 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from thrax.astro.sun import sun_position
+from thrax.pointing.law import AdcsMode, target_axes
+from thrax.pointing.rotation import ZERO, Vec3, cross, from_axes, norm, scale, to_body, unit
 from thrax.sim.attitude import AttitudeState, settled_wheel_speeds
 from thrax.sim.downlink import loads_of
-from thrax.sim.onboard.adcs import AdcsMode, target_axes
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.store import RECORD_EVERY_S
-from thrax.sim.rotation import ZERO, Vec3, cross, from_axes, norm, scale, to_body, unit
 from thrax.sim.spacecraft import Spacecraft
 
 STEP_S = 10

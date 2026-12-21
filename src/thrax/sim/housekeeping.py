@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
 
+from thrax.pointing.law import AdcsMode
+from thrax.pointing.rotation import IDENTITY, ZERO, Quaternion, Vec3
 from thrax.sim.ccsds import from_gps_seconds, gps_seconds, pus_tm_packet
-from thrax.sim.onboard.adcs import AdcsMode
-from thrax.sim.rotation import IDENTITY, ZERO, Quaternion, Vec3
 
 HOUSEKEEPING_APID = 100
 """Thrax assumption: BALKAN-2's real APIDs aren't published."""
@@ -106,7 +106,7 @@ class Housekeeping:
     wheel_speed_rpm: Vec3 = ZERO
     pointing_error_deg: float = 0.0
     sun_angle_deg: float = 0.0
-    """Between +Z, the solar arrays' normal, and the Sun."""
+    """Between the solar arrays' normal and the Sun."""
     onboard_computer_load_w: float = 0.0
     adcs_load_w: float = 0.0
     uhf_radio_load_w: float = 0.0

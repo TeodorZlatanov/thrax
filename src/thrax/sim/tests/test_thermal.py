@@ -8,9 +8,9 @@ from datetime import timedelta
 import pytest
 
 from thrax.element_sets.store import ElementSetStore
+from thrax.pointing.law import AdcsMode
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.spacecraft import Spacecraft

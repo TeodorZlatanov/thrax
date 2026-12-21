@@ -6,6 +6,7 @@ from typing import Literal
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.faults import (
     ArrayStringLost,
     BatteryCellDegraded,
@@ -15,7 +16,6 @@ from thrax.sim.faults import (
     in_force,
 )
 from thrax.sim.housekeeping import HeaterMode
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.tests.flight import NOW, Flight, pointed
 from thrax.sim.tests.onboard import COLD

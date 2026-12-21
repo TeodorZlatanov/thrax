@@ -6,13 +6,10 @@ wheels by a PD law, and dump the wheels' momentum with the magnetorquers when on
 
 import math
 from dataclasses import dataclass
-from enum import IntEnum
 from typing import Protocol
 
-from thrax.sim.onboard.target import TargetSight
-from thrax.sim.rotation import (
-    X_AXIS,
-    Z_AXIS,
+from thrax.pointing.law import ARRAYS_AXIS, IMAGER_AXIS, AdcsMode, target_axes
+from thrax.pointing.rotation import (
     ZERO,
     Quaternion,
     Vec3,
@@ -28,6 +25,7 @@ from thrax.sim.rotation import (
     subtract,
     unit,
 )
+from thrax.sim.onboard.target import TargetSight
 
 NATURAL_FREQUENCY_RAD_S = 0.05
 """The pointing loop's natural frequency: a 90° slew settles in about 4 minutes, well inside 5."""
@@ -38,16 +36,6 @@ B_DOT_GAIN = 1.0e6
 """In A·m² per T/s: high enough that each magnetorquer runs at its limit until the hand-over."""
 DUMP_GAIN = 0.01
 """In 1/s: the dump's torque, as a share of the stored momentum per second, before clipping."""
-
-
-class AdcsMode(IntEnum):
-    """What the ADCS is trying to do, beside the Mode; the values Housekeeping carries."""
-
-    DETUMBLE = 1
-    SUN = 2
-    NADIR = 3
-    TARGET = 4
-    """The imager at a point on the ground, following it; NADIR while it is below the horizon."""
 
 
 class AttitudeReadings(Protocol):
@@ -193,49 +181,21 @@ def _steer_with_magnetorquers(
     return total if largest <= figures.dipole_am2 else scale(total, figures.dipole_am2 / largest)
 
 
-def target_axes(
-    mode: AdcsMode,
-    sun: Vec3,
-    nadir: Vec3 | None,
-    velocity: Vec3 | None,
-    target: Vec3 | None = None,
-) -> tuple[Vec3, Vec3, Vec3] | None:
-    """Return where the body's X, Y and Z axes should point in `mode`, in the readings' frame.
-
-    SUN puts +Z at the Sun and +X as near the orbit normal as it can go. NADIR puts -Z at the
-    nadir and +X along the velocity. TARGET puts -Z at `target` and +X as near the velocity as it
-    can go, or is NADIR without one. Without an orbit SUN picks any +X, and NADIR has no target.
-    In DETUMBLE nothing is pointed.
-    """
-    if mode is AdcsMode.TARGET and target is not None and velocity is not None:
-        z = scale(target, -1)
-        x = _perpendicular(velocity, z)
-    elif mode is AdcsMode.SUN:
-        z = sun
-        normal = cross(velocity, nadir) if velocity is not None and nadir is not None else None
-        x = _perpendicular(normal, z)
-    elif mode in (AdcsMode.NADIR, AdcsMode.TARGET) and nadir is not None and velocity is not None:
-        z = scale(nadir, -1)
-        x = _perpendicular(velocity, z)
-    else:
-        return None
-    return x, cross(z, x), z
-
-
 def pointing_error_rad(
     mode: AdcsMode, readings: AttitudeReadings, target: TargetSight | None = None
 ) -> float:
     """Return the angle between the mode's pointing axis and its target.
 
-    +Z and the Sun in SUN, as in DETUMBLE, where it is reported but nothing is pointed. -Z and the
-    nadir in NADIR; with no orbit to give the nadir, it is zero. -Z and the line of sight in
-    TARGET, or the nadir while the point is below the horizon.
+    The arrays' axis and the Sun in SUN, as in DETUMBLE, where it is reported but nothing is
+    pointed. The imager's axis and the nadir in NADIR; with no orbit to give the nadir, it is
+    zero. The imager's axis and the line of sight in TARGET, or the nadir while the point is below
+    the horizon.
     """
     if mode is AdcsMode.TARGET and target is not None:
-        return angle_between(scale(Z_AXIS, -1), target.direction)
+        return angle_between(IMAGER_AXIS, target.direction)
     if mode in (AdcsMode.NADIR, AdcsMode.TARGET):
         nadir = readings.nadir_direction
-        return 0.0 if nadir is None else angle_between(scale(Z_AXIS, -1), nadir)
+        return 0.0 if nadir is None else angle_between(IMAGER_AXIS, nadir)
     return sun_angle_rad(readings)
 
 
@@ -260,8 +220,8 @@ def commanded_rate_rad_s(
 
 
 def sun_angle_rad(readings: AttitudeReadings) -> float:
-    """Return the angle between +Z, the solar arrays' normal, and the Sun."""
-    return angle_between(Z_AXIS, readings.sun_direction)
+    """Return the angle between the solar arrays' normal and the Sun."""
+    return angle_between(ARRAYS_AXIS, readings.sun_direction)
 
 
 def _b_dot(readings: AttitudeReadings, figures: AdcsFigures) -> Vec3:
@@ -338,17 +298,6 @@ def _point(
         _clip(torque[1], figures.wheel_torque_nm),
         _clip(torque[2], figures.wheel_torque_nm),
     )
-
-
-def _perpendicular(wanted: Vec3 | None, z: Vec3) -> Vec3:
-    """Return the unit vector nearest `wanted` at right angles to unit `z`."""
-    if wanted is not None:
-        across = subtract(wanted, scale(z, dot(wanted, z)))
-        if norm(across) > 1e-6:
-            return unit(across)
-    # Nothing wanted, or along z: any perpendicular does, from the axis furthest from z.
-    axis = X_AXIS if abs(z[0]) < 0.9 else (0.0, 1.0, 0.0)
-    return unit(subtract(axis, scale(z, dot(axis, z))))
 
 
 def _clip(value: float, limit: float) -> float:

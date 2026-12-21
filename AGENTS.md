@@ -13,6 +13,7 @@ Thrax is a training-grade mission control platform. Thrax Orbital (fictional) us
 - `src/thrax/`: one Python package, one process per service (`python -m thrax.<service>`).
   - `astro`: shared orbit and physics maths
   - `element_sets`, `ground_stations` and `spacecraft_model`: shared data, the stored element sets (only Flight Dynamics writes them), the station catalogue and the spacecraft model figures
+  - `pointing`: shared, the law that says where each ADCS mode points and which body axes carry the arrays and the imager, with the vector and quaternion helpers. The Onboard Software reads it, so it depends on no service and not on `astro`
   - `fleet`: shared, which spacecraft fly (`fleet.json` in the `orbit-data` volume, written only by Flight Dynamics) and `fleet_app`, which hosts one app per spacecraft at `/<NORAD number>/` in `sim`, `flight_dynamics` and `stations` (ADR 0005). A service's app for one spacecraft knows nothing of the others; the Scenario services run it bare, without the number
   - `sim`: the Simulator, which owns the true position and the Sim Clock, and runs the Onboard Software (`sim.onboard`), kept from the physics by an import rule; from milestone 7 the Onboard Software holds the imager and its Payload Store, and the ADCS's TARGET mode
   - `flight_dynamics`: pass and eclipse prediction; from milestone 7 it reads the Areas of Interest and predicts their Imaging Opportunities

@@ -3,6 +3,7 @@
 import math
 from datetime import UTC, datetime, timedelta
 
+from thrax.pointing.rotation import Vec3
 from thrax.sim.attitude import AttitudeFigures, adcs_figures, tumbling
 from thrax.sim.flight import imager_figures, sband_figures
 from thrax.sim.onboard.software import (
@@ -11,7 +12,6 @@ from thrax.sim.onboard.software import (
     SoftwareState,
     ThermostatFigures,
 )
-from thrax.sim.rotation import Vec3
 from thrax.sim.thermal import Temperatures, ThermalFigures
 from thrax.spacecraft_model.figures import load_spacecraft_model
 

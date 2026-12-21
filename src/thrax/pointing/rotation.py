@@ -1,4 +1,4 @@
-"""Vectors and attitude quaternions, shared by the attitude physics and the Onboard Software's ADCS.
+"""Vectors and attitude quaternions, shared by the pointing law, the physics and the ADCS.
 
 A quaternion is (w, x, y, z), scalar first, of unit length. An attitude quaternion q takes a
 vector's body components into the inertial frame's as q v q*, the Hamilton convention, so its
@@ -15,7 +15,6 @@ type Quaternion = tuple[float, float, float, float]
 IDENTITY: Quaternion = (1.0, 0.0, 0.0, 0.0)
 ZERO: Vec3 = (0.0, 0.0, 0.0)
 X_AXIS: Vec3 = (1.0, 0.0, 0.0)
-Z_AXIS: Vec3 = (0.0, 0.0, 1.0)
 
 
 def add(a: Vec3, b: Vec3) -> Vec3:

@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass
 from typing import Protocol
 
-from thrax.sim.rotation import (
+from thrax.pointing.rotation import (
     Quaternion,
     Vec3,
     cross,

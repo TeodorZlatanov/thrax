@@ -2,8 +2,9 @@ import pytest
 
 from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
 from thrax.astro.propagation import Orbit
-from thrax.sim.rotation import cross, from_axes, scale, to_inertial, unit
-from thrax.sim.spacecraft import IMAGER_AXIS, imager_sight
+from thrax.pointing.law import IMAGER_AXIS
+from thrax.pointing.rotation import cross, from_axes, scale, to_inertial, unit
+from thrax.sim.spacecraft import imager_sight
 from thrax.sim.tests.recorded_orbit import RECORDED_ELEMENT_SET, RECORDED_EPOCH
 
 STATE = Orbit(RECORDED_ELEMENT_SET).state_at(RECORDED_EPOCH)

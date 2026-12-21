@@ -16,6 +16,20 @@ from thrax.astro.magnetic_field import dipole_field
 from thrax.astro.propagation import PropagationError, TemeState
 from thrax.astro.sun import sun_position
 from thrax.astro.vector import Vector
+from thrax.pointing.law import ARRAYS_AXIS, IMAGER_AXIS
+from thrax.pointing.rotation import (
+    ZERO,
+    Quaternion,
+    Vec3,
+    angle_between,
+    cross,
+    dot,
+    norm,
+    scale,
+    to_body,
+    to_inertial,
+    unit,
+)
 from thrax.sim.attitude import (
     AT_REST,
     Actuators,
@@ -33,19 +47,6 @@ from thrax.sim.power import (
     advance_through,
     readings,
 )
-from thrax.sim.rotation import (
-    ZERO,
-    Quaternion,
-    Vec3,
-    angle_between,
-    cross,
-    dot,
-    norm,
-    scale,
-    to_body,
-    to_inertial,
-    unit,
-)
 from thrax.sim.thermal import Heating, Surroundings, Temperatures, ThermalFigures, step
 from thrax.sim.true_position import OrbitSource
 
@@ -53,8 +54,6 @@ NANOTESLA = 1e-9
 EARTH_RADIUS_KM = 6378.137
 THERMAL_STEP = timedelta(seconds=10)
 """The longest step the thermal model takes, well under the onboard computer's 135 s."""
-Z_AXIS: Vec3 = (0.0, 0.0, 1.0)
-IMAGER_AXIS: Vec3 = (0.0, 0.0, -1.0)
 
 logger = logging.getLogger(__name__)
 
@@ -450,8 +449,8 @@ def _seized(attitude: AttitudeState, figures: AttitudeFigures, axis: int) -> Att
 
 
 def _sun_angle_rad(attitude: AttitudeState, utc: datetime) -> float:
-    """Return the Sun's angle to +Z, the way the array's cells face."""
-    return angle_between(Z_AXIS, to_body(attitude.quaternion, unit(_tuple(sun_position(utc)))))
+    """Return the Sun's angle to the arrays' normal, the way their cells face."""
+    return angle_between(ARRAYS_AXIS, to_body(attitude.quaternion, unit(_tuple(sun_position(utc)))))
 
 
 def _tuple(vector: Vector) -> Vec3:

@@ -82,7 +82,8 @@ type = "independence"
 modules = ["thrax.sim", "thrax.flight_dynamics", "thrax.stations", "thrax.ops", "thrax.replay"]
 
 # astro is the shared maths, element_sets, ground_stations and spacecraft_model are shared data,
-# and links is how Frames travel. None of them knows anything about the services that use them.
+# links is how Frames travel, and pointing is where each ADCS mode points. None of them knows
+# anything about the services that use them.
 [[tool.importlinter.contracts]]
 name = "Shared packages depend on no service"
 type = "forbidden"
@@ -93,6 +94,7 @@ source_modules = [
   "thrax.spacecraft_model",
   "thrax.links",
   "thrax.fleet",
+  "thrax.pointing",
 ]
 forbidden_modules = [
   "thrax.sim",

@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 
 from thrax.astro.eclipse import find_eclipses
 from thrax.astro.propagation import Orbit
+from thrax.pointing.law import AdcsMode
 from thrax.sim.app import create_app
 from thrax.sim.housekeeping import OnboardMode, SafeReason
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.schedule import ScheduleEntry, decode_insert
 from thrax.sim.onboard.software import FailureReason, HousekeepingDue, SoftwareState
 from thrax.sim.onboard.telecommand import decode_tc_frame

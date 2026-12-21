@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 import httpx2
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import (
     CFDP_APID,
     SBAND_CHANNEL,
@@ -23,7 +24,6 @@ from thrax.sim.ccsds import (
     space_packet,
     tm_frame,
 )
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.cfdp import (
     ACK_DIRECTIVE,
     FINISHED_DIRECTIVE,

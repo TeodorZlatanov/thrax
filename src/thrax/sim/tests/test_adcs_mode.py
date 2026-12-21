@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.housekeeping import SafeReason
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import FailureReason, OnboardSoftware, SoftwareState
 from thrax.sim.tests.onboard import Charged, onboard_software
 from thrax.sim.tests.recorded_adcs import (

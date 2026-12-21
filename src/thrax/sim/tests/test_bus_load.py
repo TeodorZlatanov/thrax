@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from thrax.sim.onboard.adcs import AdcsMode
+from thrax.pointing.law import AdcsMode
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.tests.flight import NOW, Flight, pointed
 from thrax.sim.tests.onboard import ATTITUDE

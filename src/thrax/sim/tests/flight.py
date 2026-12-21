@@ -6,13 +6,14 @@ from datetime import timedelta
 from thrax.astro.propagation import Orbit
 from thrax.astro.sun import sun_position
 from thrax.element_sets.store import ElementSetStore
+from thrax.pointing.law import AdcsMode, target_axes
+from thrax.pointing.rotation import axis_angle, from_axes, norm, product, scale, unit
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.downlink import Downlink
-from thrax.sim.onboard.adcs import AdcsMode, pointing_error_rad, target_axes
+from thrax.sim.onboard.adcs import pointing_error_rad
 from thrax.sim.onboard.software import OnboardSoftware, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
-from thrax.sim.rotation import axis_angle, from_axes, norm, product, scale, unit
 from thrax.sim.spacecraft import Spacecraft
 from thrax.sim.tests.onboard import ATTITUDE, THERMAL, onboard_software
 from thrax.sim.tests.recorded_orbit import (

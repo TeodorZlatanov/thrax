@@ -6,9 +6,10 @@ from datetime import timedelta
 import pytest
 
 from thrax.element_sets.store import ElementSetStore
+from thrax.pointing.law import AdcsMode
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
-from thrax.sim.onboard.adcs import AdcsMode, pointing_error_rad, sun_angle_rad
+from thrax.sim.onboard.adcs import pointing_error_rad, sun_angle_rad
 from thrax.sim.onboard.software import OnboardMode, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.spacecraft import Spacecraft

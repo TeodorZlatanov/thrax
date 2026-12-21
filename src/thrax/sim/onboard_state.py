@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.housekeeping import (
     EARLIER_SOURCE_DATA_LENGTHS,
@@ -20,7 +21,6 @@ from thrax.sim.housekeeping import (
     from_source_data,
     source_data,
 )
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import Bands, ImageRecord, SeenGround
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState

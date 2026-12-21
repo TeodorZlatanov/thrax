@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 
 from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
+from thrax.pointing.law import AdcsMode
 from thrax.sim.app import TRANSMIT_EVERY, CommandReceiver, NoOrbitData, Position
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.clock_state import LIVE_MISSION_START
@@ -27,7 +28,6 @@ from thrax.sim.downlink import Downlink, FrameLink, send_paced
 from thrax.sim.faults import ClockJump, FaultEffects, FaultSettings, ScheduledFault, in_force
 from thrax.sim.flight import onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import HeaterMode, OnboardMode, SafeReason
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import OnboardSoftware, SoftwareState
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures

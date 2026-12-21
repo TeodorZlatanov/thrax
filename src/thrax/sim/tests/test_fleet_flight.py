@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.fleet.registry import BALKAN_1, BALKAN_2
+from thrax.pointing.law import AdcsMode
 from thrax.sim.app import create_app
 from thrax.sim.attitude import AttitudeFigures, AttitudeState
 from thrax.sim.ccsds import tm_frame
 from thrax.sim.downlink import Downlink
 from thrax.sim.flight import commissioned, onboard_software_from, spacecraft_from
 from thrax.sim.housekeeping import OnboardMode
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import FailureReason
 from thrax.sim.power import PowerFigures, advance
 from thrax.sim.tests.command_by_hand import ping_frame_by_hand

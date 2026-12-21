@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import DUMP_CHANNEL, LIVE_CHANNEL, tm_frame
 from thrax.sim.housekeeping import (
     HeaterMode,
@@ -26,7 +27,6 @@ from thrax.sim.housekeeping import (
     TransmitterState,
     housekeeping_packet,
 )
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.tests.onboard import onboard_software
 from thrax.sim.tests.recorded_schedule import SCHEDULE_LIST, TIME_TAGGED_PING, TIME_TAGGED_TX_OFF
 

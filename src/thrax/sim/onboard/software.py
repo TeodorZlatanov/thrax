@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import Protocol
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import SPACECRAFT_ID, pus_tm_packet
 from thrax.sim.housekeeping import (
     HeaterMode,
@@ -27,7 +28,6 @@ from thrax.sim.housekeeping import (
 from thrax.sim.onboard.adcs import (
     AdcsCommand,
     AdcsFigures,
-    AdcsMode,
     AttitudeReadings,
     commanded_rate_rad_s,
     decide,
@@ -213,7 +213,7 @@ class Readings(AttitudeReadings, NavigationReadings, Protocol):
 
     @property
     def imager_sight(self) -> Sight | None:
-        """Where -Z meets the ground; None when it misses the Earth or there is no orbit."""
+        """Where the imager's axis meets the ground; None off the Earth, or without an orbit."""
         ...
 
     @property

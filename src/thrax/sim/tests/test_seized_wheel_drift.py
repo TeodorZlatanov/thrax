@@ -9,9 +9,9 @@ from dataclasses import replace
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.attitude import RPM, AttitudeFigures
 from thrax.sim.faults import FaultEffects
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.seized_wheel import drift_angle_rad, starting_rate_rad_s, time_to_drift_s
 from thrax.sim.tests.flight import Flight, pointed

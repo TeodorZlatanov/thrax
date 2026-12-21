@@ -183,9 +183,9 @@ isn't ready is tried again until it is.
 | `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
 
-The shared packages carry no service logic: `astro` holds the orbit and physics maths, `links` the
-UDP link, `fleet` the spacecraft flown and how a service hosts them, and `element_sets`,
-`ground_stations` and `spacecraft_model` the shared data.
+The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
+where each ADCS mode points, `links` the UDP link, `fleet` the spacecraft flown and how a service
+hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
 
 <p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves HUBBLE 7-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
 
@@ -300,7 +300,7 @@ thrax/
       astro/                                 orbit and physics maths
       sim/  sim/onboard/                     the Simulator and the Onboard Software
       flight_dynamics/  stations/  ops/  replay/
-      fleet/  links/  element_sets/  ground_stations/  spacecraft_model/
+      fleet/  links/  pointing/  element_sets/  ground_stations/  spacecraft_model/
     web/                                     React 19 + Vite, the operator UI
     yamcs/                                   Yamcs config, XTCE databases, Java extensions
   tools/                                     the Playwright browsers for UI tests

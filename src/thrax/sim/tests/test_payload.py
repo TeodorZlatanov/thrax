@@ -5,10 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import gps_seconds
 from thrax.sim.downlink import loads_of
 from thrax.sim.housekeeping import ImagerState
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import (
     CAPTURE_REPORT,
     FILE_LIST_REPORT,

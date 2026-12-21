@@ -12,8 +12,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from thrax.sim.onboard.adcs import AdcsFigures
-from thrax.sim.rotation import (
+from thrax.pointing.rotation import (
     IDENTITY,
     ZERO,
     Quaternion,
@@ -26,6 +25,7 @@ from thrax.sim.rotation import (
     to_body,
     unit,
 )
+from thrax.sim.onboard.adcs import AdcsFigures
 from thrax.spacecraft_model.figures import AttitudeModel
 
 STEP_S = 0.1

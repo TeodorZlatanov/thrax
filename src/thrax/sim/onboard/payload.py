@@ -7,11 +7,9 @@ from datetime import datetime
 from enum import IntEnum
 from typing import Protocol
 
+from thrax.pointing.law import IMAGER_AXIS, AdcsMode
+from thrax.pointing.rotation import Vec3, angle_between, subtract
 from thrax.sim.ccsds import gps_seconds
-from thrax.sim.onboard.adcs import AdcsMode
-from thrax.sim.rotation import Vec3, angle_between, subtract
-
-IMAGER_AXIS: Vec3 = (0.0, 0.0, -1.0)
 
 PAYLOAD_SERVICE = 128
 """A Thrax-defined service, the first mission-specific one: PUS-C has no imager service."""

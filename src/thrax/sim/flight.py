@@ -2,9 +2,9 @@
 
 from datetime import datetime, timedelta
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.attitude import AttitudeFigures, AttitudeState, adcs_figures
 from thrax.sim.ccsds import SPACECRAFT_ID
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.payload import ImagerFigures
 from thrax.sim.onboard.software import (
     OnboardSoftware,

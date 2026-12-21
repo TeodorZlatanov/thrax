@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import (
     FRAME_LENGTH,
     GPS_EPOCH,
@@ -26,7 +27,6 @@ from thrax.sim.housekeeping import (
     housekeeping_packet,
     source_data,
 )
-from thrax.sim.onboard.adcs import AdcsMode
 
 A_SAMPLE = Housekeeping(
     state_of_charge_pct=87.25,

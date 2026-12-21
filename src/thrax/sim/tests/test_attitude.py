@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+from thrax.pointing.rotation import angle_between, norm, to_inertial
 from thrax.sim.attitude import (
     Actuators,
     AttitudeFigures,
@@ -13,7 +14,6 @@ from thrax.sim.attitude import (
     propagate,
     tumbling,
 )
-from thrax.sim.rotation import angle_between, norm, to_inertial
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
 FIGURES = AttitudeFigures.from_model(load_spacecraft_model().attitude)

@@ -1,4 +1,4 @@
-"""BALKAN-2-SIM's power subsystem: an array facing +Z, the subsystems' loads, and one battery."""
+"""BALKAN-2-SIM's power subsystem: the solar arrays, the subsystems' loads and one battery."""
 
 import math
 from collections.abc import Sequence
@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from thrax.astro.eclipse import Eclipse
-from thrax.sim.rotation import ZERO, Vec3
+from thrax.pointing.rotation import ZERO, Vec3
 from thrax.spacecraft_model.figures import PowerModel
 
 SECONDS_PER_HOUR = 3600
@@ -67,7 +67,7 @@ class PowerFigures:
     """The published (or assumed) figures the model runs on, from the spacecraft model file."""
 
     solar_generation_w: float
-    """With the Sun along +Z, the way the array's cells face."""
+    """With the Sun along the arrays' normal, the way their cells face."""
     onboard_computer_draw_w: float
     uhf_radio_draw_w: float
     transmitter_draw_w: float
@@ -86,7 +86,7 @@ class PowerFigures:
     cells_in_series: int
 
     def generation_w(self, sun_angle_rad: float) -> float:
-        """Return the array's output in sunlight with the Sun at `sun_angle_rad` from +Z.
+        """Return the array's output in sunlight with the Sun at `sun_angle_rad` from its normal.
 
         It falls with the cosine of the angle, and is zero beyond 90°, where the cells face away.
         """
@@ -166,7 +166,7 @@ def advance(
 ) -> float:
     """Return the battery's energy after `seconds` sunlit or in eclipse, kept within 0 and full.
 
-    The Sun stays at `sun_angle_rad` from +Z throughout.
+    The Sun stays at `sun_angle_rad` from the arrays' normal throughout.
     """
     generation_w = figures.generation_w(sun_angle_rad) if sunlit else 0.0
     change_wh = (generation_w - figures.load_w(loads)) * seconds / SECONDS_PER_HOUR
@@ -186,7 +186,7 @@ def advance_through(
     """Return the energy at `end`, applying the model across each sunlit and eclipse stretch.
 
     `eclipses` are those between `start` and `end`, in time order, as `find_eclipses` gives them.
-    The Sun stays at `sun_angle_rad` from +Z throughout.
+    The Sun stays at `sun_angle_rad` from the arrays' normal throughout.
     """
     cursor = start
     for eclipse in eclipses:

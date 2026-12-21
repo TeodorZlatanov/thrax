@@ -3,10 +3,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.pointing.law import AdcsMode
 from thrax.sim.ccsds import crc16_ccitt
 from thrax.sim.downlink import loads_of
 from thrax.sim.housekeeping import TransmitterState
-from thrax.sim.onboard.adcs import AdcsMode
 from thrax.sim.onboard.cfdp import FINISHED_DIRECTIVE
 from thrax.sim.onboard.payload import Bands, ImageRecord
 from thrax.sim.onboard.software import (
