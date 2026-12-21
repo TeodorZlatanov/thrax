@@ -139,6 +139,31 @@ def test_target_follows_its_point_as_the_spacecraft_passes(tmp_path):
     assert worst < 0.2
 
 
+def test_target_follows_a_whole_pass_with_its_line_across_the_travel_and_no_half_turn(tmp_path):
+    target = below(420, east_deg=1.5)
+    flight = Flight(
+        tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.TARGET, target=target)
+    )
+    flight.fly_until(lambda f: target_sight(target, f.spacecraft.readings()), at_most=300)
+    flight.fly(240)
+
+    worst, fastest, along = 0.0, 0.0, []
+    while target_sight(target, flight.spacecraft.readings()) is not None:
+        worst = max(worst, target_error_deg(flight, target))
+        fastest = max(fastest, math.degrees(flight.rate()))
+        travel = flight.spacecraft.readings().velocity_direction
+        assert travel is not None
+        along.append(travel[0])
+        flight.fly(1)
+
+    assert len(along) > 300
+    assert worst < 0.2
+    # Following the place takes at most 0.85 °/s as it passes; a half turn would add 1 °/s.
+    assert fastest < 1
+    # X keeps to one way along the travel throughout.
+    assert min(along) * max(along) > 0
+
+
 def test_with_its_point_below_the_horizon_target_holds_nadir(tmp_path):
     here = below(0)
     antipode = GroundTarget(-here.latitude_deg, here.longitude_deg + 180)

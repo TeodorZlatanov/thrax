@@ -475,7 +475,7 @@
       <Parameter name="HK_INTERVAL" parameterTypeRef="interval" shortDescription="Housekeeping interval" />
       <Parameter name="SCHEDULE_STATE" parameterTypeRef="schedule_state" shortDescription="Onboard Schedule" />
       <Parameter name="STORE_COUNT" parameterTypeRef="uint16" shortDescription="Samples in the Onboard store" />
-      <Parameter name="ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode" />
+      <Parameter name="ADCS_MODE" parameterTypeRef="adcs_mode" shortDescription="ADCS mode: SUN points the arrays (+Y), NADIR the imager (-Z) with the arrays turned as near the Sun as they go, TARGET the imager at a place" />
       <Parameter name="ATT_QW" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, scalar part" />
       <Parameter name="ATT_QX" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, X part" />
       <Parameter name="ATT_QY" parameterTypeRef="quaternion_component" shortDescription="Attitude quaternion, Y part" />
@@ -487,7 +487,7 @@
       <Parameter name="RW_Y" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Y speed" />
       <Parameter name="RW_Z" parameterTypeRef="wheel_speed" shortDescription="Reaction wheel Z speed" />
       <Parameter name="POINT_ERR" parameterTypeRef="pointing_error" shortDescription="Pointing error" />
-      <Parameter name="SUN_ANGLE" parameterTypeRef="angle" shortDescription="Sun angle to the solar arrays" />
+      <Parameter name="SUN_ANGLE" parameterTypeRef="angle" shortDescription="Angle between the solar arrays' normal (+Y) and the Sun" />
       <Parameter name="OBC_P" parameterTypeRef="power" shortDescription="Onboard computer load" />
       <Parameter name="ADCS_P" parameterTypeRef="power" shortDescription="ADCS load" />
       <Parameter name="UHF_P" parameterTypeRef="power" shortDescription="UHF radio load" />
@@ -1109,7 +1109,7 @@
         </CommandContainer>
       </MetaCommand>
 
-      <MetaCommand name="ADCS_MODE" shortDescription="Set what the ADCS does: DETUMBLE a turning spacecraft, point the arrays at the SUN, or the imager at NADIR.">
+      <MetaCommand name="ADCS_MODE" shortDescription="Set what the ADCS does: DETUMBLE a turning spacecraft, point the arrays (+Y) at the SUN, or the imager (-Z) at NADIR with the arrays turned as near the Sun as they can go.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">ADCS</AncillaryData>
           <AncillaryData name="Thrax:Risky">mode=DETUMBLE</AncillaryData>

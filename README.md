@@ -164,6 +164,10 @@ isn't ready is tried again until it is.
   mass, power, wheels, imager and limits differ. Sizes, masses, arrays and imagers come from
   EnduroSat's and other makers' pages where they are published. What isn't comes from comparable
   products, and each figure says which.
+- **The arrays stand at the side of the imager**, as in EnduroSat's photos, so a spacecraft can't
+  point both. SUN turns the arrays to the Sun. NADIR points the imager at the Earth, and turns
+  about it to keep the arrays as near the Sun as it can. The solar input is then lowest at noon and
+  highest near the day and night line.
 - **Some carry no imager.** A communications satellite such as CTC-0 is added without one. It then
   has no imager Commands, no Images and no Imaging Plans.
 - **Retiring a spacecraft is permanent.** Its records stay readable, and it can't fly again. Thrax

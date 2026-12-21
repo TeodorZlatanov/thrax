@@ -10,23 +10,26 @@ from datetime import timedelta
 import pytest
 
 from thrax.element_sets.store import ElementSetStore
-from thrax.pointing.law import AdcsMode
-from thrax.pointing.rotation import cross, norm
-from thrax.sim.attitude import AttitudeState
+from thrax.pointing.law import IMAGER_AXIS, AdcsMode
+from thrax.pointing.rotation import cross, dot, from_axes, norm, scale, subtract, unit
+from thrax.sim.attitude import RPM, AttitudeState
 from thrax.sim.catch_up import catch_up
 from thrax.sim.housekeeping import (
     SOURCE_DATA_LENGTH_BEFORE_ATTITUDE,
     SOURCE_DATA_LENGTH_BEFORE_LOADS,
     SOURCE_DATA_LENGTH_BEFORE_THERMAL,
+    OnboardMode,
     source_data,
 )
 from thrax.sim.onboard.adcs import pointing_error_rad
 from thrax.sim.onboard.software import SoftwareState
 from thrax.sim.onboard_state import STATE_FILE_NAME, OnboardState, OnboardStateStore
 from thrax.sim.power import PowerFigures
-from thrax.sim.spacecraft import Spacecraft
+from thrax.sim.spacecraft import SensorReadings, Spacecraft
+from thrax.sim.tests.flight import NOW, ORBIT_S, Flight, directions, pointed
 from thrax.sim.tests.onboard import ATTITUDE, COLD, THERMAL, TUMBLING, onboard_software
 from thrax.sim.tests.recorded_orbit import RECORDED_EPOCH, store_recorded_element_set
+from thrax.sim.thermal import Temperatures
 from thrax.sim.true_position import TruePosition
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
@@ -127,18 +130,88 @@ def test_nadir_through_a_gap_ends_on_the_earth_turning_with_the_orbit(tmp_path):
     assert readings.nadir_direction is not None and readings.velocity_direction is not None
     normal = cross(readings.velocity_direction, readings.nadir_direction)
     rate = readings.body_rate_rad_s
-    assert norm(rate) == pytest.approx(readings.orbit_rate_rad_s, rel=1e-6)
-    assert norm(cross(rate, normal)) < 1e-6 * norm(rate)
+    # The orbit's turn about its normal; the rest is about the imager's axis, after the Sun.
+    assert dot(rate, normal) == pytest.approx(readings.orbit_rate_rad_s, rel=1e-6)
+    after_the_sun = subtract(rate, scale(normal, readings.orbit_rate_rad_s))
+    assert norm(cross(after_the_sun, IMAGER_AXIS)) < 1e-6 * norm(rate)
 
 
-def test_nadir_through_a_gap_fills_only_the_wheel_about_the_orbit_normal(tmp_path):
-    spacecraft, _ = caught_up(tmp_path, TURNED, AdcsMode.NADIR, hours=2)
+@pytest.mark.parametrize("mode", [AdcsMode.SUN, AdcsMode.NADIR])
+def test_an_orbit_caught_up_leaves_the_battery_the_heat_and_the_wheels_as_flying_would(
+    tmp_path, mode
+):
+    begin = replace(pointed(mode), wheel_speed_rad_s=(100.0, -60.0, 40.0))
+    warm = Temperatures(
+        solar_array_c=-40.0, structure_c=5.0, battery_c=10.0, onboard_computer_c=5.0
+    )
+    flown = Flight(
+        tmp_path / "flown",
+        begin,
+        SoftwareState(adcs_mode=mode),
+        energy_wh=60.0,
+        temperatures=warm,
+    )
+    gap = Flight(
+        tmp_path / "gap", begin, SoftwareState(adcs_mode=mode), energy_wh=60.0, temperatures=warm
+    )
 
-    # The disturbance about X and Z turns with the body and averages out over each orbit.
-    x, y, z = spacecraft.state.attitude.wheel_speed_rad_s
-    gained = ATTITUDE.disturbance_torque_nm * 2 * 3600 / ATTITUDE.wheel_inertia_kg_m2
-    assert (x, z) == (120.5, 400.0)
-    assert y == pytest.approx(-33.25 + gained)
+    flown.fly(ORBIT_S)
+    catch_up(gap.spacecraft, gap.software, NOW + timedelta(seconds=ORBIT_S))
+
+    after_flight, after_gap = flown.spacecraft.state, gap.spacecraft.state
+    # Measured: within 0.002 Wh, 0.1 °C and 2 rpm.
+    assert after_gap.energy_wh == pytest.approx(after_flight.energy_wh, abs=0.05)
+    for node in ("solar_array_c", "structure_c", "battery_c", "onboard_computer_c"):
+        assert getattr(after_gap.temperatures, node) == pytest.approx(
+            getattr(after_flight.temperatures, node), abs=2
+        )
+    for caught, flying in zip(
+        after_gap.attitude.wheel_speed_rad_s, after_flight.attitude.wheel_speed_rad_s, strict=True
+    ):
+        assert caught / RPM == pytest.approx(flying / RPM, abs=100)
+
+
+BEFORE_THE_ARRAYS_MOVED = {
+    # With the Sun, the nadir and the direction of travel at NOW: the arrays on +Z.
+    AdcsMode.SUN: lambda sun, nadir, travel: (unit(cross(travel, nadir)), sun),
+    AdcsMode.NADIR: lambda sun, nadir, travel: (travel, scale(nadir, -1)),
+}
+
+
+def out_of_limits(readings: SensorReadings) -> set[str]:
+    """What balkan2.xml would raise a WARN for, but for the pointing error."""
+    fullest_rpm = max(abs(speed) for speed in readings.wheel_speed_rad_s) / RPM
+    within = {
+        "BAT_SOC": readings.state_of_charge_pct >= 40,
+        "BUS_LOAD": readings.bus_load_w <= 20,
+        "RW": fullest_rpm <= 4800,
+        "BAT_T": 0 <= readings.battery_temperature_c <= 45,
+        "OBC_T": -20 <= readings.onboard_computer_temperature_c <= 75,
+        "SA_T": -80 <= readings.solar_array_temperature_c <= 100,
+        "STR_T": -40 <= readings.structure_temperature_c <= 85,
+    }
+    return {name for name, inside in within.items() if not inside}
+
+
+@pytest.mark.parametrize("mode", [AdcsMode.SUN, AdcsMode.NADIR])
+def test_an_attitude_saved_with_the_arrays_on_plus_z_turns_and_raises_only_the_pointing_alarm(
+    tmp_path, mode
+):
+    wanted, z = BEFORE_THE_ARRAYS_MOVED[mode](*directions(NOW))
+    x = unit(subtract(wanted, scale(z, dot(wanted, z))))
+    saved = AttitudeState(quaternion=from_axes(x, cross(z, x), z))
+    flight = Flight(tmp_path, saved, SoftwareState(adcs_mode=mode))
+
+    alarms = set()
+    for _ in range(300):
+        flight.fly(1)
+        alarms |= out_of_limits(flight.spacecraft.readings())
+    settled = flight.pointing_error()
+
+    assert flight.mode is mode
+    assert flight.software.state.mode is OnboardMode.NOMINAL
+    assert settled < math.radians(1)
+    assert alarms == set()
 
 
 def test_a_stage_11_onboard_store_keeps_its_samples_with_the_attitude_at_zero(tmp_path):

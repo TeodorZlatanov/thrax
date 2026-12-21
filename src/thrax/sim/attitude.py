@@ -22,7 +22,9 @@ from thrax.pointing.rotation import (
     multiply,
     normalized,
     scale,
+    subtract,
     to_body,
+    to_inertial,
     unit,
 )
 from thrax.sim.onboard.adcs import AdcsFigures
@@ -128,6 +130,23 @@ def body_momentum(state: AttitudeState, figures: AttitudeFigures) -> Vec3:
         multiply(figures.inertia_kg_m2, state.body_rate_rad_s),
         scale(state.wheel_speed_rad_s, figures.wheel_inertia_kg_m2),
     )
+
+
+def carried_wheel_speeds(
+    before: AttitudeState,
+    figures: AttitudeFigures,
+    *,
+    quaternion: Quaternion,
+    body_rate_rad_s: Vec3,
+) -> Vec3:
+    """Return the wheels' speeds once they have turned the body from `before` to a new attitude.
+
+    With nothing outside acting, the momentum of the body and its wheels is fixed against the
+    stars, so as the body turns under it, it passes from wheel to wheel.
+    """
+    momentum = to_body(quaternion, to_inertial(before.quaternion, body_momentum(before, figures)))
+    in_wheels = subtract(momentum, multiply(figures.inertia_kg_m2, body_rate_rad_s))
+    return scale(in_wheels, 1 / figures.wheel_inertia_kg_m2)
 
 
 def limited(actuators: Actuators, state: AttitudeState, figures: AttitudeFigures) -> Actuators:
@@ -265,26 +284,20 @@ def settled_wheel_speeds(
     seconds: float,
     dump_above: float,
     dump_until: float,
-    filling: Vec3 = (1.0, 1.0, 1.0),
 ) -> Vec3:
-    """Return the wheels' speeds `seconds` later in a settled attitude, in closed form.
+    """Return the wheels' speeds `seconds` later in a body held still, in closed form.
 
     The wheels take up the constant disturbance, so each one's momentum grows by the torque times
-    the time, times its share in `filling`. Whenever it passes `dump_above` of a wheel's momentum
-    it falls back to `dump_until`, as a dump would take it: a sawtooth. The dump's own time, under
-    an orbit, is left out.
-
-    A body turning about one axis, as in NADIR, fills only that axis's wheel: the disturbance about
-    the other two turns with the body and averages out over each turn.
+    the time. Whenever it passes `dump_above` of a wheel's momentum, either way round, it falls
+    back to `dump_until`, as a dump would take it: a sawtooth. The dump's own time, under an
+    orbit, is left out.
     """
     full = figures.wheel_momentum_nms
     top, bottom = dump_above * full, dump_until * full
     settled = []
-    for speed, share in zip(speeds, filling, strict=True):
-        momentum = (
-            speed * figures.wheel_inertia_kg_m2 + share * figures.disturbance_torque_nm * seconds
-        )
-        if momentum > top:
-            momentum = bottom + (momentum - top) % (top - bottom)
+    for speed in speeds:
+        momentum = speed * figures.wheel_inertia_kg_m2 + figures.disturbance_torque_nm * seconds
+        if abs(momentum) > top:
+            momentum = math.copysign(bottom + (abs(momentum) - top) % (top - bottom), momentum)
         settled.append(momentum / figures.wheel_inertia_kg_m2)
     return (settled[0], settled[1], settled[2])

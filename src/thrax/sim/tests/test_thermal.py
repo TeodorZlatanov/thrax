@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from thrax.element_sets.store import ElementSetStore
-from thrax.pointing.law import AdcsMode
+from thrax.pointing.law import ARRAYS_AXIS, IMAGER_AXIS, AdcsMode
+from thrax.pointing.rotation import scale
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
 from thrax.sim.onboard.software import SoftwareState
@@ -32,7 +33,7 @@ from thrax.sim.true_position import TruePosition
 
 ARRAY = THERMAL.solar_array
 SUN = THERMAL.solar_constant_w_m2
-FACING_THE_SUN = Surroundings(sun_direction=(0.0, 0.0, 1.0), sunlit=True, nadir_direction=None)
+FACING_THE_SUN = Surroundings(sun_direction=ARRAYS_AXIS, sunlit=True, nadir_direction=None)
 NO_POWER = Heating(solar_input_w=0.0, onboard_computer_w=0.0, heater_w=0.0, rest_w=0.0)
 # The array alone: no path to the structure.
 LONE_ARRAY = replace(THERMAL, solar_array=replace(ARRAY, conductance_w_per_k=0.0))
@@ -67,9 +68,9 @@ def test_the_power_the_array_delivers_leaves_it_cooler():
 def test_in_eclipse_the_array_cools_toward_the_earths_infrared_equilibrium():
     ratio = 6378.137 / 6890
     eclipse = Surroundings(
-        sun_direction=(0.0, 0.0, 1.0),
+        sun_direction=ARRAYS_AXIS,
         sunlit=False,
-        nadir_direction=(0.0, 0.0, -1.0),
+        nadir_direction=scale(ARRAYS_AXIS, -1),
         earth_ratio=ratio,
     )
     hand_k = (THERMAL.earth_infrared_w_m2 * ratio**2 / (2 * STEFAN_BOLTZMANN)) ** 0.25
@@ -114,7 +115,7 @@ def test_a_tilted_face_sees_what_the_earths_disc_adds_up_to(tilt_deg, height_km)
     )
 
 
-def test_a_face_edge_on_to_the_earth_still_sees_a_quarter_of_it():
+def test_the_earth_still_fills_a_quarter_of_an_edge_on_faces_view():
     assert view_factor(90, 507) == pytest.approx(0.27, abs=0.005)
 
 
@@ -143,12 +144,12 @@ def test_the_sun_heats_each_face_by_its_cosine():
         lit = Surroundings(sun_direction=sun_direction, sunlit=True, nadir_direction=None)
         return heat_flows(Temperatures(), figures, lit, NO_POWER).solar_array_w
 
-    full = absorbed((0.0, 0.0, 1.0))
+    full = absorbed(ARRAYS_AXIS)
     sixty = math.radians(60)
     assert full == pytest.approx(ARRAY.absorptivity * SUN * ARRAY.area_m2)
-    assert absorbed((math.sin(sixty), 0.0, math.cos(sixty))) == pytest.approx(full / 2)
-    assert absorbed((0.0, 0.0, -1.0)) == pytest.approx(full)
-    assert absorbed((1.0, 0.0, 0.0)) == pytest.approx(0.0, abs=1e-12)
+    assert absorbed((math.sin(sixty), math.cos(sixty), 0.0)) == pytest.approx(full / 2)
+    assert absorbed(scale(ARRAYS_AXIS, -1)) == pytest.approx(full)
+    assert absorbed(IMAGER_AXIS) == pytest.approx(0.0, abs=1e-12)
 
 
 def test_conduction_moves_heat_between_nodes_and_keeps_it():
@@ -216,6 +217,23 @@ def test_over_an_orbit_the_array_swings_with_the_eclipse_and_the_battery_holds(t
     assert sum(eclipsed) / len(eclipsed) < sum(array) / len(array)
     assert max(battery) - min(battery) < 3
     assert 5 < min(battery) < 15
+
+
+def test_in_nadir_the_arrays_stay_cooler_by_day_than_in_sun_and_as_cold_by_night(tmp_path):
+    flight = Flight(
+        tmp_path / "flight",
+        pointed(AdcsMode.NADIR),
+        SoftwareState(adcs_mode=AdcsMode.NADIR),
+        temperatures=steady(tmp_path / "steady", AdcsMode.NADIR),
+    )
+
+    array = []
+    for _ in range(ORBIT_S // 60):
+        flight.fly(60)
+        array.append(flight.spacecraft.state.temperatures.solar_array_c)
+
+    assert min(array) == pytest.approx(-56.8, abs=0.5)
+    assert max(array) == pytest.approx(41.4, abs=0.5)
 
 
 def test_an_orbit_caught_up_ends_near_an_orbit_at_one_second_steps(tmp_path):

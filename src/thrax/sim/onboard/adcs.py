@@ -4,11 +4,17 @@ DETUMBLE slows the body with the magnetorquers by B-dot. SUN, NADIR and TARGET p
 wheels by a PD law, and dump the wheels' momentum with the magnetorquers when one fills.
 """
 
-import math
 from dataclasses import dataclass
 from typing import Protocol
 
-from thrax.pointing.law import ARRAYS_AXIS, IMAGER_AXIS, AdcsMode, target_axes
+from thrax.pointing.law import (
+    ARRAYS_AXIS,
+    IMAGER_AXIS,
+    SLEW_RATE_RAD_S,
+    AdcsMode,
+    nadir_rate_rad_s,
+    target_axes,
+)
 from thrax.pointing.rotation import (
     ZERO,
     Quaternion,
@@ -30,8 +36,6 @@ from thrax.sim.onboard.target import TargetSight
 NATURAL_FREQUENCY_RAD_S = 0.05
 """The pointing loop's natural frequency: a 90° slew settles in about 4 minutes, well inside 5."""
 DAMPING_RATIO = 0.9
-SLEW_RATE_RAD_S = math.radians(1.0)
-"""The fastest a slew turns, well below the 3 °/s that would call DETUMBLE."""
 B_DOT_GAIN = 1.0e6
 """In A·m² per T/s: high enough that each magnetorquer runs at its limit until the hand-over."""
 DUMP_GAIN = 0.01
@@ -127,11 +131,14 @@ def decide(
     figures: AdcsFigures,
     unresponsive: tuple[bool, bool, bool] = (False, False, False),
     target: TargetSight | None = None,
+    *,
+    along_track: bool = False,
 ) -> AdcsDecision:
     """Decide this second's mode and actuator commands from the sensors.
 
     Above the detumble rate, from any mode, it enters DETUMBLE; in DETUMBLE below the hand-over
-    rate, it goes to SUN. TARGET aims at `target`, the line of sight to its point. In SUN, on the
+    rate, it goes to SUN. TARGET aims at `target`, the line of sight to its point. NADIR follows
+    the Sun, or with `along_track` holds the imager's line across the travel. In SUN, on the
     axis of a wheel marked `unresponsive`, the magnetorquers steer as well, as far as the field
     allows. The wheel is still commanded, so one that answers again is seen to, and the fallback
     ends.
@@ -147,11 +154,11 @@ def decide(
     share = fullest / figures.wheel_momentum_nms
     dumping = share > figures.dump_above or (dumping and share >= figures.dump_until)
     dipole = _dump(readings, figures) if dumping else ZERO
-    torque = _point(mode, readings, figures, dipole, target)
+    torque = _point(mode, readings, figures, dipole, target, along_track=along_track)
     # SUN is the safe pointing: only it is held on fewer than three wheels. NADIR needs all three.
     if mode is AdcsMode.SUN and any(unresponsive):
         dipole = _steer_with_magnetorquers(torque, unresponsive, dipole, readings, figures)
-        torque = _point(mode, readings, figures, dipole, target)
+        torque = _point(mode, readings, figures, dipole, target, along_track=along_track)
     return AdcsDecision(mode, dumping, AdcsCommand((torque[0], torque[1], torque[2]), dipole))
 
 
@@ -200,22 +207,29 @@ def pointing_error_rad(
 
 
 def commanded_rate_rad_s(
-    mode: AdcsMode, readings: AttitudeReadings, target: TargetSight | None = None
+    mode: AdcsMode,
+    readings: AttitudeReadings,
+    target: TargetSight | None = None,
+    *,
+    along_track: bool = False,
 ) -> Vec3:
     """Return the rate, in the body frame, the mode turns the body at once settled on its target.
 
-    TARGET turns with its line of sight. NADIR turns once an orbit, as TARGET does while its point
-    is below the horizon. Every other mode holds still, as does NADIR with no orbit.
+    TARGET turns with its line of sight. NADIR turns with the orbit, and about the imager's axis
+    as it follows the Sun, as TARGET does while its point is below the horizon. Every other mode
+    holds still, as does NADIR with no orbit.
     """
     if mode is AdcsMode.TARGET and target is not None:
         return target.rate_rad_s
-    if mode in (AdcsMode.NADIR, AdcsMode.TARGET):
-        axes = target_axes(
-            mode, readings.sun_direction, readings.nadir_direction, readings.velocity_direction
+    nadir, velocity = readings.nadir_direction, readings.velocity_direction
+    if mode in (AdcsMode.NADIR, AdcsMode.TARGET) and nadir is not None and velocity is not None:
+        return nadir_rate_rad_s(
+            readings.sun_direction,
+            nadir,
+            velocity,
+            readings.orbit_rate_rad_s,
+            along_track=along_track,
         )
-        if axes is not None:
-            # The nadir frame turns about the orbit normal, which is its +Y.
-            return scale(axes[1], readings.orbit_rate_rad_s)
     return ZERO
 
 
@@ -260,6 +274,8 @@ def _point(
     figures: AdcsFigures,
     dipole: Vec3,
     target: TargetSight | None,
+    *,
+    along_track: bool,
 ) -> Vec3:
     """Return the wheel torques that turn the body onto its target by a PD law.
 
@@ -270,7 +286,12 @@ def _point(
     rate = readings.body_rate_rad_s
     sight = None if target is None else target.direction
     axes = target_axes(
-        mode, readings.sun_direction, readings.nadir_direction, readings.velocity_direction, sight
+        mode,
+        readings.sun_direction,
+        readings.nadir_direction,
+        readings.velocity_direction,
+        sight,
+        along_track=along_track,
     )
     aim = ZERO
     if axes is not None:
@@ -279,7 +300,7 @@ def _point(
         if norm(aim) > SLEW_RATE_RAD_S:
             aim = scale(unit(aim), SLEW_RATE_RAD_S)
     if axes is not None:
-        aim = add(aim, commanded_rate_rad_s(mode, readings, target))
+        aim = add(aim, commanded_rate_rad_s(mode, readings, target, along_track=along_track))
     inertia = figures.inertia_kg_m2
     gain = 2 * DAMPING_RATIO * NATURAL_FREQUENCY_RAD_S
     wanted = scale(multiply(inertia, subtract(aim, rate)), gain)

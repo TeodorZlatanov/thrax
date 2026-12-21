@@ -65,7 +65,7 @@ The attitude determination and control system: the part of the Onboard Software 
 _Avoid_: AOCS, attitude system, GNC
 
 **ADCS mode**:
-What the ADCS is trying to do: DETUMBLE, SUN or NADIR. It sits beside the Mode; safe mode sets it to SUN.
+What the ADCS is trying to do: DETUMBLE, SUN, NADIR or TARGET. It sits beside the Mode; safe mode sets it to SUN.
 _Avoid_: attitude mode, pointing mode, Mode (alone)
 
 **DETUMBLE**:
@@ -73,15 +73,15 @@ The ADCS mode that slows a turning spacecraft with its Magnetorquers. The ADCS e
 _Avoid_: rate damping, B-dot mode
 
 **SUN**:
-The ADCS mode that points the solar arrays (+Z) at the Sun with the Reaction wheels, and holds that pointing through an Eclipse.
+The ADCS mode that points the solar arrays (+Y) at the Sun with the Reaction wheels, and holds that pointing through an Eclipse.
 _Avoid_: sun pointing, safe pointing, charging mode
 
 **NADIR**:
-The ADCS mode that points the imager (−Z) at the Earth below, with +X along the direction of travel.
+The ADCS mode that points the imager (−Z) at the Earth below, and turns the spacecraft about that axis to bring the solar arrays (+Y) as near the Sun as they can go. For an Image it lays the imager's line across the direction of travel instead.
 _Avoid_: Earth pointing, nadir pointing (as a name), imaging mode
 
 **TARGET**:
-The ADCS mode that points the imager (−Z) at one place on the ground, given by its latitude and longitude, and follows it as the spacecraft passes.
+The ADCS mode that points the imager (−Z) at one place on the ground, given by its latitude and longitude, and follows it as the spacecraft passes, with the imager's line across the direction of travel. While the place is below the horizon it is NADIR.
 _Avoid_: target pointing, tracking mode, stare
 
 **Body rate**:
@@ -89,11 +89,11 @@ How fast the spacecraft turns, in °/s, as its gyros measure it about its own ax
 _Avoid_: spin rate, angular rate (in prose), tumble rate
 
 **Pointing error**:
-The angle between the axis the ADCS mode points and its target: +Z and the Sun in SUN, −Z and the Earth below in NADIR.
+The angle between the axis the ADCS mode points and its target: the solar arrays' (+Y) and the Sun in SUN, the imager's (−Z) and the Earth below in NADIR, the imager's and its place in TARGET. How far NADIR has turned about the imager's axis doesn't count.
 _Avoid_: attitude error, off-pointing, accuracy
 
 **Rate error**:
-The body rate less the rate the ADCS mode commands: the orbit rate in NADIR, the line of sight's in TARGET, none otherwise. What smears a scene, so an Image taken with more than 0.05 °/s of it is Blurred.
+The body rate less the rate the ADCS mode commands: the orbit's in NADIR, and its turn after the Sun, the line of sight's in TARGET, none otherwise. What smears a scene, so an Image taken with more than 0.05 °/s of it is Blurred.
 _Avoid_: residual rate, jitter
 
 **Reaction wheel**:

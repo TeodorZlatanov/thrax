@@ -3,6 +3,7 @@
 import json
 import math
 import struct
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from thrax.fleet.registry import BALKAN_1, BALKAN_2
 from thrax.pointing.law import AdcsMode
 from thrax.sim.app import create_app
 from thrax.sim.attitude import AttitudeFigures, AttitudeState
+from thrax.sim.catch_up import catch_up
 from thrax.sim.ccsds import tm_frame
 from thrax.sim.downlink import Downlink
 from thrax.sim.flight import commissioned, onboard_software_from, spacecraft_from
@@ -140,6 +142,60 @@ def test_a_spacecraft_without_an_imager_knows_no_imager_command(*, has_imager: b
         report.source_data[-1] for report in software.take_reports(1000) if report.subtype == 2
     ]
     assert refusals == ([] if has_imager else [FailureReason.UNKNOWN_COMMAND])
+
+
+SCENARIO_ORBIT = json.loads(
+    (
+        Path(__file__).parents[4] / "operations/scenarios/element-sets/balkan-2-2026-10-29.json"
+    ).read_text()
+)["element_set"]
+
+
+@pytest.mark.parametrize(
+    ("name", "mode", "lowest_pct"),
+    [
+        ("3U", AdcsMode.SUN, 84),
+        ("6U", AdcsMode.SUN, 84),
+        ("8U", AdcsMode.SUN, 84),
+        ("16U", AdcsMode.SUN, 84),
+        ("3U", AdcsMode.NADIR, 73),
+        ("6U", AdcsMode.NADIR, 82),
+        ("8U", AdcsMode.NADIR, None),
+        ("16U", AdcsMode.NADIR, 84),
+    ],
+)
+def test_every_model_flies_a_day_in_sun_and_in_nadir_with_no_temperature_alarm(
+    tmp_path: Path, name: ModelName, mode: AdcsMode, lowest_pct: float | None
+) -> None:
+    """From 85% State of charge; `lowest_pct` is None for the 8U, whose loads outrun NADIR."""
+    model = load_spacecraft_model(name)
+    start = datetime(2026, 10, 29, 23, 40, tzinfo=UTC)
+    fresh = commissioned(model, start)
+    state = replace(
+        fresh,
+        energy_wh=0.85 * model.power.battery.capacity_wh,
+        software=replace(fresh.software, adcs_mode=mode),
+    )
+    store_recorded_element_set(tmp_path, SCENARIO_ORBIT)
+    spacecraft = spacecraft_from(state, model, TruePosition(ElementSetStore(tmp_path)))
+    software = onboard_software_from(state, model, live_mission_start=start)
+
+    catch_up(spacecraft, software, start + timedelta(days=1))
+
+    day = [recorded.sample for recorded in software.state.store]
+    assert len(day) == 24 * 60
+    # The WARN ranges of the spacecraft database.
+    assert all(0 <= sample.battery_temperature_c <= 45 for sample in day)
+    assert all(-20 <= sample.onboard_computer_temperature_c <= 75 for sample in day)
+    assert all(-80 <= sample.solar_array_temperature_c <= 100 for sample in day)
+    assert all(-40 <= sample.structure_temperature_c <= 85 for sample in day)
+    if lowest_pct is None:
+        # Measured: 18.6 hours.
+        assert software.state.safe_since is not None
+        assert software.state.safe_since - start > timedelta(hours=18)
+    else:
+        assert software.state.safe_since is None
+        assert min(sample.state_of_charge_pct for sample in day) > lowest_pct
 
 
 @pytest.mark.parametrize("name", MODEL_FILES)

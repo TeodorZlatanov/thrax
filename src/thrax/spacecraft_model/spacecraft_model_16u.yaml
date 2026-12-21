@@ -5,7 +5,7 @@ power:
   solar_generation:
     watts: 76.8
     source:
-      name: "Thrax assumption: two of EnduroSat's 6U deployable arrays, 38.4 W each with the Sun along +Z; it publishes no 16U array"
+      name: "Thrax assumption: two of EnduroSat's 6U deployable arrays, 38.4 W each with the Sun along +Y; it publishes no 16U array"
       url: https://www.endurosat.com/products/6u-deployable-solar-array/
   # The loads by subsystem. At rest, with the transmitter off, they sum to 20 W, and to 12 W in safe
   # mode. With the transmitter on that is 25.5 W, the low end of EnduroSat's 16U average-power class.
@@ -141,8 +141,8 @@ attitude:
   body:
     size_mm: [226.3, 226.3, 454.0]
     mass_kg: 32.0
-    # Body axes: +Z is the deployed solar arrays' normal, -Z carries the imager, Z along the
-    # 454 mm side.
+    # Body axes: +Y is the deployed solar arrays' normal, -Z carries the imager, Z along the
+    # 454 mm side, as on eoPortal's picture of BALKAN-1.
     source:
       name: "EnduroSat 16U structure for the size; KeepTrack and Gunter's Space Page for BALKAN-1's mass"
       url: https://endurosat.com/products/16u-structure/

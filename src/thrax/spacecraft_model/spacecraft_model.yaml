@@ -4,7 +4,7 @@ power:
   solar_generation:
     watts: 38.4
     source:
-      name: "EnduroSat 6U deployable solar array: up to 38.4 W with the Sun along +Z, the way its cells face"
+      name: "EnduroSat 6U deployable solar array: up to 38.4 W with the Sun along +Y, the way its cells face"
       url: https://www.endurosat.com/products/6u-deployable-solar-array/
   # The loads by subsystem. At rest, with the transmitter off, they sum to the 10 W platform of
   # milestone 2 (the low end of EnduroSat's 6U average-power class), and to 6 W in safe mode.
@@ -140,8 +140,10 @@ attitude:
   body:
     size_mm: [100.0, 226.3, 340.5]
     mass_kg: 12.0
-    # Body axes: +Z is the deployed solar array's normal, -Z carries the imager, X along the
-    # 100 mm side and Y along the 226.3 mm side.
+    # Body axes: +Y is the deployed solar array's normal, -Z carries the imager, Z along the
+    # 340.5 mm side, Y along the 226.3 mm side and X along the 100 mm side. EnduroSat's photos of
+    # its 6U arrays on a 6U show them at the side of the short end; that BALKAN-2 is laid out so is
+    # a Thrax assumption.
     source:
       name: "EnduroSat 6U structure and platform (2022 product presentation): the size, and the top of the 6U bus plus payload mass range"
   inertia_kg_m2:

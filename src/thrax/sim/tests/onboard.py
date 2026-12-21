@@ -56,15 +56,18 @@ def onboard_software(
 
 
 class AtRest:
-    """Readings of a body at rest pointing +Z at the Sun, wheels still, nothing acting.
+    """Readings of a body at rest, wheels still, nothing acting, with nothing to turn for.
+
+    The Sun is on the horizon beside the track, so the arrays face it and the imager looks down
+    along the track at once.
 
     Its loads are the subsystems' at rest, with the transmitter on, and it is at room temperature.
     """
 
     body_rate_rad_s = (0.0, 0.0, 0.0)
     magnetic_field_t = (2e-5, 0.0, 0.0)
-    sun_direction = (0.0, 0.0, 1.0)
-    nadir_direction = (0.0, 1.0, 0.0)
+    sun_direction = (0.0, 1.0, 0.0)
+    nadir_direction = (0.0, 0.0, -1.0)
     velocity_direction = (1.0, 0.0, 0.0)
     orbit_rate_rad_s = 0.0011
     quaternion = (1.0, 0.0, 0.0, 0.0)

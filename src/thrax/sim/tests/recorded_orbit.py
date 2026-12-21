@@ -11,8 +11,8 @@ RECORDED_ELEMENT_SET = json.loads(ELEMENT_SET_FILE.read_text())["omm"]
 RECORDED_EPOCH = datetime(2026, 10, 27, 23, 0, 1, 327680, tzinfo=UTC)
 
 
-def store_recorded_element_set(folder: Path) -> None:
-    """Put the recorded element set in `folder`, as Flight Dynamics would."""
+def store_recorded_element_set(folder: Path, elements: dict = RECORDED_ELEMENT_SET) -> None:
+    """Put the recorded element set, or `elements`, in `folder`, as Flight Dynamics would."""
     ElementSetStore(folder).add(
-        RECORDED_ELEMENT_SET, fetched_at=RECORDED_EPOCH, source_url="https://celestrak.org/"
+        elements, fetched_at=RECORDED_EPOCH, source_url="https://celestrak.org/"
     )

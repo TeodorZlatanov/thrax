@@ -2,13 +2,13 @@
 # "Thrax assumption" marks a value no maker publishes. EnduroSat built CTC-0 as an 8U of 2 x 4U for
 # direct-to-device links, with no imager, so it is added without one. At rest the loads sum to
 # 19.5 W with the transmitter off and 25 W with it on, and to 9.1 W in safe mode. The wheels, the
-# magnetorquers and the battery are the 6U's. Body axes are the 6U's: +Z is the arrays' normal and
+# magnetorquers and the battery are the 6U's. Body axes are the 6U's: +Y is the arrays' normal and
 # -Z the imager's face.
 power:
   solar_generation:
     watts: 48.0
     source:
-      name: 'EnduroSat 8U deployable solar array: up to 48 W, 24 W a side, with the Sun along +Z'
+      name: 'EnduroSat 8U deployable solar array: up to 48 W, 24 W a side, with the Sun along +Y'
       url: https://www.endurosat.com/products/8u-deployable-solar-array/
   onboard_computer_draw:
     watts: 0.4

@@ -7,8 +7,10 @@ import pytest
 
 from thrax.element_sets.store import ElementSetStore
 from thrax.pointing.law import AdcsMode
+from thrax.pointing.rotation import angle_between
 from thrax.sim.attitude import AttitudeState
 from thrax.sim.catch_up import catch_up
+from thrax.sim.faults import FaultEffects
 from thrax.sim.onboard.adcs import pointing_error_rad, sun_angle_rad
 from thrax.sim.onboard.software import OnboardMode, SoftwareState
 from thrax.sim.onboard_state import OnboardState
@@ -21,54 +23,58 @@ from thrax.sim.true_position import TruePosition
 ARRAY_W = FIGURES.solar_generation_w
 
 
-def energy_in_over_an_orbit(flight: Flight, *, check_the_cosine: bool) -> float:
-    """Fly an orbit and return the solar energy taken in, in Wh, a second's input at a time."""
-    energy_wh, sunlit_seconds = 0.0, 0
-    for _ in range(ORBIT_S):
-        flight.fly(1)
-        readings = flight.spacecraft.readings()
-        energy_wh += readings.solar_input_w / 3600
-        if check_the_cosine and readings.solar_input_w > 0:
-            sunlit_seconds += 1
-            expected = ARRAY_W * max(0.0, math.cos(sun_angle_rad(readings)))
-            assert readings.solar_input_w == pytest.approx(expected, abs=1e-9)
-    if check_the_cosine:
-        assert sunlit_seconds > 0
-    return energy_wh
-
-
 def test_sun_gives_the_whole_array_in_sunlight(tmp_path):
     flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
 
-    lowest = ARRAY_W
-    for _ in range(ORBIT_S // 60):
-        flight.fly(60)
+    energy_wh, lowest = 0.0, ARRAY_W
+    for _ in range(ORBIT_S):
+        flight.fly(1)
         solar_input = flight.spacecraft.power_readings().solar_input_w
+        energy_wh += solar_input / 3600
         if solar_input > 0:
             lowest = min(lowest, solar_input)
 
     assert lowest == pytest.approx(ARRAY_W, rel=0.01)
+    # Measured: 37.96 Wh, against the 24.5 Wh an orbit uses.
+    assert energy_wh == pytest.approx(37.96, abs=0.05)
 
 
-def test_over_an_orbit_in_nadir_the_input_follows_the_sun_angle_with_half_suns_energy(tmp_path):
-    sun = Flight(tmp_path / "sun", pointed(AdcsMode.SUN), SoftwareState(), energy_wh=40.0)
-    nadir = Flight(
-        tmp_path / "nadir",
-        pointed(AdcsMode.NADIR),
-        SoftwareState(adcs_mode=AdcsMode.NADIR),
-        energy_wh=40.0,
+def test_in_nadir_the_input_is_lowest_at_noon_and_highest_near_the_day_and_night_line(tmp_path):
+    flight = Flight(
+        tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR), energy_wh=40.0
     )
 
-    sun_wh = energy_in_over_an_orbit(sun, check_the_cosine=False)
-    nadir_wh = energy_in_over_an_orbit(nadir, check_the_cosine=True)
+    energy_wh, by_sun_height = 0.0, []
+    for _ in range(ORBIT_S):
+        flight.fly(1)
+        readings = flight.spacecraft.readings()
+        energy_wh += readings.solar_input_w / 3600
+        if readings.solar_input_w > 0:
+            assert readings.solar_input_w == pytest.approx(
+                ARRAY_W * math.cos(sun_angle_rad(readings)), abs=1e-9
+            )
+            assert readings.nadir_direction is not None
+            from_up = math.pi - angle_between(readings.nadir_direction, readings.sun_direction)
+            by_sun_height.append((math.degrees(from_up), readings.solar_input_w))
 
-    # Measured: 37.96 Wh in SUN and 18.76 Wh in NADIR, against the 24.5 Wh an orbit uses.
-    assert sun_wh == pytest.approx(37.96, abs=0.05)
-    assert nadir_wh == pytest.approx(18.76, abs=0.05)
-    assert 0.4 < nadir_wh / sun_wh < 0.6
+    # At noon the Sun is 13.7° from straight up, and the arrays give 38.4 W x sin 13.7°.
+    assert min(by_sun_height) == pytest.approx((13.7, 9.1), abs=0.2)
+    assert min(watts for _, watts in by_sun_height) == pytest.approx(9.1, abs=0.2)
+    on_the_line = [watts for from_up, watts in by_sun_height if 80 < from_up < 100]
+    assert min(on_the_line) > 0.98 * ARRAY_W
+    # Measured: 28.03 Wh, three quarters of SUN's.
+    assert energy_wh == pytest.approx(28.03, abs=0.05)
 
 
-def caught_up(folder, attitude: AttitudeState, mode: AdcsMode, *, energy_wh: float, seconds: int):
+def caught_up(
+    folder,
+    attitude: AttitudeState,
+    mode: AdcsMode,
+    *,
+    energy_wh: float,
+    seconds: int,
+    faults: FaultEffects | None = None,
+):
     folder.mkdir()
     store_recorded_element_set(folder)
     spacecraft = Spacecraft(
@@ -78,12 +84,14 @@ def caught_up(folder, attitude: AttitudeState, mode: AdcsMode, *, energy_wh: flo
         thermal=THERMAL,
         true_position=TruePosition(ElementSetStore(folder)),
     )
+    if faults is not None:
+        spacecraft.take_faults(faults)
     software = onboard_software(SoftwareState(adcs_mode=mode))
     catch_up(spacecraft, software, NOW + timedelta(seconds=seconds))
     return spacecraft, software
 
 
-def test_the_catch_up_drains_a_nadir_orbit_as_one_second_steps_do(tmp_path):
+def test_the_catch_up_charges_through_a_nadir_orbit_as_one_second_steps_do(tmp_path):
     flown = Flight(
         tmp_path / "flown",
         pointed(AdcsMode.NADIR),
@@ -100,21 +108,34 @@ def test_the_catch_up_drains_a_nadir_orbit_as_one_second_steps_do(tmp_path):
         seconds=ORBIT_S,
     )
 
-    drained_wh = 40.0 - flown.spacecraft.state.energy_wh
-    assert drained_wh > 4
-    # Measured 0.012 Wh apart. Each minute's step holds the angle of the attitude settled at its
-    # end, about 4° on from its start in NADIR, which evens out over the orbit. The closed form
-    # fills the Y wheel a little faster than flight does: 422 rpm in the orbit against 371.
+    assert flown.spacecraft.state.energy_wh > 43
+    # Measured 0.001 Wh apart.
     assert spacecraft.state.energy_wh == pytest.approx(flown.spacecraft.state.energy_wh, abs=0.03)
 
 
-def test_a_long_nadir_gap_starts_safe_mode_and_ends_in_sun(tmp_path):
+def test_a_day_in_nadir_from_85_percent_never_calls_safe_mode(tmp_path):
+    _, software = caught_up(
+        tmp_path / "state",
+        pointed(AdcsMode.NADIR),
+        AdcsMode.NADIR,
+        energy_wh=0.85 * FIGURES.battery_capacity_wh,
+        seconds=24 * 3600,
+    )
+
+    assert software.state.mode is OnboardMode.NOMINAL
+    lowest = min(sample.sample.state_of_charge_pct for sample in software.state.store)
+    assert lowest > 80
+
+
+def test_a_nadir_gap_that_drains_the_battery_starts_safe_mode_and_ends_in_sun(tmp_path):
     spacecraft, software = caught_up(
         tmp_path / "state",
         pointed(AdcsMode.NADIR),
         AdcsMode.NADIR,
         energy_wh=30.0,
         seconds=8 * 3600,
+        # With a third of the array gone, NADIR takes in less than an orbit uses.
+        faults=FaultEffects(output_scale=2 / 3),
     )
 
     state = software.state

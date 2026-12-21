@@ -1,13 +1,13 @@
 # The figures a 3U flies with, such as one on BOTSAT-1's orbit (D10), each with its Provenance.
 # "Thrax assumption" marks a value no maker publishes. EnduroSat built BOTSAT-1 as a 3U with
 # Dragonfly Aerospace's Mantis imager. At rest the loads sum to 6 W with the transmitter off and
-# 11.5 W with it on, and to 4 W in safe mode. Body axes are the 6U's: +Z is the arrays' normal and
+# 11.5 W with it on, and to 4 W in safe mode. Body axes are the 6U's: +Y is the arrays' normal and
 # -Z carries the imager.
 power:
   solar_generation:
     watts: 25.2
     source:
-      name: 'EnduroSat 3U deployable solar array: up to 25.2 W with two deployed panels, the Sun along +Z; that BOTSAT-1 carries it is a Thrax assumption'
+      name: 'EnduroSat 3U deployable solar array: up to 25.2 W with two deployed panels, the Sun along +Y; that BOTSAT-1 carries it is a Thrax assumption'
       url: https://www.endurosat.com/products/3u-deployable-solar-array/
   onboard_computer_draw:
     watts: 0.4

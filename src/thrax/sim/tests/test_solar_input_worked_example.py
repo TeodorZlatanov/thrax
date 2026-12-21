@@ -26,6 +26,8 @@ MOMENT = datetime(2026, 10, 28, 0, 15, tzinfo=UTC)
 START = datetime(2026, 10, 28, tzinfo=UTC)
 PERIOD_S = 5679.5
 BETA = math.radians(13.65)
+"""The Sun's angle from the orbit's plane."""
+ECLIPSE_S = 2120.5
 
 PAPER_TOLERANCE_W = 0.1
 """How close the hand-calculated answer must come to the code's."""
@@ -70,37 +72,50 @@ def solar_input_at_the_moment(folder) -> float:
     return in_nadir(folder, MOMENT, energy_wh=50.0).power_readings().solar_input_w
 
 
-def test_the_nadir_moment_is_the_cosine_of_the_angle_between_up_and_the_sun(tmp_path):
+def test_the_nadir_moment_is_the_sine_of_the_angle_between_up_and_the_sun(tmp_path):
     up, sun, _ = directions(MOMENT)
-    cos_theta = sum(a * b for a, b in zip(up, sun, strict=True))
+    from_up = math.acos(sum(a * b for a, b in zip(up, sun, strict=True)))
 
-    assert math.degrees(math.acos(cos_theta)) == pytest.approx(60.48, abs=0.01)
-    assert solar_input_at_the_moment(tmp_path) == pytest.approx(38.4 * cos_theta, abs=1e-9)
-    assert solar_input_at_the_moment(tmp_path) == pytest.approx(18.92, abs=0.005)
+    assert math.degrees(from_up) == pytest.approx(60.48, abs=0.01)
+    assert solar_input_at_the_moment(tmp_path) == pytest.approx(38.4 * math.sin(from_up), abs=1e-9)
+    assert solar_input_at_the_moment(tmp_path) == pytest.approx(33.41, abs=0.005)
 
 
 def test_an_orbits_energy_in_nadir_and_in_sun():
-    nadir_wh = FIGURES.solar_generation_w * math.cos(BETA) * PERIOD_S / math.pi / 3600
-    sun_wh = FIGURES.solar_generation_w * (PERIOD_S - 2120.5) / 3600
+    # With the Sun in the orbit's plane the arrays give the sine of the angle round from noon,
+    # until the eclipse begins half its own angle short of midnight.
+    eclipse_half = math.pi * ECLIPSE_S / PERIOD_S
+    nadir_wh = FIGURES.solar_generation_w * (1 + math.cos(eclipse_half)) * PERIOD_S / math.pi / 3600
+    sun_wh = FIGURES.solar_generation_w * (PERIOD_S - ECLIPSE_S) / 3600
     load_wh = FIGURES.load_w(NOMINAL) * PERIOD_S / 3600
 
-    assert nadir_wh == pytest.approx(18.74, abs=0.005)
+    assert nadir_wh == pytest.approx(26.75, abs=0.005)
     assert sun_wh == pytest.approx(37.96, abs=0.005)
     assert load_wh == pytest.approx(24.45, abs=0.005)
-    # The worked example: 79.2 Wh to lose at 5.7 Wh an orbit.
-    assert 0.8 * 99 / (load_wh - nadir_wh) * PERIOD_S / 3600 == pytest.approx(21.9, abs=0.05)
 
 
-def test_nadir_from_full_reaches_safe_mode_three_hours_sooner_than_by_hand(tmp_path):
+def test_an_orbits_energy_in_nadir_at_the_suns_true_angle():
+    # The Sun is 13.65° off the plane, so at noon the arrays still see sin 13.65° of it.
+    steps = 5680
+    sunlit = [
+        math.sqrt(1 - (math.cos(BETA) * math.cos(round_from_noon)) ** 2)
+        for round_from_noon in (2 * math.pi * step / steps - math.pi for step in range(steps))
+        if abs(round_from_noon) < math.pi * (1 - ECLIPSE_S / PERIOD_S)
+    ]
+    exact_wh = FIGURES.solar_generation_w * sum(sunlit) / steps * PERIOD_S / 3600
+
+    assert exact_wh == pytest.approx(28.03, abs=0.05)
+
+
+def test_a_day_in_nadir_from_full_keeps_the_battery_above_80_percent(tmp_path):
     spacecraft = in_nadir(tmp_path, START, energy_wh=FIGURES.battery_capacity_wh)
     software = onboard_software(SoftwareState(adcs_mode=AdcsMode.NADIR))
 
     catch_up(spacecraft, software, START + timedelta(hours=24))
 
-    since = software.state.safe_since
-    assert since is not None
-    # The battery's dip within each orbit brings it 1.4 hours sooner, the Y wheel's load 1.5 more.
-    assert (since - START).total_seconds() / 3600 == pytest.approx(19.0, abs=0.05)
+    lowest = min(sample.sample.state_of_charge_pct for sample in software.state.store)
+    assert software.state.safe_since is None
+    assert lowest > 80
 
 
 @pytest.mark.parametrize("watts", PAPER_ANSWERS)

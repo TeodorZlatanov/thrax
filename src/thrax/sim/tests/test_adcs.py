@@ -2,13 +2,21 @@
 
 import math
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 import pytest
 
+from thrax.astro.frames import geodetic_position, teme_to_earth_fixed
+from thrax.astro.propagation import Orbit
 from thrax.pointing.law import AdcsMode
+from thrax.pointing.rotation import angle_between, norm, subtract
+from thrax.sim.attitude import AttitudeState, tumbling
+from thrax.sim.onboard.adcs import commanded_rate_rad_s
 from thrax.sim.onboard.software import SoftwareState
-from thrax.sim.tests.flight import ORBIT_S, Flight, pointed
+from thrax.sim.onboard.target import GroundTarget
+from thrax.sim.tests.flight import NOW, ORBIT_S, Flight, pointed
 from thrax.sim.tests.onboard import ATTITUDE, TUMBLING
+from thrax.sim.tests.recorded_orbit import RECORDED_ELEMENT_SET
 
 DEGREE = math.radians(1)
 
@@ -60,9 +68,130 @@ def test_above_3_deg_per_s_the_adcs_enters_detumble_from_any_mode(tmp_path, mode
     assert flight.mode is AdcsMode.DETUMBLE
 
 
-@pytest.mark.parametrize("mode", [AdcsMode.SUN, AdcsMode.NADIR])
-def test_the_pointing_holds_through_an_orbit_and_its_eclipse(tmp_path, mode):
-    flight = Flight(tmp_path, pointed(mode), SoftwareState(adcs_mode=mode))
+def place_ahead(at: datetime) -> GroundTarget:
+    """A place 2° east of where BALKAN-2-SIM will be 4.5 minutes after `at`."""
+    then = at + timedelta(seconds=270)
+    position = Orbit(RECORDED_ELEMENT_SET).state_at(then).position_km
+    ground = geodetic_position(teme_to_earth_fixed(position, then))
+    return GroundTarget(ground.latitude_deg, ground.longitude_deg + 2)
+
+
+def as_left_by(mode: AdcsMode, at: datetime, place: GroundTarget) -> AttitudeState:
+    """The attitude `mode` leaves at `at`: settled, or for DETUMBLE turning at 2.5 °/s."""
+    if mode is AdcsMode.DETUMBLE:
+        rate = tumbling(math.radians(2.5)).body_rate_rad_s
+        return replace(pointed(AdcsMode.SUN, at=at), body_rate_rad_s=rate)
+    return pointed(mode, at=at, target=place if mode is AdcsMode.TARGET else None)
+
+
+@pytest.mark.parametrize("quarter", range(4))
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (before, after)
+        for before in AdcsMode
+        for after in (AdcsMode.SUN, AdcsMode.NADIR, AdcsMode.TARGET)
+        if before is not after
+    ],
+)
+def test_from_any_mode_to_any_other_the_pointing_settles_within_5_minutes(
+    tmp_path, before, after, quarter
+):
+    at = NOW + timedelta(seconds=quarter * ORBIT_S / 4)
+    place = place_ahead(at)
+    flight = Flight(
+        tmp_path,
+        as_left_by(before, at, place),
+        SoftwareState(adcs_mode=after, target=place),
+        start=at,
+    )
+
+    # Measured: at most 232 s, for a turn of 153°.
+    flight.fly(270)
+    worst = 0.0
+    for _ in range(30):
+        flight.fly(1)
+        worst = max(worst, flight.pointing_error())
+
+    assert flight.mode is after
+    assert worst < DEGREE
+
+
+def rate_error(flight: Flight) -> float:
+    readings = flight.spacecraft.readings()
+    commanded = commanded_rate_rad_s(flight.mode, readings)
+    return norm(subtract(readings.body_rate_rad_s, commanded))
+
+
+def from_the_vertical_deg(flight: Flight) -> float:
+    """How far the Sun is from straight up at noon, or from straight down at midnight."""
+    readings = flight.spacecraft.readings()
+    assert readings.nadir_direction is not None
+    from_down = math.degrees(angle_between(readings.nadir_direction, readings.sun_direction))
+    return min(from_down, 180 - from_down)
+
+
+def test_over_an_orbit_nadir_holds_the_imager_down_and_the_arrays_as_near_the_sun_as_they_go(
+    tmp_path,
+):
+    flight = Flight(tmp_path, pointed(AdcsMode.NADIR), SoftwareState(adcs_mode=AdcsMode.NADIR))
+    # A minute settles the body into NADIR's turn, from rest.
+    flight.fly(60)
+
+    off_nadir, off_sun, off_rate = 0.0, 0.0, 0.0
+    for _ in range(ORBIT_S):
+        flight.fly(1)
+        off_nadir = max(off_nadir, flight.pointing_error())
+        off_sun = max(off_sun, flight.turning_error())
+        off_rate = max(off_rate, rate_error(flight))
+
+    assert off_nadir < DEGREE
+    assert off_sun < DEGREE
+    # Measured: 0.007 °/s with the Sun 13.7° off the orbit's plane, so noon is no worse a time.
+    assert off_rate < 0.05 * DEGREE
+
+
+SUN_IN_THE_ORBITS_PLANE = RECORDED_ELEMENT_SET | {"RA_OF_ASC_NODE": 34.0}
+SUN_A_DEGREE_OFF_IT = RECORDED_ELEMENT_SET | {"RA_OF_ASC_NODE": 211.6}
+
+
+@pytest.mark.parametrize("elements", [SUN_IN_THE_ORBITS_PLANE, SUN_A_DEGREE_OFF_IT])
+def test_as_the_sun_passes_overhead_nadir_lags_and_catches_up_but_keeps_the_imager_down(
+    tmp_path, elements
+):
+    flight = Flight(
+        tmp_path,
+        pointed(AdcsMode.NADIR, elements=elements),
+        SoftwareState(adcs_mode=AdcsMode.NADIR),
+        elements=elements,
+    )
+
+    flight.fly(60)
+
+    off_nadir, fastest, lagging, blurring = 0.0, 0.0, 0, []
+    for _ in range(ORBIT_S):
+        flight.fly(1)
+        off_nadir = max(off_nadir, flight.pointing_error())
+        fastest = max(fastest, flight.rate())
+        lagging += flight.turning_error() > 5 * DEGREE
+        if rate_error(flight) > 0.05 * DEGREE:
+            blurring.append(from_the_vertical_deg(flight))
+
+    assert flight.mode is AdcsMode.NADIR
+    # Measured: 0.97° with the Sun in the plane, 0.72° with it a degree off.
+    assert off_nadir < DEGREE
+    # Measured: 1.01 °/s and 1.96 °/s, below the 3 °/s that calls DETUMBLE.
+    assert fastest < 2.1 * DEGREE
+    # Measured: 386 s and 189 s of the orbit, at noon and again at midnight.
+    assert 0 < lagging < 420
+    # Measured: 467 s and 298 s, about four minutes around noon and four around midnight at most.
+    assert 0 < len(blurring) < 500
+    assert max(blurring) < 20
+    assert flight.turning_error() < DEGREE
+
+
+def test_the_sun_pointing_holds_through_an_orbit_and_its_eclipse(tmp_path):
+    flight = Flight(tmp_path, pointed(AdcsMode.SUN), SoftwareState())
 
     worst, eclipsed = 0.0, False
     for _ in range(ORBIT_S // 60):

@@ -18,13 +18,13 @@ from thrax.sim.tests.flight import Flight, pointed
 from thrax.spacecraft_model.figures import load_spacecraft_model
 
 FIGURES = AttitudeFigures.from_model(load_spacecraft_model().attitude)
-Y = 1
+X = 0
 WARN_DEG = 5.0
 """POINT_ERR's WARN limit."""
 
-WORKED_WHEEL_RPM = 246.5
-"""The worked example's wheel Y speed at the seizure, recorded from the flown Simulator: started
-at 300 rpm in NADIR, flown a minute, then seized (`flown_seizure`)."""
+WORKED_WHEEL_RPM = 278.3
+"""The worked example's wheel X speed at the seizure, recorded from the flown Simulator: started
+at 200 rpm in NADIR, flown a minute, then seized (`flown_seizure`)."""
 
 PAPER_TOLERANCE_S = 1.0
 """How close the hand-calculated time to the WARN limit must come to the code's."""
@@ -44,7 +44,7 @@ def integrated_angle_rad(rate_rad_s: float, torque_nm: float, inertia: float, t_
 
 @pytest.mark.parametrize(
     ("rate", "torque", "inertia", "t"),
-    [(0.0, 2e-7, 0.126, 300.0), (1e-3, 2e-7, 0.126, 120.0), (-5e-4, 2e-7, 0.126, 900.0)],
+    [(0.0, 2e-7, 0.167, 300.0), (1e-3, 2e-7, 0.167, 120.0), (-5e-4, 2e-7, 0.167, 900.0)],
 )
 def test_the_closed_form_matches_the_motion_stepped_through(rate, torque, inertia, t):
     assert drift_angle_rad(t, rate, torque, inertia) == pytest.approx(
@@ -53,13 +53,13 @@ def test_the_closed_form_matches_the_motion_stepped_through(rate, torque, inerti
 
 
 def test_the_starting_rate_is_the_wheels_momentum_over_the_bodys_inertia():
-    rate = starting_rate_rad_s(1200 * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[Y])
+    rate = starting_rate_rad_s(1200 * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[X])
 
-    assert rate == pytest.approx(2.578e-5 * 125.66 / 0.126, rel=1e-3)
+    assert rate == pytest.approx(2.578e-5 * 125.66 / 0.167, rel=3e-3)
 
 
 def test_the_time_to_a_limit_solves_the_drift_for_its_angle():
-    rate, torque, inertia = 1e-3, 2e-7, 0.126
+    rate, torque, inertia = 1e-3, 2e-7, 0.167
     limit = math.radians(WARN_DEG)
 
     t = time_to_drift_s(limit, rate, torque, inertia)
@@ -73,33 +73,33 @@ def test_the_time_to_a_limit_solves_the_drift_for_its_angle():
 
 def test_a_rate_against_the_torque_passes_the_limit_on_its_own_side_first():
     # The pointing error is the size of the angle, so turning away counts as much as drifting on.
-    rate, torque, inertia = -1e-3, 2e-7, 0.126
+    rate, torque, inertia = -1e-3, 2e-7, 0.167
     limit = math.radians(WARN_DEG)
 
     t = time_to_drift_s(limit, rate, torque, inertia)
 
     assert drift_angle_rad(t, rate, torque, inertia) == pytest.approx(-limit)
-    assert t == pytest.approx(94.3, abs=0.1)
+    assert t == pytest.approx(92.4, abs=0.1)
 
 
 def test_the_worked_example():
     rate = starting_rate_rad_s(
-        WORKED_WHEEL_RPM * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[Y]
+        WORKED_WHEEL_RPM * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[X]
     )
     t = time_to_drift_s(
-        math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[Y]
+        math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[X]
     )
 
-    assert math.degrees(rate) == pytest.approx(0.303, abs=0.001)
-    assert t == pytest.approx(16.5, abs=0.1)
+    assert math.degrees(rate) == pytest.approx(0.258, abs=0.001)
+    assert t == pytest.approx(19.3, abs=0.1)
     for answer in PAPER_ANSWERS_S:
         assert answer == pytest.approx(t, abs=PAPER_TOLERANCE_S)
 
 
 def flown_seizure(tmp_path, start_rpm: float) -> tuple[float, int]:
-    """Seize wheel Y a minute into NADIR; return its speed then, in rpm, and the seconds to WARN."""
+    """Seize wheel X a minute into NADIR; return its speed then, in rpm, and the seconds to WARN."""
     attitude = pointed(AdcsMode.NADIR)
-    wheels = (attitude.wheel_speed_rad_s[0], start_rpm * RPM, attitude.wheel_speed_rad_s[2])
+    wheels = (start_rpm * RPM, attitude.wheel_speed_rad_s[1], attitude.wheel_speed_rad_s[2])
     flight = Flight(
         tmp_path,
         replace(attitude, wheel_speed_rad_s=wheels),
@@ -107,8 +107,8 @@ def flown_seizure(tmp_path, start_rpm: float) -> tuple[float, int]:
     )
     # A minute settles the body into NADIR's turn, once an orbit, before the seizure.
     flight.fly(60)
-    seized_rpm = flight.spacecraft.state.attitude.wheel_speed_rad_s[Y] / RPM
-    flight.spacecraft.take_faults(FaultEffects(seized_wheel=Y))
+    seized_rpm = flight.spacecraft.state.attitude.wheel_speed_rad_s[X] / RPM
+    flight.spacecraft.take_faults(FaultEffects(seized_wheel=X))
     seconds = flight.fly_until(
         lambda each: math.degrees(each.pointing_error()) > WARN_DEG, at_most=3600
     )
@@ -117,15 +117,15 @@ def flown_seizure(tmp_path, start_rpm: float) -> tuple[float, int]:
 
 def closed_form_s(wheel_rpm: float) -> float:
     rate = starting_rate_rad_s(
-        wheel_rpm * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[Y]
+        wheel_rpm * RPM, FIGURES.wheel_inertia_kg_m2, FIGURES.inertia_kg_m2[X]
     )
     return time_to_drift_s(
-        math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[Y]
+        math.radians(WARN_DEG), rate, FIGURES.disturbance_torque_nm, FIGURES.inertia_kg_m2[X]
     )
 
 
 def test_the_flown_simulator_passes_the_limit_in_the_second_the_closed_form_gives(tmp_path):
-    seized_rpm, flown = flown_seizure(tmp_path, 300.0)
+    seized_rpm, flown = flown_seizure(tmp_path, 200.0)
 
     assert seized_rpm == pytest.approx(WORKED_WHEEL_RPM, abs=0.1)
     # The Simulator ticks once a second, so it can only say which second the limit passed in.
@@ -136,6 +136,6 @@ def test_from_a_slow_wheel_the_flown_simulator_drifts_later_than_the_closed_form
     seized_rpm, flown = flown_seizure(tmp_path, 0.0)
     closed = closed_form_s(seized_rpm)
 
-    # Measured 91 s against 80.5 s, from -53.5 rpm.
-    assert seized_rpm == pytest.approx(-53.5, abs=0.1)
+    # Measured 71 s against 66.8 s, from 78.3 rpm.
+    assert seized_rpm == pytest.approx(78.3, abs=0.1)
     assert closed < flown < 1.25 * closed

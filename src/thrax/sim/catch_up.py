@@ -1,12 +1,11 @@
 """Running BALKAN-2-SIM through the time Thrax was off, so it starts where it would have been."""
 
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from thrax.astro.sun import sun_position
-from thrax.pointing.law import AdcsMode, target_axes
-from thrax.pointing.rotation import ZERO, Vec3, cross, from_axes, norm, scale, to_body, unit
-from thrax.sim.attitude import AttitudeState, settled_wheel_speeds
+from thrax.pointing.law import AdcsMode, nadir_rate_rad_s, target_axes
+from thrax.pointing.rotation import ZERO, cross, from_axes, norm, scale, to_body, unit
+from thrax.sim.attitude import AttitudeState, carried_wheel_speeds, settled_wheel_speeds
 from thrax.sim.downlink import loads_of
 from thrax.sim.onboard.software import OnboardSoftware
 from thrax.sim.onboard.store import RECORD_EVERY_S
@@ -17,11 +16,6 @@ STEP_S = 10
 
 DETUMBLE_WITHIN = timedelta(minutes=190)
 """Two orbits: how long DETUMBLE is given to bring 5 °/s to rest (tech.md)."""
-
-ALL_FILLING: Vec3 = (1.0, 1.0, 1.0)
-"""A body held still against the stars, as in SUN, fills every wheel."""
-NADIR_FILLING: Vec3 = (0.0, 1.0, 0.0)
-"""NADIR turns the body about Y once an orbit, so only the Y wheel fills."""
 
 
 def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: datetime) -> None:
@@ -38,7 +32,7 @@ def catch_up(spacecraft: Spacecraft, onboard_software: OnboardSoftware, now: dat
     pass, and the recording waits for a Dump.
 
     The attitude isn't integrated. At each step it is the one its ADCS mode would have settled in,
-    with the wheels' momentum worked forward in closed form, and a detumble counts as finished.
+    with the wheels' momentum worked forward to it, and a detumble counts as finished.
     Over a gap shorter than a detumble takes, a detumble is left running instead, its attitude held,
     so a restart doesn't cut short the first start's tumble.
     """
@@ -80,39 +74,45 @@ def _settled_attitude(
 ) -> AttitudeState:
     """Return the attitude at `moment` settled in the ADCS mode, turning with its target.
 
-    In SUN the target barely turns; in NADIR it turns once an orbit about the orbit normal.
-    Without an orbit the body comes to rest where it points.
+    In SUN the target barely turns, so the wheels only fill. In NADIR it turns with the orbit and
+    after the Sun, and the wheels' momentum stays fixed against the stars while it does. Without an
+    orbit the body comes to rest where it points.
     """
-    adcs = onboard_software.adcs_figures
+    adcs, figures = onboard_software.adcs_figures, spacecraft.attitude_figures
     current = spacecraft.state.attitude
     mode = onboard_software.state.adcs_mode
-    wheels = settled_wheel_speeds(
-        current.wheel_speed_rad_s,
-        spacecraft.attitude_figures,
-        seconds=seconds,
-        dump_above=adcs.dump_above,
-        dump_until=adcs.dump_until,
-        filling=NADIR_FILLING if mode is AdcsMode.NADIR else ALL_FILLING,
-    )
+    quaternion, rate, wheels = current.quaternion, ZERO, current.wheel_speed_rad_s
     true_state = spacecraft.true_state(moment)
-    if true_state is None:
-        return replace(current, body_rate_rad_s=ZERO, wheel_speed_rad_s=wheels)
-    position = (true_state.position_km.x, true_state.position_km.y, true_state.position_km.z)
-    velocity = (
-        true_state.velocity_km_per_s.x,
-        true_state.velocity_km_per_s.y,
-        true_state.velocity_km_per_s.z,
+    if true_state is not None:
+        position = (true_state.position_km.x, true_state.position_km.y, true_state.position_km.z)
+        velocity = (
+            true_state.velocity_km_per_s.x,
+            true_state.velocity_km_per_s.y,
+            true_state.velocity_km_per_s.z,
+        )
+        sun = sun_position(moment)
+        toward_sun = unit((sun.x, sun.y, sun.z))
+        nadir, travel = scale(unit(position), -1), unit(velocity)
+        axes = target_axes(mode, toward_sun, nadir, travel)
+        if axes is not None:
+            quaternion = from_axes(*axes)
+        if mode in (AdcsMode.NADIR, AdcsMode.TARGET):
+            orbit_rate = norm(cross(position, velocity)) / norm(position) ** 2
+            rate = to_body(quaternion, nadir_rate_rad_s(toward_sun, nadir, travel, orbit_rate))
+            wheels = carried_wheel_speeds(
+                current, figures, quaternion=quaternion, body_rate_rad_s=rate
+            )
+    return AttitudeState(
+        quaternion=quaternion,
+        body_rate_rad_s=rate,
+        wheel_speed_rad_s=settled_wheel_speeds(
+            wheels,
+            figures,
+            seconds=seconds,
+            dump_above=adcs.dump_above,
+            dump_until=adcs.dump_until,
+        ),
     )
-    sun = sun_position(moment)
-    axes = target_axes(mode, unit((sun.x, sun.y, sun.z)), scale(unit(position), -1), unit(velocity))
-    if axes is None:
-        return replace(current, body_rate_rad_s=ZERO, wheel_speed_rad_s=wheels)
-    quaternion = from_axes(*axes)
-    rate = ZERO
-    if mode is AdcsMode.NADIR:
-        normal = cross(position, velocity)
-        rate = to_body(quaternion, scale(unit(normal), norm(normal) / norm(position) ** 2))
-    return AttitudeState(quaternion=quaternion, body_rate_rad_s=rate, wheel_speed_rad_s=wheels)
 
 
 def _next_step(moment: datetime) -> datetime:
