@@ -33,10 +33,11 @@ const SCREEN_NOTES: Record<Screen, string[]> = {
     "onboard-time",
     "solar-input",
     "equilibrium-temperature",
+    "reading-the-quaternion",
   ],
   subsystems: ["wheel-momentum", "solar-input", "equilibrium-temperature", "seized-wheel-drift"],
   "ground-stations": ["link-budget", "range-rate-and-doppler", "sband-data-volume"],
-  commanding: ["command-packet"],
+  commanding: ["command-packet", "reading-the-quaternion"],
   "onboard-schedule": ["power-budget", "onboard-time"],
 };
 

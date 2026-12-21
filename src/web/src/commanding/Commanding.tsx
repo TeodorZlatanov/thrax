@@ -9,8 +9,9 @@ import type { PassesAnswer } from "../passes/passesApi";
 import { imagesUrl, parseImages } from "../payload/payloadApi";
 import { catalogued, deleteConfirmation } from "../payload/payloadView";
 import { isLost, type Poll, usePoll } from "../polling/usePoll";
+import { SpacecraftView } from "../spacecraftView/SpacecraftView";
+import { readViewPreference, saveViewPreference } from "../spacecraftView/viewPreference";
 import type { Contact } from "../telemetry/contactApi";
-import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import {
   type Action,
   type Confirmation,
@@ -23,26 +24,23 @@ import {
   withProblem,
 } from "./commandForm";
 import {
-  COMMAND_HISTORY,
   commandListUrl,
   libraryFor,
   type LibraryCommand,
-  NEXT_PASS_QUEUE,
   parseCommandList,
   issueCommand,
   type QueuedCommand,
   releaseCommand,
-  VERIFICATION_REPORTS,
 } from "./commandingApi";
 import {
   commandingContactView,
   type HistoryRow,
-  historyRows,
   type QueueRow,
   queueRows,
   stageTone,
 } from "./commandingView";
 import { ArgumentField } from "./ArgumentField";
+import { useCommandHistory } from "./useCommandHistory";
 import "./Commanding.css";
 
 // The Command list changes only when Yamcs restarts with a new database.
@@ -126,12 +124,22 @@ type CommandFormProps = {
   sendBlocked: string | null;
   /** Yamcs isn't answering, so nothing can even be queued. */
   yamcsLost: boolean;
+  /** Hears the arguments as they change, for the 3D view to show what they would do. */
+  onValues: (values: FormValues) => void;
 };
 
-function CommandForm({ command, initialValues, choice, sendBlocked, yamcsLost }: CommandFormProps) {
+function CommandForm({
+  command,
+  initialValues,
+  choice,
+  sendBlocked,
+  yamcsLost,
+  onValues,
+}: CommandFormProps) {
   const addresses = useMissionAddresses();
   const form = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(initialValues);
+  useEffect(() => onValues(values), [onValues, values]);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -352,6 +360,8 @@ type HistoryProps = {
   rows: readonly HistoryRow[] | null;
   /** Yamcs isn't answering: the last rows stay, greyed. */
   greyed: boolean;
+  /** Beside the 3D view: each row's report stands under its Command, not in a column of its own. */
+  narrow: boolean;
   onSendAgain: (row: HistoryRow) => void;
 };
 
@@ -398,9 +408,37 @@ function HistoryDetails({ row }: { row: HistoryRow }) {
   );
 }
 
-function History({ rows, greyed, onSendAgain }: HistoryProps) {
+/** A Command's name that may break after an underscore, for a narrow column. */
+function BreakableName({ name }: { name: string }) {
+  const words = name.split("_");
+  return words.map((word, index) => (
+    <Fragment key={word}>
+      {word}
+      {index < words.length - 1 && (
+        <>
+          _<wbr />
+        </>
+      )}
+    </Fragment>
+  ));
+}
+
+function History({ rows, greyed, narrow, onSendAgain }: HistoryProps) {
   const addresses = useMissionAddresses();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const sendAgain = (row: HistoryRow) =>
+    row.stage === "TIMED OUT" && (
+      <button
+        type="button"
+        className="button small"
+        onClick={(event) => {
+          event.stopPropagation();
+          onSendAgain(row);
+        }}
+      >
+        Send again
+      </button>
+    );
   return (
     <section className="glass card command-history" aria-labelledby="command-history-title">
       <div className="card-head">
@@ -424,10 +462,12 @@ function History({ rows, greyed, onSendAgain }: HistoryProps) {
               <th scope="col">Sent (UTC)</th>
               <th scope="col">Command</th>
               <th scope="col">Stage</th>
-              <th scope="col">Report</th>
-              <th scope="col">
-                <span className="visually-hidden">Actions</span>
-              </th>
+              {!narrow && <th scope="col">Report</th>}
+              {!narrow && (
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -456,31 +496,20 @@ function History({ rows, greyed, onSendAgain }: HistoryProps) {
                       </button>
                     </td>
                     <td className="mono">
-                      {row.command}
+                      {narrow ? <BreakableName name={row.command} /> : row.command}
                       {row.arguments && <span className="arguments"> {row.arguments}</span>}
+                      {narrow && <span className="message under">{row.message}</span>}
                     </td>
                     <td>
                       <StageChip row={row} />
+                      {narrow && sendAgain(row)}
                     </td>
-                    <td className="message">{row.message}</td>
-                    <td className="row-actions">
-                      {row.stage === "TIMED OUT" && (
-                        <button
-                          type="button"
-                          className="button small"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onSendAgain(row);
-                          }}
-                        >
-                          Send again
-                        </button>
-                      )}
-                    </td>
+                    {!narrow && <td className="message">{row.message}</td>}
+                    {!narrow && <td className="row-actions">{sendAgain(row)}</td>}
                   </tr>
                   {open && (
                     <tr id={detailsId} className="history-expanded">
-                      <td colSpan={5}>
+                      <td colSpan={narrow ? 3 : 5}>
                         <HistoryDetails row={row} />
                       </td>
                     </tr>
@@ -531,20 +560,33 @@ export function Commanding({
   onQueueFocused,
 }: CommandingProps) {
   const addresses = useMissionAddresses();
-  const history = useYamcsRecord(COMMAND_HISTORY);
+  const { rows, queue, historyLost } = useCommandHistory(nowMs);
   // Asked for again as soon as Yamcs is back, not at the next poll.
   const library = usePoll(commandListUrl(addresses), COMMAND_LIST_POLL_MS, parseCommandList, {
-    refreshKey: String(history.lost),
+    refreshKey: String(historyLost),
   });
-  const queue = useYamcsRecord(NEXT_PASS_QUEUE);
-  const reports = useYamcsRecord(VERIFICATION_REPORTS);
-  const yamcsLost = history.lost || queue.lost || isLost(library);
+  const yamcsLost = historyLost || queue.lost || isLost(library);
   const [chosen, setChosen] = useState<LibraryCommand | null>(null);
   const [initialValues, setInitialValues] = useState<FormValues>({});
   const [choice, setChoice] = useState(0);
   const [releasing, setReleasing] = useState(false);
   const [confirmingRelease, setConfirmingRelease] = useState(false);
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [formValues, setFormValues] = useState<FormValues>({});
+  const [viewShown, setViewShown] = useState(readViewPreference);
+  const showView = (shown: boolean) => {
+    setViewShown(shown);
+    saveViewPreference(shown);
+    // The button that did it is gone, so focus moves to the one that undoes it.
+    viewToggled.current = true;
+  };
+  const viewToggled = useRef(false);
+  const screen = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!viewToggled.current) return;
+    viewToggled.current = false;
+    screen.current?.querySelector<HTMLElement>(viewShown ? ".hide-view" : ".show-view")?.focus();
+  }, [viewShown]);
   const choose = (command: LibraryCommand, values: FormValues = {}) => {
     setChosen(command);
     setInitialValues(values);
@@ -569,9 +611,6 @@ export function Commanding({
     onQueueFocused();
   }, [focusQueue, onQueueFocused]);
   const queued = queue.latest ?? [];
-  const held = queue.latest === null ? null : new Set(queued.map((command) => command.id));
-  const rows =
-    history.latest === null ? null : historyRows(history.latest, nowMs, held, reports.latest ?? []);
   const risky = riskyHeld(queued, library.latest ?? []);
   const canRelease = view.sendBlocked === null && queued.length > 0 && !releasing;
 
@@ -598,7 +637,11 @@ export function Commanding({
   };
 
   return (
-    <section className="screen commanding" aria-labelledby="commanding-title">
+    <section
+      ref={screen}
+      className={viewShown ? "screen commanding with-view" : "screen commanding"}
+      aria-labelledby="commanding-title"
+    >
       <header className="screen-head">
         <div>
           <h1 id="commanding-title">Commanding</h1>
@@ -607,6 +650,11 @@ export function Commanding({
           </p>
         </div>
         <div className="actions">
+          {!viewShown && (
+            <button type="button" className="button show-view" onClick={() => showView(true)}>
+              Show the view
+            </button>
+          )}
           <button
             type="button"
             className="button"
@@ -642,6 +690,7 @@ export function Commanding({
             choice={choice}
             sendBlocked={view.sendBlocked}
             yamcsLost={yamcsLost}
+            onValues={setFormValues}
           />
           <QueueCard
             rows={queue.latest === null ? null : queueRows(queued)}
@@ -649,8 +698,26 @@ export function Commanding({
             greyed={yamcsLost}
             onRemove={(id) => void remove(id)}
           />
-          <History rows={rows} greyed={yamcsLost} onSendAgain={sendAgain} />
+          <History rows={rows} greyed={yamcsLost} narrow={viewShown} onSendAgain={sendAgain} />
         </div>
+        {viewShown && (
+          <SpacecraftView
+            key={addresses.mission}
+            passes={passes}
+            stations={stations}
+            contact={contact}
+            history={rows}
+            chosen={
+              chosen && {
+                name: chosen.name,
+                values: formValues,
+                valid: Object.keys(formProblems(chosen, formValues)).length === 0,
+              }
+            }
+            nowMs={nowMs}
+            onHide={() => showView(false)}
+          />
+        )}
       </div>
       {confirmingRelease && (
         <ConfirmDialog

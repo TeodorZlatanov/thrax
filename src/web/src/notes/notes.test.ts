@@ -26,16 +26,28 @@ const EVERY_NOTE = noteFiles(
   "sband-data-volume",
   "ground-sample-distance",
   "catsat-beacon",
+  "command-packet",
+  "reading-the-quaternion",
 );
 
 describe("the notes on Telemetry", () => {
-  it("lists the battery, frame decoding, onboard time, solar input and temperature notes", () => {
+  it("lists the battery, frame, onboard time, solar input, temperature and quaternion notes", () => {
     expect(noteEntries(EVERY_NOTE, "telemetry").map((note) => note.id)).toEqual([
       "state-of-charge",
       "frame-decoding",
       "onboard-time",
       "solar-input",
       "equilibrium-temperature",
+      "reading-the-quaternion",
+    ]);
+  });
+});
+
+describe("the notes on Commanding", () => {
+  it("lists the Command packet note, then how to read the quaternion", () => {
+    expect(noteEntries(EVERY_NOTE, "commanding").map((note) => note.id)).toEqual([
+      "command-packet",
+      "reading-the-quaternion",
     ]);
   });
 });

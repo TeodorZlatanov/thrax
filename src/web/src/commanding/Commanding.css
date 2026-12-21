@@ -13,6 +13,63 @@
   gap: var(--space-4);
 }
 
+/* With the 3D view, three columns fill the window's height, and each scrolls by itself. */
+.screen.commanding.with-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.with-view .grid.commanding-cards {
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+  grid-template-columns: 270px minmax(300px, 0.72fr) minmax(0, 1.28fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.with-view :is(.command-library, .commanding-main) {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  scrollbar-width: thin;
+}
+
+.with-view .commanding-main {
+  grid-column: auto;
+}
+
+.with-view .commanding-main > * {
+  flex-shrink: 0;
+}
+
+.with-view .command-history {
+  min-height: 220px;
+  flex: 1 0 auto;
+}
+
+.with-view .history-table :is(th, td) {
+  padding-inline: 6px;
+}
+
+/* Under its chip, where beside it there is no room. */
+.with-view .history-table .button.small {
+  display: block;
+  margin-top: 6px;
+}
+
+/* The report stands under its Command. */
+.history-table .message.under {
+  display: block;
+  margin-block: 2px 8px;
+  font-family: var(--font-sans);
+}
+
+.with-view .history-row td {
+  padding-top: 8px;
+  vertical-align: top;
+}
+
 .contact-warning,
 .commanding-paused {
   color: var(--warning);

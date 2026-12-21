@@ -178,6 +178,19 @@ isn't ready is tried again until it is.
 
 <p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: PLATFORM-6-SIM and BALKAN-1-SIM both want Punta Arenas, with each one's Pass side by side and a button to give the station to the other"></p>
 
+## What a Command will do
+
+Commanding shows the spacecraft in 3D over the Earth. In contact it stands as its Telemetry
+measures it. Out of contact it is a blue outline marked EXPECTED: where it should point, worked out
+from the last ADCS mode heard, its orbit and the Sun. Choosing a Command that turns it draws a
+dashed outline of where it would end up, before anything is sent.
+
+Flight Dynamics works out the expected attitude with the same pointing law the Onboard Software
+flies, so the two agree. The view loads by itself: a browser that can't draw it still gets the
+words, and every Command still works.
+
+<p align="center"><img src="docs/images/commanding-3d-view.jpg" width="900" alt="The Commanding screen between Passes: BOTSAT-1-SIM drawn in blue lines where it should be, in SUN over the night side near Russia, and a dashed outline of how it would turn if ADCS_MODE NADIR were sent"></p>
+
 ## The services
 
 | Service | Owns | Talks to |
