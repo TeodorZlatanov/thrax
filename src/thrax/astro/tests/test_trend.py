@@ -44,13 +44,13 @@ def test_a_fit_needs_two_different_times():
         least_squares_line([0, 1], [50])
 
 
-def test_the_worked_example_reaches_20_percent_after_19_point_98_hours():
-    # Six orbit averages, flown in NADIR from a full battery.
+def test_the_worked_example_reaches_20_percent_after_20_point_56_hours():
+    # Six orbit averages, flown in NADIR from a full battery with a third of the array lost.
     times_h = [0.789, 2.366, 3.944, 5.522, 7.099, 8.677]
-    averages = [96.97, 89.05, 83.20, 77.21, 71.16, 65.11]
+    averages = [98.04, 91.32, 85.34, 79.22, 73.01, 66.80]
 
     line = least_squares_line(times_h, averages)
 
-    assert line.slope == pytest.approx(-3.9654, abs=0.0001)
-    assert line.intercept == pytest.approx(99.218, abs=0.001)
-    assert crossing_time(line, 20) == pytest.approx(19.977, abs=0.001)
+    assert line.slope == pytest.approx(-3.9345, abs=0.0001)
+    assert line.intercept == pytest.approx(100.910, abs=0.001)
+    assert crossing_time(line, 20) == pytest.approx(20.564, abs=0.001)
