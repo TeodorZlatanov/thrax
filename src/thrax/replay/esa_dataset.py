@@ -137,7 +137,8 @@ class EsaDataset:
         self._check_file = kept_in / CHECK_FILE
         self._kept_in = kept_in
         self._lock = Lock()
-        self._state = DatasetState(state="missing")
+        # Nobody has looked yet, so it isn't known to be missing.
+        self._state = DatasetState(state="checking")
         self._coverage: dict[date, Timeline] = {}
 
     @property

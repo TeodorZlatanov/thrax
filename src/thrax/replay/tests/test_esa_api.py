@@ -130,6 +130,15 @@ def opened(client: TestClient, week: str) -> dict:
     return progress
 
 
+def test_the_dataset_isnt_called_missing_before_anyone_has_looked(tmp_path):
+    dataset = EsaDataset(tmp_path, kept_in=tmp_path)
+
+    before = dataset.state.state
+    dataset.check()
+
+    assert (before, dataset.state.state) == ("checking", "missing")
+
+
 def test_without_mission_2_the_dataset_is_missing(tmp_path):
     assert checked(service(tmp_path)) == {"state": "missing", "reason": None, "weeks": []}
 
