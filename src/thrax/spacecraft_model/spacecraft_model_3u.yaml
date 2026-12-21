@@ -133,6 +133,14 @@ safe_mode:
     value: 48
     source:
       name: 'Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures'
+# The two solar wings as they are drawn, one either side of the body on the +Y face. The thermal
+# node's area is a separate assumption, made for its heat and not from the wings' outline.
+wings:
+  width_mm: 100.0
+  length_mm: 340.5
+  source:
+    name: "Thrax assumption: read off EnduroSat's photos of its deployed arrays, each wing as wide as the array face's panel and as long as the body"
+
 attitude:
   body:
     size_mm:

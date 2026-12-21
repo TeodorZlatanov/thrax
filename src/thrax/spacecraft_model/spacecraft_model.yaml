@@ -134,6 +134,14 @@ safe_mode:
     source:
       name: "Thrax assumption: a typical command-loss timer; EnduroSat publishes no safe mode figures"
 
+# The two solar wings as they are drawn, one either side of the body on the +Y face. The thermal
+# node's area is a separate assumption, made for its heat and not from the wings' outline.
+wings:
+  width_mm: 226.3
+  length_mm: 340.5
+  source:
+    name: "Thrax assumption: read off EnduroSat's photos of its deployed arrays, each wing as wide as the array face's panel and as long as the body"
+
 # The body and its attitude control, from milestone 4. BALKAN-2-SIM stays a 6U although the real
 # BALKAN-2 is reportedly a 16U: only the orbit is shadowed (agreed 2026-10-30).
 attitude:

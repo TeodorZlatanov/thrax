@@ -180,7 +180,7 @@ isn't ready is tried again until it is.
 
 | Service | Owns | Talks to |
 |---|---|---|
-| `flight_dynamics` | The fleet, element sets, Station conflicts, Pass and eclipse prediction, Imaging Opportunities over the Areas of Interest | CelesTrak, the Sim Clock |
+| `flight_dynamics` | The fleet, element sets, Station conflicts, Pass and eclipse prediction, Imaging Opportunities over the Areas of Interest, the Expected attitudes | CelesTrak, the Sim Clock |
 | `sim` | The true position, the Sim Clock, and the Onboard Software: power, thermal, ADCS (DETUMBLE, SUN, NADIR, TARGET), imager, onboard store, schedule | `stations` over UDP |
 | `stations` | Which station can hear a spacecraft and which one it serves, link margin, Frame loss | `sim` and Yamcs over UDP, `flight_dynamics` |
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |

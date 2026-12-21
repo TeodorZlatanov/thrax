@@ -92,6 +92,10 @@ _Avoid_: spin rate, angular rate (in prose), tumble rate
 The angle between the axis the ADCS mode points and its target: the solar arrays' (+Y) and the Sun in SUN, the imager's (−Z) and the Earth below in NADIR, the imager's and its place in TARGET. How far NADIR has turned about the imager's axis doesn't count.
 _Avoid_: attitude error, off-pointing, accuracy
 
+**Expected attitude**:
+Where the spacecraft should point, worked out on the ground from an ADCS mode, the orbit and the Sun. It is shown when no fresh Telemetry gives the measured attitude, and for what a Command would do. Never what Telemetry said.
+_Avoid_: predicted attitude, estimated attitude, simulated attitude
+
 **Rate error**:
 The body rate less the rate the ADCS mode commands: the orbit's in NADIR, and its turn after the Sun, the line of sight's in TARGET, none otherwise. What smears a scene, so an Image taken with more than 0.05 °/s of it is Blurred.
 _Avoid_: residual rate, jitter

@@ -130,6 +130,16 @@ class Body(_Strict):
     source: Provenance
 
 
+class Wings(_Strict):
+    """The two deployed solar wings, one either side of the body on the array face, both alike."""
+
+    width_mm: float = Field(gt=0)
+    """Away from the body."""
+    length_mm: float = Field(gt=0)
+    """Along the body's long axis."""
+    source: Provenance
+
+
 class Axes(_Strict):
     """A figure for each body axis, X, Y and Z."""
 
@@ -240,6 +250,7 @@ class SpacecraftModel(_Strict):
     receiver: SpacecraftReceiver
     safe_mode: SafeMode
     onboard_clock: OnboardClock
+    wings: Wings
     attitude: AttitudeModel
     thermal: ThermalModel
     imager: ImagerModel

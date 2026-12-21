@@ -17,6 +17,7 @@ from thrax.astro.eclipse import Eclipse, find_eclipses, shadow
 from thrax.astro.footprint import footprint_radius_deg
 from thrax.astro.frames import (
     WGS84_EQUATORIAL_RADIUS_KM,
+    GeodeticPosition,
     geodetic_position,
     spherical_position,
     teme_to_earth_fixed,
@@ -39,6 +40,14 @@ from thrax.fleet.registry import FleetFile, FleetSpacecraft
 from thrax.flight_dynamics.celestrak import CelesTrak, CelesTrakSource
 from thrax.flight_dynamics.fleet import add_fleet_routes
 from thrax.flight_dynamics.orbit_data import OrbitData, Staleness, next_fetch_at, staleness
+from thrax.flight_dynamics.picture import (
+    Moment,
+    Place,
+    SpacecraftShape,
+    moments,
+    step_s,
+    sun_direction,
+)
 from thrax.flight_dynamics.predictions import (
     EclipseFinder,
     ImagingOpportunity,
@@ -57,7 +66,8 @@ from thrax.ground_stations.catalogue import (
     load_station_catalogue,
 )
 from thrax.ground_stations.status import window_overlapping
-from thrax.spacecraft_model.figures import load_spacecraft_model
+from thrax.pointing.rotation import Vec3
+from thrax.spacecraft_model.figures import ModelName, load_spacecraft_model
 
 TARGETS_DIRECTORY = Path(__file__).resolve().parents[3] / "operations" / "targets"
 OFF_NADIR_LIMIT_DEG = load_spacecraft_model().imager.off_nadir_limit_deg.value
@@ -70,6 +80,12 @@ LookAhead = Annotated[
     int,
     Query(ge=0, le=86_400, description="Seconds past the Sim Clock time to answer for, up to 24 h"),
 ]
+
+PictureSpan = Annotated[
+    int, Query(ge=1, le=3600, description="Seconds ahead of the Sim Clock time, up to an hour")
+]
+Latitude = Annotated[float, Query(ge=-90, le=90)]
+Longitude = Annotated[float, Query(ge=-180, le=180)]
 
 MINUTES_PER_DAY = 1440
 
@@ -117,6 +133,21 @@ class CurrentElementSet(BaseModel):
     """One revolution at the element set's mean motion."""
 
 
+class Picture(BaseModel):
+    """The spacecraft over the next stretch, for the 3D view to draw."""
+
+    kind: Literal["picture"] = "picture"
+    sim_clock_utc: datetime
+    element_set_epoch: datetime
+    age_hours: float
+    staleness: Staleness
+    shape: SpacecraftShape
+    place: Place | None
+    """The place the TARGET attitudes are for, so an answer isn't taken for another place's."""
+    step_s: int
+    moments: list[Moment]
+
+
 class NoOrbitData(BaseModel):
     """There is no element set yet; says when Thrax will try CelesTrak again."""
 
@@ -150,6 +181,15 @@ class NoOrbitDataState(NoOrbitData):
     offset_s: int
     subsolar_latitude_deg: float
     subsolar_longitude_deg: float
+
+
+class NoOrbitPicture(NoOrbitData):
+    """What can be drawn without an element set: the spacecraft as measured, and the Sun."""
+
+    kind: Literal["no_orbit_data"] = "no_orbit_data"
+    sim_clock_utc: datetime
+    shape: SpacecraftShape
+    sun_direction: Vec3
 
 
 class StationCatalogue(BaseModel):
@@ -388,6 +428,8 @@ def create_app(
     targets_directory: Path = TARGETS_DIRECTORY,
     scenario: bool = False,
     catalogue_number: int = BALKAN_2_CATALOGUE_NUMBER,
+    model: ModelName = "6U",
+    has_imager: bool = True,
 ) -> FastAPI:
     """Build one spacecraft's Flight Dynamics: its CelesTrak source, element sets and Sim Clock.
 
@@ -396,8 +438,10 @@ def create_app(
     station catalogue raises StationCatalogueError here, so the service never runs with it.
 
     With no `celestrak` it never fetches. Its `scenario` form, a Scenario run's, adds the
-    `/instructor/` endpoint through which `ops` hands it the run's recorded element set.
+    `/instructor/` endpoint through which `ops` hands it the run's recorded element set. `model`
+    and `has_imager` say how the 3D view draws the spacecraft.
     """
+    shape = SpacecraftShape.of(model, has_imager=has_imager)
     stations = StationCatalogue(stations=load_station_catalogue(station_catalogue))
     areas, target_problems = load_targets(targets_directory)
     targets = Targets(areas=areas, problems=target_problems)
@@ -790,6 +834,55 @@ def create_app(
             sim_clock_utc=now, element_set_epoch=current.element_set.epoch, stations=seen_from
         )
 
+    @app.get("/picture")
+    def picture(
+        ahead_s: PictureSpan = 60,
+        latitude_deg: Latitude | None = None,
+        longitude_deg: Longitude | None = None,
+    ) -> Picture | NoOrbitPicture:
+        """Return the spacecraft from the Sim Clock time to `ahead_s` later, for the 3D view.
+
+        With a place, each moment also has the attitude TARGET asks for to look at it. Without an
+        element set there are only the shape and the Sun.
+        """
+        if (latitude_deg is None) != (longitude_deg is None):
+            raise HTTPException(422, "A place needs both its latitude and its longitude")
+        now = sim_clock.read().utc
+        current = orbit_data.current
+        if current is None:
+            attempt = orbit_data.last_attempt()
+            return NoOrbitPicture(
+                last_attempt=_last_attempt_model(attempt),
+                next_fetch_at=next_fetch_at(attempt, now),
+                sim_clock_utc=now,
+                shape=shape,
+                sun_direction=sun_direction(now),
+            )
+        place = (
+            GeodeticPosition(latitude_deg, longitude_deg, altitude_km=0.0)
+            if latitude_deg is not None and longitude_deg is not None
+            else None
+        )
+        try:
+            stretch = moments(current.orbit, now, ahead_s, place)
+        except PropagationError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        age = now - current.element_set.epoch
+        return Picture(
+            sim_clock_utc=now,
+            element_set_epoch=current.element_set.epoch,
+            age_hours=age / timedelta(hours=1),
+            staleness=staleness(age),
+            shape=shape,
+            place=(
+                None
+                if place is None
+                else Place(latitude_deg=place.latitude_deg, longitude_deg=place.longitude_deg)
+            ),
+            step_s=step_s(ahead_s),
+            moments=list(stretch),
+        )
+
     if scenario:
 
         @app.post("/instructor/element-set", status_code=204)
@@ -844,6 +937,8 @@ def _live_app() -> FastAPI:
             store_folder=ORBIT_DATA,
             sim_clock=SimulatorClock(f"{simulator}/{spacecraft.norad_id}/clock"),
             catalogue_number=spacecraft.norad_id,
+            model=spacecraft.model,
+            has_imager=spacecraft.has_imager,
         )
         predicted[spacecraft.norad_id] = app.state.predictions
         return app
