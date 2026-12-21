@@ -136,6 +136,10 @@ _Avoid_: spacecraft time, OBT (in prose), SCET
 One capture by the imager: a square scene one swath long, of the panchromatic band (PAN) or every band (ALL). Thrax keeps its record and its size, never its pixels. Once it is down, its Sentinel-2 View stands in for them.
 _Avoid_: picture, photo, scene (as a name), frame
 
+**Ground picture**:
+A tile of NASA's Blue Marble, 500 m a pixel, shown where the imager looks on Attitude. It is cloud-free and years old, so it says where the imager points and never what it sees.
+_Avoid_: satellite image, basemap, live view
+
 **Sentinel-2 View**:
 A real Sentinel-2 scene of the ground an Image covered, cut to its footprint, north up. It comes from the latest clear overpass at or before the capture that shows the whole footprint, its tiles joined where the footprint crosses them. BALKAN-2-SIM didn't take it.
 _Avoid_: the Image's picture, preview, thumbnail

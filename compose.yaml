@@ -194,6 +194,15 @@ services:
       THRAX_SCENARIO_SIM_URL: http://scenario-sim:8001
       THRAX_OPEN_METEO_URL: ${THRAX_OPEN_METEO_URL:-https://archive-api.open-meteo.com}
       THRAX_EARTH_SEARCH_URL: ${THRAX_EARTH_SEARCH_URL:-https://earth-search.aws.element84.com/v1}
+      THRAX_GIBS_URL: ${THRAX_GIBS_URL:-https://gibs.earthdata.nasa.gov}
+      THRAX_GROUND_PICTURES: /var/lib/thrax/ground-pictures
+    volumes:
+      - .:/workspace
+      - ground-pictures:/var/lib/thrax/ground-pictures
+      - venv:/workspace/.venv
+      - node-modules:/workspace/node_modules
+      - web-node-modules:/workspace/src/web/node_modules
+      - cache:/workspace/.cache
     depends_on:
       deps: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -302,6 +311,7 @@ volumes:
   sim-state:
   stations-state:
   ops-data:
+  ground-pictures:
   orbit-data:
   yamcs-data:
   maven-cache:

@@ -62,6 +62,7 @@ from SatNOGS, and a week of ESA's anomaly benchmark dataset to mark up and score
 | Spacecraft figures (3U, 6U, 8U and 16U) | EnduroSat's and other makers' datasheets, each with its source; the rest marked "Thrax assumption" | Fixed, in `src/thrax/spacecraft_model/` |
 | Ground stations | Real sites: Plana, Svalbard, Punta Arenas, Hartebeesthoek, Dubbo, a SatNOGS station | Fixed catalogue |
 | Cloud cover over imaging targets | Open-Meteo archive API | Live, cached |
+| Ground under the imager | NASA GIBS, Blue Marble, 500 m a pixel | Cloud-free and years old, kept a tile at a time |
 | Sentinel-2 View of each downlinked Image | Copernicus Sentinel-2, through Element 84's Earth Search | The latest clear scene before the Image, kept |
 | Telemetry, Commands, Images | The Simulator | Live, simulated |
 | CatSat Frames | SatNOGS DB | Recorded, fetched on demand |
@@ -95,6 +96,7 @@ flowchart TD
     CelesTrak[("CelesTrak<br/>element sets")] --> FD
     OpenMeteo[("Open-Meteo<br/>cloud cover")] --> Ops
     Sentinel2[("Sentinel-2 scenes<br/>Earth Search · AWS")] --> Ops
+    GIBS[("NASA GIBS<br/>ground pictures")] --> Ops
     SatNOGS[("SatNOGS DB<br/>CatSat Frames")] --> Replay
     ESA[("ESA-ADB<br/>anomaly dataset")] --> Replay
     Ops --> Postgres[("PostgreSQL")]
@@ -184,7 +186,7 @@ isn't ready is tried again until it is.
 | `sim` | The true position, the Sim Clock, and the Onboard Software: power, thermal, ADCS (DETUMBLE, SUN, NADIR, TARGET), imager, onboard store, schedule | `stations` over UDP |
 | `stations` | Which station can hear a spacecraft and which one it serves, link margin, Frame loss | `sim` and Yamcs over UDP, `flight_dynamics` |
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
-| `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search |
+| `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, ground pictures, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search, NASA GIBS |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
@@ -344,6 +346,10 @@ anywhere. This is what is still to do before it could run as a production servic
 - Orbits: [CelesTrak](https://celestrak.org/) GP data for each satellite flown, by its NORAD number.
 - Cloud cover: [Open-Meteo](https://open-meteo.com/) historical weather API, the measured cloud
   cover at each Image's place and hour.
+- Ground under the imager: Blue Marble with relief and bathymetry, 500 m a pixel. We acknowledge the
+  use of imagery provided by services from NASA's
+  [Global Imagery Browse Services](https://nasa-gibs.github.io/gibs-api-docs/) (GIBS), part of
+  NASA's Earth Science Data and Information System (ESDIS).
 - Sentinel-2 Views: true-colour Level-2A scenes from the
   [Copernicus Sentinel-2](https://sentinels.copernicus.eu/copernicus/sentinel-2) mission, free to
   use. Element 84's [Earth Search](https://github.com/Element84/earth-search) finds the scene, and

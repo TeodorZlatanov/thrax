@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 import random
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -58,6 +59,7 @@ from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.fleet_client import FleetClient, FleetSource, KnownFleet
 from thrax.ops.fleet_watchers import FleetWatchers, InstanceStatus
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
+from thrax.ops.ground_pictures import GIBS_URL, GibsClient, GroundPictures, Tile
 from thrax.ops.handovers import (
     DraftOutOfDate,
     Handover,
@@ -425,6 +427,7 @@ def create_app(
     services_of: Callable[[FleetSpacecraft], SpacecraftServices] | None = None,
     fleet_every_s: float = FLEET_EVERY_S,
     station_choices: ChoicesSource | None = None,
+    ground_pictures: GroundPictures | None = None,
 ) -> FastAPI:
     """Build the ops service on the PostgreSQL at `database_url`, upgrading its schema at start.
 
@@ -698,6 +701,8 @@ def create_app(
                 watcher.cancel()
                 with suppress(asyncio.CancelledError):
                     await watcher
+            if ground_pictures is not None:
+                await ground_pictures.close()
             pool.close()
 
     app = FastAPI(title="Thrax ops", lifespan=lifespan)
@@ -1285,6 +1290,34 @@ def create_app(
             raise HTTPException(404, f"Image {number} has no Sentinel-2 View")
         return Response(picture, media_type="image/webp")
 
+    @app.get(
+        "/ground-pictures/{level:int}/{row:int}/{column:int}",
+        response_class=Response,
+        responses={
+            200: {"content": {"image/jpeg": {}}},
+            404: {"description": "Not a tile of the map"},
+            503: {"description": "Not kept, and NASA GIBS isn't answering"},
+        },
+    )
+    async def read_ground_picture(level: int, row: int, column: int) -> Response:
+        """Return one tile of NASA's Blue Marble, the ground under the imager."""
+        tile = Tile(level, row, column)
+        if not tile.on_the_map:
+            raise HTTPException(404, "The map has no such tile")
+        picture = None if ground_pictures is None else await ground_pictures.picture(tile)
+        if picture is None:
+            rests = timedelta() if ground_pictures is None else ground_pictures.rests_for()
+            raise HTTPException(
+                503,
+                "NASA GIBS isn't answering.",
+                headers={"Retry-After": str(math.ceil(rests.total_seconds()))},
+            )
+        return Response(
+            picture,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
     @app.get("/file-downlinks")
     def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
         """Return the mission's File Downlinks of the last 7 days, newest first."""
@@ -1566,4 +1599,9 @@ app = create_app(
     instances=YamcsInstances(YAMCS_URL),
     services_of=_services_of,
     station_choices=ChoicesClient(STATIONS_URL),
+    ground_pictures=GroundPictures(
+        Path(os.environ.get("THRAX_GROUND_PICTURES", "/var/lib/thrax/ground-pictures")),
+        GibsClient(os.environ.get("THRAX_GIBS_URL", GIBS_URL)),
+        lambda: datetime.now(UTC),
+    ),
 )
