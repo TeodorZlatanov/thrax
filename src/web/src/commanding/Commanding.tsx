@@ -56,6 +56,9 @@ type CommandingProps = {
   /** The AOS notice opened this screen for its queue: focus moves there. */
   focusQueue: boolean;
   onQueueFocused: () => void;
+  /** The Attitude screen opened this one for a Command: its row opens, and focus moves there. */
+  commandToShow: string | null;
+  onCommandShown: () => void;
 };
 
 type LibraryProps = {
@@ -363,6 +366,8 @@ type HistoryProps = {
   /** Beside the 3D view: each row's report stands under its Command, not in a column of its own. */
   narrow: boolean;
   onSendAgain: (row: HistoryRow) => void;
+  commandToShow: string | null;
+  onCommandShown: () => void;
 };
 
 // Yamcs's own command history, which keeps every Command forever.
@@ -423,9 +428,23 @@ function BreakableName({ name }: { name: string }) {
   ));
 }
 
-function History({ rows, greyed, narrow, onSendAgain }: HistoryProps) {
+function History({
+  rows,
+  greyed,
+  narrow,
+  onSendAgain,
+  commandToShow,
+  onCommandShown,
+}: HistoryProps) {
   const addresses = useMissionAddresses();
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(commandToShow);
+  const ready = commandToShow !== null && rows !== null;
+  useEffect(() => {
+    if (!ready) return;
+    // Focus scrolls its row into sight; one that has since left the 24 hours has none.
+    document.getElementById(`history-toggle-${commandToShow}`)?.focus();
+    onCommandShown();
+  }, [ready, commandToShow, onCommandShown]);
   const sendAgain = (row: HistoryRow) =>
     row.stage === "TIMED OUT" && (
       <button
@@ -482,6 +501,7 @@ function History({ rows, greyed, narrow, onSendAgain }: HistoryProps) {
                   >
                     <td className="mono time">
                       <button
+                        id={`history-toggle-${row.id}`}
                         type="button"
                         className="row-toggle"
                         aria-expanded={open}
@@ -558,6 +578,8 @@ export function Commanding({
   nowMs,
   focusQueue,
   onQueueFocused,
+  commandToShow,
+  onCommandShown,
 }: CommandingProps) {
   const addresses = useMissionAddresses();
   const { rows, queue, historyLost } = useCommandHistory(nowMs);
@@ -698,7 +720,14 @@ export function Commanding({
             greyed={yamcsLost}
             onRemove={(id) => void remove(id)}
           />
-          <History rows={rows} greyed={yamcsLost} narrow={viewShown} onSendAgain={sendAgain} />
+          <History
+            rows={rows}
+            greyed={yamcsLost}
+            narrow={viewShown}
+            onSendAgain={sendAgain}
+            commandToShow={commandToShow}
+            onCommandShown={onCommandShown}
+          />
         </div>
         {viewShown && (
           <SpacecraftView

@@ -9,6 +9,7 @@ import { AlarmNotice } from "../alarms/AlarmNotice";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
+import { Attitude } from "../attitude/Attitude";
 import type { Opens } from "../debriefs/debriefsApi";
 import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
 import { ApertureIcon, Payload } from "../payload/Payload";
@@ -109,6 +110,18 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <circle cx="12" cy="12" r="9" />
         <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
         <path d="M5 7.5c2 .8 4.4 1.2 7 1.2s5-.4 7-1.2M5 16.5c2-.8 4.4-1.2 7-1.2s5 .4 7 1.2" />
+      </>
+    ),
+  },
+  {
+    screen: "attitude",
+    name: "Attitude",
+    // Lucide rotate-3d.
+    icon: (
+      <>
+        <path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" />
+        <path d="m15.194 13.707 3.814 1.86-1.86 3.814" />
+        <path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" />
       </>
     ),
   },
@@ -340,6 +353,9 @@ export function AppShell() {
     setAosNotice(nextAosNotice(aosNotice, noticeInputs.uplink, uplinkStation, held));
   }
   const [queueFocusWanted, setQueueFocusWanted] = useState(false);
+  // The Command whose row Commanding was asked to open, from the Attitude screen's Pass line.
+  const [commandWanted, setCommandWanted] = useState<string | null>(null);
+  const commandShown = useCallback(() => setCommandWanted(null), []);
   const queueFocused = useCallback(() => setQueueFocusWanted(false), []);
   const openGroundStationsCard = useCallback(
     (stationId: string) => {
@@ -507,7 +523,7 @@ export function AppShell() {
         </div>
 
         {scenarioRun && <ScenarioBanner run={scenarioRun} clock={clock} />}
-        <main className={screen === "orbit-tracking" ? "main" : "main dim"}>
+        <main className={["orbit-tracking", "attitude"].includes(screen) ? "main" : "main dim"}>
           {screen === "mission-overview" && (
             <MissionOverview
               passes={passes}
@@ -551,6 +567,22 @@ export function AppShell() {
               greying={greying}
               conflicts={conflicts.latest ?? []}
               onOpenConflict={openConflict}
+            />
+          )}
+          {screen === "attitude" && (
+            <Attitude
+              key={addresses.mission}
+              passes={passes}
+              stations={stationsLoad.stations}
+              contact={contact}
+              eclipses={[eclipses.latest, pastEclipses.latest]}
+              greying={greying}
+              nowMs={nowMs}
+              onOpenCommand={(id) => {
+                setCommandWanted(id);
+                openScreen("commanding");
+              }}
+              onOpenCommanding={() => openScreen("commanding")}
             />
           )}
           {screen === "telemetry" && (
@@ -599,6 +631,8 @@ export function AppShell() {
               nowMs={nowMs}
               focusQueue={queueFocusWanted}
               onQueueFocused={queueFocused}
+              commandToShow={commandWanted}
+              onCommandShown={commandShown}
             />
           )}
           {screen === "logbook" &&

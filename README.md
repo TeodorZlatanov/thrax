@@ -191,6 +191,17 @@ words, and every Command still works.
 
 <p align="center"><img src="docs/images/commanding-3d-view.jpg" width="900" alt="The Commanding screen between Passes: BOTSAT-1-SIM drawn in blue lines where it should be, in SUN over the night side near Russia, and a dashed outline of how it would turn if ADCS_MODE NADIR were sent"></p>
 
+**Attitude** gives the same picture the whole screen, for following a Pass. A second camera looks
+along the sunlight, so the arrays look as large as the power they give. The Pass runs along the
+foot, with its eclipse and each Command sent in it, beside dials for the Sun's angle, the body rate
+and the power.
+
+On a spacecraft with an imager, a third camera looks through it at NASA's pictures of the ground,
+with the square an Image taken now would cover. It gives the place, the width of the scene and the
+metres a pixel, and says when an Image would be too dark.
+
+<p align="center"><img src="docs/images/attitude.jpg" width="900" alt="The Attitude screen in a Pass over Svalbard: HUBBLE 7-SIM, a 16U, measured with its arrays on the Sun and 77 watts from them, a small picture of it from the Sun, the Pass from AOS to LOS with where the sunlight returned, and three dials"></p>
+
 ## The services
 
 | Service | Owns | Talks to |

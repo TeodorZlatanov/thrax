@@ -27,6 +27,7 @@ const SCREEN_NOTES: Record<Screen, string[]> = {
     "look-angles",
     "eclipse",
   ],
+  attitude: ["solar-input", "reading-the-quaternion"],
   telemetry: [
     "state-of-charge",
     "frame-decoding",

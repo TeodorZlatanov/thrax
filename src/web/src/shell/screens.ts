@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 export type Screen =
   | "mission-overview"
   | "orbit-tracking"
+  | "attitude"
   | "telemetry"
   | "subsystems"
   | "ground-stations"
@@ -23,6 +24,7 @@ export type Screen =
 export const SCREEN_PATHS: Record<Screen, string> = {
   "mission-overview": "/",
   "orbit-tracking": "/orbit-tracking",
+  attitude: "/attitude",
   telemetry: "/telemetry",
   subsystems: "/subsystems",
   "ground-stations": "/ground-stations",

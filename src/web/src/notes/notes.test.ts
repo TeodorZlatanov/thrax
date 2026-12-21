@@ -52,6 +52,15 @@ describe("the notes on Commanding", () => {
   });
 });
 
+describe("the notes on Attitude", () => {
+  it("lists the solar input note, then how to read the quaternion", () => {
+    expect(noteEntries(EVERY_NOTE, "attitude").map((note) => note.id)).toEqual([
+      "solar-input",
+      "reading-the-quaternion",
+    ]);
+  });
+});
+
 describe("the notes on Subsystems", () => {
   it("lists the wheel momentum, solar input, equilibrium temperature and seized wheel notes", () => {
     expect(noteEntries(EVERY_NOTE, "subsystems").map((note) => note.id)).toEqual([

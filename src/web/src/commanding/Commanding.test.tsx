@@ -99,7 +99,8 @@ const CONTACT: Poll<Contact> = {
 };
 
 /** Commanding in a Pass over Plana, in a browser that can't draw in 3D, as jsdom can't. */
-async function open() {
+async function open(commandToShow: string | null = null) {
+  const shown = vi.fn();
   render(
     <MissionAddressesContext.Provider value={LIVE_ADDRESSES}>
       <Commanding
@@ -109,10 +110,13 @@ async function open() {
         nowMs={Date.parse("2026-12-21T09:44:00Z")}
         focusQueue={false}
         onQueueFocused={() => {}}
+        commandToShow={commandToShow}
+        onCommandShown={shown}
       />
     </MissionAddressesContext.Provider>,
   );
   await act(() => vi.advanceTimersByTimeAsync(500));
+  return shown;
 }
 
 it("says it can't draw, and still sends and queues Commands", async () => {
@@ -169,4 +173,17 @@ it("offers Send again beside the view too, for a Command that timed out", async 
   await act(() => vi.advanceTimersByTimeAsync(300));
 
   expect(screen.getByRole("button", { name: "Send again" })).toBeTruthy();
+});
+
+it("opens on the row of a Command chosen elsewhere, with focus there, once", async () => {
+  const shown = await open("7-nadir");
+  expect(shown).not.toHaveBeenCalled();
+
+  act(() => sockets.at(-1)?.open());
+  await act(() => vi.advanceTimersByTimeAsync(300));
+
+  const toggle = screen.getByRole("button", { name: /ADCS_MODE sent 09:42:00/ });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(toggle);
+  expect(shown).toHaveBeenCalledOnce();
 });

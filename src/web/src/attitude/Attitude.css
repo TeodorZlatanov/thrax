@@ -1,0 +1,427 @@
+/* The scene fills the content area behind the top bar, with no glass card. */
+.attitude {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #02050d;
+}
+
+.attitude-words {
+  position: absolute;
+  z-index: 1;
+  top: 104px;
+  left: 14px;
+  max-width: 588px;
+  padding: 8px 14px 12px;
+  border-radius: 12px;
+  /* Dark enough for muted text wherever the sunlit Earth or a polar ice cap lies behind. */
+  background: rgba(1, 6, 20, 0.8);
+  pointer-events: none;
+}
+
+.attitude-words .spacecraft-state {
+  position: static;
+  max-width: none;
+  padding: 0;
+  background: none;
+}
+
+.attitude-words .button {
+  pointer-events: auto;
+}
+
+.attitude-headline {
+  margin-top: 10px;
+  color: var(--text);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.attitude-detail {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.attitude-cameras {
+  position: absolute;
+  top: 80px;
+  right: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.notes-button.attitude-notes,
+.attitude-cameras .attitude-notes {
+  position: static;
+  background: rgba(1, 6, 20, 0.8);
+}
+
+.camera-choice {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(1, 6, 20, 0.8);
+}
+
+.camera-choice button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.camera-choice button:hover {
+  color: var(--text);
+}
+
+.camera-choice button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.camera-choice button:focus-visible,
+.attitude-small:focus-visible,
+.pass-line-command:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.attitude-small {
+  position: absolute;
+  top: 134px;
+  right: var(--space-6);
+  width: 268px;
+  height: 178px;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #02050d;
+  box-shadow: var(--shadow-panel);
+  cursor: pointer;
+}
+
+.attitude-small:hover {
+  border-color: var(--border-strong);
+}
+
+.attitude-small canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.attitude-small span {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(1, 6, 20, 0.82);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* The place the imager looks at, under its square in the middle. */
+.imager-words {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(1, 6, 20, 0.8);
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.imager-words .text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+}
+
+.imager-words .text-link:hover {
+  text-decoration: underline;
+}
+
+.imager-words .text-link:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.imager-scene {
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.imager-warning {
+  color: var(--warning);
+}
+
+/* Above the Pass line, at the foot. */
+.ground-source {
+  position: absolute;
+  z-index: 1;
+  bottom: 124px;
+  left: 50%;
+  width: max-content;
+  max-width: min(660px, 60%);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: rgba(1, 6, 20, 0.8);
+  color: var(--text);
+  font-size: 11px;
+  text-align: center;
+  text-wrap: balance;
+  translate: -50% 0;
+}
+
+.ground-missing {
+  color: var(--warning);
+}
+
+/* A dark fade under the foot, so its words read over a bright Earth. */
+.attitude::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 200px;
+  background: linear-gradient(transparent, rgba(1, 6, 20, 0.82) 35%);
+  content: "";
+  pointer-events: none;
+}
+
+.attitude-foot {
+  position: absolute;
+  z-index: 1;
+  right: 28px;
+  bottom: 22px;
+  left: 28px;
+  display: grid;
+  align-items: end;
+  gap: 48px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  pointer-events: none;
+}
+
+.dials {
+  display: flex;
+  gap: 18px;
+}
+
+.dial {
+  width: 112px;
+  margin: 0;
+  text-align: center;
+}
+
+.dial svg {
+  display: block;
+  width: 100%;
+}
+
+.dial path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 7;
+}
+
+.dial-track {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+
+.dial-fill {
+  stroke: var(--accent);
+}
+
+.dial text {
+  text-anchor: middle;
+}
+
+.dial-value {
+  fill: var(--text);
+  font-size: 23.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.dial-unit {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.dial.expected .dial-fill {
+  stroke: var(--inactive);
+}
+
+.dial.expected .dial-value {
+  fill: var(--muted);
+}
+
+.dial figcaption {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pass-line {
+  position: relative;
+  height: 88px;
+}
+
+/* Paused predictions grey in colour alone, so the times can still be read. */
+.pass-line.greyed :is(.pass-line-fill, .pass-line-now) {
+  background: var(--inactive);
+  box-shadow: none;
+}
+
+.pass-line > p {
+  position: absolute;
+  bottom: 24px;
+}
+
+.pass-line-track {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  left: 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.pass-line-fill,
+.pass-line-eclipse {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.pass-line-fill {
+  left: 0;
+  background: linear-gradient(90deg, var(--accent-deep), var(--accent));
+}
+
+.pass-line-eclipse {
+  background: rgba(2, 8, 28, 0.75);
+}
+
+.pass-line-dot,
+.pass-line-now {
+  position: absolute;
+  border-radius: 50%;
+  translate: -50% 0;
+}
+
+.pass-line-dot {
+  top: 37px;
+  width: 10px;
+  height: 10px;
+  background: var(--text);
+  box-shadow: 0 0 0 3px rgba(3, 11, 28, 0.8);
+}
+
+.pass-line-now {
+  top: 34px;
+  width: 16px;
+  height: 16px;
+  border: 4px solid #eaf6ff;
+  background: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
+}
+
+.pass-line-words {
+  position: absolute;
+  top: 56px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pass-line-words.from-right {
+  text-align: right;
+}
+
+.pass-line-words small,
+.pass-line-name small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* A wide enough target around a 10 px dot. */
+.pass-line-command {
+  position: absolute;
+  z-index: 1;
+  top: 30px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    var(--accent) 5px,
+    rgba(3, 11, 28, 0.8) 5.5px 8px,
+    transparent 8.5px
+  );
+  cursor: pointer;
+  pointer-events: auto;
+  translate: -50% 0;
+}
+
+.pass-line-name {
+  position: absolute;
+  bottom: 56px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 1500px) {
+  .attitude-headline {
+    font-size: 25px;
+  }
+
+  .attitude-foot {
+    gap: 32px;
+  }
+}
+
+@media (max-height: 820px) {
+  .attitude-small {
+    width: 196px;
+    height: 130px;
+  }
+}

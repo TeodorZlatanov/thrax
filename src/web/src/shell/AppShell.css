@@ -34,8 +34,8 @@
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: var(--shadow-rail);
   transition: width var(--duration-color) ease-out;
-  /* With every milestone 5 screen the rail holds twelve entries; on a window too short even for
-     the tighter entries below, it scrolls rather than hiding the last ones. */
+  /* On a window too short even for the tighter entries below, the rail scrolls rather than hiding
+     the last ones. */
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -68,8 +68,9 @@
   transition-delay: 120ms;
 }
 
-/* Fifteen 44 px entries need about 840 px; a shorter window gets 38 px ones, which fit 711 px. */
-@media (max-height: 850px) {
+/* Sixteen 44 px entries need about 890 px; a shorter window gets 38 px ones, which fit 755 px, and
+   the shortest 36 px ones, which fit 690 px. */
+@media (max-height: 895px) {
   .shell {
     --rail-item: 38px;
   }
@@ -77,6 +78,16 @@
   .rail {
     gap: 4px;
     padding: 10px 0;
+  }
+}
+
+@media (max-height: 760px) {
+  .shell {
+    --rail-item: 36px;
+  }
+
+  .rail {
+    gap: 2px;
   }
 }
 
