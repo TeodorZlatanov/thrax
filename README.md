@@ -76,7 +76,7 @@ Every service is its own process with its own HTTP API. Services never import ea
 
 ```mermaid
 flowchart TD
-    UI["Web UI<br/>React 19 · d3-geo canvas globe"] --> Caddy["Caddy reverse proxy<br/>localhost:8080"]
+    UI["Web UI<br/>React 19 · d3-geo canvas globe<br/>Three.js spacecraft view"] --> Caddy["Caddy reverse proxy<br/>localhost:8080"]
 
     subgraph services["Ground services · FastAPI"]
         direction LR

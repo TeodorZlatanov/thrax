@@ -1,0 +1,80 @@
+.spacecraft-view {
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: #02050d;
+  box-shadow: var(--shadow-panel);
+}
+
+.spacecraft-legend {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+  margin: 0;
+  border-radius: 8px;
+  background: rgba(1, 6, 20, 0.8);
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+  pointer-events: none;
+}
+
+/* Each line's word, with 18 px of the line itself before it. */
+.spacecraft-legend li::before {
+  display: inline-block;
+  width: 18px;
+  margin-right: 8px;
+  border-top: 2px solid var(--text);
+  content: "";
+  vertical-align: middle;
+}
+
+.spacecraft-legend li.expected::before {
+  border-color: #8fd2ff;
+}
+
+.spacecraft-legend li.dashed::before {
+  border-top: 2px dashed var(--accent);
+}
+
+/* The words lie on the scene over a dark fade at its foot, dark enough from their first line on for
+   muted text over a sunlit Earth. */
+.spacecraft-words {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  min-height: 120px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 32px 16px 14px;
+  background: linear-gradient(180deg, transparent, rgba(1, 6, 20, 0.82) 28px);
+  pointer-events: none;
+}
+
+.spacecraft-words .button {
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.spacecraft-headline {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.spacecraft-note {
+  margin-bottom: var(--space-2);
+  color: var(--accent);
+  font-size: 13px;
+}

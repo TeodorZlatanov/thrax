@@ -35,7 +35,13 @@ export type TelemetryInputs = {
   nowMs: number;
 };
 
-function nextAosText({ passes, stationNames, nowMs, contactLost }: TelemetryInputs): string | null {
+/** "PLANA in 1:23:45", or null with no usable Pass in sight. */
+export function nextAosText({
+  passes,
+  stationNames,
+  nowMs,
+  contactLost,
+}: Pick<TelemetryInputs, "passes" | "stationNames" | "nowMs" | "contactLost">): string | null {
   const next = nextPass(usablePasses(passes, { emulatorLost: contactLost }), nowMs);
   if (!next) return null;
   const name = (stationNames.get(next.station_id) ?? next.station_id).toUpperCase();

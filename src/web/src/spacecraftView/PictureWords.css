@@ -1,0 +1,50 @@
+.spacecraft-state {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  max-width: calc(100% - 180px);
+  padding: 4px 8px;
+  border-radius: 8px;
+  /* Dark enough for muted text wherever the sunlit Earth or a polar ice cap lies behind. */
+  background: rgba(1, 6, 20, 0.8);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.spacecraft-over {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+
+.spacecraft-over.stale {
+  color: var(--warning);
+}
+
+.spacecraft-over svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+.spacecraft-detail {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spacecraft-problem {
+  margin-top: var(--space-1);
+  color: var(--warning);
+  font-size: 13px;
+}
