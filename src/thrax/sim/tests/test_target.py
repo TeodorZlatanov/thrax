@@ -223,7 +223,7 @@ def test_the_target_is_saved_and_loaded(tmp_path):
 def captured_image(flight: Flight):
     """Send IMG_CAPTURE now, fly until its scene is kept, and return the Image."""
     flight.software.receive(IMG_CAPTURE_PAN, NOW + timedelta(seconds=flight.seconds))
-    flight.fly(5)
+    flight.fly_until(lambda f: f.software.state.payload_store, at_most=180)
     return flight.software.state.payload_store[-1]
 
 
@@ -233,8 +233,8 @@ def test_a_settled_nadir_capture_reports_little_rate_error(tmp_path):
 
     image = captured_image(flight)
 
-    # NADIR turns once an orbit, 0.063 °/s, which is what it commands: no error.
-    assert image.body_rate_deg_s > 0.06
+    # NADIR turns once an orbit, 0.063 °/s, give or take what is left of its turn along the track.
+    assert image.body_rate_deg_s == pytest.approx(0.063, abs=0.025)
     assert image.rate_error_deg_s < 0.05
 
 
@@ -253,10 +253,11 @@ def test_a_settled_target_capture_reports_little_rate_error(tmp_path):
 
 
 def test_a_capture_mid_slew_reports_the_slew_as_rate_error(tmp_path):
+    target = below(240, east_deg=2.0)
     flight = Flight(
         tmp_path,
         pointed(AdcsMode.NADIR, turned_by_deg=60.0),
-        SoftwareState(adcs_mode=AdcsMode.NADIR),
+        SoftwareState(adcs_mode=AdcsMode.TARGET, target=target),
     )
     flight.fly(20)
 

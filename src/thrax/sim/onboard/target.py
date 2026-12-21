@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from thrax.pointing.rotation import (
+    IDENTITY,
     Quaternion,
     Vec3,
     cross,
@@ -49,6 +50,16 @@ class NavigationReadings(Protocol):
     def quaternion(self) -> Quaternion:
         """The attitude, from the inertial frame to the body."""
         ...
+
+
+@dataclass(frozen=True)
+class Navigation:
+    """Where the spacecraft is, read by a body lying along the inertial frame's own axes."""
+
+    position_km: Vec3
+    velocity_km_per_s: Vec3
+    sidereal_angle_rad: float
+    quaternion: Quaternion = IDENTITY
 
 
 @dataclass(frozen=True)

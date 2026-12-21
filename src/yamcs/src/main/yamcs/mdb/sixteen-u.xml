@@ -1176,7 +1176,7 @@
           <BaseContainer containerRef="perform_function" />
         </CommandContainer>
       </MetaCommand>
-      <MetaCommand name="IMG_CAPTURE" shortDescription="Take one Image where -Z points: the panchromatic band (PAN, 25 MB) or every band (ALL, 200 MB).">
+      <MetaCommand name="IMG_CAPTURE" shortDescription="Take one Image where -Z points: the panchromatic band (PAN, 25 MB) or every band (ALL, 200 MB). In NADIR the spacecraft first turns along its track, up to 2.5 minutes.">
         <AncillaryDataSet>
           <AncillaryData name="Thrax:Group">PAYLOAD</AncillaryData>
         </AncillaryDataSet>

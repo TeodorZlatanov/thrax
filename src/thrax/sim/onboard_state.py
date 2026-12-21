@@ -21,7 +21,7 @@ from thrax.sim.housekeeping import (
     from_source_data,
     source_data,
 )
-from thrax.sim.onboard.payload import Bands, ImageRecord, SeenGround
+from thrax.sim.onboard.payload import Bands, ImageRecord, SeenGround, WaitingImage
 from thrax.sim.onboard.schedule import ScheduleEntry
 from thrax.sim.onboard.software import HousekeepingDue, Report, SoftwareState
 from thrax.sim.onboard.target import GroundTarget
@@ -200,10 +200,32 @@ def _software_from(saved: object, at: datetime) -> SoftwareState:
         heater_on=bool(saved.get("heater_on", False)),
         payload_store=tuple(_image_from(image) for image in saved.get("payload_store", [])),
         next_image_number=int(saved.get("next_image_number", 1)),
+        waiting_image=_waiting_image_from(saved.get("waiting_image")),
         sband_on_since=_time(saved.get("sband_on_since")),
         downlink_queue=tuple(int(number) for number in saved.get("downlink_queue", [])),
         next_transaction=int(saved.get("next_transaction", 1)),
     )
+
+
+def _waiting_image_from(saved: object) -> WaitingImage | None:
+    """Read the waiting Image; a file from before an Image could wait has none."""
+    if not isinstance(saved, dict):
+        return None
+    return WaitingImage(
+        bands=Bands[saved["bands"]],
+        time_tagged=bool(saved["time_tagged"]),
+        since=datetime.fromisoformat(saved["since"]),
+    )
+
+
+def _waiting_image_to(waiting: WaitingImage | None) -> dict[str, object] | None:
+    if waiting is None:
+        return None
+    return {
+        "bands": waiting.bands.name,
+        "time_tagged": waiting.time_tagged,
+        "since": waiting.since.isoformat(),
+    }
 
 
 def _image_from(saved: dict) -> ImageRecord:
@@ -274,6 +296,7 @@ def _software_to(software: SoftwareState) -> dict[str, object]:
         "heater_on": software.heater_on,
         "payload_store": [_image_to(image) for image in software.payload_store],
         "next_image_number": software.next_image_number,
+        "waiting_image": _waiting_image_to(software.waiting_image),
         "sband_on_since": software.sband_on_since.isoformat() if software.sband_on_since else None,
         "downlink_queue": list(software.downlink_queue),
         "next_transaction": software.next_transaction,

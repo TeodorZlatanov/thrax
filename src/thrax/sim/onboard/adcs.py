@@ -233,6 +233,18 @@ def commanded_rate_rad_s(
     return ZERO
 
 
+def along_track_error_rad(readings: AttitudeReadings) -> float:
+    """Return the whole turn left to NADIR along the track; zero without an orbit to turn to."""
+    axes = target_axes(
+        AdcsMode.NADIR,
+        readings.sun_direction,
+        readings.nadir_direction,
+        readings.velocity_direction,
+        along_track=True,
+    )
+    return 0.0 if axes is None else norm(rotation_vector(from_axes(*axes)))
+
+
 def sun_angle_rad(readings: AttitudeReadings) -> float:
     """Return the angle between the solar arrays' normal and the Sun."""
     return angle_between(ARRAYS_AXIS, readings.sun_direction)

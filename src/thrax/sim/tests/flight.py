@@ -1,7 +1,6 @@
 """A spacecraft flown a second at a time through the Downlink's tick, on the recorded orbit."""
 
 import math
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from thrax.astro.frames import greenwich_mean_sidereal_time
@@ -10,8 +9,6 @@ from thrax.astro.sun import sun_position
 from thrax.element_sets.store import ElementSetStore
 from thrax.pointing.law import ARRAYS_AXIS, AdcsMode, target_axes
 from thrax.pointing.rotation import (
-    IDENTITY,
-    Quaternion,
     Vec3,
     angle_between,
     axis_angle,
@@ -25,7 +22,7 @@ from thrax.sim.attitude import AttitudeState
 from thrax.sim.downlink import Downlink
 from thrax.sim.onboard.adcs import pointing_error_rad
 from thrax.sim.onboard.software import OnboardSoftware, SoftwareState
-from thrax.sim.onboard.target import GroundTarget, target_sight
+from thrax.sim.onboard.target import GroundTarget, Navigation, target_sight
 from thrax.sim.onboard_state import OnboardState
 from thrax.sim.power import PowerFigures
 from thrax.sim.spacecraft import Spacecraft
@@ -132,16 +129,6 @@ def directions(at: datetime, elements: dict = RECORDED_ELEMENT_SET) -> tuple[Vec
     velocity = (true.velocity_km_per_s.x, true.velocity_km_per_s.y, true.velocity_km_per_s.z)
     sun = sun_position(at)
     return unit((sun.x, sun.y, sun.z)), scale(unit(position), -1), unit(velocity)
-
-
-@dataclass(frozen=True)
-class Navigation:
-    """Where the spacecraft is, read by a body lying along TEME's own axes."""
-
-    position_km: Vec3
-    velocity_km_per_s: Vec3
-    sidereal_angle_rad: float
-    quaternion: Quaternion = IDENTITY
 
 
 def line_of_sight(target: GroundTarget, at: datetime) -> Vec3:

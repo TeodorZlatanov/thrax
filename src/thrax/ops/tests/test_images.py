@@ -147,6 +147,17 @@ def test_each_capture_report_adds_its_image_once_newest_first(database_url, yamc
     assert yamcs.extracted == 2
 
 
+def test_an_image_reported_twice_is_one_image(database_url, yamcs):
+    # An Image that waited for its turn is reported at once, and again at the next Command.
+    twice = [capture_report(1, NOW - timedelta(hours=1)) for _ in range(2)]
+    yamcs.packets = {CAPTURE_REPORT: [*twice, capture_report(2, NOW)]}
+
+    with ops(database_url, yamcs) as client:
+        images = images_once(client, 2)
+
+    assert [image["number"] for image in images] == [2, 1]
+
+
 def test_an_image_taken_beyond_30_degrees_off_nadir_is_flagged(database_url, yamcs):
     yamcs.packets = {
         CAPTURE_REPORT: [

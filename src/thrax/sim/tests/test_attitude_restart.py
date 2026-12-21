@@ -159,7 +159,7 @@ def test_an_orbit_caught_up_leaves_the_battery_the_heat_and_the_wheels_as_flying
     catch_up(gap.spacecraft, gap.software, NOW + timedelta(seconds=ORBIT_S))
 
     after_flight, after_gap = flown.spacecraft.state, gap.spacecraft.state
-    # Measured: within 0.002 Wh, 0.1 °C and 2 rpm.
+    # Measured: within 0.001 Wh, 0.1 °C and 3 rpm.
     assert after_gap.energy_wh == pytest.approx(after_flight.energy_wh, abs=0.05)
     for node in ("solar_array_c", "structure_c", "battery_c", "onboard_computer_c"):
         assert getattr(after_gap.temperatures, node) == pytest.approx(
@@ -171,8 +171,23 @@ def test_an_orbit_caught_up_leaves_the_battery_the_heat_and_the_wheels_as_flying
         assert caught / RPM == pytest.approx(flying / RPM, abs=100)
 
 
-BEFORE_THE_ARRAYS_MOVED = {
-    # With the Sun, the nadir and the direction of travel at NOW: the arrays on +Z.
+def test_a_change_to_sun_as_thrax_stops_leaves_the_wheels_as_flying_would(tmp_path):
+    begin = replace(pointed(AdcsMode.NADIR), wheel_speed_rad_s=(1000 * RPM, -600 * RPM, 400 * RPM))
+    flown = Flight(tmp_path / "flown", begin, SoftwareState(adcs_mode=AdcsMode.SUN))
+    gap = Flight(tmp_path / "gap", begin, SoftwareState(adcs_mode=AdcsMode.SUN))
+
+    flown.fly(1200)
+    catch_up(gap.spacecraft, gap.software, NOW + timedelta(seconds=1200))
+
+    caught = gap.spacecraft.state.attitude.wheel_speed_rad_s
+    flying = flown.spacecraft.state.attitude.wheel_speed_rad_s
+    assert [speed / RPM for speed in caught] == pytest.approx(
+        [speed / RPM for speed in flying], abs=100
+    )
+
+
+ARRAYS_ON_PLUS_Z = {
+    # From the directions to the Sun and the nadir, and of travel.
     AdcsMode.SUN: lambda sun, nadir, travel: (unit(cross(travel, nadir)), sun),
     AdcsMode.NADIR: lambda sun, nadir, travel: (travel, scale(nadir, -1)),
 }
@@ -194,23 +209,27 @@ def out_of_limits(readings: SensorReadings) -> set[str]:
 
 
 @pytest.mark.parametrize("mode", [AdcsMode.SUN, AdcsMode.NADIR])
-def test_an_attitude_saved_with_the_arrays_on_plus_z_turns_and_raises_only_the_pointing_alarm(
+def test_an_attitude_saved_with_the_arrays_on_plus_z_turns_and_raises_no_other_alarm(
     tmp_path, mode
 ):
-    wanted, z = BEFORE_THE_ARRAYS_MOVED[mode](*directions(NOW))
+    wanted, z = ARRAYS_ON_PLUS_Z[mode](*directions(NOW))
     x = unit(subtract(wanted, scale(z, dot(wanted, z))))
     saved = AttitudeState(quaternion=from_axes(x, cross(z, x), z))
     flight = Flight(tmp_path, saved, SoftwareState(adcs_mode=mode))
 
-    alarms = set()
+    alarms, worst = set(), 0.0
     for _ in range(300):
         flight.fly(1)
+        worst = max(worst, math.degrees(flight.pointing_error()))
         alarms |= out_of_limits(flight.spacecraft.readings())
     settled = flight.pointing_error()
 
     assert flight.mode is mode
     assert flight.software.state.mode is OnboardMode.NOMINAL
     assert settled < math.radians(1)
+    # In SUN the arrays start a quarter turn off, past POINT_ERR's 5° WARN limit. In NADIR the
+    # imager already looks down, and only the turn about it is new.
+    assert (worst > 5) == (mode is AdcsMode.SUN)
     assert alarms == set()
 
 
@@ -352,7 +371,7 @@ def sawtooth(share: float, seconds: float) -> float:
 def test_the_wheels_follow_the_closed_form_sawtooth_through_days_off(tmp_path):
     top = ATTITUDE.wheel_top_speed_rad_s
     shares = (0.1, 0.5, 0.75)
-    start = replace(TURNED, wheel_speed_rad_s=tuple(share * top for share in shares))
+    start = replace(pointed(AdcsMode.SUN), wheel_speed_rad_s=tuple(share * top for share in shares))
 
     spacecraft, _ = caught_up(tmp_path, start, AdcsMode.SUN, hours=3 * 24)
 

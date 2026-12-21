@@ -3,7 +3,7 @@
 import math
 import struct
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import Protocol
 
@@ -25,6 +25,19 @@ FILE_LIST_PART_SIZE = 16
 
 CAPTURE_S = 3
 """How long a scene takes: the ground track crosses the 19.4 km swath in about 2.75 s at 7 km/s."""
+
+TURNED_WITHIN_RAD = math.radians(1)
+"""In NADIR a scene starts once the turn along the track is this near done (Thrax assumption)."""
+STEADY_WITHIN_DEG_S = 0.025
+"""And once the rate error is below this, half of what blurs an Image: with a degree still to turn
+the body closes on it at 0.07 °/s."""
+TURN_BEFORE = timedelta(minutes=5)
+"""How long before a time-tagged IMG_CAPTURE the turn starts; it takes about 2.5 at most."""
+WAITS_AT_MOST = timedelta(minutes=5)
+"""How long an Image waits for the turn. One that can't finish, as with a wheel seized, must not
+keep the imager busy for ever."""
+AT_ONCE = timedelta(seconds=2)
+"""An Image started within this of its Command didn't have to wait: it is the next tick."""
 
 _CAPTURE_REPORT = struct.Struct(">IBIBffffffBff")
 _FILE_LIST_HEAD = struct.Struct(">BBB")
@@ -119,6 +132,29 @@ class ImageRecord:
     """The angle between -Z and straight down at capture."""
     rate_error_deg_s: float = 0.0
     """How fast the body turned against the rate its ADCS mode commands: the scene's smear."""
+
+
+@dataclass(frozen=True)
+class WaitingImage:
+    """An IMG_CAPTURE accepted but not started: in NADIR the spacecraft turns for it first."""
+
+    bands: Bands
+    time_tagged: bool
+    """Whether the Onboard Schedule ran it, so its report waits for the ground."""
+    since: datetime
+    """When it was accepted, by the Sim Clock."""
+
+
+@dataclass(frozen=True)
+class CaptureUnderWay:
+    """The Image the imager is taking, and what becomes of its capture report."""
+
+    record: ImageRecord
+    ends_at: datetime
+    send_report: bool
+    """Whether the report goes down at once: the ground sent the Command, so may be listening."""
+    hold_report: bool
+    """Whether it is held for the next Command that shows a station is listening."""
 
 
 def file_name(number: int, bands: Bands) -> str:
