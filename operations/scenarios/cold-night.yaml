@@ -1,7 +1,9 @@
-# The battery heater sticks off: the battery cools through each eclipse, and nothing names why.
+# The battery heater sticks off while the battery is still cold from the start. A healthy one is
+# back over 0 °C in about half an hour; this one takes two. The Onboard Software goes on saying the
+# heater is ON, and its draw stays at 0 W.
 id: cold-night
 title: Cold night
-version: 1
+version: 2
 purpose: Find a heater that won't heat from the battery's temperature and the heater's draw alone.
 start:
   epoch: 2026-10-29T23:40:00Z
@@ -14,6 +16,8 @@ length_hours: 12
 faults:
   - kind: heater_stuck
     state: "OFF"
-    window: [1, 6]
+    # Within the first quarter of an hour: after two hours the battery is warm and the thermostat
+    # has switched off, so a heater stuck off would change nothing.
+    window: [0, 0.25]
     # Back to 0 °C, the bottom of the battery temperature's WARN range.
     recovered_when: { parameter: BAT_T, min: 0 }

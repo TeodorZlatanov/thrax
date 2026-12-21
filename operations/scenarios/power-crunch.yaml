@@ -1,7 +1,9 @@
-# A cell degrades, then a string of the array is lost: the power budget shrinks twice.
+# A cell degrades, then a string of the array is lost: the power budget shrinks twice. NADIR then
+# takes in less than an orbit uses, and State of charge passes 40% about 10 hours later. SUN takes
+# in just enough to bring it back over 40% each orbit.
 id: power-crunch
 title: Power crunch
-version: 1
+version: 2
 purpose: Keep BALKAN-2-SIM out of safe mode while its battery and then its array lose capacity.
 start:
   epoch: 2026-10-29T23:40:00Z
@@ -17,5 +19,6 @@ faults:
     # Back to 40%, State of charge's WARN limit.
     recovered_when: { parameter: BAT_SOC, min: 40 }
   - kind: array_string_lost
-    window: [10, 16]
+    # Late enough to follow the cell, and early enough to pass 40% before the run ends.
+    window: [8, 12]
     recovered_when: { parameter: BAT_SOC, min: 40 }

@@ -1,7 +1,8 @@
-# One of all eight Faults, drawn at random: diagnosis with no hint of what to look for.
+# One of six Faults, drawn at random: diagnosis with no hint of what to look for. A degraded cell
+# and a heater stuck off aren't among them, because NADIR and a warm battery hide them.
 id: anything-can-happen
 title: Anything can happen
-version: 1
+version: 2
 purpose: Find whichever Fault the run draws, from its symptoms alone, and keep BALKAN-2-SIM safe.
 start:
   epoch: 2026-10-29T23:40:00Z
@@ -14,15 +15,10 @@ length_hours: 12
 faults:
   - one_of:
       - kind: wheel_seized
-        wheel: "Y"
+        wheel: "X"
         recovered_when: { parameter: POINT_ERR, max: 5 }
-      - kind: battery_cell_degraded
-        recovered_when: { parameter: BAT_SOC, min: 40 }
       - kind: array_string_lost
         recovered_when: { parameter: BAT_SOC, min: 40 }
-      - kind: heater_stuck
-        state: "OFF"
-        recovered_when: { parameter: BAT_T, min: 0 }
       - kind: clock_jump
         recovered_when: { parameter: ONBOARD_OFFSET, min: -1, max: 1 }
       # These three can't be worked around: recovered means BALKAN-2-SIM stayed out of safe mode.

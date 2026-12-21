@@ -174,8 +174,8 @@ def test_nadir_cant_hold_once_wheel_x_seizes_and_sun_holds_on_the_magnetorquers(
     assert lost < 600
     assert flight.mode is AdcsMode.SUN
     assert max(errors) < 5
-    # Wheel X given up on is the magnetorquers steering its axis.
-    assert steering_x > 0
+    # Given up on, wheel X leaves its axis to the magnetorquers. Measured: 269 s of the hour.
+    assert steering_x > 120
 
 
 def test_nadir_isnt_held_on_the_magnetorquers(tmp_path):

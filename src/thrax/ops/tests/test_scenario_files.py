@@ -239,13 +239,15 @@ def test_s13_lists_each_scenario_by_title_with_where_its_clock_starts(database_u
     ]
 
 
-def test_anything_can_happen_draws_one_of_all_eight_faults():
+def test_anything_can_happen_draws_one_of_six_faults():
     [scenario] = [
         each
         for each in load_scenarios(SCENARIOS_DIRECTORY, NAMES)
         if each.id == "anything-can-happen"
     ]
 
-    assert scenario.faults == ["one Fault of 8, at a random time in hours 1 to 6"]
+    assert scenario.faults == ["one Fault of 6, at a random time in hours 1 to 6"]
     [entry] = scenario.fault_entries
-    assert sorted(choice.fault["kind"] for choice in entry.choices) == sorted(FAULT_KINDS)
+    # Neither shows in this run: NADIR hides a degraded cell, and a warm battery a stuck heater.
+    drawn = set(FAULT_KINDS) - {"battery_cell_degraded", "heater_stuck"}
+    assert sorted(choice.fault["kind"] for choice in entry.choices) == sorted(drawn)

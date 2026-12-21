@@ -70,7 +70,8 @@ class WheelSeized(BaseModel):
     """A reaction wheel seizes: its momentum passes into the body, and it stays stopped."""
 
     kind: Literal["wheel_seized"] = "wheel_seized"
-    wheel: Literal["X", "Y", "Z"] = "Y"
+    wheel: Literal["X", "Y", "Z"] = "X"
+    """X by default: its loss turns both the imager and the arrays away."""
 
 
 type FaultSettings = Annotated[
