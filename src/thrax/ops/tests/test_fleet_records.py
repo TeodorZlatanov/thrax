@@ -8,11 +8,12 @@ from fastapi.testclient import TestClient
 
 from thrax.fleet.registry import BALKAN_1, BALKAN_2, Fleet, FleetSpacecraft, first_fleet
 from thrax.ops.app import SpacecraftServices, create_app
-from thrax.ops.choice_entries import MadeChoice
+from thrax.ops.choice_entries import ConflictingPass, MadeChoice, PredictedConflict
+from thrax.ops.flight_dynamics_client import PredictedPass
 from thrax.ops.imaging_plans import image_bytes
 from thrax.ops.sentinel_view import ImageFootprint
 from thrax.ops.spacecraft_instances import InstanceUnavailable
-from thrax.ops.stations_client import InContact
+from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeStations, FakeYamcs
 from thrax.ops.yamcs_client import CommandRecord, Outcome
 
@@ -51,9 +52,13 @@ class FakeInstances:
 class FakeChoices:
     def __init__(self) -> None:
         self.made: list[MadeChoice] | None = []
+        self.predicted: list[PredictedConflict] | None = []
 
     def newest_choices(self) -> list[MadeChoice] | None:
         return self.made
+
+    def conflicts(self) -> list[PredictedConflict] | None:
+        return self.predicted
 
 
 class Ops:
@@ -63,8 +68,9 @@ class Ops:
         self.fleet, self.instances = FakeFleet(), FakeInstances()
         self.choices = FakeChoices()
         self.balkan_1_yamcs = FakeYamcs()
+        self.balkan_1_flight_dynamics = FakeFlightDynamics()
         self.balkan_1 = SpacecraftServices(
-            FakeStations(), FakeFlightDynamics(), self.balkan_1_yamcs
+            FakeStations(), self.balkan_1_flight_dynamics, self.balkan_1_yamcs
         )
         self.balkan_1_stations = FakeStations()
         self.balkan_2_stations, self.balkan_2_yamcs = FakeStations(), FakeYamcs()
@@ -348,3 +354,112 @@ def test_s8_and_s17_read_when_each_spacecrafts_watchdog_runs_out(database_url: s
         {"mission": "live", "known": False, "runs_out_at": None},
         {"mission": BALKAN_1_LIVE, "known": True, "runs_out_at": "2026-12-21T10:00:00Z"},
     ]
+
+
+def test_setting_a_priority_is_logged_once_for_its_spacecraft(database_url: str) -> None:
+    ops = Ops(database_url)
+    balkan_2, balkan_1 = first_fleet(NOW)
+    high = balkan_1.model_copy(update={"priority": "HIGH", "priority_set_at": NOW})
+    ops.fleet.spacecraft = [balkan_2, high]
+
+    with TestClient(ops.app) as client:
+        _until(lambda: _texts(client, "fleet") != [])
+        time.sleep(0.1)
+
+        assert _texts(client, "fleet") == [(BALKAN_1_LIVE, "Priority High")]
+
+
+def _conflict_at_svalbard(chosen_at: datetime | None = None) -> PredictedConflict:
+    def side(spacecraft: int, aos: int, los: int) -> ConflictingPass:
+        return ConflictingPass(
+            spacecraft=spacecraft,
+            pass_id=f"svalbard-{aos}",
+            aos=NOW + timedelta(minutes=aos),
+            los=NOW + timedelta(minutes=los),
+            max_elevation_deg=45,
+        )
+
+    return PredictedConflict(
+        id="one",
+        station_id="svalbard",
+        overlap_start=NOW + timedelta(minutes=64),
+        overlap_end=NOW + timedelta(minutes=70),
+        passes=(side(BALKAN_2, 60, 70), side(BALKAN_1, 64, 74)),
+        gets_the_station=BALKAN_2,
+        chosen_at=chosen_at,
+        settled=False,
+    )
+
+
+def test_the_pass_plan_weighs_the_conflicts_by_what_waits(database_url: str) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard()]
+    ops.balkan_1_yamcs.held = {"waiting"}
+    # Both were heard an hour ago, so only what waits tells them apart.
+    for stations in (ops.balkan_1_stations, ops.balkan_2_stations):
+        stations.passes = [
+            FinishedPass(
+                station_id="plana",
+                station_name="Plana",
+                aos=NOW - timedelta(minutes=70),
+                los=NOW - timedelta(minutes=60),
+                frames_received=600,
+                frames_lost=0,
+                best_link_margin_db=9,
+                cut=False,
+            )
+        ]
+
+    with TestClient(ops.app) as client:
+        plan = client.get("/pass-plan").json()
+
+    [conflict] = plan["conflicts"]
+    assert [each["points"]["waiting"] for each in conflict["passes"]] == [0, 15]
+    assert (conflict["gets_the_station"], conflict["decided_by"]) == (BALKAN_1, "points")
+    assert [each["waiting_known"] for each in plan["spacecraft"]] == [True, True]
+
+
+def test_the_pass_plan_keeps_a_choice_made_by_hand_and_says_what_it_cant_read(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard(chosen_at=NOW)]
+    ops.balkan_1_yamcs.held = None
+
+    with TestClient(ops.app) as client:
+        plan = client.get("/pass-plan").json()
+        ops.choices.predicted = None
+        unread = client.get("/pass-plan")
+
+    assert plan["conflicts"][0]["decided_by"] == "hand"
+    assert [each["waiting_known"] for each in plan["spacecraft"]] == [True, False]
+    assert unread.status_code == 503
+
+
+def test_there_is_no_pass_plan_until_every_spacecrafts_passes_are_predicted(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.balkan_1_flight_dynamics.predicted = None
+
+    with TestClient(ops.app) as client:
+        assert client.get("/pass-plan").json() == {
+            "kind": "computing",
+            "waiting_for": [BALKAN_1],
+        }
+
+
+def test_the_pass_plan_has_the_conflicts_of_passes_predicted_while_it_was_read(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+
+    class JustPredicted(FakeFlightDynamics):
+        def passes(self) -> list[PredictedPass] | None:
+            ops.choices.predicted = [_conflict_at_svalbard()]
+            return super().passes()
+
+    ops.balkan_1 = SpacecraftServices(ops.balkan_1.stations, JustPredicted(), ops.balkan_1_yamcs)
+
+    with TestClient(ops.app) as client:
+        assert len(client.get("/pass-plan").json()["conflicts"]) == 1

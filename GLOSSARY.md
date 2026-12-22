@@ -170,6 +170,14 @@ _Avoid_: main station, active station, primary station
 Two spacecraft in one station's view at once. The station serves one of them: the one the Operator chose, or else the one whose Pass began first.
 _Avoid_: clash, double booking, collision
 
+**Pass plan**:
+Who gets the station in each Station conflict of the next 24 hours. Thrax proposes one by giving each Pass points; a proposal changes nothing.
+_Avoid_: schedule (which is the Onboard Schedule), booking, timetable
+
+**Priority**:
+How much a spacecraft's Passes weigh in the Pass plan: High, Normal or Low, set by the Operator.
+_Avoid_: rank, importance, urgency
+
 **Link margin**:
 How far the received signal-to-noise ratio is above what the modem needs to decode Frames, in dB. Near zero, Frames start to be lost.
 _Avoid_: headroom, SNR (when the margin is meant)

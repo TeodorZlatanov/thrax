@@ -12,8 +12,6 @@ from enum import Enum
 
 from pydantic import BaseModel
 
-from thrax.ops.fleet_client import KnownFleet
-from thrax.ops.logbook import AutomaticEntry, Logbook
 from thrax.ops.stations_client import FinishedPass, InContact, StationsSource
 from thrax.ops.yamcs_client import CommandRecord, Outcome, YamcsSource
 
@@ -277,34 +275,3 @@ class AutomaticPassWatcher:
         """The onboard clock now, by the offset measured from Housekeeping, or the Sim Clock."""
         offset = self._yamcs.onboard_offset()
         return now + timedelta(seconds=offset.seconds if offset else 0.0)
-
-
-class SwitchWatcher:
-    """Writes each turn of a spacecraft's Automatic Passes switch in its Logbook, once."""
-
-    def __init__(self, fleet: KnownFleet, logbook_of: Callable[[str], Logbook]) -> None:
-        """Read `fleet`, and write to the Logbook `logbook_of` gives for a mission."""
-        self._fleet = fleet
-        self._logbook_of = logbook_of
-        self._written: set[str] = set()
-
-    def check(self) -> None:
-        """Write the entry of each spacecraft's last turn that has none yet."""
-        for spacecraft in self._fleet.refresh():
-            turned_at = spacecraft.automatic_passes_turned_at
-            if turned_at is None:
-                continue
-            source_key = f"automatic-passes:{spacecraft.norad_id}:{turned_at.isoformat()}"
-            if source_key in self._written:
-                continue
-            self._logbook_of(spacecraft.mission).add_automatic(
-                AutomaticEntry(
-                    at=turned_at,
-                    kind="pass",
-                    text=f"Automatic Passes {'on' if spacecraft.automatic_passes else 'off'}",
-                    subject_kind="spacecraft",
-                    subject_id=str(spacecraft.norad_id),
-                    source_key=source_key,
-                )
-            )
-            self._written.add(source_key)

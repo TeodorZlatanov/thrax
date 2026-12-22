@@ -43,6 +43,7 @@ import { OnboardSchedule } from "../schedule/OnboardSchedule";
 import { NEXT_PASS_QUEUE } from "../commanding/commandingApi";
 import { CONFLICTS_URL, parseConflicts } from "../stations/conflictsApi";
 import { GroundStations } from "../stations/GroundStations";
+import { PassScheduler } from "../passPlan/PassScheduler";
 import { SatelliteIcon, SpacecraftScreen } from "../spacecraft/SpacecraftScreen";
 import { servingOther } from "../stations/servingOther";
 import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
@@ -164,6 +165,17 @@ const RAIL: { screen: Screen; name: string; icon: React.ReactNode }[] = [
         <path d="m9 15 3-3" />
         <path d="M17 13a6 6 0 0 0-6-6" />
         <path d="M21 13A10 10 0 0 0 11 3" />
+      </>
+    ),
+  },
+  {
+    screen: "pass-scheduler",
+    name: "Pass Scheduler",
+    // Lucide calendar-range.
+    icon: (
+      <>
+        <rect width="18" height="18" x="3" y="4" rx="2" />
+        <path d="M16 2v4M3 10h18M8 2v4M17 14h-6M13 18H7M7 14h.01M17 18h.01" />
       </>
     ),
   },
@@ -638,10 +650,12 @@ export function AppShell() {
               greying={greying}
               conflicts={conflicts}
               conflictWanted={conflictWanted}
+              onPlanAll={() => openScreen("pass-scheduler")}
               onConflictShown={conflictShown}
               onConflictChosen={() => setChoices((count) => count + 1)}
             />
           )}
+          {screen === "pass-scheduler" && <PassScheduler stations={stationsLoad.stations} />}
           {screen === "commanding" && (
             <Commanding
               passes={passes.latest}

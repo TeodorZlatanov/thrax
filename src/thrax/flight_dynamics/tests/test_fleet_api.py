@@ -364,3 +364,32 @@ def test_turning_the_switch_to_where_it_is_already_is_no_turn(tmp_path: Path) ->
 
     assert answer.json()["automatic_passes"] is True
     assert answer.json()["automatic_passes_turned_at"] is None
+
+
+def test_a_priority_starts_at_normal_and_is_kept_in_the_fleet_file(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky())
+    assert [each["priority"] for each in client.get("/fleet").json()] == ["NORMAL", "NORMAL"]
+
+    high = client.put(f"/fleet/{BALKAN_1}/priority", json={"priority": "HIGH"})
+    same = client.put(f"/fleet/{BALKAN_2}/priority", json={"priority": "NORMAL"})
+    wrong = client.put(f"/fleet/{BALKAN_2}/priority", json={"priority": "URGENT"})
+
+    assert high.json()["priority"] == "HIGH"
+    assert same.json()["priority_set_at"] is None
+    assert wrong.status_code == 422
+    kept = FleetFile(tmp_path).read()
+    assert kept is not None
+    assert [(each.priority, each.priority_set_at) for each in kept] == [
+        ("NORMAL", None),
+        ("HIGH", NOW),
+    ]
+
+
+def test_the_priority_of_a_retired_or_unknown_spacecraft_is_refused(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky())
+    client.post(f"/fleet/{BALKAN_1}/retire")
+
+    retired = client.put(f"/fleet/{BALKAN_1}/priority", json={"priority": "LOW"})
+    unknown = client.put(f"/fleet/{BALKAN_3}/priority", json={"priority": "LOW"})
+
+    assert (retired.status_code, unknown.status_code) == (409, 404)

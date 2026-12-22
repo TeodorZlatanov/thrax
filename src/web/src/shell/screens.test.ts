@@ -9,6 +9,7 @@ describe("screen addresses", () => {
     expect(screenForPath(SCREEN_PATHS.telemetry)).toBe("telemetry");
     expect(screenForPath(SCREEN_PATHS.subsystems)).toBe("subsystems");
     expect(screenForPath(SCREEN_PATHS["ground-stations"])).toBe("ground-stations");
+    expect(screenForPath(SCREEN_PATHS["pass-scheduler"])).toBe("pass-scheduler");
     expect(screenForPath(SCREEN_PATHS.commanding)).toBe("commanding");
     expect(screenForPath(SCREEN_PATHS["onboard-schedule"])).toBe("onboard-schedule");
     expect(screenForPath(SCREEN_PATHS.logbook)).toBe("logbook");

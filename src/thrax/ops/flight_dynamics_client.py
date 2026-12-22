@@ -44,6 +44,18 @@ class ImagingOpportunity(BaseModel):
     best_at: datetime
 
 
+class PredictedPass(BaseModel):
+    """A predicted Pass, as the Pass plan weighs it."""
+
+    id: str
+    station_id: str
+    aos: datetime
+    los: datetime
+    max_elevation_deg: float
+    maintenance: dict | None
+    """The station's maintenance window it falls in, so it can't be used; None when it can."""
+
+
 class FlightDynamicsSource(Protocol):
     """Flight Dynamics as the ops service sees it, or a fake in tests."""
 
@@ -61,6 +73,10 @@ class FlightDynamicsSource(Protocol):
 
     def imaging_opportunities(self) -> list[ImagingOpportunity] | None:
         """Return the Imaging Opportunities still to end; None before any or when unreadable."""
+        ...
+
+    def passes(self) -> list[PredictedPass] | None:
+        """Return the Passes of the next 24 hours; None before any or when unreadable."""
         ...
 
 
@@ -119,6 +135,21 @@ class FlightDynamicsClient:
         except ValidationError as error:
             logger.warning("Flight Dynamics' opportunities aren't what ops reads (%s)", error)
             return None
+
+    def passes(self) -> list[PredictedPass] | None:
+        """Return the Passes of the next 24 hours; None before any or when unreadable."""
+        answer = self._get("/passes")
+        if not isinstance(answer, dict) or answer.get("kind") != "passes":
+            return None
+        try:
+            return _Passes.model_validate(answer).passes
+        except ValidationError as error:
+            logger.warning("Flight Dynamics' /passes isn't what ops reads (%s)", error)
+            return None
+
+
+class _Passes(BaseModel):
+    passes: list[PredictedPass]
 
 
 class _Areas(BaseModel):

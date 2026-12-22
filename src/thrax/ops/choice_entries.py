@@ -1,4 +1,4 @@
-"""The Logbook's entries of the Operator's choices between two spacecraft at one station."""
+"""Station conflicts as the Emulator answers them, and the Logbook's entries of the choices."""
 
 import logging
 from collections.abc import Callable
@@ -24,11 +24,41 @@ class MadeChoice(BaseModel):
     chosen_at: AwareDatetime
 
 
+class ConflictingPass(BaseModel):
+    """One of the two Passes that want the station at once."""
+
+    spacecraft: int
+    pass_id: str
+    aos: AwareDatetime
+    los: AwareDatetime
+    max_elevation_deg: float
+
+
+class PredictedConflict(BaseModel):
+    """A Station conflict of the next 24 hours, the earlier AOS first."""
+
+    id: str
+    station_id: str
+    overlap_start: AwareDatetime
+    overlap_end: AwareDatetime
+    passes: tuple[ConflictingPass, ConflictingPass]
+    gets_the_station: int
+    chosen_at: AwareDatetime | None
+    """When the Operator chose it by hand; None when nobody did."""
+    settled: bool
+    """The overlap has begun, so it can't be changed."""
+
+
 _CHOICES = TypeAdapter(list[MadeChoice])
+_CONFLICTS = TypeAdapter(list[PredictedConflict])
 
 
 class ChoicesSource(Protocol):
-    """Where the choices come from: the Ground Station Emulator, or a fake in tests."""
+    """Where conflicts and choices come from: the Ground Station Emulator, or a fake in tests."""
+
+    def conflicts(self) -> list[PredictedConflict] | None:
+        """Return the Station conflicts of the next 24 hours; None when they can't be read."""
+        ...
 
     def newest_choices(self) -> list[MadeChoice] | None:
         """Return the newest choices; None when they can't be read."""
@@ -36,21 +66,31 @@ class ChoicesSource(Protocol):
 
 
 class ChoicesClient:
-    """Reads the Ground Station Emulator's `/choices`."""
+    """Reads the Ground Station Emulator's `/conflicts` and `/choices`."""
 
     def __init__(self, base_url: str, *, timeout_s: float = 2.0) -> None:
         """Read the emulator at `base_url`, such as `http://stations:8003`."""
-        self._url = f"{base_url.rstrip('/')}/choices"
+        self._base_url = base_url.rstrip("/")
         self._timeout_s = timeout_s
 
     def newest_choices(self) -> list[MadeChoice] | None:
         """Return the newest choices; None when they can't be read."""
         try:
-            response = httpx2.get(self._url, timeout=self._timeout_s)
+            response = httpx2.get(f"{self._base_url}/choices", timeout=self._timeout_s)
             response.raise_for_status()
             return _CHOICES.validate_json(response.content)
         except (httpx2.HTTPError, ValidationError) as error:
             logger.warning("The emulator's station choices can't be read (%s)", error)
+            return None
+
+    def conflicts(self) -> list[PredictedConflict] | None:
+        """Return the Station conflicts of the next 24 hours; None when they can't be read."""
+        try:
+            response = httpx2.get(f"{self._base_url}/conflicts", timeout=self._timeout_s)
+            response.raise_for_status()
+            return _CONFLICTS.validate_json(response.content)
+        except (httpx2.HTTPError, ValidationError) as error:
+            logger.warning("The Station conflicts can't be read (%s)", error)
             return None
 
 

@@ -47,6 +47,8 @@ type GroundStationsProps = {
   conflictWanted: string | null;
   onConflictShown: () => void;
   onConflictChosen: () => void;
+  /** Open the Pass Scheduler, which plans every conflict at once. */
+  onPlanAll: () => void;
 };
 
 /** The mock's dish icon, the Lucide `satellite-dish`. */
@@ -311,6 +313,7 @@ export function GroundStations({
   conflictWanted,
   onConflictShown,
   onConflictChosen,
+  onPlanAll,
 }: GroundStationsProps) {
   const fleet = useFleet();
   const { spacecraft } = useMissionAddresses();
@@ -371,6 +374,7 @@ export function GroundStations({
         wanted={conflictWanted}
         onShown={onConflictShown}
         onChosen={onConflictChosen}
+        onPlanAll={onPlanAll}
       />
       <div className="station-grid" aria-busy={view.kind === "loading"}>
         {view.kind === "loading" &&

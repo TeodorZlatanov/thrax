@@ -42,6 +42,9 @@ logger = logging.getLogger(__name__)
 type Colour = Literal["white", "pink", "teal", "lime", "indigo", "sand", "copper", "olive"]
 """A spacecraft colour from the design brief; none of them means a status."""
 
+type Priority = Literal["HIGH", "NORMAL", "LOW"]
+"""How much a spacecraft's Passes weigh when another wants the same station."""
+
 type SpacecraftName = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9 -]{0,23}-SIM$")]
 """A name ends in -SIM, so simulated state is never mistaken for the real satellite's."""
 
@@ -82,6 +85,9 @@ class FleetSpacecraft(BaseModel):
     """
     automatic_passes_turned_at: AwareDatetime | None = None
     """When the Operator last turned the switch; None while it keeps its first setting."""
+    priority: Priority = "NORMAL"
+    priority_set_at: AwareDatetime | None = None
+    """When the Operator last changed the priority; None while it is the first one."""
 
     @model_validator(mode="before")
     @classmethod

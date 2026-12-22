@@ -70,9 +70,9 @@
   transition-delay: 120ms;
 }
 
-/* Sixteen 44 px entries need about 890 px; a shorter window gets 38 px ones, which fit 755 px, and
-   the shortest 36 px ones, which fit 690 px. */
-@media (max-height: 895px) {
+/* Seventeen 44 px entries need about 940 px; a shorter window gets 38 px ones, which fit 797 px, and
+   the shortest 35 px ones, which fit 710 px. */
+@media (max-height: 945px) {
   .shell {
     --rail-item: 38px;
   }
@@ -83,9 +83,9 @@
   }
 }
 
-@media (max-height: 760px) {
+@media (max-height: 800px) {
   .shell {
-    --rail-item: 36px;
+    --rail-item: 35px;
   }
 
   .rail {

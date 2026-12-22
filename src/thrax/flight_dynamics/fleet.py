@@ -22,6 +22,7 @@ from thrax.fleet.registry import (
     Fleet,
     FleetFile,
     FleetSpacecraft,
+    Priority,
     SpacecraftName,
     flying,
 )
@@ -68,12 +69,20 @@ class FlyingSpacecraft(BaseModel):
     can_retire: bool
     automatic_passes: bool
     automatic_passes_turned_at: datetime | None
+    priority: Priority
+    priority_set_at: datetime | None
 
 
 class AutomaticPasses(BaseModel):
     """The Automatic Passes switch, as S17 turns it."""
 
     on: bool
+
+
+class NewPriority(BaseModel):
+    """A spacecraft's priority, as S19 sets it."""
+
+    priority: Priority
 
 
 class FoundOrbit(BaseModel):
@@ -136,6 +145,8 @@ def _shown(spacecraft: FleetSpacecraft) -> FlyingSpacecraft:
         can_retire=spacecraft.norad_id != BALKAN_2 and spacecraft.retired_at is None,
         automatic_passes=spacecraft.automatic_passes,
         automatic_passes_turned_at=spacecraft.automatic_passes_turned_at,
+        priority=spacecraft.priority,
+        priority_set_at=spacecraft.priority_set_at,
     )
 
 
@@ -299,6 +310,24 @@ def add_fleet_routes(
             fleet.write([retired if each.norad_id == norad_id else each for each in flown])
             return _shown(retired)
 
+    def change(norad_id: int, setting: dict[str, object], *, timed_by: str) -> FlyingSpacecraft:
+        """Write one setting of a flying spacecraft, and when; setting it as it is changes nothing.
+
+        `timed_by` names the field that keeps the time, which its Logbook entry is written at.
+        """
+        with changing:
+            flown = current()
+            spacecraft = next((each for each in flown if each.norad_id == norad_id), None)
+            if spacecraft is None:
+                raise HTTPException(404, f"There is no spacecraft {norad_id}.")
+            if spacecraft.retired_at is not None:
+                raise HTTPException(409, f"{spacecraft.name} is retired.")
+            if all(getattr(spacecraft, name) == value for name, value in setting.items()):
+                return _shown(spacecraft)
+            changed = spacecraft.model_copy(update={**setting, timed_by: now()})
+            fleet.write([changed if each.norad_id == norad_id else each for each in flown])
+            return _shown(changed)
+
     @app.put(
         "/fleet/{norad_id}/automatic-passes",
         responses={
@@ -308,20 +337,20 @@ def add_fleet_routes(
     )
     def switch_automatic_passes(norad_id: NoradId, switch: AutomaticPasses) -> FlyingSpacecraft:
         """Turn a flying spacecraft's Automatic Passes on or off."""
-        with changing:
-            flown = current()
-            spacecraft = next((each for each in flown if each.norad_id == norad_id), None)
-            if spacecraft is None:
-                raise HTTPException(404, f"There is no spacecraft {norad_id}.")
-            if spacecraft.retired_at is not None:
-                raise HTTPException(409, f"{spacecraft.name} is retired.")
-            if spacecraft.automatic_passes == switch.on:
-                return _shown(spacecraft)
-            switched = spacecraft.model_copy(
-                update={"automatic_passes": switch.on, "automatic_passes_turned_at": now()}
-            )
-            fleet.write([switched if each.norad_id == norad_id else each for each in flown])
-            return _shown(switched)
+        return change(
+            norad_id, {"automatic_passes": switch.on}, timed_by="automatic_passes_turned_at"
+        )
+
+    @app.put(
+        "/fleet/{norad_id}/priority",
+        responses={
+            404: {"description": "Not in the fleet"},
+            409: {"description": "Retired"},
+        },
+    )
+    def set_priority(norad_id: NoradId, wanted: NewPriority) -> FlyingSpacecraft:
+        """Set how much a flying spacecraft's Passes weigh in the Pass plan."""
+        return change(norad_id, {"priority": wanted.priority}, timed_by="priority_set_at")
 
     @app.get("/station-conflicts")
     def read_station_conflicts() -> list[PredictedConflict]:

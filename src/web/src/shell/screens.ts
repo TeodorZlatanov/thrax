@@ -8,6 +8,7 @@ export type Screen =
   | "telemetry"
   | "subsystems"
   | "ground-stations"
+  | "pass-scheduler"
   | "commanding"
   | "onboard-schedule"
   | "procedures"
@@ -28,6 +29,7 @@ export const SCREEN_PATHS: Record<Screen, string> = {
   telemetry: "/telemetry",
   subsystems: "/subsystems",
   "ground-stations": "/ground-stations",
+  "pass-scheduler": "/pass-scheduler",
   commanding: "/commanding",
   "onboard-schedule": "/onboard-schedule",
   procedures: "/procedures",

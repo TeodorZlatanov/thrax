@@ -38,6 +38,7 @@ const SCREEN_NOTES: Record<Screen, string[]> = {
   ],
   subsystems: ["wheel-momentum", "solar-input", "equilibrium-temperature", "seized-wheel-drift"],
   "ground-stations": ["link-budget", "range-rate-and-doppler", "sband-data-volume"],
+  "pass-scheduler": ["pass-points"],
   commanding: ["command-packet", "reading-the-quaternion"],
   "onboard-schedule": ["power-budget", "onboard-time"],
 };

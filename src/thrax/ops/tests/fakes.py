@@ -11,6 +11,7 @@ from thrax.ops.flight_dynamics_client import (
     ElementSetAge,
     ElementSetInUse,
     ImagingOpportunity,
+    PredictedPass,
 )
 from thrax.ops.scenario_services import ScenarioServiceError, SimulatorClock
 from thrax.ops.sentinel_view import ImageFootprint, SentinelView
@@ -55,6 +56,7 @@ class FakeFlightDynamics:
         self.in_use: ElementSetInUse | None = None
         self.areas: list[AreaOfInterest] | None = []
         self.opportunities: list[ImagingOpportunity] | None = []
+        self.predicted: list[PredictedPass] | None = []
 
     def element_set_age(self) -> ElementSetAge | None:
         return self.age
@@ -67,6 +69,9 @@ class FakeFlightDynamics:
 
     def imaging_opportunities(self) -> list[ImagingOpportunity] | None:
         return self.opportunities
+
+    def passes(self) -> list[PredictedPass] | None:
+        return self.predicted
 
 
 class FakeYamcs:

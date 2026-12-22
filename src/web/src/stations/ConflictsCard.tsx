@@ -154,6 +154,8 @@ type ConflictsCardProps = {
   onShown: () => void;
   /** Ask for the conflicts again, after a choice. */
   onChosen: () => void;
+  /** Open the Pass Scheduler, which plans every conflict at once. */
+  onPlanAll: () => void;
 };
 
 /** S4's Station conflicts: who gets a station two spacecraft want at once, and choosing it. */
@@ -164,6 +166,7 @@ export function ConflictsCard({
   wanted,
   onShown,
   onChosen,
+  onPlanAll,
 }: ConflictsCardProps) {
   const { spacecraft } = useFleet();
   const inScenario = useScenarioRun() !== null;
@@ -190,6 +193,9 @@ export function ConflictsCard({
       <div className="card-head">
         <h3 id="station-conflicts-title">Station conflicts</h3>
         <span className="muted">Next 24 hours</span>
+        <button type="button" className="text-link" onClick={onPlanAll}>
+          Plan all
+        </button>
       </div>
       {lost && (
         <p className="station-offline" role="status">

@@ -73,6 +73,7 @@ function card(wanted: string | null) {
         wanted={wanted}
         onShown={() => {}}
         onChosen={() => {}}
+        onPlanAll={() => {}}
       />
     </FleetContext>
   );

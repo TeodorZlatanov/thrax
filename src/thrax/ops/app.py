@@ -19,6 +19,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
 from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
+from thrax.ground_stations.catalogue import load_station_catalogue
 from thrax.ops.alarm_entries import AlarmWatcher
 from thrax.ops.anomalies import (
     Anomalies,
@@ -34,7 +35,6 @@ from thrax.ops.anomalies import (
 from thrax.ops.automatic_passes import (
     AutomaticPassWatcher,
     SpacecraftAutomaticPass,
-    SwitchWatcher,
     last_automatic_pass,
 )
 from thrax.ops.checks import read_check
@@ -64,6 +64,7 @@ from thrax.ops.earth_search import EARTH_SEARCH_URL, EarthSearchClient, SceneSea
 from thrax.ops.event_alarms import EventWatcher
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.fleet_client import FleetClient, FleetSource, KnownFleet
+from thrax.ops.fleet_entries import FleetSettingWatcher
 from thrax.ops.fleet_watchers import FleetWatchers, InstanceStatus
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.ground_pictures import GIBS_URL, GibsClient, GroundPictures, Tile
@@ -102,6 +103,7 @@ from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
+from thrax.ops.pass_planning import PlannedFrom, add_pass_plan_routes
 from thrax.ops.procedures import Procedure, load_procedures
 from thrax.ops.replay_truth import ReplayTruthClient, ReplayTruthSource, TruthUnavailable
 from thrax.ops.replay_weeks import (
@@ -619,7 +621,7 @@ def create_app(
         if station_choices is None
         else ChoiceWatcher(station_choices, known_fleet, lambda mission: Logbook(pool, mission))
     )
-    switch_watcher = SwitchWatcher(known_fleet, lambda mission: Logbook(pool, mission))
+    setting_watcher = FleetSettingWatcher(known_fleet, lambda mission: Logbook(pool, mission))
 
     run_watchers: RunWatchers | None = None
 
@@ -736,7 +738,7 @@ def create_app(
             watchers.append(asyncio.create_task(_every(fleet_every_s, fleet_watchers.check)))
         if choice_watcher is not None:
             watchers.append(asyncio.create_task(_every(fleet_every_s, choice_watcher.check)))
-        watchers.append(asyncio.create_task(_every(fleet_every_s, switch_watcher.check)))
+        watchers.append(asyncio.create_task(_every(fleet_every_s, setting_watcher.check)))
         if live_weather is not None:
             watchers.append(asyncio.create_task(_every(cloud_cover_every_s, live_weather.check)))
         if view_watcher is not None:
@@ -758,6 +760,30 @@ def create_app(
     def health() -> dict[str, str]:
         """Report that the service is up."""
         return {"status": "ok"}
+
+    def planned_from(spacecraft: FleetSpacecraft) -> PlannedFrom:
+        """Return what a flying spacecraft's part of the Pass plan is read from."""
+        services = (
+            SpacecraftServices(stations, flight_dynamics, yamcs)
+            if spacecraft.mission == LIVE or services_of is None
+            else services_of(spacecraft)
+        )
+        return PlannedFrom(
+            stations=services.stations,
+            flight_dynamics=services.flight_dynamics,
+            yamcs=services.yamcs,
+            images=Images(pool, spacecraft.mission).all,
+        )
+
+    if station_choices is not None:
+        add_pass_plan_routes(
+            app,
+            fleet=known_fleet,
+            source_of=planned_from,
+            conflicts=station_choices,
+            stations=load_station_catalogue(),
+            now=now,
+        )
 
     @app.get("/automatic-passes")
     def read_automatic_passes() -> list[SpacecraftAutomaticPass]:

@@ -5,6 +5,7 @@ import {
   type SpacecraftModel,
 } from "../mission/fleetApi";
 import { FLEET_URL } from "../mission/fleetApi";
+import type { Priority } from "../passPlan/passPlanApi";
 import { isRecord } from "../telemetry/yamcsApi";
 
 /** The most spacecraft that fly at once, as Flight Dynamics refuses a ninth. */
@@ -103,6 +104,11 @@ export async function retireSpacecraft(noradId: number): Promise<void> {
 /** Turn a spacecraft's Automatic Passes on or off; rejects with the reason it is refused. */
 export async function switchAutomaticPasses(noradId: number, on: boolean): Promise<void> {
   await ask(`${FLEET_URL}/${noradId}/automatic-passes`, { method: "PUT", body: { on } });
+}
+
+/** Set how much a spacecraft's Passes weigh in the Pass plan; rejects with the reason. */
+export async function setPriority(noradId: number, priority: Priority): Promise<void> {
+  await ask(`${FLEET_URL}/${noradId}/priority`, { method: "PUT", body: { priority } });
 }
 
 /** The catalogue number typed, or null when it isn't one. */

@@ -1,0 +1,170 @@
+.pass-scheduler {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pass-scheduler.greyed .plan-table,
+.pass-scheduler.greyed .plan-timeline {
+  opacity: 0.5;
+}
+
+.plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.plan-table thead th {
+  padding: 0 10px var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.plan-table tbody > tr > * {
+  height: 40px;
+  padding: 0 10px;
+  border-top: 1px solid var(--divider);
+  font-weight: 400;
+  text-align: left;
+}
+
+.plan-change {
+  margin-left: var(--space-3);
+}
+
+/* Lists as long as a full fleet's ninety conflicts scroll in their own card. */
+.plan-conflicts {
+  max-height: 420px;
+  overflow-y: auto;
+  scrollbar-color: var(--scrollbar);
+}
+
+.plan-conflicts > .plan-table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.plan-table .plan-points-row > td {
+  padding: var(--space-2) 10px var(--space-4) 34px;
+  border-top: 0;
+}
+
+.plan-points {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.plan-points thead th {
+  color: var(--text);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.plan-table .plan-points tbody > tr > * {
+  height: 28px;
+}
+
+.plan-points td {
+  text-align: right;
+}
+
+.plan-pass-facts {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.plan-table .plan-points .plan-total > * {
+  border-top-color: var(--border-strong);
+  font-weight: 600;
+}
+
+.plan-timeline {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.plan-stations > span {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid transparent;
+  font-size: 12px;
+}
+
+.plan-scroll {
+  overflow-x: auto;
+  scrollbar-color: var(--scrollbar);
+}
+
+.plan-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Wide enough for a 10 minute Pass to be seen and clicked. */
+.plan-day {
+  position: relative;
+  min-width: 2600px;
+}
+
+.plan-mark {
+  position: absolute;
+  top: 0;
+  bottom: 20px;
+  width: 1px;
+  background: var(--divider);
+}
+
+.plan-row {
+  position: relative;
+  border-top: 1px solid var(--divider);
+}
+
+.plan-bar {
+  position: absolute;
+  min-width: 5px;
+  height: 10px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: 2px;
+  background: transparent;
+}
+
+button.plan-bar {
+  cursor: pointer;
+}
+
+button.plan-bar:hover,
+button.plan-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.plan-bar-served {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.plan-axis {
+  position: relative;
+  height: 20px;
+  border-top: 1px solid var(--divider);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.plan-axis > span {
+  position: absolute;
+  top: 4px;
+}

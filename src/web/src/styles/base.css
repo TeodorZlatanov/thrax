@@ -254,6 +254,14 @@ button {
   text-decoration: none;
 }
 
+/* The same words as a button, when they act instead of leading to an address. */
+button.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
 .text-link:hover {
   text-decoration: underline;
 }
