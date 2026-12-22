@@ -267,10 +267,13 @@ a.rail-item {
   font-size: 12px;
 }
 
+/* As wide as the pass panel below it on Orbit Tracking, so their edges line up. It may grow for the
+   words of a lost feed. */
 .clock {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: var(--pass-panel-width);
   height: var(--top-bar-height);
   padding: 0 14px;
   font-size: 13px;
@@ -280,6 +283,10 @@ a.rail-item {
   width: 16px;
   height: 16px;
   color: var(--muted);
+}
+
+.clock > :is(.live-tag, .scenario-speed) {
+  margin-left: auto;
 }
 
 .clock b {
