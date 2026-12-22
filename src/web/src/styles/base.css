@@ -33,6 +33,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.warning-text {
+  color: var(--warning);
+}
+
 .muted {
   color: var(--muted);
 }

@@ -23,6 +23,7 @@ import {
 import { MOST_FLYING, retireSpacecraft, switchAutomaticPasses } from "./fleetChanges";
 import { alarmsText, modeTone, type SpacecraftStatus, useFleetStatus } from "./fleetStatus";
 import { type StartStep, useStartSteps } from "./startSteps";
+import { useWatchdogs, type WatchdogLine, watchdogLine } from "./watchdog";
 import "./SpacecraftScreen.css";
 
 const ELEMENT_SET_POLL_MS = 60_000;
@@ -67,6 +68,18 @@ function LineText({ line }: { line: AutomaticPassLine }) {
     <>
       Last Automatic Pass · {line.station} <span className="mono">{line.time} UTC</span> ·{" "}
       {line.ended}
+    </>
+  );
+}
+
+/** The Watchdog row's value; a dash until ops has answered for the spacecraft. */
+function WatchdogText({ line }: { line: WatchdogLine | null }) {
+  if (line === null) return "—";
+  if (line.kind === "text") return line.text;
+  return (
+    <>
+      Runs out in <span className="mono unbroken">{line.left}</span> ·{" "}
+      <span className="mono unbroken">{line.at}</span>
     </>
   );
 }
@@ -145,6 +158,7 @@ type SpacecraftCardProps = {
   retireBlocked: string | null;
   disabled: boolean;
   automaticPass: AutomaticPassState | undefined;
+  watchdog: WatchdogLine | null;
   onOpen: () => void;
   onRetire: () => void;
   onFleetChanged: () => void;
@@ -159,6 +173,7 @@ function SpacecraftCard({
   retireBlocked,
   disabled,
   automaticPass,
+  watchdog,
   onOpen,
   onRetire,
   onFleetChanged,
@@ -213,6 +228,12 @@ function SpacecraftCard({
           <div>
             <dt>Alarms</dt>
             <dd>{alarmsText(status?.alarms ?? null)}</dd>
+          </div>
+          <div>
+            <dt>Watchdog</dt>
+            <dd className={watchdog?.tone === "warning" ? "warning-text" : undefined}>
+              <WatchdogText line={watchdog} />
+            </dd>
           </div>
         </dl>
       ) : (
@@ -295,6 +316,7 @@ export function SpacecraftScreen({
   );
   const automaticPassOf = (mission: string): AutomaticPassState | undefined =>
     isLost(automaticPasses) ? { known: false, last: null } : automaticPasses.latest?.get(mission);
+  const watchdogOf = useWatchdogs(true, flying.map((each) => each.noradId).join());
   const [adding, setAdding] = useState(false);
   const [retiring, setRetiring] = useState<Spacecraft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -365,6 +387,11 @@ export function SpacecraftScreen({
             retireBlocked={retireBlocked(each.noradId)}
             disabled={fleet.lost}
             automaticPass={automaticPassOf(each.mission)}
+            watchdog={watchdogLine(
+              watchdogOf(each.mission),
+              statuses.get(each.noradId)?.mode ?? null,
+              nowMs,
+            )}
             onFleetChanged={fleet.refresh}
             onOpen={() => {
               onOpenOverview();

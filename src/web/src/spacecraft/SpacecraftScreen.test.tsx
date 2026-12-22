@@ -29,6 +29,7 @@ const GONE: Spacecraft = {
 let yamcsProblem: string | null;
 let simulatorUp: boolean;
 let saves: boolean;
+let watchdogsUp: boolean;
 let refusal: string;
 let switched: unknown[];
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   yamcsProblem = null;
   simulatorUp = true;
   saves = true;
+  watchdogsUp = true;
   refusal = "";
   switched = [];
   vi.stubGlobal(
@@ -49,6 +51,11 @@ beforeEach(() => {
       if (url.includes("/fleet-status")) {
         return Response.json([
           { norad_id: 62611, ready: yamcsProblem === null, problem: yamcsProblem },
+        ]);
+      }
+      if (url === "/api/ops/watchdogs" && watchdogsUp) {
+        return Response.json([
+          { mission: "live-62611", known: true, runs_out_at: "1970-01-01T09:30:00Z" },
         ]);
       }
       if (url.includes("/api/sim/62611") && !simulatorUp) return new Response("", { status: 502 });
@@ -184,4 +191,23 @@ it("drops a save's reason once Flight Dynamics answers again", async () => {
   rerenderWithFleet(false);
 
   expect(card().queryByText(refusal)).toBeNull();
+});
+
+it("says when the watchdog runs out, in amber when it is soon", async () => {
+  show();
+  await settle();
+
+  const line = card().getByText("Watchdog").nextElementSibling;
+  expect(line?.textContent).toBe("Runs out in 9 h 30 min · 1 Jan 09:30 UTC");
+  expect(line?.className).toContain("warning-text");
+});
+
+it("says the watchdog isn't known while ops doesn't answer", async () => {
+  watchdogsUp = false;
+  show();
+  await settle();
+  expect(card().getByText("Watchdog").nextElementSibling?.textContent).toBe("—");
+
+  await settle(4000);
+  expect(card().getByText("Not known · Retrying.")).toBeTruthy();
 });

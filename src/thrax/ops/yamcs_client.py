@@ -50,6 +50,8 @@ class CommandRecord(BaseModel):
     """Who issued it: an address for the browser's, `automatic-pass` for an Automatic Pass's."""
     station: str | None = None
     """The uplink station an Automatic Pass sent it through; None for any other Command."""
+    accepted: bool = False
+    """Whether the spacecraft reported accepting it, however it ended after that."""
 
     @property
     def from_automatic_pass(self) -> bool:
@@ -309,6 +311,7 @@ def command_record(entry: dict) -> CommandRecord:
         waiting_in_queue=waiting and outcome is None,
         origin=entry.get("origin", ""),
         station=_station_of(entry, attributes),
+        accepted=attributes.get("Verifier_Acceptance_Status") == "OK",
     )
 
 

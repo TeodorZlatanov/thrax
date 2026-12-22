@@ -82,6 +82,11 @@
   font-size: 13px;
 }
 
+.kpi-watchdog {
+  display: block;
+  margin-top: 2px;
+}
+
 .card.kpi.greyed .kpi-value {
   color: var(--muted);
 }

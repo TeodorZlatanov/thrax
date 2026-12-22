@@ -150,6 +150,12 @@ from thrax.ops.scenarios import load_scenarios
 from thrax.ops.sentinel_view import sentinel_view
 from thrax.ops.spacecraft_instances import SpacecraftInstances, YamcsInstances
 from thrax.ops.stations_client import StationsClient, StationsSource
+from thrax.ops.watchdog import (
+    QUEUED_AT_MOST,
+    WATCHDOGS,
+    SpacecraftWatchdog,
+    watchdog_runs_out_at,
+)
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 from thrax.spacecraft_model.figures import ModelName
 
@@ -769,6 +775,28 @@ def create_app(
         # Side by side, so one spacecraft's slow Yamcs instance doesn't hold up the others'.
         with ThreadPoolExecutor(MOST_FLYING, thread_name_prefix="automatic-passes") as threads:
             return list(threads.map(last_of, flying(known_fleet.refresh())))
+
+    @app.get("/watchdogs")
+    def read_watchdogs() -> list[SpacecraftWatchdog]:
+        """Return when each flying spacecraft's watchdog runs out, in fleet order."""
+        at = now()
+
+        def watchdog_of(spacecraft: FleetSpacecraft) -> SpacecraftWatchdog:
+            watchdog = WATCHDOGS[spacecraft.model]
+            records = of(spacecraft.mission).yamcs.commands_since(at - watchdog - QUEUED_AT_MOST)
+            return SpacecraftWatchdog(
+                mission=spacecraft.mission,
+                known=records is not None,
+                runs_out_at=None
+                if records is None
+                else watchdog_runs_out_at(
+                    records, added_at=spacecraft.added_at, watchdog=watchdog, now=at
+                ),
+            )
+
+        # Side by side, so one spacecraft's slow Yamcs instance doesn't hold up the others'.
+        with ThreadPoolExecutor(MOST_FLYING, thread_name_prefix="watchdogs") as threads:
+            return list(threads.map(watchdog_of, flying(known_fleet.refresh())))
 
     @app.get("/fleet-status")
     def read_fleet_status() -> list[InstanceStatus]:

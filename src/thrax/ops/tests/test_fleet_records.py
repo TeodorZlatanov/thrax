@@ -331,3 +331,20 @@ def test_s17_reads_each_spacecrafts_last_automatic_pass(database_url: str) -> No
             },
         },
     ]
+
+
+def test_s8_and_s17_read_when_each_spacecrafts_watchdog_runs_out(database_url: str) -> None:
+    ops = Ops(database_url)
+    ops.fleet.spacecraft = first_fleet(NOW - timedelta(days=3))
+    ping = _automatic("PING", NOW - timedelta(hours=2), "COMPLETED")
+    ops.balkan_1_yamcs.commands = [ping.model_copy(update={"accepted": True})]
+    ops.balkan_2_yamcs.commands = None
+
+    with TestClient(ops.app) as client:
+        _until(lambda: ops.instances.running != set())
+        answer = client.get("/watchdogs").json()
+
+    assert answer == [
+        {"mission": "live", "known": False, "runs_out_at": None},
+        {"mission": BALKAN_1_LIVE, "known": True, "runs_out_at": "2026-12-21T10:00:00Z"},
+    ]

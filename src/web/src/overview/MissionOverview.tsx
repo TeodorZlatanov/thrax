@@ -13,6 +13,7 @@ import type { ActiveAlarms } from "../alarms/useAlarms";
 import { HandoverCard } from "../handover/HandoverCard";
 import type { GreyingContext } from "../passes/passGreying";
 import { FleetCard } from "../spacecraft/FleetCard";
+import { useWatchdogs, type WatchdogLine, watchdogLine } from "../spacecraft/watchdog";
 import {
   fileDownlinksUrl,
   imagesUrl,
@@ -107,6 +108,21 @@ function KpiCard({ label, opens, chip, value, line, greyed = false, onOpen }: Kp
       <span className="kpi-value mono">{value}</span>
       <span className="kpi-line">{line}</span>
     </button>
+  );
+}
+
+/** The Spacecraft card's second line: how long until its watchdog runs out. */
+function WatchdogText({ line }: { line: WatchdogLine }) {
+  return (
+    <span className={`kpi-watchdog${line.tone === "warning" ? " warning-text" : ""}`}>
+      {line.kind === "text" ? (
+        `Watchdog: ${line.text}`
+      ) : (
+        <>
+          Watchdog runs out in <span className="mono unbroken">{line.left}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -218,6 +234,11 @@ export function MissionOverview({
     snapshot,
     safeModePoll.latest === null ? null : safeModeEntries(safeModePoll.latest, nowMs),
   );
+  const watchdogOf = useWatchdogs(scenarioRun === null, addresses.mission);
+  const watchdog =
+    scenarioRun === null
+      ? watchdogLine(watchdogOf(addresses.mission), spacecraft.mode, nowMs)
+      : null;
   const battery = batteryView(snapshot);
   const onboard = onboardView(snapshot, offsetPoll.latest);
   const imagesPoll = usePoll(imagesUrl(addresses), IMAGES_POLL_MS, parseImages, {
@@ -280,9 +301,14 @@ export function MissionOverview({
                     {spacecraft.mode ?? "—"}
                   </span>
                 }
-                line={telemetryLine(
-                  `Safe mode entries seen in 30 days: ${spacecraft.safeModeEntries ?? "—"}`,
-                )}
+                line={
+                  <>
+                    {telemetryLine(
+                      `Safe mode entries seen in 30 days: ${spacecraft.safeModeEntries ?? "—"}`,
+                    )}
+                    {watchdog && <WatchdogText line={watchdog} />}
+                  </>
+                }
                 greyed={greyed}
                 onOpen={() => onOpen({ screen: "telemetry", plot: null })}
               />
