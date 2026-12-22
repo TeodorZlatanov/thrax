@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 
 import type { MissionAlarm } from "../alarms/useAlarms";
+import { UnbrokenDates } from "../controls/UnbrokenDates";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import {
   isLive,
@@ -175,7 +176,7 @@ function AnomalyCard({
   const anomaly = poll.latest;
   if (anomaly === null) {
     return (
-      <section className="glass card anomaly-card" aria-busy="true">
+      <section className="surface card anomaly-card" aria-busy="true">
         <div className="anomalies-skeleton">
           {[0, 1, 2].map((row) => (
             <span key={row} className="skeleton" />
@@ -196,7 +197,7 @@ function AnomalyCard({
   const actions = stateActions(anomaly.state);
   return (
     <section
-      className={`glass card anomaly-card${greyed ? " greyed" : ""}`}
+      className={`surface card anomaly-card${greyed ? " greyed" : ""}`}
       aria-labelledby="anomaly-title"
     >
       <div className="card-head">
@@ -383,7 +384,7 @@ export function Anomalies({
       </header>
       <div className="anomalies-layout">
         <section
-          className={`glass card anomaly-list${lost ? " greyed" : ""}`}
+          className={`surface card anomaly-list${lost ? " greyed" : ""}`}
           aria-labelledby="anomaly-list-title"
         >
           <div className="card-head">
@@ -433,12 +434,15 @@ export function Anomalies({
                       <span className="anomaly-number">{row.name}</span>
                       <span className={`chip ${row.tone}`}>{row.state}</span>
                     </span>
-                    <span className="anomaly-row-title">{row.title}</span>
+                    <span className="anomaly-row-title">
+                      <UnbrokenDates text={row.title} />
+                    </span>
                     {owners.length > 1 && (
                       <SpacecraftName spacecraft={ownerOf(row.mission).spacecraft} />
                     )}
                     <span className="mono muted anomaly-row-times">
-                      Opened {row.opened} · changed {row.changed}
+                      <span className="unbroken">Opened {row.opened}</span>
+                      <span className="unbroken">Changed {row.changed}</span>
                     </span>
                   </button>
                 </li>
@@ -462,7 +466,7 @@ export function Anomalies({
           </MissionAddressesProvider>
         ) : (
           rows !== null && (
-            <section className="glass card anomaly-card" aria-label="Anomaly">
+            <section className="surface card anomaly-card" aria-label="Anomaly">
               <p className="empty-state">Open an Anomaly to keep its evidence here.</p>
             </section>
           )

@@ -106,7 +106,7 @@ describe("the subsystem cards", () => {
       { label: "Solar input", value: "38.4 W" },
       { label: "Bus load", value: "15.5 W" },
     ]);
-    expect(eps.progress).toBeCloseTo(0.8725);
+    expect(eps.progress.fraction).toBeCloseTo(0.8725);
     expect(eps.chip).toBe("NOMINAL");
   });
 
@@ -128,7 +128,7 @@ describe("the subsystem cards", () => {
       { label: "Body rate", value: "0.05 °/s" },
     ]);
     // The fastest wheel's share of its momentum: speed over its 6,000 rpm top.
-    expect(adcs.progress).toBeCloseTo(4901 / 6000);
+    expect(adcs.progress.fraction).toBeCloseTo(4901 / 6000);
     expect(adcs.chip).toBe("WARN");
   });
 
@@ -141,7 +141,7 @@ describe("the subsystem cards", () => {
       { label: "Onboard time offset", value: "+1.3 s" },
       { label: "Onboard store", value: "62% · 4.3 days" },
     ]);
-    expect(obc.progress).toBeCloseTo(6250 / 10_080);
+    expect(obc.progress.fraction).toBeCloseTo(6250 / 10_080);
   });
 
   it("give COMMS the Link margin during a pass, and none between passes", () => {
@@ -152,11 +152,11 @@ describe("the subsystem cards", () => {
       { label: "Packets sent", value: "1,234,567" },
       { label: "Link margin", value: "12.3 dB" },
     ]);
-    expect(card("COMMS").progress).toBeCloseTo(12.34 / 20);
+    expect(card("COMMS").progress.fraction).toBeCloseTo(12.34 / 20);
 
     const between = card("COMMS", SNAPSHOT, BETWEEN_PASSES);
     expect(between.rows[4]).toEqual({ label: "Link margin", value: "Between passes" });
-    expect(between.progress).toBeNull();
+    expect(between.progress.fraction).toBeNull();
   });
 
   it("give COMMS the last logged Pass's best margin between passes, and the live one in a pass", () => {
@@ -179,7 +179,7 @@ describe("the subsystem cards", () => {
       label: "Last Pass margin",
       value: "17.1 dB · Svalbard",
     });
-    expect(comms(BETWEEN_PASSES)?.progress).toBeCloseTo(17.06 / 20);
+    expect(comms(BETWEEN_PASSES)?.progress.fraction).toBeCloseTo(17.06 / 20);
     expect(comms(IN_CONTACT)?.rows[4]).toEqual({ label: "Link margin", value: "12.3 dB" });
   });
 
@@ -194,7 +194,7 @@ describe("the subsystem cards", () => {
       { label: "Heater", value: "On · AUTO" },
     ]);
     // The battery's place in its 0 to 45 °C WARN range.
-    expect(tcs.progress).toBeCloseTo(9 / 45);
+    expect(tcs.progress.fraction).toBeCloseTo(9 / 45);
     expect(tcs.chip).toBe("NOMINAL");
     expect(tcs.sparkline).toBe("BAT_T");
   });
@@ -203,7 +203,7 @@ describe("the subsystem cards", () => {
     expect(card("TCS", { ...SNAPSHOT, BAT_T: value(-3.8, "warn") }).chip).toBe("WARN");
     expect(card("TCS", { ...SNAPSHOT, STRUCT_T: value(-45, "warn") }).chip).toBe("WARN");
     expect(card("TCS", { ...SNAPSHOT, SA_T: value(-105, "alarm") }).chip).toBe("ALARM");
-    expect(card("TCS", { ...SNAPSHOT, BAT_T: value(-3.8, "warn") }).progress).toBe(0);
+    expect(card("TCS", { ...SNAPSHOT, BAT_T: value(-3.8, "warn") }).progress.fraction).toBe(0);
   });
 
   it("say No data, with no chip and no bar, before any Telemetry", () => {
@@ -211,7 +211,7 @@ describe("the subsystem cards", () => {
 
     expect(eps.rows.every((row) => row.value === null)).toBe(true);
     expect(eps.chip).toBeNull();
-    expect(eps.progress).toBeNull();
+    expect(eps.progress).toEqual({ label: "State of charge", value: null, fraction: null });
   });
 
   it("give PAYLOAD the imager, the Payload Store's fill as its bar, and the last capture", () => {
@@ -236,7 +236,21 @@ describe("the subsystem cards", () => {
       { label: "Last capture", value: "31 Oct 14:02:07 UTC" },
     ]);
     expect(payload?.chip).toBe("WARN");
-    expect(payload?.progress).toBeCloseTo(0.855);
+    expect(payload?.progress.fraction).toBeCloseTo(0.855);
+  });
+
+  it("name what each bar measures, with its reading", () => {
+    const bars = subsystemCards(SNAPSHOT, null, IN_CONTACT, null)
+      .filter((each) => each.id !== "PAYLOAD")
+      .map((each) => `${each.progress.label}: ${each.progress.value}`);
+
+    expect(bars).toEqual([
+      "State of charge: 87%",
+      "Fastest wheel: 4901 of 6000 rpm",
+      "Onboard store: 62%",
+      "Link margin: 12 of 20 dB",
+      "Battery temperature: 9 of 45 °C",
+    ]);
   });
 
   it("open S3 plotting the main parameter, S4 for the radio, or S15 for the imager", () => {

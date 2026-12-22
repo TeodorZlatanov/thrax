@@ -146,7 +146,7 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
   const debrief = poll.latest;
   if (debrief === null) {
     return (
-      <section className="glass card debrief-card" aria-label="Debrief">
+      <section className="surface card debrief-card" aria-label="Debrief">
         {isLost(poll) ? (
           <p className="muted" role="status">
             The ops service isn&apos;t responding. Retrying.
@@ -159,7 +159,7 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
   }
   const { run, faults } = debrief;
   return (
-    <section className="glass card debrief-card" aria-labelledby="debrief-title">
+    <section className="surface card debrief-card" aria-labelledby="debrief-title">
       <div className="card-head">
         <h3 id="debrief-title">
           {run.title} <span className="mono muted">v{run.version}</span>
@@ -179,7 +179,7 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
               {fault.came && (
                 <div className="debrief-tiles">
                   {TILES.map(([label, key]) => (
-                    <div key={key} className="glass tile">
+                    <div key={key} className="surface tile">
                       <span className="tile-label">{label}</span>
                       <span className={fault[key] === null ? "tile-none" : "tile-time mono"}>
                         {duration(fault[key])}
@@ -293,7 +293,7 @@ export function Debriefs({
       </header>
       <div className="debriefs-layout">
         <section
-          className={`glass card debrief-runs${isLost(runs) ? " greyed" : ""}`}
+          className={`surface card debrief-runs${isLost(runs) ? " greyed" : ""}`}
           aria-labelledby="runs-title"
         >
           <div className="card-head">

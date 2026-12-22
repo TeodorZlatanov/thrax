@@ -117,9 +117,9 @@ function OpenAlarm({
           {row.raised}
           {row.dumped && <span className="dumped"> · in a Dump</span>}
         </td>
-        <td className={row.outOfLimits ? "" : "muted"}>{row.now}</td>
+        <td className={row.outOfLimits ? "now" : "now muted"}>{row.now}</td>
         <td>
-          <span className={row.state === "UNACKNOWLEDGED" ? `chip ${tone}` : "chip"}>
+          <span className={row.state === "UNACKNOWLEDGED" ? "chip outlined" : "chip"}>
             {row.state}
           </span>
           {row.shelvedUntil && <span className="muted shelved-until"> {row.shelvedUntil}</span>}
@@ -128,7 +128,7 @@ function OpenAlarm({
           {row.state === "UNACKNOWLEDGED" && opened !== "acknowledge" && (
             <button
               type="button"
-              className="button small"
+              className="button small row-action"
               disabled={lost}
               aria-label={`Acknowledge ${row.subject}`}
               onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
@@ -139,7 +139,7 @@ function OpenAlarm({
           {row.state === "SHELVED" ? (
             <button
               type="button"
-              className="button small"
+              className="button small row-action"
               disabled={lost}
               aria-label={`Unshelve ${row.subject}`}
               onClick={() => change(unshelveAlarm(addresses, alarm))}
@@ -149,7 +149,7 @@ function OpenAlarm({
           ) : (
             <button
               type="button"
-              className="button small"
+              className="button small row-action"
               disabled={lost}
               aria-expanded={opened === "shelve"}
               aria-label={`Shelve ${row.subject}`}
@@ -252,7 +252,7 @@ function History({
           nowMs,
         );
   return (
-    <section className="glass card past-alarms" aria-labelledby="past-alarms-title">
+    <section className="surface card past-alarms" aria-labelledby="past-alarms-title">
       <div className="card-head">
         <h3 id="past-alarms-title">History</h3>
         <span className="muted alarms-span">Last 7 days</span>
@@ -367,7 +367,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           Yamcs isn&apos;t answering for {unheard}, so its alarms may be missing. Retrying.
         </p>
       )}
-      <section className="glass card open-alarms" aria-labelledby="open-alarms-title">
+      <section className="surface card open-alarms" aria-labelledby="open-alarms-title">
         <div className="card-head">
           <h3 id="open-alarms-title">Open alarms</h3>
         </div>

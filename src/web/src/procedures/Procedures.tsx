@@ -287,7 +287,7 @@ function RunRecord({ runId, nowMs, onBack }: { runId: number; nowMs: number; onB
   const run = record.latest;
   const summary = run && pastRunRows([run], nowMs)[0];
   return (
-    <section className="glass card run-card run-record" aria-labelledby="run-record-title">
+    <section className="surface card run-card run-record" aria-labelledby="run-record-title">
       <div className="card-head">
         <h3 id="run-record-title">{run ? `${run.title} v${run.version}` : "Run record"}</h3>
         <button type="button" className="button small" onClick={onBack}>
@@ -362,7 +362,7 @@ function PastRuns({ nowMs, refreshKey, shownRunId, onOpen }: PastRunsProps) {
   const rows = runs.latest && pastRunRows(runs.latest, nowMs);
   return (
     <section
-      className={`glass card past-runs${isLost(runs) ? " greyed" : ""}`}
+      className={`surface card past-runs${isLost(runs) ? " greyed" : ""}`}
       aria-labelledby="past-runs-title"
     >
       <div className="card-head">
@@ -427,7 +427,10 @@ function RunCard({ run, lost, commanding, onChanged }: RunCardProps) {
   const [aborting, setAborting] = useState(false);
   const rows = stepRows(run);
   return (
-    <section className={`glass card run-card${lost ? " greyed" : ""}`} aria-labelledby="run-title">
+    <section
+      className={`surface card run-card${lost ? " greyed" : ""}`}
+      aria-labelledby="run-title"
+    >
       <div className="card-head">
         <h3 id="run-title">
           {run.title} v{run.version}
@@ -559,7 +562,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
       <OtherRuns />
       <div className="procedures-layout">
         <section
-          className={`glass card procedure-list${lost ? " greyed" : ""}`}
+          className={`surface card procedure-list${lost ? " greyed" : ""}`}
           aria-labelledby="procedure-list-title"
         >
           <div className="card-head">
@@ -634,7 +637,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
               onBack={() => setShownRunId(null)}
             />
           ) : active.latest === null ? (
-            <section className="glass card run-card" aria-busy="true">
+            <section className="surface card run-card" aria-busy="true">
               <div className="procedures-skeleton">
                 {[0, 1, 2].map((row) => (
                   <span key={row} className="skeleton" />
@@ -650,7 +653,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
               onChanged={onChanged}
             />
           ) : (
-            <section className="glass card run-card" aria-label="Run">
+            <section className="surface card run-card" aria-label="Run">
               <p className="empty-state">No run active. Start a Procedure to work it here.</p>
             </section>
           )}

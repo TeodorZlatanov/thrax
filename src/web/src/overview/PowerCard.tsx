@@ -69,7 +69,7 @@ export function PowerCard({ pastEclipses, nowMs }: PowerCardProps) {
 
   return (
     <section
-      className={`glass card overview-power span2${stale ? " greyed" : ""}`}
+      className={`surface card overview-power${stale ? " greyed" : ""}`}
       aria-labelledby="overview-power-title"
     >
       <div className="card-head">

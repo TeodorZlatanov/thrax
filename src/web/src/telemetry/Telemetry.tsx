@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { EclipsesAnswer } from "../eclipses/eclipsesApi";
 import { NotesButton } from "../notes/NotesButton";
@@ -81,11 +81,18 @@ type LatestValuesProps = {
   onPlot: (name: string) => void;
 };
 
-function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
+/** Every parameter's latest value, its rows scrolling in the card; a row chooses the plot. */
+export function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
   const values = view.kind === "values" ? view : null;
   const greyed = values === null || !values.receiving || values.paused;
+  const plottedRow = useRef<HTMLTableRowElement>(null);
+  // A parameter chosen in the plot's own dropdown can have its row out of sight.
+  useEffect(() => {
+    // In braces: newer browsers return a promise here, which React would call as a cleanup.
+    plottedRow.current?.scrollIntoView({ block: "nearest" });
+  }, [plotted]);
   return (
-    <section className="glass card latest-values" aria-labelledby="latest-values-title">
+    <section className="surface card latest-values" aria-labelledby="latest-values-title">
       <div className="card-head">
         <h3 id="latest-values-title">Latest values</h3>
         {values && (
@@ -94,77 +101,80 @@ function LatestValues({ view, offset, plotted, onPlot }: LatestValuesProps) {
           </span>
         )}
       </div>
-      <table className={`telemetry-table${greyed ? " greyed" : ""}`}>
-        {GROUPS.map((group) => (
-          <tbody key={group}>
-            <tr>
-              <th scope="rowgroup" colSpan={3}>
-                {group}
-              </th>
-            </tr>
-            {PARAMETERS.filter((parameter) => parameter.group === group).map((parameter) => {
-              const value = values?.snapshot[parameter.name] ?? null;
-              const isPlotted = parameter.name === plotted;
-              return (
-                // The row is a larger target for the pointer; the button in it is the keyboard's.
-                <tr
-                  key={parameter.name}
-                  className={isPlotted ? "plotted" : undefined}
-                  onClick={() => onPlot(parameter.name)}
-                >
+      <div className="latest-values-rows">
+        <table className={`telemetry-table${greyed ? " greyed" : ""}`}>
+          {GROUPS.map((group) => (
+            <tbody key={group}>
+              <tr>
+                <th scope="rowgroup" colSpan={3}>
+                  {group}
+                </th>
+              </tr>
+              {PARAMETERS.filter((parameter) => parameter.group === group).map((parameter) => {
+                const value = values?.snapshot[parameter.name] ?? null;
+                const isPlotted = parameter.name === plotted;
+                return (
+                  // The row is a larger target for the pointer; the button in it is the keyboard's.
+                  <tr
+                    key={parameter.name}
+                    ref={isPlotted ? plottedRow : undefined}
+                    className={isPlotted ? "plotted" : undefined}
+                    onClick={() => onPlot(parameter.name)}
+                  >
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="plot-choice"
+                        aria-pressed={isPlotted}
+                        aria-label={`Plot ${parameter.label} ${parameter.name}`}
+                      >
+                        {parameter.label}
+                        <span className="mono parameter-name">{parameter.name}</span>
+                      </button>
+                    </th>
+                    <td className="mono value">
+                      {view.kind === "loading" ? (
+                        <span className="skeleton" />
+                      ) : value === null ? (
+                        <span className="muted">No data</span>
+                      ) : parameter.name === "STORE_COUNT" && typeof value.value === "number" ? (
+                        <StoreFill count={value.value} />
+                      ) : parameter.name === "ADCS_MODE" && typeof value.value === "string" ? (
+                        <span className={`chip ${adcsModeTone(value.value)}`}>{value.value}</span>
+                      ) : parameter.name === "HEATER_STATE" && values ? (
+                        <HeaterRow snapshot={values.snapshot} />
+                      ) : (
+                        formatValue(value, parameter.decimals, parameter.unit, parameter.name)
+                      )}
+                    </td>
+                    <td className="limit">
+                      {value && <LimitChip limit={value.limit} greyed={greyed} />}
+                    </td>
+                  </tr>
+                );
+              })}
+              {group === "Platform" && (
+                // Measured on the ground, not sent down, so it has no plot and no limits.
+                <tr>
                   <th scope="row">
-                    <button
-                      type="button"
-                      className="plot-choice"
-                      aria-pressed={isPlotted}
-                      aria-label={`Plot ${parameter.label} ${parameter.name}`}
-                    >
-                      {parameter.label}{" "}
-                      <span className="mono parameter-name">{parameter.name}</span>
-                    </button>
+                    <span className="plain-row-label">Onboard time offset</span>
                   </th>
                   <td className="mono value">
                     {view.kind === "loading" ? (
                       <span className="skeleton" />
-                    ) : value === null ? (
+                    ) : offset === null ? (
                       <span className="muted">No data</span>
-                    ) : parameter.name === "STORE_COUNT" && typeof value.value === "number" ? (
-                      <StoreFill count={value.value} />
-                    ) : parameter.name === "ADCS_MODE" && typeof value.value === "string" ? (
-                      <span className={`chip ${adcsModeTone(value.value)}`}>{value.value}</span>
-                    ) : parameter.name === "HEATER_STATE" && values ? (
-                      <HeaterRow snapshot={values.snapshot} />
                     ) : (
-                      formatValue(value, parameter.decimals, parameter.unit, parameter.name)
+                      formatOffset(offset.offsetS)
                     )}
                   </td>
-                  <td className="limit">
-                    {value && <LimitChip limit={value.limit} greyed={greyed} />}
-                  </td>
+                  <td className="limit" />
                 </tr>
-              );
-            })}
-            {group === "Platform" && (
-              // Measured on the ground, not sent down, so it has no plot and no limits.
-              <tr>
-                <th scope="row">
-                  <span className="plain-row-label">Onboard time offset</span>
-                </th>
-                <td className="mono value">
-                  {view.kind === "loading" ? (
-                    <span className="skeleton" />
-                  ) : offset === null ? (
-                    <span className="muted">No data</span>
-                  ) : (
-                    formatOffset(offset.offsetS)
-                  )}
-                </td>
-                <td className="limit" />
-              </tr>
-            )}
-          </tbody>
-        ))}
-      </table>
+              )}
+            </tbody>
+          ))}
+        </table>
+      </div>
     </section>
   );
 }
@@ -311,21 +321,21 @@ export function Telemetry({
           Telemetry paused: Yamcs isn&apos;t responding. Retrying.
         </p>
       )}
-      <div className="grid gauges">
-        {GAUGES.map((gauge) => (
-          <Gauge
-            key={gauge.name}
-            label={gauge.label}
-            unit={gauge.unit}
-            decimals={gauge.decimals}
-            min={gauge.min}
-            max={gauge.max}
-            value={values?.snapshot[gauge.name] ?? null}
-            greyed={greyed}
-          />
-        ))}
-      </div>
-      <div className="grid telemetry-cards">
+      <div className="telemetry-layout">
+        <div className="grid gauges">
+          {GAUGES.map((gauge) => (
+            <Gauge
+              key={gauge.name}
+              label={gauge.label}
+              unit={gauge.unit}
+              decimals={gauge.decimals}
+              min={gauge.min}
+              max={gauge.max}
+              value={values?.snapshot[gauge.name] ?? null}
+              greyed={greyed}
+            />
+          ))}
+        </div>
         <TelemetryPlot
           parameter={plottedParameter}
           onParameterChange={plot}

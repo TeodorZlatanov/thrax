@@ -13,7 +13,7 @@ export function OtherRuns() {
   const waiting = useActiveRuns(others);
   if (waiting.length === 0) return null;
   return (
-    <section className="glass card other-runs" aria-labelledby="other-runs-title">
+    <section className="surface card other-runs" aria-labelledby="other-runs-title">
       <div className="card-head">
         <h3 id="other-runs-title">Waiting on other spacecraft</h3>
       </div>

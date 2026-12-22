@@ -2,8 +2,9 @@ import { useState } from "react";
 
 import type { ActiveAlarms } from "../alarms/useAlarms";
 import { ConfirmDialog } from "../controls/ConfirmDialog";
-import { type Spacecraft, SPACECRAFT_COLOURS } from "../mission/fleetApi";
+import type { Spacecraft } from "../mission/fleetApi";
 import { spacecraftAddresses } from "../mission/missionAddresses";
+import { SpacecraftName } from "../mission/SpacecraftName";
 import { flyingOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
@@ -20,7 +21,7 @@ import {
   parseAutomaticPasses,
 } from "./automaticPasses";
 import { MOST_FLYING, retireSpacecraft, switchAutomaticPasses } from "./fleetChanges";
-import { alarmsText, type SpacecraftStatus, useFleetStatus } from "./fleetStatus";
+import { alarmsText, modeTone, type SpacecraftStatus, useFleetStatus } from "./fleetStatus";
 import { type StartStep, useStartSteps } from "./startSteps";
 import "./SpacecraftScreen.css";
 
@@ -168,16 +169,14 @@ function SpacecraftCard({
   const [wasReady, setWasReady] = useState(false);
   if (!wasReady && steps && missing.length === 0) setWasReady(true);
   return (
-    <article
-      className="glass card spacecraft-card"
-      aria-labelledby={nameId}
-      style={{ borderTopColor: SPACECRAFT_COLOURS[spacecraft.colour] }}
-    >
+    <article className="surface card spacecraft-card" aria-labelledby={nameId}>
       <div className="card-head">
-        <h2 id={nameId}>{spacecraft.name}</h2>
+        <h2 id={nameId}>
+          <SpacecraftName spacecraft={spacecraft} />
+        </h2>
         {active && <span className="chip info">ACTIVE</span>}
       </div>
-      <p className="muted">
+      <p className="spacecraft-card-model">
         {spacecraft.model} · NORAD {spacecraft.noradId} (shadowed)
         {!spacecraft.hasImager && " · no imager"}
       </p>
@@ -195,7 +194,13 @@ function SpacecraftCard({
           </div>
           <div>
             <dt>Mode</dt>
-            <dd className="mono">{status?.mode ?? "No Telemetry yet"}</dd>
+            <dd>
+              {status?.mode ? (
+                <span className={`chip ${modeTone(status.mode)}`}>{status.mode}</span>
+              ) : (
+                <span className="muted">No Telemetry yet</span>
+              )}
+            </dd>
           </div>
           <div>
             <dt>Battery</dt>
@@ -219,7 +224,7 @@ function SpacecraftCard({
         </p>
       )}
       <div className="form-buttons">
-        <button type="button" className="button primary" disabled={!wasReady} onClick={onOpen}>
+        <button type="button" className="button" disabled={!wasReady} onClick={onOpen}>
           {active ? "Open Mission Overview" : `Work with ${spacecraft.name}`}
         </button>
         {spacecraft.canRetire && (
@@ -370,7 +375,7 @@ export function SpacecraftScreen({
         ))}
       </div>
       {retired.length > 0 && (
-        <details className="glass card retired-spacecraft">
+        <details className="surface card retired-spacecraft">
           <summary>Retired ({retired.length})</summary>
           <ul>
             {retired.map((each) => (

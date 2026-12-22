@@ -42,7 +42,7 @@ export function Gauge({ label, unit, decimals, min, max, value, greyed }: GaugeP
   const tone = greyed ? "greyed" : limit === "warn" || limit === "alarm" ? limit : "ok";
   const fill = number === null ? 0 : gaugeFill(number, min, max);
   return (
-    <figure className={`glass card gauge ${tone}`}>
+    <figure className={`surface card gauge ${tone}`}>
       <svg viewBox="0 0 200 154" aria-hidden="true">
         {TICKS.map((tick, index) => (
           <line key={index} className="gauge-tick" {...tick} />

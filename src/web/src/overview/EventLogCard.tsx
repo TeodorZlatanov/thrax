@@ -30,7 +30,7 @@ export function EventLogCard({ onOpenLogbook }: EventLogCardProps) {
 
   return (
     <section
-      className={`glass card overview-events${stale ? " greyed" : ""}`}
+      className={`surface card overview-events${stale ? " greyed" : ""}`}
       aria-labelledby="overview-events-title"
     >
       <div className="card-head">

@@ -437,7 +437,7 @@ export function Globe({
           onOpenGroundStations={onOpenGroundStations}
         />
       )}
-      <div className="glass globe-controls">
+      <div className="surface globe-controls">
         <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.15)}>
           +
         </button>

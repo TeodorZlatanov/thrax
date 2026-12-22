@@ -3,9 +3,8 @@
   overflow: hidden;
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   background: #02050d;
-  box-shadow: var(--shadow-panel);
 }
 
 .spacecraft-legend {
@@ -18,7 +17,7 @@
   gap: 6px;
   padding: 6px 8px;
   margin: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   background: rgba(1, 6, 20, 0.8);
   color: var(--muted);
   font-size: 12px;

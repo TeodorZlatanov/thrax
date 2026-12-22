@@ -4,8 +4,6 @@
 }
 
 .mission-menu .spacecraft {
-  display: block;
-  width: 100%;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -26,8 +24,9 @@
   min-width: 220px;
   padding: 8px;
   border-radius: var(--radius-card);
-  background: var(--popover);
-  box-shadow: var(--shadow-float);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
 }
 
 .mission-menu-panel hr {

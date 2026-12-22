@@ -164,7 +164,7 @@ function AddEntry({ commands, offset, contact, yamcsLost, nowMs, onClose }: AddE
   };
   const sendBlocked = contact.sendBlocked;
   return (
-    <section className="glass card command-form schedule-form" aria-labelledby="add-entry-title">
+    <section className="surface card command-form schedule-form" aria-labelledby="add-entry-title">
       <div className="card-head">
         <h3 id="add-entry-title">Add entry</h3>
         <button type="button" className="button small" onClick={onClose}>
@@ -397,7 +397,7 @@ function AddTransmitWindow({
   };
   const sendBlocked = blocked ?? contact.sendBlocked;
   return (
-    <section className="glass card command-form schedule-form" aria-labelledby="add-window-title">
+    <section className="surface card command-form schedule-form" aria-labelledby="add-window-title">
       <div className="card-head">
         <h3 id="add-window-title">Add transmit window</h3>
         <button type="button" className="button small" onClick={onClose}>
@@ -518,7 +518,7 @@ type EntriesProps = {
 
 function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
   return (
-    <section className="glass card schedule-entries" aria-labelledby="schedule-entries-title">
+    <section className="surface card schedule-entries" aria-labelledby="schedule-entries-title">
       <div className="card-head">
         <h3 id="schedule-entries-title">Entries</h3>
         <span className="muted history-span">Soonest first</span>

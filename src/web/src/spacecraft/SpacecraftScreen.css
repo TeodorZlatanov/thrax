@@ -1,13 +1,29 @@
 .spacecraft-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
+}
+
+@media (max-width: 1500px) {
+  .spacecraft-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* A chip's height, so the rows below start level across a row of cards. */
+.spacecraft-card .card-head {
+  min-height: 24px;
+  margin-bottom: var(--space-1);
+}
+
+.spacecraft-card-model {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .spacecraft-card {
   display: flex;
   flex-direction: column;
-  border-top-width: 2px;
 }
 
 .spacecraft-card h2 {
@@ -17,9 +33,15 @@
 
 .spacecraft-values {
   display: grid;
-  gap: 6px;
+  gap: 2px;
   margin: var(--space-3) 0 var(--space-4);
   font-size: 13px;
+}
+
+/* A chip's height, so a row with the Mode chip is no taller than the others. */
+.spacecraft-values > div {
+  align-items: center;
+  min-height: 22px;
 }
 
 .spacecraft-values > div,
@@ -187,7 +209,7 @@
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   font-size: 13px;
   text-transform: capitalize;
   cursor: pointer;

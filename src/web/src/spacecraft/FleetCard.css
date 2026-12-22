@@ -1,25 +1,23 @@
-.fleet-card {
-  margin-bottom: var(--space-4);
-}
-
 .fleet-card ul {
   display: grid;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.fleet-card li + li {
+  border-top: 1px solid var(--divider);
+}
+
 .fleet-line {
   display: grid;
-  grid-template-columns: minmax(150px, 1.2fr) 150px minmax(110px, 1fr) minmax(180px, 2fr) 120px;
+  /* The name and the Mode, then the facts and the alarms under them. */
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-4);
+  gap: 2px var(--space-3);
   width: 100%;
-  min-height: 40px;
-  padding: 0 var(--space-3);
+  padding: 6px 0;
   border: 0;
-  border-radius: var(--radius-control);
   background: none;
   color: var(--text);
   font: inherit;
@@ -29,7 +27,16 @@
 }
 
 .fleet-line .chip {
-  justify-self: start;
+  justify-self: end;
+}
+
+.fleet-facts {
+  display: flex;
+  gap: var(--space-3);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .fleet-line:hover {
@@ -42,5 +49,7 @@
 }
 
 .fleet-alarms {
+  color: var(--muted);
+  font-size: 12px;
   text-align: right;
 }

@@ -10,6 +10,7 @@ import {
   parseQueue,
   parseVerificationReports,
   libraryFor,
+  libraryGroups,
   type LibraryCommand,
 } from "./commandingApi";
 
@@ -379,5 +380,23 @@ describe("the library of a spacecraft", () => {
 
     expect(names(true)).toEqual(["PING", "IMG_CAPTURE", "FS_DOWNLINK"]);
     expect(names(false)).toEqual(["PING"]);
+  });
+});
+
+describe("the library's groups", () => {
+  it("gather each group's Commands under one heading, in the order they first come", () => {
+    const command = (name: string, group: string) =>
+      ({ name, group, qualifiedName: `/BALKAN2/${name}` }) as LibraryCommand;
+
+    const groups = libraryGroups([
+      command("FS_DOWNLINK", "S-BAND"),
+      command("IMG_CAPTURE", "PAYLOAD"),
+      command("SBAND_TX", "S-BAND"),
+    ]);
+
+    expect(groups.map((each) => [each.name, each.commands.map(({ name }) => name)])).toEqual([
+      ["S-BAND", ["FS_DOWNLINK", "SBAND_TX"]],
+      ["PAYLOAD", ["IMG_CAPTURE"]],
+    ]);
   });
 });

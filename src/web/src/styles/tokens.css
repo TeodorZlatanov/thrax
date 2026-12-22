@@ -1,28 +1,30 @@
-/* Design tokens from docs/blueprint/design-brief.md, extracted from the design mock. */
+/* Design tokens from docs/blueprint/design-brief.md. */
 :root {
   --text: #e8f3ff;
-  --muted: rgba(200, 224, 255, 0.66);
+  --muted: #b0c1d8;
   --faint: rgba(200, 224, 255, 0.4); /* decoration only, never text */
-  --background: #030b1c;
-  --surface: rgba(6, 24, 58, 0.55);
-  --surface-strong: rgba(5, 18, 44, 0.82);
-  --border: rgba(150, 200, 255, 0.22);
-  --border-strong: rgba(150, 200, 255, 0.42);
-  --divider: rgba(150, 200, 255, 0.12);
-  --field-well: rgba(1, 8, 22, 0.55); /* every form control's fill, a well cut into the panel */
-  --popover: #071730; /* opaque, so the panel under an open list doesn't show through */
+  --background: #05070c;
+  --rail: #080b12;
+  --surface: #0b1018; /* every card and panel */
+  --surface-raised: #0e141e; /* what floats over other content: menus, dialogs, the notes drawer */
+  --field-well: #06090f; /* every form control's fill, a well cut into the panel */
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --divider: rgba(255, 255, 255, 0.07);
+  --scrollbar: rgba(255, 255, 255, 0.2) transparent;
   --accent: #6cc4ff;
-  --accent-deep: #2f8cff;
+  --accent-deep: #1e9bff;
+  --primary: #1e9bff;
+  --primary-hover: #4db0ff;
+  --on-primary: #03101f;
   --nominal: #38e08c;
   --warning: #ffc155;
   --alarm: #ff6b7a;
-  --inactive: #8094b0;
+  --inactive: #94a7c2;
   /* Only what says "this is a Scenario, not the Live Mission"; never a status. */
   --scenario: #b48cff;
   --scenario-tint: rgba(180, 140, 255, 0.14);
   --scenario-border: rgba(180, 140, 255, 0.45);
-  --rail-top: #1b2535;
-  --rail-bottom: #121a26;
 
   --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -34,23 +36,15 @@
   --space-6: 24px;
   --space-8: 32px;
 
+  --top-bar-height: 40px;
+  --screen-top: 80px; /* where a screen begins, below the top bar */
   --pass-panel-width: 320px;
 
-  --radius-tag: 6px;
-  --radius-control: 6px;
-  --radius-input: 8px;
-  --radius-button: 10px;
-  --radius-card: 12px;
-  --radius-panel: 16px;
-  --radius-pill: 999px;
+  --radius-tag: 2px;
+  --radius-control: 3px;
+  --radius-card: 4px;
 
-  --shadow-panel: 0 12px 40px rgba(0, 10, 40, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --shadow-rail: 6px 0 30px rgba(0, 0, 0, 0.45);
-  --shadow-float:
-    0 0 0 1px var(--border-strong), inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 12px 32px -8px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --shadow-rail-active:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px rgba(40, 110, 220, 0.35);
+  --shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.6);
 
   --duration-hover: 150ms;
   --duration-color: 200ms;

@@ -248,7 +248,7 @@ export function Logbook({
       />
 
       <form
-        className="glass card note-composer"
+        className="surface card note-composer"
         onSubmit={(event) => {
           event.preventDefault();
           if (text.trim() !== "" && !saving && !lost) void save();
@@ -317,7 +317,7 @@ export function Logbook({
       </div>
 
       <section
-        className={`glass card logbook-entries${lost ? " greyed" : ""}`}
+        className={`surface card logbook-entries${lost ? " greyed" : ""}`}
         aria-label="Entries"
       >
         {poll.latest === null && !lost && (
@@ -336,6 +336,9 @@ export function Logbook({
               const entry = entries.find((each) => each.id === row.id);
               return (
                 <li key={row.id} className={`logbook-entry ${row.kind}`}>
+                  <time className="mono muted" dateTime={entry?.at}>
+                    {row.time}
+                  </time>
                   <KindIcon kind={row.kind} tone={row.tone} />
                   <div className="logbook-line">
                     <p>
@@ -346,9 +349,6 @@ export function Logbook({
                     </p>
                     {row.correction && <small className="muted">{row.correction}</small>}
                   </div>
-                  <time className="mono muted" dateTime={entry?.at}>
-                    {row.time}
-                  </time>
                   {row.target && canOpen(row.target, row.mission) && (
                     <button
                       type="button"
@@ -381,7 +381,7 @@ export function Logbook({
                   {row.kind === "note" && entry && !isRetired(row.mission) && (
                     <button
                       type="button"
-                      className="button small"
+                      className="button small row-action"
                       disabled={lost}
                       onClick={() => {
                         setCorrects(entry);

@@ -159,7 +159,7 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
 
   return (
     <section
-      className={`glass card payload-images${isLost(images) ? " greyed" : ""}`}
+      className={`surface card payload-images${isLost(images) ? " greyed" : ""}`}
       aria-labelledby="images-title"
     >
       <div className="card-head">
@@ -312,7 +312,7 @@ type FileDownlinksCardProps = {
 function FileDownlinksCard({ poll, next, noSband }: FileDownlinksCardProps) {
   return (
     <section
-      className={`glass card file-downlinks${isLost(poll) ? " greyed" : ""}`}
+      className={`surface card file-downlinks${isLost(poll) ? " greyed" : ""}`}
       aria-labelledby="file-downlinks-title"
     >
       <div className="card-head">
@@ -394,7 +394,7 @@ function PayloadStoreCard({ addresses, contact }: PayloadStoreCardProps) {
 
   return (
     <section
-      className={`glass card payload-store${isLost(poll) ? " greyed" : ""}`}
+      className={`surface card payload-store${isLost(poll) ? " greyed" : ""}`}
       aria-labelledby="payload-store-title"
     >
       <div className="card-head">
@@ -469,7 +469,7 @@ export function Payload(props: PayloadProps) {
           <p className="screen-line">No imager</p>
         </div>
       </header>
-      <section className="glass card">
+      <section className="surface card">
         <p className="empty-state">
           {name} carries no imager, as its Real Counterpart carries none that is published. It takes
           no Images and has no Payload Store.

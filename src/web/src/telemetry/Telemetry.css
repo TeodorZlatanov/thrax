@@ -1,4 +1,23 @@
-/* The Telemetry screen (S3). */
+/* The Telemetry screen (S3) fills the window, and the latest values scroll in their own card. */
+.screen.telemetry {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* On a shorter window the page scrolls rather than squeezing the plot flat. */
+  min-height: 620px;
+}
+
+/* The gauges over the plot; the latest values beside both, full height, and wide enough on a
+   small window that few of their names wrap. */
+.telemetry-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 2fr) minmax(420px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  min-height: 0;
+}
+
 .telemetry-paused {
   margin-bottom: var(--space-4);
   color: var(--warning);
@@ -8,7 +27,6 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
-  margin-bottom: var(--space-4);
 }
 
 /* The brief's arc gauge. */
@@ -43,23 +61,19 @@
 
 .gauge-fill {
   stroke: var(--accent);
-  filter: drop-shadow(0 0 6px var(--accent));
   transition: stroke var(--duration-color);
 }
 
 .gauge.warn .gauge-fill {
   stroke: var(--warning);
-  filter: drop-shadow(0 0 6px var(--warning));
 }
 
 .gauge.alarm .gauge-fill {
   stroke: var(--alarm);
-  filter: drop-shadow(0 0 6px var(--alarm));
 }
 
 .gauge.greyed .gauge-fill {
   stroke: var(--inactive);
-  filter: none;
 }
 
 .gauge-value {
@@ -97,21 +111,16 @@
   text-transform: uppercase;
 }
 
-/* The plot card two columns wide, the latest values card one. */
-.grid.telemetry-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: var(--space-4);
-}
-
 .telemetry-plot {
-  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* The brief's telemetry plot: no border, recessive axes, one accent line. */
 .plot-area {
-  height: 240px;
+  flex: 1;
+  min-height: 0;
 }
 
 .plot {
@@ -141,7 +150,7 @@
 
 .plot-frame {
   position: relative;
-  border-radius: var(--radius-input);
+  border-radius: var(--radius-control);
 }
 
 /* The globe's night colour: eclipse stretches darken, sunlit ones stay clear. */
@@ -194,8 +203,9 @@
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border-radius: var(--radius-input);
-  background: var(--surface-strong);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
   font-size: 12px;
   white-space: nowrap;
   pointer-events: none;
@@ -244,6 +254,24 @@
 }
 
 /* The latest values card; a row chooses the plotted parameter. */
+.latest-values {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  min-height: 0;
+}
+
+.latest-values-rows {
+  flex: 1;
+  min-height: 0;
+  margin-right: -10px;
+  padding-right: 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar);
+}
+
 .packet-time {
   color: var(--muted);
   font-size: 12px;
@@ -254,8 +282,10 @@
 }
 
 .empty-state {
-  margin-bottom: var(--space-3);
+  padding: var(--space-6) 0;
   color: var(--muted);
+  font-size: 13px;
+  text-align: center;
 }
 
 .telemetry-table {
@@ -263,8 +293,13 @@
   border-collapse: collapse;
 }
 
+/* The group being read stays named while its rows scroll under it. */
 .telemetry-table th[scope="rowgroup"] {
-  padding: var(--space-4) 10px var(--space-2);
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: var(--space-3) 10px var(--space-2);
+  background: var(--surface);
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -279,7 +314,7 @@
 
 .telemetry-table th[scope="row"],
 .telemetry-table td {
-  height: 44px;
+  height: 36px;
   padding: 0 10px;
   border-top: 1px solid var(--divider);
   font-size: 12px;
@@ -293,10 +328,17 @@
 }
 
 .telemetry-table tbody tr:has(.plot-choice) {
+  /* Clear of the group heading that sticks above it. */
+  scroll-margin-top: 36px;
   cursor: pointer;
 }
 
+/* The name goes under a long label, in line with it. */
 .plot-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
   padding: 0;
   border: 0;
   background: none;
@@ -325,12 +367,12 @@
 }
 
 .parameter-name {
-  margin-left: var(--space-2);
   color: var(--muted);
   font-size: 11px;
 }
 
 .telemetry-table td.value {
+  padding-left: 0;
   font-size: 13px;
   text-align: right;
   white-space: nowrap;
@@ -399,7 +441,7 @@
 .progress-bar {
   display: block;
   height: 4px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }

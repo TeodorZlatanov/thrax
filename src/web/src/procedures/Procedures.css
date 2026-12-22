@@ -85,7 +85,7 @@
   height: 24px;
   place-items: center;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 12px;

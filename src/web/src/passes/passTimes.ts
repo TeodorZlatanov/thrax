@@ -72,8 +72,13 @@ export function nextPass(
   return passes.find((pass) => shows(pass.station_id) && Date.parse(pass.aos) > nowMs) ?? null;
 }
 
+/** A UTC time to the minute, with its day: "30 Oct 03:14". */
+export function formatUtcDayAndMinute(utc: string): string {
+  const when = new Date(utc);
+  return `${formatDay(when)} ${when.toISOString().slice(11, 16)}`;
+}
+
 /** A pass's AOS as a short date and time for messages about later days: "30 Oct 03:14 UTC". */
 export function formatLaterAos(pass: PassSummary): string {
-  const when = new Date(pass.aos);
-  return `${formatDay(when)} ${when.toISOString().slice(11, 16)} UTC`;
+  return `${formatUtcDayAndMinute(pass.aos)} UTC`;
 }

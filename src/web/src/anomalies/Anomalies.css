@@ -57,11 +57,11 @@
   gap: var(--space-2);
 }
 
-/* The design brief: the number in JetBrains Mono 13 px 600 before the title. */
+/* The design brief: the number in JetBrains Mono 13 px 500 before the title. */
 .anomaly-number {
   font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* The chosen Anomaly's head is its name, not a card label: its title reads as written. */
@@ -74,6 +74,8 @@
 }
 
 .anomaly-row-times {
+  display: flex;
+  flex-direction: column;
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -247,7 +249,7 @@
   padding: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  scrollbar-color: var(--scrollbar);
   list-style: none;
   font-size: 13px;
 }

@@ -80,7 +80,7 @@ export function FaultsCard({ disabled, nowMs }: FaultsCardProps) {
   };
   return (
     <section
-      className={`glass card instructor-card${isLost(faults) ? " greyed" : ""}`}
+      className={`surface card instructor-card${isLost(faults) ? " greyed" : ""}`}
       aria-labelledby="faults-title"
     >
       <div className="card-head">

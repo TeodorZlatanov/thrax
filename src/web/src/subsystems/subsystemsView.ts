@@ -20,6 +20,12 @@ export type CardTarget =
 /** One row of a card's key-value list; `value` is null for "No data". */
 export type CardRow = { label: string; value: string | null };
 
+/**
+ * A card's Progress bar: what it measures, the reading it stands for, and its fill from 0 to 1.
+ * Without a reading, `value` and `fraction` are null and the bar is empty.
+ */
+export type CardProgress = { label: string; value: string | null; fraction: number | null };
+
 /** One subsystem card, decided from the newest Housekeeping. */
 export type SubsystemCard = {
   id: SubsystemId;
@@ -27,8 +33,8 @@ export type SubsystemCard = {
   what: string;
   chip: SubsystemChip | null;
   rows: CardRow[];
-  /** The Progress bar's fill from 0 to 1; null leaves it empty. */
-  progress: number | null;
+  /** What the Progress bar at its foot measures. */
+  progress: CardProgress;
   /** The parameter its sparkline draws over the last 2 hours. */
   sparkline: string;
   target: CardTarget;
@@ -38,8 +44,8 @@ export type SubsystemCard = {
 export const WHEEL_TOP_RPM = 6000;
 /** The Link margin that fills COMMS's Progress bar: a strong pass, as S4 draws its bars. */
 export const FULL_LINK_MARGIN_DB = 20;
-/** The battery's WARN range in °C, which TCS's Progress bar spans. */
-export const BATTERY_RANGE_C = { low: 0, high: 45 } as const;
+/** The battery's upper WARN limit in °C, which fills TCS's Progress bar; its lower one is 0. */
+export const BATTERY_WARN_HIGH_C = 45;
 
 const RANK: Record<LimitState, number> = { none: 0, ok: 0, warn: 1, alarm: 2 };
 
@@ -49,6 +55,22 @@ export function worstLimit(values: readonly (TelemetryValue | undefined)[]): Sub
   if (present.length === 0) return null;
   const worst = Math.max(...present.map((value) => RANK[value.limit]));
   return (["NOMINAL", "WARN", "ALARM"] as const)[worst];
+}
+
+/** A bar that a reading of `full` fills; `full` is named beside the reading unless it is 100%. */
+function progress(
+  label: string,
+  reading: number | null,
+  full: number,
+  unit: "%" | "rpm" | "dB" | "°C",
+): CardProgress {
+  if (reading === null) return { label, value: null, fraction: null };
+  const rounded = reading.toFixed(0);
+  return {
+    label,
+    value: unit === "%" ? `${rounded}%` : `${rounded} of ${full} ${unit}`,
+    fraction: clamp(reading / full),
+  };
 }
 
 function number(snapshot: TelemetrySnapshot, name: string): number | null {
@@ -159,7 +181,7 @@ export function subsystemCards(
         { label: "Solar input", value: fixed(number(snapshot, "SA_P"), 1, "W") },
         { label: "Bus load", value: fixed(number(snapshot, "BUS_P"), 1, "W") },
       ],
-      progress: charge === null ? null : clamp(charge / 100),
+      progress: progress("State of charge", charge, 100, "%"),
       sparkline: "BAT_SOC",
       target: { screen: "telemetry", plot: "BAT_SOC" },
     },
@@ -183,7 +205,7 @@ export function subsystemCards(
         { label: "Fastest wheel", value: fixed(wheel, 0, "rpm") },
         { label: "Body rate", value: fixed(rate, 2, "°/s") },
       ],
-      progress: wheel === null ? null : clamp(wheel / WHEEL_TOP_RPM),
+      progress: progress("Fastest wheel", wheel, WHEEL_TOP_RPM, "rpm"),
       sparkline: "POINT_ERR",
       target: { screen: "telemetry", plot: "POINT_ERR" },
     },
@@ -200,7 +222,12 @@ export function subsystemCards(
         },
         { label: "Onboard store", value: store === null ? null : storeFill(store).text },
       ],
-      progress: store === null ? null : storeFill(store).fraction,
+      progress: progress(
+        "Onboard store",
+        store === null ? null : storeFill(store).fraction * 100,
+        100,
+        "%",
+      ),
       sparkline: "STORE_COUNT",
       target: { screen: "telemetry", plot: "STORE_COUNT" },
     },
@@ -226,7 +253,7 @@ export function subsystemCards(
         { label: "Packets sent", value: packets === null ? null : packets.toLocaleString("en") },
         link.row,
       ],
-      progress: link.marginDb === null ? null : clamp(link.marginDb / FULL_LINK_MARGIN_DB),
+      progress: progress(link.row.label, link.marginDb, FULL_LINK_MARGIN_DB, "dB"),
       sparkline: "TX_POWER",
       target: { screen: "ground-stations" },
     },
@@ -243,10 +270,7 @@ export function subsystemCards(
           value: heater === null ? null : [heater.state, heater.mode].filter(Boolean).join(" · "),
         },
       ],
-      progress:
-        battery === null
-          ? null
-          : clamp((battery - BATTERY_RANGE_C.low) / (BATTERY_RANGE_C.high - BATTERY_RANGE_C.low)),
+      progress: progress("Battery temperature", battery, BATTERY_WARN_HIGH_C, "°C"),
       sparkline: "BAT_T",
       target: { screen: "telemetry", plot: "BAT_T" },
     },
@@ -270,7 +294,7 @@ export function subsystemCards(
               : capturedText(new Date(lastCapture).toISOString()),
         },
       ],
-      progress: fill === null ? null : clamp(fill / 100),
+      progress: progress("Payload Store", fill, 100, "%"),
       sparkline: "PAYLOAD_FILL_PCT",
       target: { screen: "payload" },
     },

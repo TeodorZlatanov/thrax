@@ -31,7 +31,7 @@ export type LibraryCommand = {
   /** "/BALKAN2/PING": how Yamcs's API names it. */
   qualifiedName: string;
   description: string;
-  /** The library's group chip, such as "TEST". */
+  /** Its heading in the library, such as "TEST". */
   group: string;
   arguments: CommandArgument[];
   risky: RiskyRule;
@@ -392,6 +392,20 @@ export const SCHEDULE_GROUP = "SCHEDULE";
 
 /** What only a spacecraft with an imager answers to: its captures and its Payload Store. */
 const IMAGER_COMMANDS = ["IMG_CAPTURE", "PAYLOAD_LIST", "PAYLOAD_DELETE", "FS_DOWNLINK"];
+
+/** One heading of the Command library and the Commands under it. */
+export type LibraryGroup = { name: string; commands: LibraryCommand[] };
+
+/** The library under one heading per group, groups and Commands in the spacecraft database's order. */
+export function libraryGroups(commands: readonly LibraryCommand[]): LibraryGroup[] {
+  const groups = new Map<string, LibraryCommand[]>();
+  for (const command of commands) {
+    const group = groups.get(command.group);
+    if (group) group.push(command);
+    else groups.set(command.group, [command]);
+  }
+  return [...groups].map(([name, grouped]) => ({ name, commands: grouped }));
+}
 
 /** The Commands S5's library, and the add entry form, offer for `spacecraft`. */
 export function libraryFor(

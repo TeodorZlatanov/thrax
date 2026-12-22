@@ -22,7 +22,7 @@ export function OpenAnomalyButton({ start, subject, disabled, onOpened }: OpenAn
     <>
       <button
         type="button"
-        className="button small"
+        className="button small row-action"
         disabled={disabled || sending}
         aria-label={`Open an Anomaly from ${subject}`}
         onClick={() => {

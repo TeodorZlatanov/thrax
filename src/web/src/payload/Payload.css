@@ -53,7 +53,7 @@
 .store-used {
   margin: 0 0 var(--space-2);
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .store-bar.warning i {
@@ -91,6 +91,7 @@
   background: none;
   color: var(--accent);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -202,10 +203,9 @@
 }
 
 .area-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: baseline;
   gap: var(--space-2) var(--space-4);
   width: 100%;
   padding: var(--space-2) 0;
@@ -231,8 +231,8 @@
 }
 
 .area-next {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
 }
 
@@ -287,8 +287,7 @@
 }
 
 .capture-rows li.marked {
-  box-shadow: inset 3px 0 0 var(--warning);
-  padding-left: var(--space-2);
+  background: rgba(255, 193, 85, 0.08);
 }
 
 .capture-head {
@@ -381,10 +380,9 @@
   gap: var(--space-2);
 }
 
-.opportunity-add .bands-select {
-  width: auto;
+.opportunity-add .select-trigger {
+  min-width: 76px;
   height: 28px;
-  padding-block: 0;
 }
 
 .opportunity-rows li > :last-child {
@@ -403,7 +401,20 @@
 }
 
 .area-earlier {
-  display: block;
+  grid-column: 3;
+  text-align: right;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Without room for three columns, the earlier spacecraft goes under the opportunity. */
+@media (max-width: 1800px) {
+  .area-row {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+
+  .area-earlier {
+    grid-column: 2;
+    text-align: left;
+  }
 }

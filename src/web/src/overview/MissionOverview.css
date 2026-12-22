@@ -1,55 +1,37 @@
-/* The Mission Overview screen (S8): the mock's four KPI cards, then its cards below. */
-.overview-kpis {
+/* The Mission Overview screen (S8): the Active spacecraft in the wide column, and beside it the rest
+   of the fleet, the event log and the orbit. Each column stacks by itself, so neither leaves gaps. */
+.overview-columns {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.overview-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
 }
 
-@media (max-width: 1200px) {
-  .overview-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .overview-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.overview-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
 }
 
-.overview .span2 {
-  grid-column: span 2;
+.overview-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
 }
 
-.overview .span3 {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 1200px) {
-  .overview .span2 {
-    grid-column: auto;
-  }
-}
-
-/* The whole card is the button; it keeps the glass card's look, as on S7. */
+/* The whole card is the button. */
 .card.kpi {
   display: flex;
   flex-direction: column;
   width: 100%;
-  min-height: 132px;
+  padding-block: 14px;
   text-align: left;
   cursor: pointer;
   transition: border-color var(--duration-hover) ease;
 }
 
 .card.kpi:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--border-strong);
 }
 
 .card.kpi:focus-visible {
@@ -60,9 +42,18 @@
 /* A chip's height, so a card without one keeps its value level with the rest of the row. */
 .card.kpi .card-head {
   min-height: 22px;
+  margin-bottom: 6px;
+}
+
+/* A long station name is cut before it breaks the head in two. */
+.card.kpi .chip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kpi-label {
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -71,8 +62,8 @@
 }
 
 .kpi-value {
-  font-size: 28px;
-  font-weight: 600;
+  font-size: 30px;
+  font-weight: 400;
   letter-spacing: -0.02em;
   line-height: 1.1;
 }
@@ -80,8 +71,9 @@
 .kpi-value small {
   margin-left: var(--space-1);
   color: var(--muted);
-  font-size: 15px;
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: 0;
 }
 
 .kpi-line {
@@ -191,7 +183,7 @@
 .power-legend i {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
 }
 
 .power-legend .generated,
@@ -246,7 +238,7 @@
 .skeleton-chart {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-input);
+  border-radius: var(--radius-control);
   background: linear-gradient(
       90deg,
       rgba(255, 255, 255, 0.06) 0%,
@@ -321,9 +313,15 @@
   display: block;
   width: 120px;
   height: 4px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
+}
+
+@media (max-width: 1500px) {
+  .margin-bar {
+    width: 80px;
+  }
 }
 
 .margin-bar i {
@@ -357,7 +355,7 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: 11px 0;
+  padding: 7px 0;
   border: 0;
   border-top: 1px solid var(--divider);
   background: none;

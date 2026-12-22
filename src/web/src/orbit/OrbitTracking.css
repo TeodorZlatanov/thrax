@@ -35,7 +35,7 @@
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-control);
   background: none;
   font-size: 16px;
   cursor: pointer;
@@ -57,70 +57,41 @@
   color: var(--accent);
 }
 
-/* One narrow column at the bottom left, kept off the globe: the look-ahead slider, the data
-   badges, then the orbit card. */
-.orbit-tracking-bottom {
+/* The Active spacecraft's figures in one card, narrow enough for the corner beside the globe. */
+.orbit-readout {
   position: absolute;
   left: var(--space-6);
   bottom: var(--space-6);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  pointer-events: none;
+  width: 192px;
+  padding: 2px 12px;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
-.orbit-tracking-bottom > * {
-  pointer-events: auto;
+.orbit-readout > section {
+  padding: 8px 0;
 }
 
-.orbit-tracking-badges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.orbit-tracking-readouts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-/* The mock's orbit card; labels use muted, not faint, per the design brief. */
-.orbit-card {
-  padding: 10px 14px;
-  background: rgba(6, 22, 54, 0.55);
+.orbit-readout > section + section {
+  border-top: 1px solid var(--divider);
 }
 
 .orbit-card dl {
   display: grid;
-  grid-template-columns: repeat(5, auto);
-  gap: 2px 14px;
-}
-
-.orbit-card dt {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--muted);
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0 var(--space-3);
+  margin-top: 2px;
 }
 
 .orbit-card dd {
-  font-size: 13px;
-  white-space: nowrap;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .orbit-card-status {
   margin-top: 6px;
-  font-size: 11px;
   color: var(--muted);
-}
-
-.orbit-card.stale {
-  border-color: rgba(255, 193, 85, 0.5);
+  font-size: 11px;
 }
 
 .orbit-card.stale dd,
@@ -131,21 +102,16 @@
 .orbit-data-badge {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
-  padding: 6px 12px;
-  white-space: nowrap;
-  background: var(--surface-strong);
-  font-size: 12px;
-  line-height: 1.4;
+  gap: 6px;
 }
 
 .orbit-data-badge .status-dot {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-pill);
+  margin-inline: 3px;
+  border-radius: 50%;
   background: var(--dot-color);
-  box-shadow: 0 0 10px var(--dot-color);
 }
 
 .orbit-data-badge.level-nominal {
@@ -154,20 +120,19 @@
 
 .orbit-data-badge.level-warning {
   --dot-color: var(--warning);
-  border-color: rgba(255, 193, 85, 0.5);
 }
 
 .orbit-data-badge.level-alarm {
   --dot-color: var(--alarm);
-  border-color: rgba(255, 107, 122, 0.55);
 }
 
 .orbit-data-badge.level-inactive {
   --dot-color: var(--inactive);
 }
 
-.orbit-data-badge p + p {
-  margin-top: 2px;
+.badge-line.tone-muted {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .badge-line.tone-level {
@@ -185,7 +150,7 @@
   height: 22px;
   margin: -11px 0 0 -11px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
 }
@@ -202,7 +167,7 @@
   height: 28px;
   margin: -14px 0 0 -14px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
 }
@@ -212,7 +177,7 @@
   z-index: 2;
   width: 360px;
   padding: var(--space-4);
-  background: var(--surface-strong);
+  background: var(--surface);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -302,34 +267,36 @@
   font-size: 13px;
 }
 
-/* Map Layers: top left, under the spacecraft selector, folded until opened. */
-.map-layers {
+/* Top left, under the spacecraft selector: Map layers, folded until opened, and the preview. */
+.globe-view-controls {
   position: absolute;
   z-index: 1;
-  top: 104px;
+  top: var(--screen-top);
   left: var(--space-6);
-  /* On a short window the open panel scrolls instead of running off the bottom. */
-  max-height: calc(100% - 104px - var(--space-6));
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
+}
+
+.map-layers {
+  position: relative;
 }
 
 .map-layers-toggle {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 10px;
-  border-radius: var(--radius-button);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--duration-hover);
+  transition: border-color var(--duration-hover);
 }
 
 .map-layers-toggle:hover {
-  background: rgba(10, 30, 70, 0.9);
+  border-color: var(--border-strong);
 }
 
 .map-layers-toggle[aria-expanded="true"] {
@@ -338,12 +305,16 @@
 }
 
 .map-layers-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
   width: 320px;
-  min-height: 0;
+  /* On a short window the open panel scrolls instead of running off the bottom. */
+  max-height: calc(100vh - 220px);
   padding: 18px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  scrollbar-color: var(--scrollbar);
 }
 
 .map-layers-head {
@@ -399,47 +370,23 @@
   color: var(--warning);
 }
 
-/* The look-ahead slider, at the top of the bottom-left column. */
-.look-ahead {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.look-ahead-banner {
+/* Beside Map layers, only while the globe shows a later time than now. */
+.preview-notice {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-color: rgba(108, 196, 255, 0.5);
-  font-size: 13px;
+  height: 32px;
+  padding: 0 3px 0 10px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.look-ahead-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 6px 12px;
-  font-size: 11px;
+.preview-notice-label {
+  color: var(--accent);
+  font-weight: 500;
 }
 
-.look-ahead-control label {
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.look-ahead-control input {
-  width: 150px;
-  accent-color: var(--accent-deep);
-  cursor: pointer;
-}
-
-.look-ahead-value {
-  min-width: 72px;
-  text-align: right;
+.preview-notice .button {
+  padding-block: 3px;
 }

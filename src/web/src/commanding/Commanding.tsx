@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
+import { UnbrokenDates } from "../controls/UnbrokenDates";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { NotesButton } from "../notes/NotesButton";
@@ -26,6 +27,7 @@ import {
 import {
   commandListUrl,
   libraryFor,
+  libraryGroups,
   type LibraryCommand,
   parseCommandList,
   issueCommand,
@@ -68,17 +70,18 @@ type LibraryProps = {
 };
 
 function Library({ commands, chosen, onChoose }: LibraryProps) {
-  const list = useRef<HTMLUListElement>(null);
-  // Up and Down move between the rows, as in a list.
-  const move = (event: React.KeyboardEvent, index: number) => {
+  const list = useRef<HTMLDivElement>(null);
+  // Up and Down move between the rows, as in a list, on through the next group.
+  const move = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (step === 0 || !commands) return;
+    if (step === 0 || !list.current) return;
     event.preventDefault();
-    const next = (index + step + commands.length) % commands.length;
-    list.current?.querySelectorAll("button")[next]?.focus();
+    const rows = [...list.current.querySelectorAll("button")];
+    const next = (rows.indexOf(event.currentTarget) + step + rows.length) % rows.length;
+    rows[next]?.focus();
   };
   return (
-    <section className="glass card command-library" aria-labelledby="command-library-title">
+    <section className="surface card command-library" aria-labelledby="command-library-title">
       <div className="card-head">
         <h3 id="command-library-title">Command library</h3>
       </div>
@@ -92,26 +95,32 @@ function Library({ commands, chosen, onChoose }: LibraryProps) {
           ))}
         </ul>
       ) : (
-        <ul className="library-rows" ref={list}>
-          {commands.map((command, index) => (
-            <li key={command.qualifiedName}>
-              <button
-                type="button"
-                className={
-                  command.qualifiedName === chosen?.qualifiedName
-                    ? "library-row chosen"
-                    : "library-row"
-                }
-                aria-pressed={command.qualifiedName === chosen?.qualifiedName}
-                onClick={() => onChoose(command)}
-                onKeyDown={(event) => move(event, index)}
-              >
-                <span className="chip group-chip">{command.group}</span>
-                <span className="mono">{command.name}</span>
-              </button>
-            </li>
+        <div ref={list}>
+          {libraryGroups(commands).map((group) => (
+            <div key={group.name} className="library-group">
+              <h4>{group.name}</h4>
+              <ul className="library-rows" aria-label={group.name}>
+                {group.commands.map((command) => (
+                  <li key={command.qualifiedName}>
+                    <button
+                      type="button"
+                      className={
+                        command.qualifiedName === chosen?.qualifiedName
+                          ? "library-row chosen"
+                          : "library-row"
+                      }
+                      aria-pressed={command.qualifiedName === chosen?.qualifiedName}
+                      onClick={() => onChoose(command)}
+                      onKeyDown={move}
+                    >
+                      <span className="mono">{command.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   );
@@ -160,7 +169,7 @@ function CommandForm({
   }, [choice]);
   if (command === null) {
     return (
-      <section className="glass card command-form" aria-label="Command form">
+      <section className="surface card command-form" aria-label="Command form">
         <p className="muted">Choose a Command from the library.</p>
       </section>
     );
@@ -201,7 +210,7 @@ function CommandForm({
     else void send(action);
   };
   return (
-    <section className="glass card command-form" aria-labelledby="command-form-title">
+    <section className="surface card command-form" aria-labelledby="command-form-title">
       <div className="card-head">
         <h3 id="command-form-title">{command.name}</h3>
       </div>
@@ -297,7 +306,7 @@ function QueueCard({ rows, target, greyed, onRemove }: QueueCardProps) {
   return (
     <section
       id="next-pass-queue"
-      className="glass card next-pass-queue"
+      className="surface card next-pass-queue"
       aria-labelledby="next-pass-queue-title"
       tabIndex={-1}
     >
@@ -459,7 +468,7 @@ function History({
       </button>
     );
   return (
-    <section className="glass card command-history" aria-labelledby="command-history-title">
+    <section className="surface card command-history" aria-labelledby="command-history-title">
       <div className="card-head">
         <h3 id="command-history-title">Command history</h3>
         <span className="muted history-span">Last 24 hours</span>
@@ -517,7 +526,12 @@ function History({
                     </td>
                     <td className="mono">
                       {narrow ? <BreakableName name={row.command} /> : row.command}
-                      {row.arguments && <span className="arguments"> {row.arguments}</span>}
+                      {row.arguments && (
+                        <span className="arguments">
+                          {" "}
+                          <UnbrokenDates text={row.arguments} />
+                        </span>
+                      )}
                       {row.automatic && (
                         <>
                           {" "}

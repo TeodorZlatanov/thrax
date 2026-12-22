@@ -30,10 +30,11 @@ import { readFollowPreference, saveFollowPreference } from "./followPreference";
 import { Globe } from "./Globe";
 import { ringAt, splitTrack } from "./globe/track";
 import { type LayerSettings, layersToDraw, readLayerSettings, saveLayerSettings } from "./layers";
-import { LookAheadSlider } from "./LookAheadSlider";
+import { lookAheadTo } from "./lookAhead";
 import { MapLayersPanel } from "./MapLayersPanel";
 import { OrbitCard } from "./OrbitCard";
 import { OrbitDataBadge } from "./OrbitDataBadge";
+import { PreviewNotice } from "./PreviewNotice";
 import "./OrbitTracking.css";
 import { useOtherPasses } from "./useOtherPasses";
 import { useOtherSpacecraft } from "./useOtherSpacecraft";
@@ -107,10 +108,30 @@ export function OrbitTracking({
     [recent, chosenImage],
   );
   const requested = recent.find((each) => each.number === imageToShow) ?? null;
-  const [lookAheadMinutes, setLookAheadMinutes] = useState(0);
-  const lookAhead = `?offset_s=${lookAheadMinutes * 60}`;
-  const { others, pointAt } = useOtherSpacecraft(lookAhead);
   const otherPasses = useOtherPasses();
+  const passList = passes.latest?.kind === "passes" ? passes.latest : null;
+  const [chosenPass, setChosenPass] = useState<ChosenPass | null>(null);
+  // A pass that leaves the list (its LOS, or a recompute that moves its AOS) closes its row.
+  const listed = [
+    { noradId: active.noradId, passes: passList?.passes ?? [] },
+    ...otherPasses.map((each) => ({ noradId: each.spacecraft.noradId, passes: each.passes })),
+  ];
+  const selected =
+    chosenPass !== null &&
+    listed.some(
+      (each) =>
+        each.noradId === chosenPass.noradId &&
+        each.passes.some((pass) => pass.id === chosenPass.id),
+    )
+      ? chosenPass
+      : null;
+  // How far past now the globe shows; it runs on from there. The opened pass owns the preview, so
+  // it ends when that row closes.
+  const [previewS, setPreviewS] = useState(0);
+  if (selected === null && previewS > 0) setPreviewS(0);
+  const [previewsAsked, setPreviewsAsked] = useState(0);
+  const lookAhead = `?offset_s=${previewS}`;
+  const { others, pointAt } = useOtherSpacecraft(lookAhead);
   const statePoll = usePoll(
     `${flightDynamics}/spacecraft-state${lookAhead}`,
     STATE_POLL_MS,
@@ -174,7 +195,6 @@ export function OrbitTracking({
     [statusKey],
   );
 
-  const passList = passes.latest?.kind === "passes" ? passes.latest : null;
   // A greyed pass is no contact: no look angles are asked for and no contact line is drawn.
   const inContact = passList ? passesInProgress(usablePasses(passList.passes, greying), nowMs) : [];
   // The look angles only matter during a pass, so they are only asked for then.
@@ -185,24 +205,9 @@ export function OrbitTracking({
   );
   const lookAngles = lookAnglesPoll.latest?.kind === "look_angles" ? lookAnglesPoll.latest : null;
   // The contact line joins a station to the live position, so it isn't drawn while previewing.
-  const contactKey = lookAheadMinutes > 0 ? "" : inContact.map((pass) => pass.station_id).join(" ");
+  const contactKey = previewS > 0 ? "" : inContact.map((pass) => pass.station_id).join(" ");
   const contacts = useMemo(() => (contactKey === "" ? [] : contactKey.split(" ")), [contactKey]);
 
-  const [chosenPass, setChosenPass] = useState<ChosenPass | null>(null);
-  // A pass that leaves the list (its LOS, or a recompute that moves its AOS) closes its row.
-  const listed = [
-    { noradId: active.noradId, passes: passList?.passes ?? [] },
-    ...otherPasses.map((each) => ({ noradId: each.spacecraft.noradId, passes: each.passes })),
-  ];
-  const selected =
-    chosenPass !== null &&
-    listed.some(
-      (each) =>
-        each.noradId === chosenPass.noradId &&
-        each.passes.some((pass) => pass.id === chosenPass.id),
-    )
-      ? chosenPass
-      : null;
   const selectedPassId = selected?.id ?? null;
   const flownBy = fleet.find((each) => each.noradId === selected?.noradId);
   const passDetailPoll = usePoll(
@@ -222,7 +227,8 @@ export function OrbitTracking({
     () =>
       passDetail && passDetail.id === selectedPassId
         ? {
-            id: passDetail.id,
+            // The globe turns to a pass with a new id, so each preview asked for turns it back.
+            id: `${passDetail.id}#${previewsAsked}`,
             stationId: passDetail.station_id,
             colour: selectedColour,
             track: passDetail.ground_track.map((point): [number, number] => [
@@ -231,7 +237,7 @@ export function OrbitTracking({
             ]),
           }
         : null,
-    [passDetail, selectedPassId, selectedColour],
+    [passDetail, selectedPassId, selectedColour, previewsAsked],
   );
 
   const plannedCaptures = useMemo(
@@ -239,7 +245,17 @@ export function OrbitTracking({
     [plansPoll.latest, minuteMs],
   );
 
-  const changeLookAhead = useCallback((minutes: number) => setLookAheadMinutes(minutes), []);
+  const selectPass = useCallback((pass: ChosenPass | null) => {
+    setChosenPass(pass);
+    setPreviewS(0);
+  }, []);
+  const backToLive = useCallback(() => setPreviewS(0), []);
+  const previewMoment = (utc: string) => {
+    const seconds = lookAheadTo(utc, nowMs);
+    if (seconds === null) return;
+    setPreviewS(seconds);
+    setPreviewsAsked((asked) => asked + 1);
+  };
 
   const changeLayers = (next: LayerSettings) => {
     setLayers(next);
@@ -283,9 +299,22 @@ export function OrbitTracking({
         onImageShown={onImageShown}
       />
       <span className="visually-hidden" role="status">
-        {stale ? "Flight Dynamics isn't responding. Retrying." : ""}
+        {stale
+          ? "Flight Dynamics isn't responding. Retrying."
+          : previewS > 0
+            ? "Previewing the pass's highest point"
+            : ""}
       </span>
-      <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
+      <div className="globe-view-controls">
+        <MapLayersPanel settings={layers} stationsStatus={stationsStatus} onChange={changeLayers} />
+        {previewS > 0 && (
+          <PreviewNotice
+            shownMs={nowMs + previewS * 1000}
+            nowMs={nowMs}
+            onBackToLive={backToLive}
+          />
+        )}
+      </div>
       <PassPanel
         answer={passes.latest}
         stale={isLost(passes)}
@@ -295,22 +324,20 @@ export function OrbitTracking({
         lookAngles={lookAngles}
         lookAnglesStale={inContact.length > 0 && isLost(lookAnglesPoll)}
         selectedPass={selected}
-        onSelectPass={setChosenPass}
+        onSelectPass={selectPass}
+        previewing={previewS > 0}
+        onPreview={previewMoment}
+        onBackToLive={backToLive}
         spacecraft={active}
         others={otherPasses}
         conflicts={conflicts}
         onOpenConflict={onOpenConflict}
       />
       <NotesButton screen="orbit-tracking" className="notes-button" />
-      <div className="orbit-tracking-bottom">
-        <LookAheadSlider minutes={lookAheadMinutes} onChange={changeLookAhead} />
-        <div className="orbit-tracking-readouts">
-          <div className="orbit-tracking-badges">
-            <OrbitDataBadge current={elementSet} />
-            <IlluminationBadge view={illuminationBadge(eclipses.latest, isLost(eclipses), nowMs)} />
-          </div>
-          {state && <OrbitCard state={state} stale={stale} />}
-        </div>
+      <div className="surface orbit-readout">
+        {state && <OrbitCard state={state} stale={stale} />}
+        <IlluminationBadge view={illuminationBadge(eclipses.latest, isLost(eclipses), nowMs)} />
+        <OrbitDataBadge current={elementSet} />
       </div>
     </div>
   );

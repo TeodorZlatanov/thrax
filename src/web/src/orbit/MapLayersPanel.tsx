@@ -48,7 +48,7 @@ export function MapLayersPanel({ settings, stationsStatus, onChange }: MapLayers
     <div className="map-layers">
       <button
         type="button"
-        className="glass map-layers-toggle"
+        className="surface map-layers-toggle"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
@@ -57,7 +57,7 @@ export function MapLayersPanel({ settings, stationsStatus, onChange }: MapLayers
         Map layers
       </button>
       {open && (
-        <section id={panelId} className="glass map-layers-panel" aria-label="Map layers">
+        <section id={panelId} className="surface map-layers-panel" aria-label="Map layers">
           <div className="map-layers-head">
             <h2>Map layers</h2>
             <button

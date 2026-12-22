@@ -27,7 +27,7 @@ export function HandoverCard({ nowMs, onRead }: HandoverCardProps) {
   const view = handoverCardView(handover, nowMs);
   return (
     <section
-      className={`glass card handover-card${lost ? " greyed" : ""}`}
+      className={`surface card handover-card${lost ? " greyed" : ""}`}
       aria-labelledby="handover-card-title"
     >
       <div className="card-head">

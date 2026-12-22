@@ -64,7 +64,6 @@
 .select-list {
   position: fixed;
   inset: auto;
-  border: 0;
   z-index: 200;
   max-width: 320px;
   max-height: 240px;
@@ -72,10 +71,11 @@
   padding: var(--space-1) 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
-  border-radius: var(--radius-input);
-  background: var(--popover);
-  box-shadow: var(--shadow-float);
+  scrollbar-color: var(--scrollbar);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
   list-style: none;
   transition:
     opacity 100ms ease-out,

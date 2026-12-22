@@ -1,15 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useSize } from "./useSize";
 
-/** Tracks an element's width, so the plot's ticks and line are laid out in real pixels. */
+/** Tracks an element's width, for a drawing whose height is fixed. */
 export function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const [ref, { width }] = useSize<T>();
   return [ref, width] as const;
 }

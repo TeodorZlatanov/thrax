@@ -117,7 +117,7 @@ export function ReplayGlobe({ stretch, atIso, onElementSetKept }: ReplayGlobePro
 
   return (
     <section
-      className={`glass card replay-globe${isLost(orbit) ? " greyed" : ""}`}
+      className={`surface card replay-globe${isLost(orbit) ? " greyed" : ""}`}
       aria-labelledby="replay-globe-title"
     >
       <div className="card-head">

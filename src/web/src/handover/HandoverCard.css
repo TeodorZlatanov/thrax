@@ -1,7 +1,6 @@
-/* The design brief's handover card: full width above S8's top row, a 3 px Accent left border. */
+/* The design brief's handover card: full width above S8's cards. */
 .handover-card {
   margin-bottom: var(--space-4);
-  border-left: 3px solid var(--accent);
 }
 
 .handover-counts {

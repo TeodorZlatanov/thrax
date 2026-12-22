@@ -6,7 +6,7 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  scrollbar-color: var(--scrollbar);
 }
 
 .handover-covers {

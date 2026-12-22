@@ -59,9 +59,10 @@
   position: fixed;
   z-index: 200;
   width: 280px;
-  border-radius: var(--radius-input);
-  background: var(--popover);
-  box-shadow: var(--shadow-float);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
   transition:
     opacity 100ms ease-out,
     translate 100ms ease-out;
@@ -149,7 +150,7 @@
 }
 
 .date-day.outside {
-  color: rgba(200, 224, 255, 0.36);
+  color: rgba(200, 224, 255, 0.5);
 }
 
 .date-day.today {

@@ -7,7 +7,6 @@
 .station-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
   gap: var(--space-4);
 }
 
@@ -18,16 +17,10 @@
   }
 }
 
-/*
- * Tall enough for a Yagi station's live links, uplink included, and a one-line maintenance line,
- * so a card growing at AOS doesn't move the row below. Only a station with several windows planned
- * is taller.
- */
 .card.station {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-height: 429px;
 }
 
 .station-head {
@@ -42,9 +35,9 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border: 1px solid rgba(108, 196, 255, 0.25);
-  border-radius: var(--radius-button);
-  background: rgba(108, 196, 255, 0.12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--accent);
 }
 
@@ -122,7 +115,6 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 3px var(--accent));
 }
 
 /* Between passes the next pass is a preview, not where the antenna points now. */
@@ -177,10 +169,30 @@
   font-family: var(--font-sans);
 }
 
-/* The next pass sits under a divider when the live link or the last Pass's totals are above it. */
-.with-link .station-values .next-pass-start {
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--divider);
+/* Two values to a line, so the card grows little at AOS; a count of Frames takes a whole one. */
+.live-link {
+  grid-template-columns: auto auto auto auto;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--divider);
+  font-size: 12px;
+}
+
+.live-link dd {
+  padding-left: 0;
+}
+
+.live-link dd.mono {
+  font-size: 12px;
+}
+
+.live-link .margin {
+  gap: var(--space-1);
+}
+
+.live-link .wide {
+  grid-column: 2 / -1;
 }
 
 .station-values .greyed {
@@ -200,18 +212,22 @@
   font-size: 12px;
 }
 
-/*
- * Full width at the foot of the card, so a window's dates and reason don't squeeze the live link,
- * and the line stays put when the list lengthens at AOS.
- */
-.maintenance-line {
-  display: grid;
+/* At the foot of the card, which is as high as its neighbours in the row. */
+.station-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
   margin-top: auto;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-1) var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid var(--divider);
-  font-size: 13px;
+  font-size: 12px;
+}
+
+.maintenance-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
 }
 
 .maintenance-line dt {
@@ -222,9 +238,7 @@
   display: flex;
   grid-column: 2;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 0 var(--space-2);
-  text-align: right;
   font-weight: 500;
 }
 
@@ -244,9 +258,8 @@
 }
 
 .show-on-globe {
-  align-self: flex-start;
+  flex: none;
   color: var(--accent);
-  font-size: 13px;
   text-decoration: none;
 }
 
@@ -271,7 +284,7 @@
 .skeleton-card .skeleton.tile {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-control);
 }
 
 .skeleton-card .skeleton.name {

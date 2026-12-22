@@ -184,7 +184,7 @@ export function ConflictsCard({
     };
   return (
     <section
-      className={`glass card station-conflicts${lost ? " greyed" : ""}`}
+      className={`surface card station-conflicts${lost ? " greyed" : ""}`}
       aria-labelledby="station-conflicts-title"
     >
       <div className="card-head">

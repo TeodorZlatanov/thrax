@@ -26,6 +26,10 @@
   font-size: 13px;
 }
 
+.alarms-table .now {
+  white-space: nowrap;
+}
+
 .alarms-table .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -77,31 +81,26 @@
   }
 }
 
-/* The design brief's alarm count: a 32 px glass pill right of the pass status pill. It sits on
-   the bright limb of the sky, so it takes the clock's dark glass rather than the pill's light one. */
+/* The design brief's alarm count, right of the pass status pill. */
 .alarm-count {
-  --tint: transparent;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  margin-top: 4px;
+  height: var(--top-bar-height);
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: linear-gradient(var(--tint), var(--tint)), var(--surface-strong);
-  box-shadow: var(--shadow-panel);
-  backdrop-filter: blur(16px) saturate(1.25);
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   transition: border-color var(--duration-hover);
 }
 
 .alarm-count:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--border-strong);
 }
 
 .alarm-count svg {
@@ -115,13 +114,13 @@
 }
 
 .alarm-count.alarm {
-  --tint: rgba(255, 107, 122, 0.16);
+  background: #1c0e14;
   border-color: rgba(255, 107, 122, 0.45);
   color: var(--alarm);
 }
 
 .alarm-count.warning {
-  --tint: rgba(255, 193, 85, 0.14);
+  background: #1b1509;
   border-color: rgba(255, 193, 85, 0.45);
   color: var(--warning);
 }
@@ -160,63 +159,68 @@
   font-size: 12px;
 }
 
-/* The design brief's alarm notice: 420 px, a 3 px border in the level's colour, never
-   dismissed by itself. */
-.alarm-notice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 420px;
-  max-width: calc(100vw - 32px);
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--alarm);
-  border-radius: var(--radius-card);
-  background: var(--surface-strong);
-  box-shadow: var(--shadow-panel);
-  font-size: 13px;
-  pointer-events: auto;
+/* The Alarm strip: a row of the shell above the screen, so it covers nothing. The whole strip
+   carries the level's tint. */
+.alarm-strip-slot {
+  grid-row: 2;
+  grid-column: 2;
+  min-width: 0;
 }
 
-.alarm-notice.warning {
-  border-left-color: var(--warning);
-}
-
-.alarm-notice.greyed {
-  border-left-color: var(--muted);
-  color: var(--muted);
-}
-
-.alarm-notice-head {
+.alarm-strip {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
-/* Close sits at the head's far end, as on the pass notices. */
-.alarm-notice-close {
-  margin-left: auto;
+.alarm-strip.alarm {
+  background: #1c0e14;
 }
 
-.alarm-notice-parameter {
+.alarm-strip.warning {
+  background: #1b1509;
+}
+
+.alarm-strip.greyed {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+/* The one part that can be a whole sentence gives way first. */
+.alarm-strip-subject {
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
-.alarm-notice-reading {
+.alarm-strip-reading {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.alarm-notice-line {
-  margin: 0;
+.alarm-strip-note {
   color: var(--muted);
   font-size: 12px;
 }
 
-.alarm-notice-actions {
+.alarm-strip-actions {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  margin-left: auto;
+  padding-left: var(--space-4);
+}
+
+.alarm-strip .acknowledge-form {
+  width: 460px;
+  padding-block: 6px;
 }
 
 .past-alarms {
@@ -261,4 +265,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Eight columns need the room at the smallest window. */
+@media (max-width: 1500px) {
+  .alarms-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .alarms-table .row-actions .button + .button {
+    margin-left: 0;
+  }
 }

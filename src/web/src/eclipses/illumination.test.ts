@@ -64,8 +64,8 @@ describe("the illumination badge", () => {
     expect(illuminationBadge(list(first, second), false, NOW)).toEqual({
       kind: "state",
       sunlit: true,
-      lead: "Sunlit · eclipse in 12 min 50 s",
-      detail: "Entry 14:12:50 UTC",
+      left: "12 min 50 s left",
+      detail: "Eclipse at 14:12:50 UTC",
       stale: false,
     });
   });
@@ -75,8 +75,8 @@ describe("the illumination badge", () => {
 
     expect(badge).toMatchObject({
       sunlit: false,
-      lead: "Eclipse · sunlight in 8 min 02 s",
-      detail: "Exit 14:48:14 UTC",
+      left: "8 min 02 s left",
+      detail: "Sunlight at 14:48:14 UTC",
     });
   });
 
@@ -84,21 +84,21 @@ describe("the illumination badge", () => {
     const late = { entry: "2026-10-29T00:10:00Z", exit: "2026-10-29T00:45:00Z", duration_s: 2100 };
 
     expect(illuminationBadge(list(late), false, NOW)).toMatchObject({
-      detail: "Entry 29 Oct 00:10:00 UTC",
+      detail: "Eclipse at 29 Oct 00:10:00 UTC",
     });
   });
 
   it("says when there is no eclipse in the next 24 hours", () => {
     expect(illuminationBadge(list(), false, NOW)).toMatchObject({
       sunlit: true,
-      lead: "Sunlit · no eclipse in the next 24 hours",
-      detail: null,
+      left: null,
+      detail: "No eclipse in the next 24 hours",
     });
   });
 
   it("keeps counting, marked stale, when Flight Dynamics stops answering", () => {
     expect(illuminationBadge(list(first), true, NOW)).toMatchObject({
-      lead: "Sunlit · eclipse in 12 min 50 s",
+      left: "12 min 50 s left",
       detail: "Stale: Flight Dynamics isn't responding. Retrying.",
       stale: true,
     });

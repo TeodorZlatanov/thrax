@@ -8,7 +8,15 @@ export type Illumination = { sunlit: boolean; nextChange: string | null };
 export type IlluminationBadgeView =
   | { kind: "hidden" }
   | { kind: "predicting" }
-  | { kind: "state"; sunlit: boolean; lead: string; detail: string | null; stale: boolean };
+  | {
+      kind: "state";
+      sunlit: boolean;
+      /** "12 min 50 s left" until the change; null when none is coming. */
+      left: string | null;
+      /** The change and its time, or why there is none to give. */
+      detail: string;
+      stale: boolean;
+    };
 
 /** The illumination at `nowMs`: in eclipse from an entry up to, not including, its exit. */
 export function illuminationAt(eclipses: readonly EclipseSummary[], nowMs: number): Illumination {
@@ -44,8 +52,8 @@ export function illuminationBadge(
     return {
       kind: "state",
       sunlit,
-      lead: "Sunlit · no eclipse in the next 24 hours",
-      detail: staleLine,
+      left: null,
+      detail: staleLine ?? "No eclipse in the next 24 hours",
       stale,
     };
   }
@@ -54,8 +62,8 @@ export function illuminationBadge(
   return {
     kind: "state",
     sunlit,
-    lead: sunlit ? `Sunlit · eclipse in ${countdown}` : `Eclipse · sunlight in ${countdown}`,
-    detail: staleLine ?? (sunlit ? `Entry ${time}` : `Exit ${time}`),
+    left: `${countdown} left`,
+    detail: staleLine ?? (sunlit ? `Eclipse at ${time}` : `Sunlight at ${time}`),
     stale,
   };
 }

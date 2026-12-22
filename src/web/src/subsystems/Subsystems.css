@@ -7,7 +7,6 @@
 .subsystem-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
   gap: var(--space-4);
 }
 
@@ -17,7 +16,7 @@
   }
 }
 
-/* The whole card is the button; it keeps the glass card's look. */
+/* The whole card is the button; it keeps the card's look. */
 .card.subsystem {
   display: flex;
   flex-direction: column;
@@ -29,7 +28,7 @@
 }
 
 .card.subsystem:hover {
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: var(--border-strong);
 }
 
 .subsystem-head {
@@ -117,6 +116,20 @@
 
 .sparkline.inactive {
   color: var(--inactive);
+}
+
+/* The bar keeps to the card's foot, level across a row of cards. */
+.subsystem-progress {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: auto;
+}
+
+.subsystem-progress-label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .card.subsystem.greyed .progress-bar i {

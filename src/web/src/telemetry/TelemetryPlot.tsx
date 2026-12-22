@@ -17,11 +17,9 @@ import {
 } from "./plotModel";
 import { formatUtcTime, formatValue } from "./telemetryView";
 import type { PlotHistory } from "./usePlotHistory";
-import { useWidth } from "./useWidth";
+import { useSize } from "./useSize";
 import { type PlotRange, rangeLabel } from "./plotRange";
 
-/** The plot's height inside its card, from the design brief. */
-const PLOT_HEIGHT_PX = 240;
 /** The moon at the top of a wide eclipse band. */
 const MOON_PX = 12;
 /** A screen reader hears the readout once the keys pause, not at every sample passed. */
@@ -224,6 +222,7 @@ function PlotDrawing({
   model,
   parameter,
   width,
+  height,
   span,
 }: {
   model: PlotModel;
@@ -231,6 +230,7 @@ function PlotDrawing({
   /** "the last 24 hours", or the chosen range in words. */
   span: string;
   width: number;
+  height: number;
 }) {
   const hintId = useId();
   const [place, setPlace] = useState<ReadoutPlace>(null);
@@ -266,7 +266,7 @@ function PlotDrawing({
       <svg
         className="plot"
         width={width}
-        height={PLOT_HEIGHT_PX}
+        height={height}
         aria-hidden="true"
         onPointerMove={(event) =>
           setPlace({
@@ -325,7 +325,7 @@ export function TelemetryPlot({
   range,
   onBackToLive,
 }: TelemetryPlotProps) {
-  const [areaRef, width] = useWidth<HTMLDivElement>();
+  const [areaRef, { width, height }] = useSize<HTMLDivElement>();
   const span = range ? rangeLabel(range) : "the last 24 hours";
   const model =
     history.kind === "loaded" && width > 0
@@ -337,7 +337,7 @@ export function TelemetryPlot({
           unit: parameter.unit,
           ...(range ? { startMs: range.startMs, endMs: range.endMs } : { endMs: nowMs }),
           width,
-          height: PLOT_HEIGHT_PX,
+          height,
         })
       : null;
 
@@ -354,11 +354,13 @@ export function TelemetryPlot({
   } else if (history.kind === "loading") {
     body = <div className="plot-skeleton" aria-label={`Loading ${span}`} role="status" />;
   } else if (model !== null) {
-    body = <PlotDrawing model={model} parameter={parameter} width={width} span={span} />;
+    body = (
+      <PlotDrawing model={model} parameter={parameter} width={width} height={height} span={span} />
+    );
   }
 
   return (
-    <section className="glass card telemetry-plot" aria-labelledby="telemetry-plot-title">
+    <section className="surface card telemetry-plot" aria-labelledby="telemetry-plot-title">
       <div className="card-head">
         <h3 id="telemetry-plot-title">
           {cardLabel(parameter)} · {range ? rangeLabel(range) : "last 24 hours"}

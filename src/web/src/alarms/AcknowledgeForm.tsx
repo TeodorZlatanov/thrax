@@ -11,7 +11,7 @@ type AcknowledgeFormProps = {
   onCancel: () => void;
 };
 
-/** The comment field and Acknowledge, under the notice or an S9 row; the comment is optional. */
+/** The comment field and Acknowledge, in the Alarm strip or under an S9 row; the comment is optional. */
 export function AcknowledgeForm({
   alarm,
   disabled,

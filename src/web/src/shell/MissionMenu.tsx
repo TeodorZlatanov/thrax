@@ -63,7 +63,7 @@ export function MissionMenu({ alarms, justSwitched, onManage, onInstructor }: Mi
       <button
         ref={button}
         type="button"
-        className="glass spacecraft"
+        className="surface spacecraft"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((was) => !was)}
@@ -120,7 +120,7 @@ export function MissionMenu({ alarms, justSwitched, onManage, onInstructor }: Mi
                         {each.model}
                         {mode && mode !== "SAFE" && ` · ${mode}`}
                       </span>
-                      {mode === "SAFE" && <span className="chip alarm">SAFE</span>}
+                      {mode === "SAFE" && <span className="chip warning">SAFE</span>}
                       {own === null && (
                         <span className="muted alarms-unknown">Alarms not known</span>
                       )}

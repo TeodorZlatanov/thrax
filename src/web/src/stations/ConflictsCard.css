@@ -14,7 +14,7 @@
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface-strong);
+  background: var(--surface);
 }
 
 .conflict:focus-visible {

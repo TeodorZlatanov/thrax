@@ -31,7 +31,8 @@ describe("orbitDataBadge", () => {
     expect(orbitDataBadge(fresh)).toEqual({
       level: "nominal",
       lines: [
-        { text: "Elements: CelesTrak · epoch 2026-10-28 06:12 UTC · 4.2 h old", tone: "plain" },
+        { text: "CelesTrak · 4.2 h old", tone: "plain" },
+        { text: "Epoch 28 Oct 06:12 UTC", tone: "muted" },
       ],
     });
   });

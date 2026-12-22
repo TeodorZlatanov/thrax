@@ -78,7 +78,7 @@ export function StationCard({
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // Esc closes the card only, not a look-ahead preview behind it.
+      // Esc closes the card only, not the preview behind it.
       event.preventDefault();
       onClose();
     };
@@ -87,7 +87,7 @@ export function StationCard({
       if (cardRef.current?.contains(target) || target?.closest(".station-button")) return;
       onClose();
     };
-    // Capture runs before the look-ahead slider's own Esc listener on the document.
+    // Capture runs before the preview's own Esc listener on the document.
     document.addEventListener("keydown", closeOnEscape, { capture: true });
     document.addEventListener("pointerdown", closeOnClickElsewhere);
     return () => {
@@ -99,7 +99,7 @@ export function StationCard({
   return (
     <section
       ref={cardRef}
-      className="glass station-card"
+      className="surface station-card"
       role="dialog"
       aria-labelledby={headingId}
       tabIndex={-1}

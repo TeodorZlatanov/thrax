@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { formatSimClock, speedText } from "../clock/formatSimClock";
 import { parseEclipses } from "../eclipses/eclipsesApi";
 import { useSimClock } from "../clock/useSimClock";
 import { OrbitTracking } from "../orbit/OrbitTracking";
 import { AlarmCount } from "../alarms/AlarmCount";
-import { AlarmNotice } from "../alarms/AlarmNotice";
+import { AlarmStrip } from "../alarms/AlarmStrip";
 import { Alarms, SirenIcon } from "../alarms/Alarms";
 import { useAlarms } from "../alarms/useAlarms";
 import { Anomalies, SearchCheckIcon } from "../anomalies/Anomalies";
@@ -15,7 +15,6 @@ import { Debriefs, GraduationCapIcon } from "../debriefs/Debriefs";
 import { ApertureIcon, Payload } from "../payload/Payload";
 import { HistoryIcon, Replay } from "../replay/Replay";
 import { Instructor } from "../instructor/Instructor";
-import { SPACECRAFT_COLOURS } from "../mission/fleetApi";
 import { isLive, type MissionAddresses, scenarioAddresses } from "../mission/missionAddresses";
 import { type Arrival, flyingOf, useFleet } from "../mission/useFleet";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
@@ -66,6 +65,19 @@ function parseHealth(body: unknown): "ok" {
   return "ok";
 }
 
+/**
+ * Starts the page at its top. Keyed by the screen, so each one opens there. It comes before the
+ * screen, whose own effects may then scroll on to a card it was opened for.
+ */
+function PageTop() {
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const page = mark.current?.closest("main");
+    if (page) page.scrollTop = 0;
+  }, []);
+  return <span ref={mark} hidden />;
+}
+
 /** The full-screen notice for when no Thrax service answers; it holds focus until reloaded. */
 function ServicesDownNotice() {
   return (
@@ -75,7 +87,7 @@ function ServicesDownNotice() {
       aria-modal="true"
       aria-labelledby="services-down-text"
     >
-      <div className="glass services-down-panel">
+      <div className="surface services-down-panel">
         <p id="services-down-text">
           Thrax services aren't running. Start them with <code>./manage.py up</code>, then reload.
         </p>
@@ -523,7 +535,14 @@ export function AppShell() {
         </div>
 
         {scenarioRun && <ScenarioBanner run={scenarioRun} clock={clock} />}
-        <main className={["orbit-tracking", "attitude"].includes(screen) ? "main" : "main dim"}>
+        {/* The Alarms screen lists every alarm, so the strip would only repeat its first row. */}
+        <div className="alarm-strip-slot" role="status" aria-live="polite">
+          {screen !== "alarms" && (
+            <AlarmStrip active={activeAlarms} onOpen={() => openScreen("alarms")} />
+          )}
+        </div>
+        <main className={screen === "orbit-tracking" ? "main space" : "main"}>
+          <PageTop key={screen} />
           {screen === "mission-overview" && (
             <MissionOverview
               passes={passes}
@@ -765,52 +784,6 @@ export function AppShell() {
               nowMs={nowMs}
             />
           )}
-          <PassNotices
-            answer={passes.latest}
-            nowMs={nowMs}
-            stations={stationsLoad.stations}
-            primeNotice={primeNotice}
-            greying={greying}
-          >
-            <AlarmNotice active={activeAlarms} onOpen={() => openScreen("alarms")} />
-            {aosNotice && (
-              <div className="pass-notice lasting">
-                <span className="status-dot info" aria-hidden="true" />
-                {aosNoticeText(
-                  aosNotice,
-                  stationsLoad.stations.find((station) => station.id === aosNotice.stationId)
-                    ?.name ?? aosNotice.stationId,
-                )}
-                <a
-                  className="text-link"
-                  href="/commanding"
-                  onClick={(event) => {
-                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
-                      return;
-                    }
-                    event.preventDefault();
-                    setQueueFocusWanted(true);
-                    openScreen("commanding");
-                  }}
-                >
-                  Open Commanding
-                </a>
-                <button
-                  type="button"
-                  className="notice-close"
-                  aria-label="Dismiss"
-                  onClick={() => setAosNotice(null)}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-          </PassNotices>
-          <div
-            className="active-spacecraft-line"
-            style={{ background: SPACECRAFT_COLOURS[addresses.spacecraft.colour] }}
-            aria-hidden="true"
-          />
           <header className="topbar">
             <MissionMenu
               alarms={activeAlarms}
@@ -820,7 +793,7 @@ export function AppShell() {
             />
             <PassStatusPill status={status} onShow={openPassCard} />
             <AlarmCount active={activeAlarms} onOpen={() => openScreen("alarms")} />
-            <div className={`glass clock ${clock.status}`} role="timer" aria-live="off">
+            <div className={`surface clock ${clock.status}`} role="timer" aria-live="off">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -843,7 +816,7 @@ export function AppShell() {
                 (clock.reading.mode === "scenario" ? (
                   <span className="scenario-speed">{speedText(clock.reading)}</span>
                 ) : (
-                  <span className="live">LIVE</span>
+                  <span className="live-tag">LIVE</span>
                 ))}
               {clock.status === "lost" && (
                 <span className="clock-lost">Clock feed lost, showing browser time</span>
@@ -854,6 +827,46 @@ export function AppShell() {
             </div>
           </header>
         </main>
+        <PassNotices
+          answer={passes.latest}
+          nowMs={nowMs}
+          stations={stationsLoad.stations}
+          primeNotice={primeNotice}
+          greying={greying}
+        >
+          {aosNotice && (
+            <div className="pass-notice lasting">
+              <span className="status-dot info" aria-hidden="true" />
+              {aosNoticeText(
+                aosNotice,
+                stationsLoad.stations.find((station) => station.id === aosNotice.stationId)?.name ??
+                  aosNotice.stationId,
+              )}
+              <a
+                className="text-link"
+                href="/commanding"
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) {
+                    return;
+                  }
+                  event.preventDefault();
+                  setQueueFocusWanted(true);
+                  openScreen("commanding");
+                }}
+              >
+                Open Commanding
+              </a>
+              <button
+                type="button"
+                className="notice-close"
+                aria-label="Dismiss"
+                onClick={() => setAosNotice(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </PassNotices>
       </div>
       {noServiceAnswers && <ServicesDownNotice />}
     </>

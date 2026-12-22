@@ -41,7 +41,9 @@ const answer = () =>
 
 const onSelect = vi.fn();
 const nothing = () => {};
-const panel = (nowMs: number) => (
+const onPreview = vi.fn();
+const onBackToLive = vi.fn();
+const panel = (nowMs: number, opened: number | null = null, previewing = false) => (
   <PassPanel
     answer={answer()}
     stale={false}
@@ -50,8 +52,13 @@ const panel = (nowMs: number) => (
     greying={{ emulatorLost: false }}
     lookAngles={null}
     lookAnglesStale={false}
-    selectedPass={null}
+    selectedPass={
+      opened === null ? null : { noradId: LIVE_ADDRESSES.spacecraft.noradId, id: `plana-${opened}` }
+    }
     onSelectPass={onSelect}
+    previewing={previewing}
+    onPreview={onPreview}
+    onBackToLive={onBackToLive}
     spacecraft={LIVE_ADDRESSES.spacecraft}
     others={[]}
     conflicts={[]}
@@ -83,4 +90,22 @@ it("still moves a Pass in progress on, and opens a row", () => {
     noradId: LIVE_ADDRESSES.spacecraft.noradId,
     id: "plana-1",
   });
+});
+
+it("shows the opened pass on the globe at its highest point, and goes back to live", () => {
+  const { rerender } = render(panel(START_MS, 1));
+  fireEvent.click(screen.getByRole("button", { name: "Show on globe" }));
+  expect(onPreview).toHaveBeenCalledWith(at(65));
+
+  rerender(panel(START_MS, 1, true));
+  fireEvent.click(screen.getByRole("button", { name: "Back to live" }));
+  expect(onBackToLive).toHaveBeenCalledOnce();
+});
+
+it("offers no preview of a highest point that is past or over 24 hours ahead", () => {
+  const { rerender } = render(panel(START_MS + 6 * 60_000, 0));
+  expect(screen.queryByRole("button", { name: "Show on globe" })).toBeNull();
+
+  rerender(panel(START_MS, 30));
+  expect(screen.queryByRole("button", { name: "Show on globe" })).toBeNull();
 });

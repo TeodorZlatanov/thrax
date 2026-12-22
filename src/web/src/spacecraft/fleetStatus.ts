@@ -138,6 +138,12 @@ export function useFleetStatus(
   );
 }
 
+/** A Mode chip's tone, the same wherever a spacecraft's Mode is shown; plain before any Telemetry. */
+export function modeTone(mode: string | null | undefined): "nominal" | "warning" | "" {
+  if (!mode) return "";
+  return mode === "SAFE" ? "warning" : "nominal";
+}
+
 /** "2 alarms", "No alarms", or that Yamcs hasn't said. */
 export function alarmsText(alarms: SpacecraftStatus["alarms"]): string {
   if (alarms === null) return "Alarms not known";

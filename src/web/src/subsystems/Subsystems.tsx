@@ -114,7 +114,7 @@ function Card({ card, greyed, spark, onOpen }: CardProps) {
   return (
     <button
       type="button"
-      className={`glass card subsystem${greyed ? " greyed" : ""}`}
+      className={`surface card subsystem${greyed ? " greyed" : ""}`}
       onClick={() => onOpen(card.target)}
       aria-label={`${card.id}, ${card.what}${card.chip ? `, ${card.chip}` : ""}. Open ${opens}`}
     >
@@ -156,8 +156,16 @@ function Card({ card, greyed, spark, onOpen }: CardProps) {
         {spark && <path className="area" d={spark.area} />}
         {spark && <path className="line" d={spark.line} />}
       </svg>
-      <span className="progress-bar" aria-hidden="true">
-        {card.progress !== null && <i style={{ width: `${card.progress * 100}%` }} />}
+      <span className="subsystem-progress">
+        <span className="subsystem-progress-label">
+          <span>{card.progress.label}</span>
+          <span>{card.progress.value ?? "No data"}</span>
+        </span>
+        <span className="progress-bar" aria-hidden="true">
+          {card.progress.fraction !== null && (
+            <i style={{ width: `${card.progress.fraction * 100}%` }} />
+          )}
+        </span>
       </span>
     </button>
   );
@@ -165,7 +173,7 @@ function Card({ card, greyed, spark, onOpen }: CardProps) {
 
 function SkeletonCard() {
   return (
-    <div className="glass card subsystem skeleton-card" aria-hidden="true">
+    <div className="surface card subsystem skeleton-card" aria-hidden="true">
       <span className="subsystem-head">
         <span className="skeleton tile" />
         <span className="skeleton name" />

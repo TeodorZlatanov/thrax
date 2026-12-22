@@ -73,7 +73,7 @@ export function ImagingPlanCard({
 
   return (
     <section
-      className={`glass card imaging-plan${isLost(plans) ? " greyed" : ""}`}
+      className={`surface card imaging-plan${isLost(plans) ? " greyed" : ""}`}
       aria-labelledby="imaging-plan-title"
     >
       <div className="card-head">

@@ -1,4 +1,4 @@
-/* The scene fills the content area behind the top bar, with no glass card. */
+/* The scene fills the content area behind the top bar, with no card. */
 .attitude {
   position: absolute;
   inset: 0;
@@ -9,11 +9,11 @@
 .attitude-words {
   position: absolute;
   z-index: 1;
-  top: 104px;
+  top: var(--screen-top);
   left: 14px;
   max-width: 588px;
   padding: 8px 14px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   /* Dark enough for muted text wherever the sunlit Earth or a polar ice cap lies behind. */
   background: rgba(1, 6, 20, 0.8);
   pointer-events: none;
@@ -48,7 +48,7 @@
 
 .attitude-cameras {
   position: absolute;
-  top: 80px;
+  top: var(--screen-top);
   right: var(--space-6);
   display: flex;
   align-items: center;
@@ -66,14 +66,14 @@
   gap: 2px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: rgba(1, 6, 20, 0.8);
 }
 
 .camera-choice button {
   padding: 6px 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-tag);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -108,9 +108,8 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: #02050d;
-  box-shadow: var(--shadow-panel);
   cursor: pointer;
 }
 
@@ -129,7 +128,7 @@
   bottom: 8px;
   left: 8px;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   background: rgba(1, 6, 20, 0.82);
   color: var(--text);
   font-size: 11px;
@@ -145,7 +144,7 @@
   justify-items: center;
   gap: 4px;
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   background: rgba(1, 6, 20, 0.8);
   color: var(--text);
   font-size: 13px;
@@ -192,7 +191,7 @@
   width: max-content;
   max-width: min(660px, 60%);
   padding: 5px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   background: rgba(1, 6, 20, 0.8);
   color: var(--text);
   font-size: 11px;
@@ -299,7 +298,6 @@
 /* Paused predictions grey in colour alone, so the times can still be read. */
 .pass-line.greyed :is(.pass-line-fill, .pass-line-now) {
   background: var(--inactive);
-  box-shadow: none;
 }
 
 .pass-line > p {
@@ -314,7 +312,7 @@
   left: 0;
   height: 4px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-tag);
   background: rgba(255, 255, 255, 0.18);
 }
 
@@ -355,7 +353,6 @@
   height: 16px;
   border: 4px solid #eaf6ff;
   background: var(--accent);
-  box-shadow: 0 0 14px var(--accent);
 }
 
 .pass-line-words {

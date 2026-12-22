@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Select } from "../controls/Select";
 import { type MissionAddresses, spacecraftAddresses } from "../mission/missionAddresses";
 import { SpacecraftName } from "../mission/SpacecraftName";
 import { flyingOf, useFleet } from "../mission/useFleet";
@@ -14,6 +15,11 @@ import { areaRows, earlierOpportunity, noOpportunityText } from "./targetsView";
 // The files are read once at start, and the opportunities change only with a new element set.
 const TARGETS_POLL_MS = 60_000;
 const OPPORTUNITIES_POLL_MS = 30_000;
+
+const BANDS_OPTIONS = [
+  { value: "PAN", label: "PAN" },
+  { value: "ALL", label: "ALL" },
+] satisfies { value: Bands; label: string }[];
 
 type AreasOfInterestCardProps = {
   addresses: MissionAddresses;
@@ -76,7 +82,7 @@ export function AreasOfInterestCard({
 
   return (
     <section
-      className={`glass card areas-of-interest${lost ? " greyed" : ""}`}
+      className={`surface card areas-of-interest${lost ? " greyed" : ""}`}
       aria-labelledby="areas-title"
     >
       <div className="card-head">
@@ -150,17 +156,13 @@ export function AreasOfInterestCard({
                                   <span className="chip info">In the plan</span>
                                 ) : (
                                   <span className="opportunity-add">
-                                    <select
-                                      className="field-input bands-select"
-                                      aria-label={`Bands for ${row.area.name} at ${each.when}`}
+                                    <Select
+                                      label={`Bands for ${row.area.name} at ${each.when}`}
+                                      labelDisplay="hidden"
                                       value={bands[id] ?? "PAN"}
-                                      onChange={(event) =>
-                                        setBands({ ...bands, [id]: event.target.value as Bands })
-                                      }
-                                    >
-                                      <option value="PAN">PAN</option>
-                                      <option value="ALL">ALL</option>
-                                    </select>
+                                      options={BANDS_OPTIONS}
+                                      onChange={(value) => setBands({ ...bands, [id]: value })}
+                                    />
                                     <button
                                       type="button"
                                       className="button small"

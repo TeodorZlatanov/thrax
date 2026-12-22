@@ -1,17 +1,14 @@
+import { formatUtcDayAndMinute } from "../passes/passTimes";
 import type { CurrentElementSet, NoOrbitData } from "./flightDynamicsApi";
 
 /** The badge's status colour; every level also carries words, never colour alone. */
 export type BadgeLevel = "nominal" | "warning" | "alarm" | "inactive";
 
-/** One line of the badge: plain, in the badge's level colour, or amber whatever the level. */
-export type BadgeLine = { text: string; tone: "plain" | "level" | "warning" };
+/** One line of the badge: plain, muted, in the badge's level colour, or amber whatever the level. */
+export type BadgeLine = { text: string; tone: "plain" | "muted" | "level" | "warning" };
 
 /** What the orbit data badge shows: its level, from the element set's staleness, and its lines. */
 export type OrbitDataBadge = { level: BadgeLevel; lines: BadgeLine[] };
-
-function utcDateAndMinute(iso: string): string {
-  return new Date(iso).toISOString().slice(0, 16).replace("T", " ");
-}
 
 function utcMinute(iso: string): string {
   return new Date(iso).toISOString().slice(11, 16);
@@ -29,12 +26,9 @@ export function orbitDataBadge(current: CurrentElementSet | NoOrbitData): OrbitD
     };
   }
 
-  const epoch = utcDateAndMinute(current.epoch);
   const lines: BadgeLine[] = [
-    {
-      text: `Elements: CelesTrak · epoch ${epoch} UTC · ${current.age_hours.toFixed(1)} h old`,
-      tone: "plain",
-    },
+    { text: `CelesTrak · ${current.age_hours.toFixed(1)} h old`, tone: "plain" },
+    { text: `Epoch ${formatUtcDayAndMinute(current.epoch)} UTC`, tone: "muted" },
   ];
   // One decimal without a trailing ".0", as the app flow writes it: "3.4 days", "8 days".
   const ageDays = Number((current.age_hours / 24).toFixed(1));

@@ -96,7 +96,7 @@ function KpiCard({ label, opens, chip, value, line, greyed = false, onOpen }: Kp
   return (
     <button
       type="button"
-      className={`glass card kpi${greyed ? " greyed" : ""}`}
+      className={`surface card kpi${greyed ? " greyed" : ""}`}
       onClick={onOpen}
       aria-label={`${label}. Open ${opens}`}
     >
@@ -112,7 +112,7 @@ function KpiCard({ label, opens, chip, value, line, greyed = false, onOpen }: Kp
 
 function SkeletonKpi() {
   return (
-    <div className="glass card kpi skeleton-card" aria-hidden="true">
+    <div className="surface card kpi skeleton-card" aria-hidden="true">
       <span className="skeleton short" />
       <span className="skeleton value" />
       <span className="skeleton line" />
@@ -123,7 +123,7 @@ function SkeletonKpi() {
 function OrbitCard({ view, stale }: { view: OrbitView; stale: boolean }) {
   if (view.kind === "loading") {
     return (
-      <div className="glass card overview-orbit skeleton-card" aria-hidden="true">
+      <div className="surface card overview-orbit skeleton-card" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((row) => (
           <span key={row} className="skeleton line" />
         ))}
@@ -132,7 +132,7 @@ function OrbitCard({ view, stale }: { view: OrbitView; stale: boolean }) {
   }
   return (
     <section
-      className={`glass card overview-orbit${stale ? " greyed" : ""}`}
+      className={`surface card overview-orbit${stale ? " greyed" : ""}`}
       aria-labelledby="overview-orbit-title"
     >
       <div className="card-head">
@@ -259,165 +259,171 @@ export function MissionOverview({
         </div>
       </header>
       {scenarioRun === null && <HandoverCard nowMs={nowMs} onRead={onReadHandover} />}
-      <FleetCard alarms={alarms} stations={stations} nowMs={nowMs} />
-      <div className="overview-kpis">
-        {telemetry.kind === "loading" ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="Spacecraft"
-            opens="Telemetry"
-            chip={
-              spacecraft.adcsMode && (
-                <span className={`chip ${greyed ? "" : spacecraft.adcsTone}`}>
-                  {spacecraft.adcsMode}
-                </span>
-              )
-            }
-            value={
-              <span className={greyed || !spacecraft.mode ? "" : `mode-${spacecraft.modeTone}`}>
-                {spacecraft.mode ?? "—"}
-              </span>
-            }
-            line={telemetryLine(
-              `Safe mode entries seen in 30 days: ${spacecraft.safeModeEntries ?? "—"}`,
+      <div className="overview-columns">
+        <div className="overview-column">
+          <div className="overview-kpis">
+            {telemetry.kind === "loading" ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="Spacecraft"
+                opens="Telemetry"
+                chip={
+                  spacecraft.adcsMode && (
+                    <span className={`chip ${greyed ? "" : spacecraft.adcsTone}`}>
+                      {spacecraft.adcsMode}
+                    </span>
+                  )
+                }
+                value={
+                  <span className={greyed || !spacecraft.mode ? "" : `mode-${spacecraft.modeTone}`}>
+                    {spacecraft.mode ?? "—"}
+                  </span>
+                }
+                line={telemetryLine(
+                  `Safe mode entries seen in 30 days: ${spacecraft.safeModeEntries ?? "—"}`,
+                )}
+                greyed={greyed}
+                onOpen={() => onOpen({ screen: "telemetry", plot: null })}
+              />
             )}
-            greyed={greyed}
-            onOpen={() => onOpen({ screen: "telemetry", plot: null })}
-          />
-        )}
-        {passes.latest === null ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="Next Pass"
-            opens="Orbit Tracking"
-            chip={
-              nextPass.kind === "message" ? null : (
-                <span className={`chip ${nextPass.kind === "in-progress" ? "nominal" : "info"}`}>
-                  {nextPass.station}
-                </span>
-              )
-            }
-            value={nextPass.kind === "message" ? "—" : nextPass.countdown}
-            line={nextPass.kind === "message" ? nextPass.text : nextPass.line}
-            greyed={nextPass.kind === "message"}
-            onOpen={onOpenNextPass}
-          />
-        )}
-        {telemetry.kind === "loading" ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="Battery"
-            opens="Telemetry"
-            chip={
-              battery.flow && (
-                <span
-                  className={`chip ${greyed ? "" : battery.flow === "CHARGING" ? "nominal" : "warning"}`}
-                >
-                  {battery.flow}
-                </span>
-              )
-            }
-            value={
-              battery.stateOfCharge === null ? (
-                "—"
-              ) : (
-                <>
-                  {battery.stateOfCharge}
-                  <small>%</small>
-                </>
-              )
-            }
-            line={telemetryLine("State of charge")}
-            greyed={greyed}
-            onOpen={() => onOpen({ screen: "telemetry", plot: "BAT_SOC" })}
-          />
-        )}
-        {telemetry.kind === "loading" ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="Onboard"
-            opens="Commanding"
-            value={
-              onboard.storeFill === null ? (
-                "—"
-              ) : (
-                <>
-                  {onboard.storeFill}
-                  <small>% store</small>
-                </>
-              )
-            }
-            line={telemetryLine(onboard.line)}
-            greyed={greyed}
-            onOpen={() => onOpen({ screen: "commanding" })}
-          />
-        )}
-      </div>
-      <div className="overview-kpis">
-        {!addresses.spacecraft.hasImager ? (
-          <KpiCard
-            label="Payload"
-            opens="Payload"
-            value="None"
-            line="It carries no imager"
-            greyed={false}
-            onOpen={() => onOpen({ screen: "payload" })}
-          />
-        ) : telemetry.kind === "loading" ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="Payload"
-            opens="Payload"
-            chip={imager === undefined ? undefined : <span className="chip">{String(imager)}</span>}
-            value={
-              fill === null ? (
-                "—"
-              ) : (
-                <>
-                  {fillPercent(fill)}
-                  <small>% Payload Store</small>
-                </>
-              )
-            }
-            line={telemetryLine(
-              [today, nextCapture(plansPoll.latest, nowMs)].filter(Boolean).join(" · "),
+            {passes.latest === null ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="Next Pass"
+                opens="Orbit Tracking"
+                chip={
+                  nextPass.kind === "message" ? null : (
+                    <span
+                      className={`chip ${nextPass.kind === "in-progress" ? "nominal" : "info"}`}
+                    >
+                      {nextPass.station}
+                    </span>
+                  )
+                }
+                value={nextPass.kind === "message" ? "—" : nextPass.countdown}
+                line={nextPass.kind === "message" ? nextPass.text : nextPass.line}
+                greyed={nextPass.kind === "message"}
+                onOpen={onOpenNextPass}
+              />
             )}
-            greyed={greyed}
-            onOpen={() => onOpen({ screen: "payload" })}
-          />
-        )}
-        {downlinksPoll.latest === null && !isLost(downlinksPoll) ? (
-          <SkeletonKpi />
-        ) : (
-          <KpiCard
-            label="S-band"
-            opens="Payload"
-            value={
-              downlinksPoll.latest === null ? (
-                "—"
-              ) : (
-                <>
-                  {sizeText(downlinkedToday(downlinksPoll.latest, nowMs))}
-                  <small> downlinked today</small>
-                </>
-              )
-            }
-            line={isLost(downlinksPoll) ? "Yamcs isn't responding. Retrying." : sbandLine}
-            greyed={isLost(downlinksPoll)}
-            onOpen={() => onOpen({ screen: "payload" })}
-          />
-        )}
-      </div>
-      <div className="overview-cards">
-        <PowerCard pastEclipses={pastEclipses} nowMs={nowMs} />
-        <EventLogCard onOpenLogbook={onOpenLogbook} />
-        <OrbitCard view={orbitView(elementSet)} stale={isLost(elementSetPoll)} />
-        <LastPassesCard nextPass={nextPass} nowMs={nowMs} onOpenStation={onOpenStation} />
+            {telemetry.kind === "loading" ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="Battery"
+                opens="Telemetry"
+                chip={
+                  battery.flow && (
+                    <span
+                      className={`chip ${greyed ? "" : battery.flow === "CHARGING" ? "nominal" : "warning"}`}
+                    >
+                      {battery.flow}
+                    </span>
+                  )
+                }
+                value={
+                  battery.stateOfCharge === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {battery.stateOfCharge}
+                      <small>%</small>
+                    </>
+                  )
+                }
+                line={telemetryLine("State of charge")}
+                greyed={greyed}
+                onOpen={() => onOpen({ screen: "telemetry", plot: "BAT_SOC" })}
+              />
+            )}
+            {telemetry.kind === "loading" ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="Onboard"
+                opens="Commanding"
+                value={
+                  onboard.storeFill === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {onboard.storeFill}
+                      <small>% store</small>
+                    </>
+                  )
+                }
+                line={telemetryLine(onboard.line)}
+                greyed={greyed}
+                onOpen={() => onOpen({ screen: "commanding" })}
+              />
+            )}
+            {!addresses.spacecraft.hasImager ? (
+              <KpiCard
+                label="Payload"
+                opens="Payload"
+                value="None"
+                line="It carries no imager"
+                greyed={false}
+                onOpen={() => onOpen({ screen: "payload" })}
+              />
+            ) : telemetry.kind === "loading" ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="Payload"
+                opens="Payload"
+                chip={
+                  imager === undefined ? undefined : <span className="chip">{String(imager)}</span>
+                }
+                value={
+                  fill === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {fillPercent(fill)}
+                      <small>% Payload Store</small>
+                    </>
+                  )
+                }
+                line={telemetryLine(
+                  [today, nextCapture(plansPoll.latest, nowMs)].filter(Boolean).join(" · "),
+                )}
+                greyed={greyed}
+                onOpen={() => onOpen({ screen: "payload" })}
+              />
+            )}
+            {downlinksPoll.latest === null && !isLost(downlinksPoll) ? (
+              <SkeletonKpi />
+            ) : (
+              <KpiCard
+                label="S-band"
+                opens="Payload"
+                value={
+                  downlinksPoll.latest === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {sizeText(downlinkedToday(downlinksPoll.latest, nowMs))}
+                      <small> downlinked today</small>
+                    </>
+                  )
+                }
+                line={isLost(downlinksPoll) ? "Yamcs isn't responding. Retrying." : sbandLine}
+                greyed={isLost(downlinksPoll)}
+                onOpen={() => onOpen({ screen: "payload" })}
+              />
+            )}
+          </div>
+          <PowerCard pastEclipses={pastEclipses} nowMs={nowMs} />
+          <LastPassesCard nextPass={nextPass} nowMs={nowMs} onOpenStation={onOpenStation} />
+        </div>
+        <div className="overview-column">
+          <FleetCard alarms={alarms} stations={stations} nowMs={nowMs} />
+          <EventLogCard onOpenLogbook={onOpenLogbook} />
+          <OrbitCard view={orbitView(elementSet)} stale={isLost(elementSetPoll)} />
+        </div>
       </div>
     </section>
   );

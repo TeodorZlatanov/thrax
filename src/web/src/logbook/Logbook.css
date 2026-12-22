@@ -1,4 +1,4 @@
-/* The Logbook screen (S11): the composer, the filters, then the entries as the mock's event log. */
+/* The Logbook screen (S11): the composer, the filters, then the entries. */
 .logbook .note-composer {
   display: flex;
   flex-direction: column;
@@ -19,13 +19,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  justify-content: space-between;
   gap: var(--space-4);
   margin-bottom: var(--space-4);
 }
 
 .kind-filters {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -52,7 +52,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 11px 0;
+  padding: 7px 0;
   border-top: 1px solid var(--divider);
 }
 
@@ -60,33 +60,33 @@
   border-top: 0;
 }
 
-.logbook-icon {
+.icon-tile.logbook-icon {
   display: grid;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   place-items: center;
-  border: 1px solid rgba(108, 196, 255, 0.25);
-  border-radius: var(--radius-button);
-  background: rgba(108, 196, 255, 0.12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--accent);
 }
 
-.logbook-icon.alarm {
+.icon-tile.logbook-icon.alarm {
   border-color: rgba(255, 107, 122, 0.35);
   background: rgba(255, 107, 122, 0.14);
   color: var(--alarm);
 }
 
-.logbook-icon.warning {
+.icon-tile.logbook-icon.warning {
   border-color: rgba(255, 193, 85, 0.35);
   background: rgba(255, 193, 85, 0.14);
   color: var(--warning);
 }
 
-.logbook-icon svg {
-  width: 18px;
-  height: 18px;
+.icon-tile.logbook-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .logbook-line {
@@ -102,6 +102,7 @@
 }
 
 .logbook-entry time {
+  min-width: 64px;
   font-size: 12px;
   white-space: nowrap;
 }

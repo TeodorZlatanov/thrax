@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from "react";
 
 import type { GroundStation } from "../orbit/flightDynamicsApi";
+import { lookAheadTo } from "../orbit/lookAhead";
 import type { LookAnglesNow, PassesAnswer, PassList, PassSummary } from "./passesApi";
 import {
   ALL_STATIONS,
@@ -50,6 +51,11 @@ type PassPanelProps = {
   /** The expanded row's pass, highlighted on the globe; null when none is. */
   selectedPass: ChosenPass | null;
   onSelectPass: (pass: ChosenPass | null) => void;
+  /** Whether the globe shows the expanded row's pass at its highest point, not now. */
+  previewing: boolean;
+  /** Show the globe as it will be at a UTC time. */
+  onPreview: (utc: string) => void;
+  onBackToLive: () => void;
   /** The Active spacecraft, whose passes `answer` holds. */
   spacecraft: SpacecraftIdentity;
   /** The rest of the fleet's passes, listed beside them. */
@@ -80,6 +86,8 @@ type PassRowProps = {
   /** When the conflict begins and who gets the station. */
   conflictLine: string | null;
   onOpenConflict: (conflictId: string) => void;
+  /** The expanded row's button for the globe; null when its highest point can't be shown. */
+  globeButton: { label: string; onClick: () => void } | null;
 };
 
 /** Whether a row would look the same: a new poll's answer holds equal Passes in new objects. */
@@ -93,13 +101,13 @@ function sameRow(before: PassRowProps, after: PassRowProps): boolean {
 }
 
 /** The light during a pass: "Sunlit", "Eclipse", or its changes ("Sunlit → eclipse"). */
-function PassLight({ pass }: { pass: PassSummary }) {
+function PassLight({ pass, wordShown = true }: { pass: PassSummary; wordShown?: boolean }) {
   const { icon, label } = passIllumination(pass);
   return (
-    <p className="pass-light">
+    <span className="pass-light" title={wordShown ? undefined : label}>
       <LightIcon name={icon} size={14} />
-      {label}
-    </p>
+      <span className={wordShown ? undefined : "visually-hidden"}>{label}</span>
+    </span>
   );
 }
 
@@ -120,6 +128,7 @@ const PassRow = memo(function PassRow({
   conflictId,
   conflictLine,
   onOpenConflict,
+  globeButton,
 }: PassRowProps) {
   const inProgress = progress !== null;
   const detailId = `pass-detail-${spacecraft?.noradId ?? "only"}-${pass.id}`;
@@ -134,49 +143,39 @@ const PassRow = memo(function PassRow({
         onClick={() => onSelect(expanded ? null : { noradId, id: pass.id })}
       >
         <span className="pass-station">{name}</span>
-        {inProgress && <span className="chip nominal">IN PROGRESS</span>}
-        <span className="pass-aos">
-          <span className="visually-hidden">AOS </span>
-          <time className="mono" dateTime={pass.aos}>
-            {aos}
-          </time>
+        <span className="pass-times mono">
+          {inProgress ? (
+            <span className="pass-now">
+              <span className="visually-hidden">In progress </span>now
+            </span>
+          ) : (
+            <>
+              <span className="visually-hidden">AOS </span>
+              <time dateTime={pass.aos}>{aos}</time>
+            </>
+          )}
+          <span aria-hidden="true"> → </span>
+          <span className="visually-hidden">LOS </span>
+          <time dateTime={pass.los}>{formatPassTime(pass.los, Date.parse(pass.aos))}</time>
         </span>
       </button>
-      {spacecraft && (
-        <p className="pass-spacecraft">
-          <SpacecraftName spacecraft={spacecraft} />
-        </p>
-      )}
-      <dl className="pass-row-values">
-        <div>
-          <dt>LOS</dt>
-          <dd className="mono">{formatPassTime(pass.los, Date.parse(pass.aos))}</dd>
-        </div>
-        <div>
-          <dt>Duration</dt>
-          <dd className="mono">{formatDuration(pass.duration_s)}</dd>
-        </div>
-        <div>
-          <dt>Max El</dt>
-          <dd className="mono">{pass.max_elevation_deg.toFixed(1)}°</dd>
-        </div>
-      </dl>
+      <div className="pass-row-facts">
+        {spacecraft && <SpacecraftName spacecraft={spacecraft} />}
+        <span className="pass-figures">
+          <span className="mono">
+            <span className="visually-hidden">Max elevation </span>
+            {pass.max_elevation_deg.toFixed(1)}°
+          </span>
+          <span className="mono">{formatDuration(pass.duration_s)}</span>
+          {greyed === null && <PassLight pass={pass} wordShown={false} />}
+        </span>
+      </div>
+      {greyed && <p className="pass-greyed-reason">{greyed}</p>}
       {inProgress && (
         <div className="pass-progress" aria-hidden="true">
           <i style={{ width: `${progress * 100}%` }} />
         </div>
       )}
-      <div className="pass-row-foot">
-        <p className="pass-directions">
-          <span aria-hidden="true">
-            {pass.aos_compass} → {pass.los_compass}
-          </span>
-          <span className="visually-hidden">
-            Rises in the {pass.aos_compass}, sets in the {pass.los_compass}
-          </span>
-        </p>
-        {greyed ? <p className="pass-greyed-reason">{greyed}</p> : <PassLight pass={pass} />}
-      </div>
       {conflictId && (
         <button type="button" className="pass-conflict" onClick={() => onOpenConflict(conflictId)}>
           <span className="chip warning">CONFLICT</span>
@@ -200,6 +199,14 @@ const PassRow = memo(function PassRow({
           <div>
             <dt>Max El at</dt>
             <dd className="mono">{formatPassTime(pass.max_elevation_utc, Date.parse(pass.aos))}</dd>
+          </div>
+          <div className="pass-row-light">
+            <PassLight pass={pass} />
+            {globeButton && (
+              <button type="button" className="button small" onClick={globeButton.onClick}>
+                {globeButton.label}
+              </button>
+            )}
           </div>
           {passIlluminationChanges(pass).map((line) => (
             <p key={line} className="pass-row-change mono">
@@ -236,23 +243,24 @@ function NextAosCard({ pass, name, nowMs }: { pass: PassSummary; name: string; n
         <span>{name}</span>
       </div>
       <p className="pass-card-title">
-        Next AOS <span className="mono">{formatPassTime(pass.aos, nowMs)}</span> UTC
+        <span>
+          AOS <span className="mono">{formatPassTime(pass.aos, nowMs)}</span> UTC
+        </span>
+        <span>
+          in <span className="mono">{formatCountdown(Date.parse(pass.aos) - nowMs)}</span>
+        </span>
       </p>
       <dl className="pass-card-stats">
-        <div>
-          <dt>Countdown</dt>
-          <dd className="mono">{formatCountdown(Date.parse(pass.aos) - nowMs)}</dd>
-        </div>
         <div>
           <dt>Max El</dt>
           <dd className="mono">{pass.max_elevation_deg.toFixed(1)}°</dd>
         </div>
         <div>
-          <dt>Duration</dt>
+          <dt className="visually-hidden">Duration</dt>
           <dd className="mono">{formatDuration(pass.duration_s)}</dd>
         </div>
+        <PassLight pass={pass} />
       </dl>
-      <PassLight pass={pass} />
     </section>
   );
 }
@@ -296,15 +304,18 @@ function CurrentPassCard({
               <span>{stationName(stations, pass.station_id)}</span>
             </div>
             <p className="pass-card-title">
-              LOS in <span className="mono">{formatCountdown(Date.parse(pass.los) - nowMs)}</span>
+              <span>
+                LOS in <span className="mono">{formatCountdown(Date.parse(pass.los) - nowMs)}</span>
+              </span>
+              <PassLight pass={pass} />
             </p>
             <dl className={`pass-card-stats${lookAnglesStale ? " stale" : ""}`}>
               <div>
-                <dt>Elevation</dt>
+                <dt>El</dt>
                 <dd className="mono">{seen ? `${seen.elevation_deg.toFixed(1)}°` : "—"}</dd>
               </div>
               <div>
-                <dt>Azimuth</dt>
+                <dt>Az</dt>
                 <dd className="mono">
                   {seen ? `${Math.round(seen.azimuth_deg)}° ${seen.azimuth_compass}` : "—"}
                 </dd>
@@ -317,7 +328,6 @@ function CurrentPassCard({
             <div className="pass-progress" aria-hidden="true">
               <i style={{ width: `${passProgress(pass, nowMs) * 100}%` }} />
             </div>
-            <PassLight pass={pass} />
           </div>
         );
       })}
@@ -363,6 +373,9 @@ function PassListBody({
   lookAnglesStale,
   selectedPass,
   onSelectPass,
+  previewing,
+  onPreview,
+  onBackToLive,
   spacecraft,
   others,
   onlySpacecraft,
@@ -442,6 +455,13 @@ function PassListBody({
           );
           // A greyed pass brings nothing down, so it isn't shown as a contact in progress.
           const inProgress = reason === null && isInProgress(pass, nowMs);
+          const globeButton = !expanded
+            ? null
+            : previewing
+              ? { label: "Back to live", onClick: onBackToLive }
+              : lookAheadTo(pass.max_elevation_utc, nowMs) !== null
+                ? { label: "Show on globe", onClick: () => onPreview(pass.max_elevation_utc) }
+                : null;
           return (
             <PassRow
               key={`${noradId}-${pass.id}`}
@@ -457,9 +477,10 @@ function PassListBody({
               conflictId={conflict?.id ?? null}
               conflictLine={
                 conflict &&
-                `${formatPassTime(conflict.overlapStart, nowMs)} · ${nameOf(conflict.getsTheStation)} gets the station`
+                `${formatPassTime(conflict.overlapStart, nowMs)} · ${nameOf(conflict.getsTheStation)} gets it`
               }
               onOpenConflict={onOpenConflict}
+              globeButton={globeButton}
             />
           );
         })}
@@ -482,16 +503,15 @@ function StationFilter({
     ...stations.map((station) => ({ value: station.id, label: station.name })),
   ];
   return (
-    <div className="pass-filter">
-      <Select
-        label="Station"
-        value={filter.kind === "all" ? "" : filter.stationId}
-        options={options}
-        onChange={(stationId) =>
-          onChange(stationId === "" ? ALL_STATIONS : { kind: "station", stationId })
-        }
-      />
-    </div>
+    <Select
+      label="Station"
+      labelDisplay="hidden"
+      value={filter.kind === "all" ? "" : filter.stationId}
+      options={options}
+      onChange={(stationId) =>
+        onChange(stationId === "" ? ALL_STATIONS : { kind: "station", stationId })
+      }
+    />
   );
 }
 
@@ -521,19 +541,19 @@ export function PassPanel(props: PassPanelProps) {
       aria-labelledby="pass-panel-title"
     >
       <div className="pass-panel-head">
-        <span className="muted">Pass Monitor</span>
+        <h2 id="pass-panel-title">Passes, next 24 hours</h2>
         {stale ? (
           <span className="chip warning">PAUSED</span>
         ) : (
           <span className="chip nominal">LIVE</span>
         )}
       </div>
-      <h2 id="pass-panel-title">Next 24 hours</h2>
-      <StationFilter filter={filter} stations={stations} onChange={changeFilter} />
-      {others.length > 0 && (
-        <div className="pass-filter">
+      <div className="pass-filters">
+        <StationFilter filter={filter} stations={stations} onChange={changeFilter} />
+        {others.length > 0 && (
           <Select
             label="Spacecraft"
+            labelDisplay="hidden"
             value={String(onlySpacecraft ?? "")}
             options={[
               { value: "", label: "Every spacecraft" },
@@ -544,8 +564,8 @@ export function PassPanel(props: PassPanelProps) {
             ]}
             onChange={(noradId) => setOnlySpacecraft(noradId === "" ? null : Number(noradId))}
           />
-        </div>
-      )}
+        )}
+      </div>
       {stale && (
         <p className="pass-problem" role="status">
           Predictions paused: Flight Dynamics isn't responding. Retrying.

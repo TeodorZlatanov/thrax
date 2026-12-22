@@ -94,7 +94,7 @@ function RunCard({ run, lost, onEnded }: RunCardProps) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <section
-      className={`glass card instructor-card run-card${lost ? " greyed" : ""}`}
+      className={`surface card instructor-card run-card${lost ? " greyed" : ""}`}
       aria-labelledby="run-card-title"
     >
       <div className="card-head">
@@ -176,7 +176,7 @@ function ScenarioList({ scenarios, lost, onStarted }: ScenarioListProps) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <section
-      className={`glass card instructor-card${lost ? " greyed" : ""}`}
+      className={`surface card instructor-card${lost ? " greyed" : ""}`}
       aria-labelledby="scenario-list-title"
     >
       <div className="card-head">

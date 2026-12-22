@@ -71,17 +71,13 @@ function DishIcon() {
 
 function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: boolean }) {
   const greyed = paused ? "greyed" : undefined;
-  // The divider sits above the first next-pass line, which is the greyed pass when there is one.
-  const start = nextPass.greyed === null ? "next-pass-start" : "";
   return (
     <>
-      {nextPass.greyed !== null && (
-        <dd className="next-pass-start greyed-pass">{nextPass.greyed}</dd>
-      )}
+      {nextPass.greyed !== null && <dd className="greyed-pass">{nextPass.greyed}</dd>}
       {nextPass.kind === "pass" ? (
         <>
-          <dt className={`${start} ${greyed ?? ""}`}>Next AOS</dt>
-          <dd className={`${start} mono ${greyed ?? ""}`}>
+          <dt className={greyed}>Next AOS</dt>
+          <dd className={paused ? "mono greyed" : "mono"}>
             {nextPass.aos} · {nextPass.countdown}
           </dd>
           <dt className={greyed}>Max elevation</dt>
@@ -89,8 +85,8 @@ function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: bo
         </>
       ) : (
         <>
-          <dt className={`${start} ${greyed ?? ""}`}>Next pass</dt>
-          <dd className={`${start} ${greyed ?? ""}`}>{nextPass.text}</dd>
+          <dt className={greyed}>Next pass</dt>
+          <dd className={greyed}>{nextPass.text}</dd>
         </>
       )}
       {paused && <dd className="predictions-paused">Predictions paused</dd>}
@@ -98,28 +94,20 @@ function NextPassRows({ nextPass, paused }: { nextPass: NextPassView; paused: bo
   );
 }
 
-function LinkRows({ link }: { link: CardLinkView }) {
-  if (link.kind === "idle") return null;
-  if (link.kind === "totals") {
-    return (
-      <>
-        <dt>Last pass</dt>
-        <dd className="mono">{link.text}</dd>
-      </>
-    );
-  }
+/** The live link during contact, its short values two to a line. */
+function LiveLink({ link }: { link: CardLinkView & { kind: "live" } }) {
   const marginChip =
     link.marginState === "alarm" ? "ALARM" : link.marginState === "warn" ? "WARN" : null;
   return (
-    <>
+    <dl className="station-values live-link">
       <dt>Elevation</dt>
       <dd className="mono">{link.elevation}</dd>
       <dt>Range</dt>
       <dd className="mono">{link.range}</dd>
       <dt>Range rate</dt>
       <dd className="mono">{link.rangeRate}</dd>
-      <dt>Eb/N0</dt>
-      <dd className="mono">{link.ebN0}</dd>
+      <dt>Doppler shift</dt>
+      <dd className="mono">{link.dopplerShift}</dd>
       <dt>Link margin</dt>
       <dd className={`mono margin ${link.marginState}`}>
         {link.linkMargin}
@@ -129,10 +117,10 @@ function LinkRows({ link }: { link: CardLinkView }) {
           </span>
         )}
       </dd>
-      <dt>Doppler shift</dt>
-      <dd className="mono">{link.dopplerShift}</dd>
+      <dt>Eb/N0</dt>
+      <dd className="mono">{link.ebN0}</dd>
       <dt>Frames</dt>
-      <dd className="mono">{link.frames}</dd>
+      <dd className="mono wide">{link.frames}</dd>
       {link.uplink && (
         <>
           <dt>Uplink margin</dt>
@@ -144,17 +132,17 @@ function LinkRows({ link }: { link: CardLinkView }) {
       {link.sband.kind === "heard" ? (
         <>
           <dt>S-band margin</dt>
-          <dd className={`mono margin ${link.sband.marginState}`}>{link.sband.linkMargin}</dd>
+          <dd className={`mono margin wide ${link.sband.marginState}`}>{link.sband.linkMargin}</dd>
           <dt>S-band Frames</dt>
-          <dd className="mono">{link.sband.frames}</dd>
+          <dd className="mono wide">{link.sband.frames}</dd>
         </>
       ) : (
         <>
           <dt>S-band</dt>
-          <dd>{link.sband.text}</dd>
+          <dd className="wide">{link.sband.text}</dd>
         </>
       )}
-    </>
+    </dl>
   );
 }
 
@@ -197,7 +185,7 @@ function GroundStationCard({
   return (
     <article
       id={stationCardId(card.stationId)}
-      className={`glass card station${card.link.kind === "idle" ? "" : " with-link"}`}
+      className="surface card station"
       aria-labelledby={nameId}
       tabIndex={-1}
     >
@@ -207,8 +195,10 @@ function GroundStationCard({
         </div>
         <div className="station-title">
           <h2 id={nameId}>{card.name}</h2>
-          <small className="mono">{card.location}</small>
-          {card.receiveOnly && <small className="receive-only">Receive only</small>}
+          <small>
+            <span className="mono">{card.location}</span>
+            {card.receiveOnly && " · Receive only"}
+          </small>
         </div>
         <div className="station-chips">
           {card.prime && <span className="chip info">PRIME</span>}
@@ -217,11 +207,6 @@ function GroundStationCard({
           <StatusChip status={card.status} />
         </div>
       </div>
-      {serves && (
-        <p className="station-serves">
-          Serves <SpacecraftName spacecraft={serves} /> now
-        </p>
-      )}
       {card.outage && <p className="station-offline">{card.outage}</p>}
       {emulatorLost && (
         <p className="station-offline">
@@ -230,30 +215,48 @@ function GroundStationCard({
       )}
       <div className="station-body">
         <SkyPlot view={card.skyPlot} />
-        <dl className="station-values">
-          <LinkRows link={card.link} />
-          <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
-        </dl>
+        <div>
+          {card.link.kind === "live" && <LiveLink link={card.link} />}
+          <dl className="station-values">
+            {serves && (
+              <>
+                <dt>Serving now</dt>
+                <dd>
+                  <SpacecraftName spacecraft={serves} />
+                </dd>
+              </>
+            )}
+            {card.link.kind === "totals" && (
+              <>
+                <dt>Last pass</dt>
+                <dd className="mono">{card.link.text}</dd>
+              </>
+            )}
+            <NextPassRows nextPass={card.nextPass} paused={card.predictionsPaused} />
+          </dl>
+        </div>
       </div>
-      <MaintenanceLine line={card.maintenance} />
-      <a
-        className="show-on-globe"
-        href={SCREEN_PATHS["orbit-tracking"]}
-        onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-          event.preventDefault();
-          onShowOnGlobe(card.stationId);
-        }}
-      >
-        Show on globe<span className="visually-hidden">: {card.name}</span>
-      </a>
+      <div className="station-foot">
+        <MaintenanceLine line={card.maintenance} />
+        <a
+          className="show-on-globe"
+          href={SCREEN_PATHS["orbit-tracking"]}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            onShowOnGlobe(card.stationId);
+          }}
+        >
+          Show on globe<span className="visually-hidden">: {card.name}</span>
+        </a>
+      </div>
     </article>
   );
 }
 
 function SkeletonCard() {
   return (
-    <div className="glass card station skeleton-card" aria-hidden="true">
+    <div className="surface card station skeleton-card" aria-hidden="true">
       <div className="station-head">
         <span className="skeleton tile" />
         <div className="station-title">

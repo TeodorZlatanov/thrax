@@ -323,7 +323,7 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
 
   return (
     <section
-      className={`glass card replay-timeline${isLost(timeline) || playheadLost ? " greyed" : ""}`}
+      className={`surface card replay-timeline${isLost(timeline) || playheadLost ? " greyed" : ""}`}
       aria-labelledby="replay-timeline-title"
     >
       <div className="card-head">
@@ -480,7 +480,7 @@ function PlotsCard({
   const startMs = Date.parse(replay.start);
   const endMs = Date.parse(replay.end);
   return (
-    <section className="glass card replay-plots" aria-labelledby="replay-plots-title">
+    <section className="surface card replay-plots" aria-labelledby="replay-plots-title">
       <div className="card-head">
         <h3 id="replay-plots-title">Plots</h3>
         <span className="muted">
@@ -578,7 +578,7 @@ function MarksCard({
 
   return (
     <section
-      className={`glass card replay-marks-card${lost ? " greyed" : ""}`}
+      className={`surface card replay-marks-card${lost ? " greyed" : ""}`}
       aria-labelledby="replay-marks-title"
     >
       <div className="card-head">
@@ -755,7 +755,7 @@ function ReadoutsCard({ kind, stretch, atIso, parameters }: ReadoutsCardProps) {
   const lines = frame.latest === null ? null : frameLines(frame.latest.frame);
   return (
     <section
-      className={`glass card replay-readouts${stretch !== null && isLost(frame) ? " greyed" : ""}`}
+      className={`surface card replay-readouts${stretch !== null && isLost(frame) ? " greyed" : ""}`}
       aria-labelledby="replay-readouts-title"
     >
       <div className="card-head">
@@ -916,7 +916,7 @@ function SourcesCard({ stretches, progress, open, onDeleted }: SourcesCardProps)
 
   return (
     <section
-      className={`glass card replay-sources${lost ? " greyed" : ""}`}
+      className={`surface card replay-sources${lost ? " greyed" : ""}`}
       aria-labelledby="replay-sources-title"
     >
       <div className="card-head">

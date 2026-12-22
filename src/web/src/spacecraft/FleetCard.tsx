@@ -4,7 +4,7 @@ import { flyingOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
-import { alarmsText, useFleetStatus } from "./fleetStatus";
+import { alarmsText, modeTone, useFleetStatus } from "./fleetStatus";
 import "./FleetCard.css";
 
 /** S8's Fleet card: a line for each spacecraft that isn't active, which makes it active. */
@@ -24,7 +24,7 @@ export function FleetCard({
   const statuses = useFleetStatus(others, alarms, stations, nowMs, !inScenario);
   if (inScenario || others.length === 0) return null;
   return (
-    <section className="glass card fleet-card" aria-labelledby="fleet-card-title">
+    <section className="surface card fleet-card" aria-labelledby="fleet-card-title">
       <div className="card-head">
         <h3 id="fleet-card-title">Rest of the fleet</h3>
       </div>
@@ -42,11 +42,17 @@ export function FleetCard({
                   <span className="visually-hidden">Work with </span>
                   <SpacecraftName spacecraft={each} />
                 </span>
-                <span className={status?.mode === "SAFE" ? "chip alarm" : "chip"}>
+                <span className={`chip ${modeTone(status?.mode)}`}>
                   {status?.mode ?? "NO TELEMETRY YET"}
                 </span>
-                <span className="mono">Battery {status?.battery ?? "—"}</span>
-                <span className="mono">{status?.nextPass}</span>
+                <span className="fleet-facts">
+                  <span className="mono">{status?.nextPass}</span>
+                  {status?.battery && (
+                    <span>
+                      Battery <span className="mono">{status.battery}</span>
+                    </span>
+                  )}
+                </span>
                 <span className="fleet-alarms">{alarmsText(status?.alarms ?? null)}</span>
               </button>
             </li>

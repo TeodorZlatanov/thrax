@@ -8,12 +8,12 @@ const LEVEL_LABELS = {
   inactive: "No data",
 };
 
-/** The orbit data badge, bottom left: which element set is in use and how far to trust it. */
+/** The orbit data badge, in the readout bottom left: which element set is in use and how far to trust it. */
 export function OrbitDataBadge({ current }: { current: CurrentElementSet | NoOrbitData | null }) {
   if (!current) return null;
   const badge = orbitDataBadge(current);
   return (
-    <section className={`glass orbit-data-badge level-${badge.level}`} aria-label="Orbit data">
+    <section className={`orbit-data-badge level-${badge.level}`} aria-label="Orbit data">
       <span className="status-dot" aria-hidden="true" />
       <div>
         <span className="visually-hidden">{LEVEL_LABELS[badge.level]}: </span>

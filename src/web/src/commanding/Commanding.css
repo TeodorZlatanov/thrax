@@ -15,6 +15,7 @@
 
 /* With the 3D view, three columns fill the window's height, and each scrolls by itself. */
 .screen.commanding.with-view {
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -31,7 +32,7 @@
 .with-view :is(.command-library, .commanding-main) {
   min-height: 0;
   overflow: auto;
-  scrollbar-color: rgba(150, 200, 255, 0.25) transparent;
+  scrollbar-color: var(--scrollbar);
   scrollbar-width: thin;
 }
 
@@ -87,15 +88,27 @@
   list-style: none;
 }
 
-/* The brief's library row: no divider, a grey group chip at least 74 px wide, then the name. */
+/* The brief's library: a heading for each group, then its Commands, with no divider. */
+.library-group + .library-group {
+  margin-top: var(--space-3);
+}
+
+.library-group h4 {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .library-row {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: var(--space-3);
-  padding: 10px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-control);
   background: none;
   color: var(--text);
   cursor: pointer;
@@ -111,11 +124,6 @@
 .library-row.chosen {
   background: rgba(108, 196, 255, 0.1);
   color: var(--accent);
-}
-
-.group-chip {
-  min-width: 74px;
-  text-align: center;
 }
 
 .command-description {
@@ -181,11 +189,6 @@
 .history-table .arguments,
 .history-table .message {
   color: var(--muted);
-}
-
-/* Who sent it, not how it went: the plain grey chip, in the sans of every chip. */
-.history-table .automatic-chip {
-  font-family: var(--font-sans);
 }
 
 /* A stage changes colour in 200 ms; it never moves or pulses. */
