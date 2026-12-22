@@ -183,6 +183,11 @@
   color: var(--muted);
 }
 
+/* Who sent it, not how it went: the plain grey chip, in the sans of every chip. */
+.history-table .automatic-chip {
+  font-family: var(--font-sans);
+}
+
 /* A stage changes colour in 200 ms; it never moves or pulses. */
 .stage-chip {
   transition:

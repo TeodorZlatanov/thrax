@@ -39,6 +39,7 @@ afterEach(() => {
 const ABOUT = {
   id: "1793317641192-172.26.0.7-186967195",
   commandName: "/BALKAN2/SET_MODE",
+  origin: "172.26.0.7",
   generationTime: "2026-10-29T23:46:44.192Z",
 };
 const ISSUED = {
@@ -97,6 +98,7 @@ describe("the command history", () => {
         id: ABOUT.id,
         name: "SET_MODE",
         generationMs: Date.parse(ABOUT.generationTime),
+        origin: "172.26.0.7",
         arguments: [{ name: "mode", value: "SAFE" }],
         attributes: { username: "guest", Verifier_Completion_Status: "OK" },
       },

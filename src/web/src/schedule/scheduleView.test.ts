@@ -33,6 +33,7 @@ function timeTagged(
     id,
     name,
     generationMs: sentMs - 5,
+    origin: "172.26.0.8",
     arguments: name === "SET_MODE" ? [{ name: "mode", value: "SAFE" }] : [],
     attributes: {
       Acknowledge_Queued_Status: "OK",
@@ -124,6 +125,7 @@ describe("the Onboard Schedule's entries", () => {
       id: "delete",
       name: "SCHEDULE_DELETE",
       generationMs: NOW_MS - 1000,
+      origin: "172.26.0.8",
       arguments: [
         { name: "entry_apid", value: "100" },
         { name: "entry_sequence_count", value: "12" },

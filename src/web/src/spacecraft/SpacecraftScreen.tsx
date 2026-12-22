@@ -8,15 +8,24 @@ import { flyingOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import { type GroundStation, parseElementSet } from "../orbit/flightDynamicsApi";
+import { isLost, usePoll } from "../polling/usePoll";
 import { usePollEach } from "../polling/usePollEach";
 import { useActiveRuns } from "../procedures/useActiveRuns";
 import { AddSpacecraftDialog } from "./AddSpacecraftDialog";
-import { MOST_FLYING, retireSpacecraft } from "./fleetChanges";
+import {
+  AUTOMATIC_PASSES_URL,
+  type AutomaticPassLine,
+  type AutomaticPassState,
+  automaticPassLine,
+  parseAutomaticPasses,
+} from "./automaticPasses";
+import { MOST_FLYING, retireSpacecraft, switchAutomaticPasses } from "./fleetChanges";
 import { alarmsText, type SpacecraftStatus, useFleetStatus } from "./fleetStatus";
 import { type StartStep, useStartSteps } from "./startSteps";
 import "./SpacecraftScreen.css";
 
 const ELEMENT_SET_POLL_MS = 60_000;
+const AUTOMATIC_PASSES_POLL_MS = 30_000;
 
 /** Lucide satellite: the rail's icon for this screen. */
 export function SatelliteIcon() {
@@ -50,6 +59,80 @@ function Steps({ steps }: { steps: readonly StartStep[] }) {
   );
 }
 
+/** The line under the switch, its time in the mono face as every time on screen is. */
+function LineText({ line }: { line: AutomaticPassLine }) {
+  if (line.kind === "text") return line.text;
+  return (
+    <>
+      Last Automatic Pass · {line.station} <span className="mono">{line.time} UTC</span> ·{" "}
+      {line.ended}
+    </>
+  );
+}
+
+function AutomaticPasses({
+  spacecraft,
+  state,
+  disabled,
+  onSaved,
+}: {
+  spacecraft: Spacecraft;
+  state: AutomaticPassState | undefined;
+  disabled: boolean;
+  onSaved: () => void;
+}) {
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [wasDisabled, setWasDisabled] = useState(disabled);
+  // Adjusting state during render: Flight Dynamics back after an outage makes a reason stale.
+  if (wasDisabled !== disabled) {
+    setWasDisabled(disabled);
+    if (!disabled) setProblem(null);
+  }
+  // Adjusting state during render: once the fleet shows the setting saved, it is the fleet's again.
+  if (wanted !== null && wanted === spacecraft.automaticPasses) setWanted(null);
+  const on = wanted ?? spacecraft.automaticPasses;
+  const turn = (to: boolean) => {
+    setWanted(to);
+    setProblem(null);
+    switchAutomaticPasses(spacecraft.noradId, to)
+      .then(onSaved)
+      .catch((error: unknown) => {
+        setWanted(null);
+        setProblem((error as Error).message);
+      });
+  };
+  const line = automaticPassLine(state, on);
+  const lineId = `automatic-pass-${spacecraft.noradId}`;
+  return (
+    <div className="automatic-passes">
+      <label>
+        Automatic Passes
+        <span className="switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={on}
+            disabled={disabled}
+            aria-label={`Automatic Passes for ${spacecraft.name}`}
+            aria-describedby={line ? lineId : undefined}
+            onChange={(event) => turn(event.target.checked)}
+          />
+          <span aria-hidden="true" />
+        </span>
+      </label>
+      <p className="automatic-pass-line" id={lineId}>
+        {line && <LineText line={line} />}
+      </p>
+      {problem && (
+        <p className="field-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 type SpacecraftCardProps = {
   spacecraft: Spacecraft;
   orbit: string;
@@ -60,8 +143,10 @@ type SpacecraftCardProps = {
   /** Why it can't be retired now; null when it can. */
   retireBlocked: string | null;
   disabled: boolean;
+  automaticPass: AutomaticPassState | undefined;
   onOpen: () => void;
   onRetire: () => void;
+  onFleetChanged: () => void;
 };
 
 function SpacecraftCard({
@@ -72,8 +157,10 @@ function SpacecraftCard({
   active,
   retireBlocked,
   disabled,
+  automaticPass,
   onOpen,
   onRetire,
+  onFleetChanged,
 }: SpacecraftCardProps) {
   const nameId = `spacecraft-${spacecraft.noradId}`;
   const missing = steps?.filter((step) => step.state !== "ready") ?? [];
@@ -148,6 +235,12 @@ function SpacecraftCard({
         )}
       </div>
       {spacecraft.canRetire && retireBlocked && <p className="action-reason">{retireBlocked}</p>}
+      <AutomaticPasses
+        spacecraft={spacecraft}
+        state={automaticPass}
+        disabled={disabled}
+        onSaved={onFleetChanged}
+      />
     </article>
   );
 }
@@ -186,6 +279,17 @@ export function SpacecraftScreen({
     parseElementSet,
     { partial: true },
   );
+  // A spacecraft just added, or a switch just turned, is asked about again at once.
+  const automaticPasses = usePoll(
+    AUTOMATIC_PASSES_URL,
+    AUTOMATIC_PASSES_POLL_MS,
+    parseAutomaticPasses,
+    {
+      refreshKey: flying.map((each) => `${each.noradId}:${each.automaticPasses}`).join(),
+    },
+  );
+  const automaticPassOf = (mission: string): AutomaticPassState | undefined =>
+    isLost(automaticPasses) ? { known: false, last: null } : automaticPasses.latest?.get(mission);
   const [adding, setAdding] = useState(false);
   const [retiring, setRetiring] = useState<Spacecraft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -255,6 +359,8 @@ export function SpacecraftScreen({
             active={each.noradId === active}
             retireBlocked={retireBlocked(each.noradId)}
             disabled={fleet.lost}
+            automaticPass={automaticPassOf(each.mission)}
+            onFleetChanged={fleet.refresh}
             onOpen={() => {
               onOpenOverview();
               if (each.noradId !== active) fleet.activate(each.noradId);

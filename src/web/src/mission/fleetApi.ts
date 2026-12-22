@@ -40,6 +40,8 @@ export type Spacecraft = SpacecraftIdentity & {
   addedAt: string;
   retiredAt: string | null;
   canRetire: boolean;
+  /** Whether the ground sends PING and DUMP at each of its Passes; BALKAN-2-SIM is flown by hand. */
+  automaticPasses: boolean;
 };
 
 /** BALKAN-2-SIM, which always flies: the fleet until Flight Dynamics first answers. */
@@ -54,6 +56,7 @@ export const BALKAN_2: Spacecraft = {
   addedAt: "2026-05-03T00:00:00Z",
   retiredAt: null,
   canRetire: false,
+  automaticPasses: false,
 };
 
 function parseSpacecraft(value: unknown): Spacecraft {
@@ -69,7 +72,8 @@ function parseSpacecraft(value: unknown): Spacecraft {
     typeof value.mission !== "string" ||
     typeof value.added_at !== "string" ||
     (value.retired_at !== null && typeof value.retired_at !== "string") ||
-    typeof value.can_retire !== "boolean"
+    typeof value.can_retire !== "boolean" ||
+    typeof value.automatic_passes !== "boolean"
   ) {
     throw new Error("Not a spacecraft");
   }
@@ -84,6 +88,7 @@ function parseSpacecraft(value: unknown): Spacecraft {
     addedAt: value.added_at,
     retiredAt: value.retired_at,
     canRetire: value.can_retire,
+    automaticPasses: value.automatic_passes,
   };
 }
 

@@ -158,7 +158,12 @@ export type HistoryRow = {
    * COMPLETED"; null until its reports are down.
    */
   run: string | null;
+  /** Whether an Automatic Pass sent it, not the Operator. */
+  automatic: boolean;
 };
+
+/** The origin an Automatic Pass's Commands carry in Yamcs. */
+export const AUTOMATIC_PASS = "automatic-pass";
 
 /** The failure reasons BALKAN-2-SIM's reports carry, by number, as XTCE labels them. */
 export const FAILURE_REASONS: Record<number, string> = {
@@ -331,6 +336,7 @@ export function historyRow(
     sequenceCount: typeof sequenceCount === "number" ? sequenceCount : null,
     runAtMs,
     run,
+    automatic: entry.origin === AUTOMATIC_PASS,
     steps: STEPS.flatMap(({ key, name }) => {
       const status = attributes[`${key}_Status`];
       if (typeof status !== "string") return [];

@@ -22,6 +22,7 @@ const RECORDED_FLEET = [
     added_at: "2026-05-03T00:00:00Z",
     retired_at: null,
     can_retire: false,
+    automatic_passes: false,
   },
   {
     norad_id: 62611,
@@ -35,6 +36,7 @@ const RECORDED_FLEET = [
     added_at: "2026-12-19T10:20:38.540533Z",
     retired_at: null,
     can_retire: true,
+    automatic_passes: true,
   },
 ];
 
@@ -168,6 +170,11 @@ describe("the Active spacecraft", () => {
 });
 
 describe("the fleet", () => {
+  it("knows which spacecraft are flown by hand and which have Automatic Passes", () => {
+    expect(parseFleet(RECORDED_FLEET).map((each) => each.automaticPasses)).toEqual([false, true]);
+    expect(() => parseFleet([{ ...RECORDED_FLEET[0], automatic_passes: "on" }])).toThrow();
+  });
+
   it("is refused when a colour or model isn't one the screens know", () => {
     expect(() => parseFleet([{ ...RECORDED_FLEET[0], colour: "red" }])).toThrow();
     expect(() => parseFleet([{ ...RECORDED_FLEET[0], model: "12U" }])).toThrow();

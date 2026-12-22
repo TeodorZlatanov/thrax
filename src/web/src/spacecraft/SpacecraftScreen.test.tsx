@@ -16,6 +16,7 @@ const BALKAN_1: Spacecraft = {
   yamcsInstance: "thrax-62611",
   mission: "live-62611",
   canRetire: true,
+  automaticPasses: true,
 };
 const GONE: Spacecraft = {
   ...BALKAN_1,
@@ -27,14 +28,24 @@ const GONE: Spacecraft = {
 
 let yamcsProblem: string | null;
 let simulatorUp: boolean;
+let saves: boolean;
+let refusal: string;
+let switched: unknown[];
 
 beforeEach(() => {
   vi.useFakeTimers();
   yamcsProblem = null;
   simulatorUp = true;
+  saves = true;
+  refusal = "";
+  switched = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/fd/fleet/62611/automatic-passes" && init?.method === "PUT") {
+        switched.push(JSON.parse(String(init.body)));
+        return saves ? Response.json({}) : Response.json({ detail: refusal }, { status: 409 });
+      }
       if (url.includes("/fleet-status")) {
         return Response.json([
           { norad_id: 62611, ready: yamcsProblem === null, problem: yamcsProblem },
@@ -62,16 +73,16 @@ const NO_ALARMS: ActiveAlarms = {
   missions: [BALKAN_2, BALKAN_1].map(spacecraftAddresses),
 };
 
-function show(onOpenLogbook = vi.fn()) {
+function screenWith(lost: boolean, onOpenLogbook: () => void) {
   const fleet = {
     spacecraft: [BALKAN_2, BALKAN_1, GONE],
-    lost: false,
+    lost,
     activate: vi.fn(),
     arrival: null,
     arrived: () => {},
     refresh: () => {},
   };
-  render(
+  return (
     <FleetContext value={fleet}>
       <SpacecraftScreen
         alarms={NO_ALARMS}
@@ -80,8 +91,15 @@ function show(onOpenLogbook = vi.fn()) {
         onOpenLogbook={onOpenLogbook}
         onOpenOverview={() => {}}
       />
-    </FleetContext>,
+    </FleetContext>
   );
+}
+
+let rerenderWithFleet: (lost: boolean) => void;
+
+function show(onOpenLogbook = vi.fn()) {
+  const { rerender } = render(screenWith(false, onOpenLogbook));
+  rerenderWithFleet = (lost) => rerender(screenWith(lost, onOpenLogbook));
   return onOpenLogbook;
 }
 const card = () => within(screen.getByRole("article", { name: "BALKAN-1-SIM" }));
@@ -115,4 +133,55 @@ it("opens a retired spacecraft's own Logbook", () => {
   fireEvent.click(screen.getByRole("button", { name: "Open Logbook", hidden: true }));
 
   expect(opened).toHaveBeenCalledWith("live-69903");
+});
+
+it("turns a spacecraft's Automatic Passes off, and says it is flown by hand", async () => {
+  show();
+  await settle();
+  const automatic = card().getByRole<HTMLInputElement>("switch", {
+    name: "Automatic Passes for BALKAN-1-SIM",
+  });
+  expect(automatic.checked).toBe(true);
+  expect(card().queryByText(/Last Automatic Pass/)).toBeNull();
+  await settle(3000);
+  expect(automatic.getAttribute("aria-describedby")).toBeTruthy();
+  expect(card().getByText("Last Automatic Pass unknown · Retrying.")).toBeTruthy();
+
+  fireEvent.click(automatic);
+  await settle();
+
+  expect(switched).toEqual([{ on: false }]);
+  expect(automatic.checked).toBe(false);
+  expect(card().getByText("You fly this spacecraft by hand")).toBeTruthy();
+});
+
+it("puts the switch back, with Flight Dynamics' reason, when it can't be saved", async () => {
+  saves = false;
+  refusal = "BALKAN-1-SIM is retired.";
+  show();
+  await settle();
+  const automatic = card().getByRole<HTMLInputElement>("switch", {
+    name: "Automatic Passes for BALKAN-1-SIM",
+  });
+
+  fireEvent.click(automatic);
+  await settle();
+
+  expect(automatic.checked).toBe(true);
+  expect(card().getByText("BALKAN-1-SIM is retired.")).toBeTruthy();
+});
+
+it("drops a save's reason once Flight Dynamics answers again", async () => {
+  saves = false;
+  refusal = "Couldn't reach Flight Dynamics. Try again.";
+  show();
+  await settle();
+  fireEvent.click(card().getByRole("switch", { name: "Automatic Passes for BALKAN-1-SIM" }));
+  await settle();
+  expect(card().getByText(refusal)).toBeTruthy();
+
+  rerenderWithFleet(true);
+  rerenderWithFleet(false);
+
+  expect(card().queryByText(refusal)).toBeNull();
 });

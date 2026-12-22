@@ -145,6 +145,7 @@ function entry(attributes: Record<string, string | number>): HistoryEntry {
     id: "1793283176651-172.26.0.8-0",
     name: "PING",
     generationMs: SENT_MS - 4,
+    origin: "172.26.0.8",
     arguments: [],
     attributes: {
       Acknowledge_Queued_Status: "OK",
@@ -221,6 +222,11 @@ describe("a command history row", () => {
         entry({ Acknowledge_Sent_Status: "NOK", Acknowledge_Sent_Message: "no link available" }),
       ),
     ).toMatchObject({ stage: "FAILED", message: "Not sent: no link available" });
+  });
+
+  it("marks a Command an Automatic Pass sent, and no other", () => {
+    expect(historyRow({ ...entry(SENT), origin: "automatic-pass" }).automatic).toBe(true);
+    expect(historyRow({ ...entry(SENT), origin: "172.26.0.16" }).automatic).toBe(false);
   });
 
   it("names the Operator's arguments", () => {

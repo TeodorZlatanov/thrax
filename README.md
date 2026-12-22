@@ -175,6 +175,12 @@ isn't ready is tried again until it is.
 - **Retiring a spacecraft is permanent.** Its records stay readable, and it can't fly again. Thrax
   keeps at most 17 spacecraft over its life, retired ones included. BALKAN-2-SIM can't be retired,
   because the Scenarios fly it.
+- **Automatic Passes fly the routine of the spacecraft nobody is flying.** A minute into each of
+  their Passes, `ops` sends PING. That feeds the 48-hour command-loss watchdog. Then it sends a
+  DUMP of what the Onboard store recorded since the last one. It stays out of a Pass the Operator
+  is using, and sends nothing else. Safe mode stays the Operator's. Each spacecraft has a switch
+  for it on the Spacecraft screen. It is on for the added ones and off for BALKAN-2-SIM, which is
+  flown by hand.
 
 <p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: PLATFORM-6-SIM and BALKAN-1-SIM both want Punta Arenas, with each one's Pass side by side and a button to give the station to the other"></p>
 

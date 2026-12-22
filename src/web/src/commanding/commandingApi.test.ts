@@ -33,6 +33,7 @@ const HISTORY = {
     {
       id: "1793283176651-172.26.0.8-0",
       commandName: "/BALKAN2/PING",
+      origin: "172.26.0.8",
       generationTime: "2026-10-29T14:12:19.651Z",
       assignments: [
         { name: "apid", value: { type: "UINT32", uint32Value: 100 }, userInput: false },
@@ -240,6 +241,7 @@ describe("Yamcs's command history", () => {
         id: "1793283176651-172.26.0.8-0",
         name: "PING",
         generationMs: Date.parse("2026-10-29T14:12:19.651Z"),
+        origin: "172.26.0.8",
         arguments: [{ name: "mode", value: "SAFE" }],
         attributes: {
           Acknowledge_Sent_Status: "OK",

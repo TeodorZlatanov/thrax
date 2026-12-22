@@ -125,6 +125,7 @@ function row(
     steps: [],
     runAtMs: null,
     run: null,
+    automatic: false,
     ...how,
   };
 }

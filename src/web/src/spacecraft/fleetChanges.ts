@@ -33,15 +33,18 @@ export type NewSpacecraft = {
 
 const UNREACHABLE = "Couldn't reach Flight Dynamics. Try again.";
 
-async function ask(url: string, body?: object): Promise<unknown> {
+/** A change sent to Flight Dynamics' fleet: the method and its JSON body. */
+type FleetChange = { method: "POST" | "PUT"; body: object };
+
+async function ask(url: string, change?: FleetChange): Promise<unknown> {
   const response = await fetch(
     url,
-    body === undefined
+    change === undefined
       ? {}
       : {
-          method: "POST",
+          method: change.method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify(change.body),
         },
   ).catch(() => {
     throw new Error(UNREACHABLE);
@@ -81,17 +84,25 @@ export async function lookUp(noradId: number): Promise<FoundOrbit> {
 /** Add a spacecraft; rejects with the reason it is refused. */
 export async function addSpacecraft(added: NewSpacecraft): Promise<void> {
   await ask(FLEET_URL, {
-    norad_id: added.noradId,
-    name: added.name,
-    colour: added.colour,
-    model: added.model,
-    has_imager: added.hasImager,
+    method: "POST",
+    body: {
+      norad_id: added.noradId,
+      name: added.name,
+      colour: added.colour,
+      model: added.model,
+      has_imager: added.hasImager,
+    },
   });
 }
 
 /** Stop flying a spacecraft for good; rejects with the reason it is refused. */
 export async function retireSpacecraft(noradId: number): Promise<void> {
-  await ask(`${FLEET_URL}/${noradId}/retire`, {});
+  await ask(`${FLEET_URL}/${noradId}/retire`, { method: "POST", body: {} });
+}
+
+/** Turn a spacecraft's Automatic Passes on or off; rejects with the reason it is refused. */
+export async function switchAutomaticPasses(noradId: number, on: boolean): Promise<void> {
+  await ask(`${FLEET_URL}/${noradId}/automatic-passes`, { method: "PUT", body: { on } });
 }
 
 /** The catalogue number typed, or null when it isn't one. */

@@ -52,6 +52,8 @@ export type HistoryEntry = {
   /** "PING", without the space system. */
   name: string;
   generationMs: number;
+  /** Who issued it: the browser's address, or "automatic-pass"; empty when Yamcs gives none. */
+  origin: string;
   /** The arguments the Operator gave, in order; the ones fixed by the database are left out. */
   arguments: { name: string; value: string }[];
   /** Yamcs's attributes by key, such as `Verifier_Acceptance_Status`; times as ms since the epoch. */
@@ -197,6 +199,7 @@ function historyEntry(command: unknown): HistoryEntry {
     id: command.id,
     name: command.commandName.split("/").at(-1) ?? command.commandName,
     generationMs,
+    origin: typeof command.origin === "string" ? command.origin : "",
     arguments: assignments.flatMap((assignment) => {
       if (!isRecord(assignment) || assignment.userInput !== true) return [];
       if (typeof assignment.name !== "string") return [];

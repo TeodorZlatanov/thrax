@@ -180,3 +180,70 @@ button {
 .text-link:hover {
   text-decoration: underline;
 }
+
+/* The design brief's 32 x 18 switch, on a real checkbox: Map Layers and the Spacecraft cards. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+  transition: background var(--duration-color);
+  pointer-events: none;
+}
+
+.switch span::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #cfe3ff;
+  transition: transform var(--duration-color);
+}
+
+.switch input:checked + span {
+  background: var(--accent-deep);
+}
+
+.switch input:checked + span::after {
+  transform: translateX(14px);
+  background: #ffffff;
+}
+
+.switch input:disabled {
+  cursor: not-allowed;
+}
+
+.switch input:disabled + span {
+  opacity: 0.45;
+}
+
+.switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch span,
+  .switch span::after {
+    transition: none;
+  }
+}

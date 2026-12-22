@@ -518,6 +518,12 @@ function History({
                     <td className="mono">
                       {narrow ? <BreakableName name={row.command} /> : row.command}
                       {row.arguments && <span className="arguments"> {row.arguments}</span>}
+                      {row.automatic && (
+                        <>
+                          {" "}
+                          <span className="chip automatic-chip">AUTOMATIC PASS</span>
+                        </>
+                      )}
                       {narrow && <span className="message under">{row.message}</span>}
                     </td>
                     <td>
