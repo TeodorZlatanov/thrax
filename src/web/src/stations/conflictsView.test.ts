@@ -31,6 +31,7 @@ const [CONFLICT] = parseConflicts([
     ],
     gets_the_station: 62611,
     chosen_at: null,
+    from_plan: false,
     settled: false,
   },
 ]);
@@ -73,6 +74,9 @@ describe("a Station conflict", () => {
     const chosen = { ...CONFLICT, getsTheStation: 69024, chosenAt: "2026-12-19T17:00:00Z" };
 
     expect(view(chosen).reason).toBe("You gave the station to BALKAN-2-SIM");
+    expect(view({ ...chosen, fromPlan: true }).reason).toBe(
+      "The approved plan gives the station to BALKAN-2-SIM",
+    );
   });
 
   it("can't be changed once the overlap has begun, even before the emulator says so", () => {

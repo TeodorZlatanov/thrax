@@ -8,7 +8,13 @@ from fastapi.testclient import TestClient
 
 from thrax.fleet.registry import BALKAN_1, BALKAN_2, Fleet, FleetSpacecraft, first_fleet
 from thrax.ops.app import SpacecraftServices, create_app
-from thrax.ops.choice_entries import ConflictingPass, MadeChoice, PredictedConflict
+from thrax.ops.choice_entries import (
+    ConflictingPass,
+    MadeChoice,
+    PlannedChoice,
+    PredictedConflict,
+    TakenChoices,
+)
 from thrax.ops.flight_dynamics_client import PredictedPass
 from thrax.ops.imaging_plans import image_bytes
 from thrax.ops.sentinel_view import ImageFootprint
@@ -53,12 +59,32 @@ class FakeChoices:
     def __init__(self) -> None:
         self.made: list[MadeChoice] | None = []
         self.predicted: list[PredictedConflict] | None = []
+        self.planned: dict[str, int] = {}
+        self.reachable = True
 
     def newest_choices(self) -> list[MadeChoice] | None:
         return self.made
 
     def conflicts(self) -> list[PredictedConflict] | None:
         return self.predicted
+
+    def take_plan(self, choices: list[PlannedChoice]) -> TakenChoices | None:
+        if not self.reachable:
+            return None
+        self.planned = {each.conflict_id: each.spacecraft for each in choices}
+        self.predicted = [
+            each.model_copy(
+                update={
+                    "gets_the_station": self.planned[each.id],
+                    "chosen_at": NOW,
+                    "from_plan": True,
+                }
+            )
+            if each.id in self.planned
+            else each
+            for each in self.predicted or []
+        ]
+        return TakenChoices(applied=len(choices), left=0)
 
 
 class Ops:
@@ -463,3 +489,125 @@ def test_the_pass_plan_has_the_conflicts_of_passes_predicted_while_it_was_read(
 
     with TestClient(ops.app) as client:
         assert len(client.get("/pass-plan").json()["conflicts"]) == 1
+
+
+def _seen(spacecraft: int, overlap_start: datetime = NOW + timedelta(minutes=64)) -> dict:
+    return {
+        "decisions": [
+            {
+                "conflict_id": "one",
+                "overlap_start": overlap_start.isoformat(),
+                "spacecraft": spacecraft,
+            }
+        ]
+    }
+
+
+def _change(client: TestClient, spacecraft: int | None) -> int:
+    change = {"conflict_id": "one", "spacecraft": spacecraft}
+    return client.put("/pass-plan/change", json=change).status_code
+
+
+def _decision(client: TestClient) -> tuple[int, str]:
+    [conflict] = client.get("/pass-plan").json()["conflicts"]
+    return conflict["gets_the_station"], conflict["decided_by"]
+
+
+def test_a_change_to_the_proposal_is_kept_until_it_goes_back_to_the_points(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard()]
+
+    with TestClient(ops.app) as client:
+        by_points = _decision(client)
+        assert _change(client, BALKAN_1) == 204
+        assert _decision(client) == (BALKAN_1, "hand")
+        # A new element set moves the overlap by seconds, and its id with it.
+        moved = _conflict_at_svalbard()
+        ops.choices.predicted = [
+            moved.model_copy(
+                update={"id": "moved", "overlap_start": moved.overlap_start + timedelta(seconds=9)}
+            )
+        ]
+        assert _decision(client) == (BALKAN_1, "hand")
+        ops.choices.predicted = [_conflict_at_svalbard()]
+        assert _change(client, None) == 204
+        assert _decision(client) == by_points == (BALKAN_2, "points")
+        assert _change(client, 1) == 422
+        assert ops.choices.planned == {}
+
+
+def test_the_later_of_a_choice_on_s4_and_a_change_to_the_proposal_stands(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard()]
+
+    with TestClient(ops.app) as client:
+        _change(client, BALKAN_1)
+        ops.choices.predicted = [_conflict_at_svalbard(chosen_at=NOW + timedelta(seconds=1))]
+        assert _decision(client) == (BALKAN_2, "hand")
+        ops.choices.predicted = [_conflict_at_svalbard(chosen_at=NOW - timedelta(seconds=1))]
+        assert _decision(client) == (BALKAN_1, "hand")
+
+
+def test_approving_has_the_stations_follow_the_plan_with_one_logbook_entry(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard()]
+
+    with TestClient(ops.app) as client:
+        assert client.get("/pass-plan").json()["approved"] is None
+        _change(client, BALKAN_1)
+        answer = client.post("/pass-plan/approve", json=_seen(BALKAN_1))
+
+        assert answer.json() == {"approved": 1, "begun": 0}
+        assert ops.choices.planned == {"one": BALKAN_1}
+        approved = client.get("/pass-plan").json()["approved"]
+        assert approved == {
+            "approved_at": "2026-12-19T12:00:00Z",
+            "until": "2026-12-20T12:00:00Z",
+            "uncovered": 0,
+        }
+        assert _texts(client, "fleet") == [
+            ("live", "Pass plan approved · 1 conflict, 1 by hand"),
+        ]
+
+
+def test_a_plan_other_than_the_one_seen_is_refused_and_nothing_changes(database_url: str) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard()]
+
+    with TestClient(ops.app) as client:
+        changed = client.post("/pass-plan/approve", json=_seen(BALKAN_1))
+        ops.choices.reachable = False
+        unreachable = client.post("/pass-plan/approve", json=_seen(BALKAN_2))
+
+        assert changed.status_code == 409
+        assert "changed while you were looking" in changed.json()["detail"]
+        assert unreachable.status_code == 503
+        assert client.get("/pass-plan").json()["approved"] is None
+        assert _texts(client, "fleet") == []
+
+
+def test_an_overlap_begun_since_the_plan_was_seen_stays_as_it_was(database_url: str) -> None:
+    ops = Ops(database_url)
+
+    with TestClient(ops.app) as client:
+        begun = _seen(BALKAN_1, overlap_start=NOW - timedelta(seconds=5))
+        assert client.post("/pass-plan/approve", json=begun).json() == {"approved": 0, "begun": 1}
+
+
+def test_a_choice_on_s4_isnt_sent_again_and_later_conflicts_are_counted_as_not_covered(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    ops.choices.predicted = [_conflict_at_svalbard(chosen_at=NOW)]
+
+    with TestClient(ops.app) as client:
+        client.post("/pass-plan/approve", json=_seen(BALKAN_2))
+        assert ops.choices.planned == {}
+        ops.choices.predicted = [_conflict_at_svalbard()]
+        assert client.get("/pass-plan").json()["approved"]["uncovered"] == 1

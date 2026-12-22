@@ -37,6 +37,16 @@ export type PlannedConflict = {
   getsTheStation: number;
   /** "begun": the overlap has begun, so it stays as it is. */
   decidedBy: "points" | "hand" | "begun";
+  /** Who gets the station if the plan isn't approved. */
+  stands: number;
+};
+
+/** The approved plan the stations follow. */
+export type ApprovedPlan = {
+  approvedAtMs: number;
+  untilMs: number;
+  /** The conflicts it says nothing of. */
+  uncovered: number;
 };
 
 /** A Pass, and the parts of it in which the station serves its spacecraft. */
@@ -72,6 +82,8 @@ export type PassPlanAnswer =
       conflicts: PlannedConflict[];
       passes: ServedPass[];
       spacecraft: PlannedSpacecraft[];
+      /** Null while no approved plan reaches past now. */
+      approved: ApprovedPlan | null;
     };
 
 export type PassPlan = Extract<PassPlanAnswer, { kind: "plan" }>;
@@ -139,6 +151,7 @@ function parseConflict(value: unknown): PlannedConflict {
     passes: [parseWeighed(passes[0]), parseWeighed(passes[1])],
     getsTheStation: number(conflict.gets_the_station),
     decidedBy: oneOf(conflict.decided_by, ["points", "hand", "begun"]),
+    stands: number(conflict.stands),
   };
 }
 
@@ -177,6 +190,16 @@ function parseSpacecraft(value: unknown): PlannedSpacecraft {
   };
 }
 
+function parseApproved(value: unknown): ApprovedPlan | null {
+  if (value === null) return null;
+  const approved = record(value);
+  return {
+    approvedAtMs: time(approved.approved_at),
+    untilMs: time(approved.until),
+    uncovered: number(approved.uncovered),
+  };
+}
+
 /** Check ops's Pass plan; throws on a bad shape. */
 export function parsePassPlan(body: unknown): PassPlanAnswer {
   const plan = record(body);
@@ -191,5 +214,52 @@ export function parsePassPlan(body: unknown): PassPlanAnswer {
     conflicts: list(plan.conflicts).map(parseConflict),
     passes: list(plan.passes).map(parseServed),
     spacecraft: list(plan.spacecraft).map(parseSpacecraft),
+    approved: parseApproved(plan.approved),
   };
+}
+
+const UNREACHABLE = "Couldn't reach the ops service. Try again.";
+
+async function send(path: string, method: "PUT" | "POST", body: object): Promise<unknown> {
+  const response = await fetch(`${PASS_PLAN_URL}/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(UNREACHABLE);
+  });
+  const answer: unknown = await response.json().catch(() => null);
+  if (response.ok) return answer;
+  const detail = isRecord(answer) ? answer.detail : null;
+  throw new Error(typeof detail === "string" ? detail : UNREACHABLE);
+}
+
+/**
+ * Give a conflict of the proposal to `spacecraft`, or with null back to its points; rejects with
+ * the reason it is refused. The stations don't change until the plan is approved.
+ */
+export async function changeProposal(conflictId: string, spacecraft: number | null): Promise<void> {
+  await send("change", "PUT", { conflict_id: conflictId, spacecraft });
+}
+
+/** The conflicts an approval decides: all but those already begun. */
+export function openConflicts(plan: PassPlan): PlannedConflict[] {
+  return plan.conflicts.filter((conflict) => conflict.decidedBy !== "begun");
+}
+
+/**
+ * Have the stations follow `plan` as it was seen. Resolves with how many overlaps had begun by
+ * then; rejects with the reason, such as a plan that has changed since.
+ */
+export async function approvePlan(plan: PassPlan): Promise<{ begun: number }> {
+  const answer = record(
+    await send("approve", "POST", {
+      decisions: openConflicts(plan).map((conflict) => ({
+        conflict_id: conflict.id,
+        overlap_start: new Date(conflict.startMs).toISOString(),
+        spacecraft: conflict.getsTheStation,
+      })),
+    }),
+  );
+  return { begun: number(answer.begun) };
 }

@@ -63,6 +63,8 @@ class WantedStation:
     """The spacecraft the Operator gave it to by hand, if they did."""
     begun: bool
     """The overlap has begun, so it can't be changed."""
+    stands: int
+    """The spacecraft the station goes to as things are, before this plan is approved."""
 
     @property
     def overlap_start(self) -> datetime:
@@ -129,6 +131,8 @@ class PlannedConflict(BaseModel):
     passes: tuple[WeighedPass, WeighedPass]
     gets_the_station: int
     decided_by: Literal["points", "hand", "begun"]
+    stands: int
+    """The spacecraft that gets the station if this plan isn't approved."""
 
 
 class Span(BaseModel):
@@ -289,6 +293,7 @@ class _Planner:
             passes=(first, second),
             gets_the_station=winner.spacecraft,
             decided_by=decided_by,
+            stands=wanted.stands,
         )
 
     def _points_of(self, each: PlannedPass) -> PassPoints:

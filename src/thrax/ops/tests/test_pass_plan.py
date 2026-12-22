@@ -47,6 +47,7 @@ def _wanted(
         second=second,
         chosen=chosen,
         begun=begun,
+        stands=chosen or first.spacecraft,
     )
 
 

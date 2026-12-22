@@ -87,6 +87,10 @@
   font-weight: 600;
 }
 
+.plan-points-row .form-buttons {
+  margin-top: var(--space-3);
+}
+
 .plan-timeline {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

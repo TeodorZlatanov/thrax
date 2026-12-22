@@ -4,12 +4,14 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException
+from pydantic import AwareDatetime, BaseModel, Field
 
 from thrax.fleet.registry import MOST_FLYING, FleetSpacecraft, flying
 from thrax.ground_stations.catalogue import GroundStation
-from thrax.ops.choice_entries import ChoicesSource, PredictedConflict
+from thrax.ops.choice_entries import ChoicesSource, PlannedChoice, PredictedConflict
 from thrax.ops.fleet_client import KnownFleet
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource, PredictedPass
 from thrax.ops.images import LOOK_BACK as DOWNLINKS_LOOK_BACK
@@ -23,6 +25,7 @@ from thrax.ops.pass_plan import (
     WantedStation,
     propose,
 )
+from thrax.ops.pass_plans import ApprovedSpan, PassPlans, PlanChange
 from thrax.ops.stations_client import StationsSource
 from thrax.ops.watchdog import QUEUED_AT_MOST, WATCHDOGS, watchdog_runs_out_at
 from thrax.ops.yamcs_client import YamcsSource
@@ -36,6 +39,50 @@ class PlannedFrom:
     flight_dynamics: FlightDynamicsSource
     yamcs: YamcsSource
     images: Callable[[], list[Image]]
+
+
+class ApprovedPlan(ApprovedSpan):
+    """The approved plan the stations follow."""
+
+    uncovered: int
+    """The conflicts it says nothing of: they appeared since, or lie after its end."""
+
+
+class ProposedPlan(PassPlan):
+    """The proposal, beside the approved plan if there is one."""
+
+    approved: ApprovedPlan | None
+
+
+class ProposalChange(BaseModel):
+    """Who the Operator gives a conflict of the proposal to; None gives it back to its points."""
+
+    conflict_id: str
+    spacecraft: int | None
+
+
+class SeenDecision(BaseModel):
+    """A conflict as the Operator saw it decided when they approved."""
+
+    conflict_id: str
+    overlap_start: AwareDatetime
+    spacecraft: int
+
+
+class Approval(BaseModel):
+    """What the Operator approves: every decision on their screen that could still change."""
+
+    decisions: Annotated[list[SeenDecision], Field(max_length=1000)]
+
+
+class ApprovalResult(BaseModel):
+    """How many conflicts the stations now follow the plan in, and how many had begun."""
+
+    approved: int
+    begun: int
+
+
+CHANGED = "The plan changed while you were looking. Check it and approve again."
 
 
 def _last_contact(stations: StationsSource, added_at: datetime, now: datetime) -> datetime | None:
@@ -85,7 +132,29 @@ def _planned(spacecraft: int, found: PredictedPass) -> PlannedPass:
     )
 
 
-def _wanted(conflict: PredictedConflict, now: datetime) -> WantedStation:
+def _change_about(conflict: PredictedConflict, changes: list[PlanChange]) -> PlanChange | None:
+    """Return the newest of `changes`, newest first, about `conflict`."""
+    one, other = (each.spacecraft for each in conflict.passes)
+    return next(
+        (
+            each
+            for each in changes
+            if each.is_about(conflict.station_id, one, other, conflict.overlap_start)
+        ),
+        None,
+    )
+
+
+def _by_hand(conflict: PredictedConflict, changes: list[PlanChange]) -> int | None:
+    """Return who the Operator gave `conflict` to, on S4 or S19, whichever came last."""
+    change = _change_about(conflict, changes)
+    chosen_at = conflict.chosen_by_hand_at
+    if change is not None and (chosen_at is None or change.made_at > chosen_at):
+        return change.chosen
+    return None if chosen_at is None else conflict.gets_the_station
+
+
+def _wanted(conflict: PredictedConflict, changes: list[PlanChange], now: datetime) -> WantedStation:
     first, second = (
         PlannedPass(
             spacecraft=each.spacecraft,
@@ -98,13 +167,13 @@ def _wanted(conflict: PredictedConflict, now: datetime) -> WantedStation:
         for each in conflict.passes
     )
     begun = conflict.settled or conflict.overlap_start <= now
-    by_hand = conflict.chosen_at is not None
     return WantedStation(
         id=conflict.id,
         first=first,
         second=second,
-        chosen=conflict.gets_the_station if begun or by_hand else None,
+        chosen=conflict.gets_the_station if begun else _by_hand(conflict, changes),
         begun=begun,
+        stands=conflict.gets_the_station,
     )
 
 
@@ -115,18 +184,26 @@ def add_pass_plan_routes(
     source_of: Callable[[FleetSpacecraft], PlannedFrom],
     conflicts: ChoicesSource,
     stations: list[GroundStation],
+    plans: PassPlans,
     now: Callable[[], datetime],
 ) -> None:
-    """Add S19's Pass plan to `app`, for the Live Mission's `fleet`."""
+    """Add S19's Pass plan to `app`, for the Live Mission's `fleet`.
+
+    Approving one has the stations follow it through `conflicts`, and keeps it in `plans`.
+    """
     abilities = {
         each.id: StationAbility(can_transmit=each.can_transmit, has_sband=each.has_sband)
         for each in stations
     }
 
-    @app.get("/pass-plan", responses={503: {"description": "The conflicts can't be read"}})
-    def read_pass_plan() -> PassPlan | PassPlanComputing:
-        """Propose who gets each station over the next 24 hours; it changes nothing."""
-        at = now()
+    def predicted() -> list[PredictedConflict]:
+        found = conflicts.conflicts()
+        if found is None:
+            raise HTTPException(503, "The Station conflicts can't be read.")
+        return found
+
+    def proposal(at: datetime) -> tuple[PassPlan, list[PredictedConflict]] | PassPlanComputing:
+        """Work the plan out as of `at`, with the conflicts it is about."""
         flown = flying(fleet.refresh())
 
         def read(spacecraft: FleetSpacecraft) -> tuple[Need, list[PredictedPass] | None]:
@@ -142,12 +219,11 @@ def add_pass_plan_routes(
             return PassPlanComputing(waiting_for=missing)
         # Read after the Passes: Flight Dynamics finds conflicts only among those it has predicted,
         # so read first, they could lack a spacecraft whose Passes came a moment later.
-        found = conflicts.conflicts()
-        if found is None:
-            raise HTTPException(503, "The Station conflicts can't be read.")
+        found = predicted()
+        changes = plans.changes(at)
         wanted = [
             each
-            for each in (_wanted(conflict, at) for conflict in found)
+            for each in (_wanted(conflict, changes, at) for conflict in found)
             if each.first.spacecraft in read_of and each.second.spacecraft in read_of
         ]
         # The conflicts' own Passes stand over the listed ones: a new element set may have moved
@@ -162,10 +238,100 @@ def add_pass_plan_routes(
             for pair in wanted
             for each in (pair.first, pair.second)
         }
-        return propose(
+        plan = propose(
             now=at,
             passes=list(passes.values()),
             wanted=wanted,
             needs={spacecraft: need for spacecraft, (need, _) in read_of.items()},
             stations=abilities,
+        )
+        return plan, found
+
+    @app.get("/pass-plan", responses={503: {"description": "The conflicts can't be read"}})
+    def read_pass_plan() -> ProposedPlan | PassPlanComputing:
+        """Propose who gets each station over the next 24 hours; it changes nothing."""
+        at = now()
+        proposed = proposal(at)
+        if isinstance(proposed, PassPlanComputing):
+            return proposed
+        plan, found = proposed
+        span = plans.newest(at)
+        uncovered = sum(each.chosen_at is None and each.overlap_start > at for each in found)
+        return ProposedPlan(
+            **dict(plan),
+            approved=None if span is None else ApprovedPlan(**dict(span), uncovered=uncovered),
+        )
+
+    @app.put(
+        "/pass-plan/change",
+        status_code=204,
+        responses={
+            404: {"description": "No such conflict: it is over, or a new prediction moved it"},
+            409: {"description": "The overlap has begun"},
+            422: {"description": "That spacecraft isn't part of it"},
+        },
+    )
+    def change_proposal(change: ProposalChange) -> None:
+        """Give a conflict of the proposal to one of the two, or back to its points."""
+        at = now()
+        conflict = next((each for each in predicted() if each.id == change.conflict_id), None)
+        if conflict is None:
+            raise HTTPException(404, "That Station conflict is over, or its times have moved.")
+        first, second = (each.spacecraft for each in conflict.passes)
+        if change.spacecraft not in (first, second, None):
+            raise HTTPException(422, f"{change.spacecraft} isn't part of this Station conflict")
+        if conflict.settled or conflict.overlap_start <= at:
+            raise HTTPException(409, "The overlap has begun, so it stays as it is.")
+        plans.change(
+            PlanChange(
+                station_id=conflict.station_id,
+                first_spacecraft=first,
+                second_spacecraft=second,
+                overlap_start=conflict.overlap_start,
+                overlap_end=conflict.overlap_end,
+                chosen=change.spacecraft,
+                made_at=at,
+            )
+        )
+
+    @app.post(
+        "/pass-plan/approve",
+        responses={
+            409: {"description": "The plan isn't the one the Operator saw"},
+            503: {"description": "The plan can't be worked out, or the stations can't be told"},
+        },
+    )
+    def approve(approval: Approval) -> ApprovalResult:
+        """Have the stations follow the plan the Operator saw.
+
+        An overlap that has begun since stays as it is. Any other difference refuses the approval.
+        """
+        at = now()
+        proposed = proposal(at)
+        if isinstance(proposed, PassPlanComputing):
+            raise HTTPException(503, "Some Passes aren't predicted yet. Try again in a minute.")
+        plan, found = proposed
+        still_open = {each.id: each for each in plan.conflicts if each.decided_by != "begun"}
+        seen = [each for each in approval.decisions if each.overlap_start > at]
+        for each in seen:
+            decision = still_open.get(each.conflict_id)
+            if decision is None or decision.gets_the_station != each.spacecraft:
+                raise HTTPException(409, CHANGED)
+        # A choice made on S4 already stands, and stays the Operator's own.
+        on_s4 = {
+            each.id: each.gets_the_station for each in found if each.chosen_by_hand_at is not None
+        }
+        taken = conflicts.take_plan(
+            [
+                PlannedChoice(conflict_id=each.conflict_id, spacecraft=each.spacecraft)
+                for each in seen
+                if on_s4.get(each.conflict_id) != each.spacecraft
+            ]
+        )
+        if taken is None:
+            raise HTTPException(503, "Couldn't reach the Ground Station Emulator. Try again.")
+        plans.approve(plan, [still_open[each.conflict_id] for each in seen], at)
+        return ApprovalResult(
+            approved=len(seen) - taken.left,
+            begun=len(approval.decisions) - len(seen) + taken.left,
         )

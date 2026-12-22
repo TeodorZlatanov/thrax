@@ -202,3 +202,47 @@ def test_a_choice_that_makes_no_sense_is_refused(
     answer = client.post(f"/conflicts/{conflict_id}/choice", json={"spacecraft": spacecraft})
 
     assert answer.status_code == status
+
+
+def test_an_approved_plan_is_followed_and_stays_out_of_the_choices_by_hand(
+    tmp_path: Path,
+) -> None:
+    client = _client(tmp_path, now=at(-60), conflicts=[CONFLICT])
+
+    taken = client.post(
+        "/choices/plan",
+        json={
+            "choices": [
+                {"conflict_id": "one", "spacecraft": TWO},
+                {"conflict_id": "over", "spacecraft": ONE},
+            ]
+        },
+    ).json()
+
+    assert taken == {"applied": 1, "left": 1}
+    [conflict] = client.get("/conflicts").json()
+    assert (conflict["gets_the_station"], conflict["from_plan"]) == (TWO, True)
+    assert client.get("/choices").json() == []
+    kept = StationChoices(tmp_path).settling("svalbard", ONE, TWO, at(5))
+    assert kept is not None and kept.chosen == TWO
+
+
+def test_a_choice_by_hand_after_the_plan_takes_its_place(tmp_path: Path) -> None:
+    client = _client(tmp_path, now=at(-60), conflicts=[CONFLICT])
+    planned = {"choices": [{"conflict_id": "one", "spacecraft": TWO}]}
+    client.post("/choices/plan", json=planned)
+
+    after = client.post("/conflicts/one/choice", json={"spacecraft": ONE}).json()
+
+    assert (after["gets_the_station"], after["from_plan"]) == (ONE, False)
+
+
+def test_a_plan_leaves_an_overlap_that_has_begun_as_it_is(tmp_path: Path) -> None:
+    client = _client(tmp_path, now=at(5), conflicts=[CONFLICT])
+
+    taken = client.post(
+        "/choices/plan", json={"choices": [{"conflict_id": "one", "spacecraft": TWO}]}
+    ).json()
+
+    assert taken == {"applied": 0, "left": 1}
+    assert client.get("/conflicts").json()[0]["gets_the_station"] == ONE

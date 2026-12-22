@@ -34,6 +34,7 @@ const conflict = (index: number): StationConflict => {
     passes: [side(BALKAN_2.noradId, start), side(BALKAN_1.noradId, start + 2)],
     getsTheStation: BALKAN_2.noradId,
     chosenAt: null,
+    fromPlan: false,
     settled: false,
   };
 };

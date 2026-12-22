@@ -1,4 +1,4 @@
-import type { PassPlan, PlannedConflict, ServedPass } from "./passPlanApi";
+import { openConflicts, type PassPlan, type PlannedConflict, type ServedPass } from "./passPlanApi";
 
 const HOUR_MS = 3_600_000;
 
@@ -111,4 +111,47 @@ export function pointsRows({ passes: [first, second] }: PlannedConflict): Points
 export function decidedText(conflict: PlannedConflict): string | null {
   if (conflict.decidedBy === "hand") return "By hand";
   return conflict.decidedBy === "begun" ? "Begun" : null;
+}
+
+/** "23 Dec 09:12 UTC". */
+function dayText(ms: number): string {
+  const at = new Date(ms);
+  const month = at.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  return `${at.getUTCDate()} ${month} ${clockText(ms)} UTC`;
+}
+
+const conflictsText = (count: number) => (count === 1 ? "1 conflict" : `${count} conflicts`);
+
+/** Which plan the stations follow, for the screen's header. */
+export function planStateText({ approved }: PassPlan): string {
+  if (approved === null) return "No approved plan · the first to arrive gets the station";
+  const covered =
+    approved.uncovered === 0 ? "" : ` · ${conflictsText(approved.uncovered)} not covered`;
+  return `Approved ${dayText(approved.approvedAtMs)} · until ${dayText(approved.untilMs)}${covered}`;
+}
+
+/** What approving a plan does, for its confirmation. */
+export type ApprovalSummary = {
+  conflicts: string;
+  byHand: number;
+  /** The conflicts whose station goes to another spacecraft than it does now. */
+  changes: number;
+  /** The spacecraft left out of a Pass that would have carried what waits on them. */
+  losing: number[];
+};
+
+/** Sum up what approving `plan` does. */
+export function approvalSummary(plan: PassPlan): ApprovalSummary {
+  const open = openConflicts(plan);
+  const losing = open.flatMap((conflict) =>
+    conflict.passes.filter(
+      (pass) => pass.spacecraft !== conflict.getsTheStation && pass.points.waiting > 0,
+    ),
+  );
+  return {
+    conflicts: conflictsText(open.length),
+    byHand: open.filter((conflict) => conflict.decidedBy === "hand").length,
+    changes: open.filter((conflict) => conflict.stands !== conflict.getsTheStation).length,
+    losing: [...new Set(losing.map((pass) => pass.spacecraft))],
+  };
 }

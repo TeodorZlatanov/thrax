@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 
+import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { Select } from "../controls/Select";
 import type { SpacecraftIdentity } from "../mission/fleetApi";
 import { SpacecraftName } from "../mission/SpacecraftName";
@@ -10,6 +11,9 @@ import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { isLost, usePoll } from "../polling/usePoll";
 import { setPriority } from "../spacecraft/fleetChanges";
 import {
+  approvePlan,
+  changeProposal,
+  openConflicts,
   parsePassPlan,
   PASS_PLAN_URL,
   type PassPlan,
@@ -18,7 +22,15 @@ import {
   PRIORITIES,
   type Priority,
 } from "./passPlanApi";
-import { changeText, clockText, decidedText, pointsRows, secondsText } from "./passPlanView";
+import {
+  approvalSummary,
+  changeText,
+  clockText,
+  decidedText,
+  planStateText,
+  pointsRows,
+  secondsText,
+} from "./passPlanView";
 import { PlanTimeline } from "./PlanTimeline";
 import "./PassScheduler.css";
 
@@ -163,13 +175,88 @@ function PointsTable({
   );
 }
 
+/** Gives a conflict of the proposal to the other spacecraft, or back to its points. */
+function ConflictActions({
+  conflict,
+  spacecraftOf,
+  disabled,
+  onGive,
+}: {
+  conflict: PlannedConflict;
+  spacecraftOf: SpacecraftOf;
+  disabled: boolean;
+  onGive: (conflictId: string, spacecraft: number | null) => void;
+}) {
+  if (conflict.decidedBy === "begun") {
+    return <p className="muted">The overlap has begun, so it stays as it is.</p>;
+  }
+  const [first, second] = conflict.passes;
+  const other = first.spacecraft === conflict.getsTheStation ? second : first;
+  return (
+    <div className="form-buttons">
+      <button
+        type="button"
+        className="button small"
+        disabled={disabled}
+        onClick={() => onGive(conflict.id, other.spacecraft)}
+      >
+        Give it to {spacecraftOf(other.spacecraft).name}
+      </button>
+      {conflict.decidedBy === "hand" && (
+        <button
+          type="button"
+          className="button small"
+          disabled={disabled}
+          onClick={() => onGive(conflict.id, null)}
+        >
+          Back to the points
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Says what approving does, and to whom, before it is done. */
+function ApproveDialog({
+  plan,
+  spacecraftOf,
+  onApprove,
+  onCancel,
+}: {
+  plan: PassPlan;
+  spacecraftOf: SpacecraftOf;
+  onApprove: () => void;
+  onCancel: () => void;
+}) {
+  const { conflicts, byHand, changes, losing } = approvalSummary(plan);
+  return (
+    <ConfirmDialog
+      title="Approve this Pass plan?"
+      confirm="Approve plan"
+      onConfirm={onApprove}
+      onCancel={onCancel}
+    >
+      The stations follow it for the next 24 hours: {conflicts}, {byHand} by hand.{" "}
+      {changes === 0
+        ? "No station changes hands."
+        : `In ${changes} of them the station goes to another spacecraft than it does now.`}
+      {losing.length > 0 &&
+        ` Left out of a Pass with Commands or File Downlinks waiting: ${losing
+          .map((noradId) => spacecraftOf(noradId).name)
+          .join(", ")}.`}
+    </ConfirmDialog>
+  );
+}
+
 function ConflictsTable({
   plan,
   stationName,
   spacecraftOf,
   open,
   wanted,
+  disabled,
   onToggle,
+  onGive,
 }: {
   plan: PassPlan;
   stationName: (id: string) => string;
@@ -177,7 +264,9 @@ function ConflictsTable({
   open: string | null;
   /** The conflict to bring into view, and a count that grows with each time it is asked for. */
   wanted: { id: string; times: number } | null;
+  disabled: boolean;
   onToggle: (id: string) => void;
+  onGive: (conflictId: string, spacecraft: number | null) => void;
 }) {
   const wantedRow = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -246,6 +335,12 @@ function ConflictsTable({
                     <tr className="plan-points-row">
                       <td colSpan={7}>
                         <PointsTable conflict={conflict} spacecraftOf={spacecraftOf} />
+                        <ConflictActions
+                          conflict={conflict}
+                          spacecraftOf={spacecraftOf}
+                          disabled={disabled}
+                          onGive={onGive}
+                        />
                       </td>
                     </tr>
                   )}
@@ -259,8 +354,15 @@ function ConflictsTable({
   );
 }
 
-/** The Pass Scheduler screen (S19): who would get each station over the next 24 hours, and why. */
-export function PassScheduler({ stations }: { stations: readonly GroundStation[] }) {
+/** The Pass Scheduler screen (S19): who gets each station over the next 24 hours, and why. */
+export function PassScheduler({
+  stations,
+  onApproved,
+}: {
+  stations: readonly GroundStation[];
+  /** The stations follow a new plan, so what other screens know of the conflicts is out of date. */
+  onApproved: () => void;
+}) {
   const { spacecraft, refresh } = useFleet();
   const inScenario = useScenarioRun() !== null;
   const [saved, setSaved] = useState(0);
@@ -269,6 +371,10 @@ export function PassScheduler({ stations }: { stations: readonly GroundStation[]
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string; times: number } | null>(null);
+  /** The plan the Operator is asked to approve: the one on screen when they clicked. */
+  const [approving, setApproving] = useState<PassPlan | null>(null);
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const answer = poll.latest;
   const plan = answer?.kind === "plan" ? answer : null;
   const lost = isLost(poll);
@@ -303,6 +409,33 @@ export function PassScheduler({ stations }: { stations: readonly GroundStation[]
       });
   };
 
+  /** Run one change to the plan at a time, then ask for the plan again, whether or not it took. */
+  const act = async (change: () => Promise<void>) => {
+    setProblem(null);
+    setDone(null);
+    setSending(true);
+    try {
+      await change();
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSending(false);
+      setSaved((times) => times + 1);
+    }
+  };
+  const approve = (seen: PassPlan) => {
+    setApproving(null);
+    void act(async () => {
+      const { begun } = await approvePlan(seen);
+      setDone(
+        begun === 0
+          ? "Approved. The stations follow this plan."
+          : `Approved. ${begun} had already begun and ${begun === 1 ? "stays as it was" : "stay as they were"}.`,
+      );
+      onApproved();
+    });
+  };
+
   return (
     <section
       className={`screen pass-scheduler${lost ? " greyed" : ""}`}
@@ -311,12 +444,19 @@ export function PassScheduler({ stations }: { stations: readonly GroundStation[]
       <header className="screen-head">
         <div>
           <h1 id="pass-scheduler-title">Pass Scheduler</h1>
-          <p className="screen-line">
-            Proposal only · a station still goes to the first to arrive, or to your choice on Ground
-            Stations
-          </p>
+          <p className="screen-line">{plan ? planStateText(plan) : "Who gets each station"}</p>
         </div>
-        <NotesButton screen="pass-scheduler" className="screen-notes-button" />
+        <div className="actions">
+          <button
+            type="button"
+            className="button primary"
+            disabled={plan === null || lost || sending || openConflicts(plan).length === 0}
+            onClick={() => setApproving(plan)}
+          >
+            Approve plan
+          </button>
+          <NotesButton screen="pass-scheduler" className="screen-notes-button" />
+        </div>
       </header>
       {inScenario && <p className="muted">This plans the Live Mission, not the Scenario run.</p>}
       {lost && (
@@ -329,6 +469,7 @@ export function PassScheduler({ stations }: { stations: readonly GroundStation[]
           {problem}
         </p>
       )}
+      {done && <p role="status">{done}</p>}
       {answer === null && !lost && (
         <div className="surface card skeleton-card" aria-busy="true">
           {[0, 1, 2, 3, 4].map((line) => (
@@ -370,10 +511,20 @@ export function PassScheduler({ stations }: { stations: readonly GroundStation[]
               spacecraftOf={spacecraftOf}
               open={open}
               wanted={shown}
+              disabled={lost || sending}
+              onGive={(id, noradId) => void act(() => changeProposal(id, noradId))}
               onToggle={(id) => setOpen(open === id ? null : id)}
             />
           )}
         </>
+      )}
+      {approving && (
+        <ApproveDialog
+          plan={approving}
+          spacecraftOf={spacecraftOf}
+          onApprove={() => approve(approving)}
+          onCancel={() => setApproving(null)}
+        />
       )}
     </section>
   );

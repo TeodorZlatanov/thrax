@@ -655,7 +655,12 @@ export function AppShell() {
               onConflictChosen={() => setChoices((count) => count + 1)}
             />
           )}
-          {screen === "pass-scheduler" && <PassScheduler stations={stationsLoad.stations} />}
+          {screen === "pass-scheduler" && (
+            <PassScheduler
+              stations={stationsLoad.stations}
+              onApproved={() => setChoices((count) => count + 1)}
+            />
+          )}
           {screen === "commanding" && (
             <Commanding
               passes={passes.latest}

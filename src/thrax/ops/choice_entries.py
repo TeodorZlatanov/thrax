@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Protocol
 
 import httpx2
@@ -47,6 +48,27 @@ class PredictedConflict(BaseModel):
     """When the Operator chose it by hand; None when nobody did."""
     settled: bool
     """The overlap has begun, so it can't be changed."""
+    from_plan: bool = False
+    """Whether the choice came with an approved Pass plan."""
+
+    @property
+    def chosen_by_hand_at(self) -> datetime | None:
+        """When the Operator gave it to one by hand on S4; None when nobody did."""
+        return None if self.from_plan else self.chosen_at
+
+
+class PlannedChoice(BaseModel):
+    """Who an approved Pass plan gives one Station conflict to."""
+
+    conflict_id: str
+    spacecraft: int
+
+
+class TakenChoices(BaseModel):
+    """How many of an approved plan's choices the Emulator took, and how many came too late."""
+
+    applied: int
+    left: int
 
 
 _CHOICES = TypeAdapter(list[MadeChoice])
@@ -58,6 +80,10 @@ class ChoicesSource(Protocol):
 
     def conflicts(self) -> list[PredictedConflict] | None:
         """Return the Station conflicts of the next 24 hours; None when they can't be read."""
+        ...
+
+    def take_plan(self, choices: list[PlannedChoice]) -> TakenChoices | None:
+        """Have the stations follow an approved plan; None when they can't be told."""
         ...
 
     def newest_choices(self) -> list[MadeChoice] | None:
@@ -91,6 +117,20 @@ class ChoicesClient:
             return _CONFLICTS.validate_json(response.content)
         except (httpx2.HTTPError, ValidationError) as error:
             logger.warning("The Station conflicts can't be read (%s)", error)
+            return None
+
+    def take_plan(self, choices: list[PlannedChoice]) -> TakenChoices | None:
+        """Have the stations follow an approved plan; None when they can't be told."""
+        try:
+            response = httpx2.post(
+                f"{self._base_url}/choices/plan",
+                json={"choices": [each.model_dump() for each in choices]},
+                timeout=self._timeout_s,
+            )
+            response.raise_for_status()
+            return TakenChoices.model_validate_json(response.content)
+        except (httpx2.HTTPError, ValidationError) as error:
+            logger.warning("The Emulator didn't take the Pass plan (%s)", error)
             return None
 
 

@@ -104,6 +104,7 @@ from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.pass_planning import PlannedFrom, add_pass_plan_routes
+from thrax.ops.pass_plans import PassPlans
 from thrax.ops.procedures import Procedure, load_procedures
 from thrax.ops.replay_truth import ReplayTruthClient, ReplayTruthSource, TruthUnavailable
 from thrax.ops.replay_weeks import (
@@ -782,6 +783,7 @@ def create_app(
             source_of=planned_from,
             conflicts=station_choices,
             stations=load_station_catalogue(),
+            plans=PassPlans(pool),
             now=now,
         )
 

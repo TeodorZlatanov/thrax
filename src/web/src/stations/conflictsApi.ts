@@ -25,6 +25,8 @@ export type StationConflict = {
   getsTheStation: number;
   /** When the Operator chose it; null while the Pass that begins first keeps it. */
   chosenAt: string | null;
+  /** Whether that choice came with an approved Pass plan. */
+  fromPlan: boolean;
   /** The overlap has begun, so it can't be changed. */
   settled: boolean;
 };
@@ -66,6 +68,7 @@ export function parseConflict(value: unknown): StationConflict {
     value.passes.length !== 2 ||
     typeof value.gets_the_station !== "number" ||
     (value.chosen_at !== null && !isTime(value.chosen_at)) ||
+    typeof value.from_plan !== "boolean" ||
     typeof value.settled !== "boolean"
   ) {
     throw new Error("Not a Station conflict");
@@ -78,6 +81,7 @@ export function parseConflict(value: unknown): StationConflict {
     passes: [parsePass(value.passes[0]), parsePass(value.passes[1])],
     getsTheStation: value.gets_the_station,
     chosenAt: value.chosen_at,
+    fromPlan: value.from_plan,
     settled: value.settled,
   };
 }

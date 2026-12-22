@@ -105,7 +105,8 @@ export function conflictView(
   const winner = conflict.passes.find((pass) => pass.spacecraft === conflict.getsTheStation);
   const name = spacecraftOf(conflict.getsTheStation).name;
   let reason = `${name} keeps the station: its Pass begins first`;
-  if (conflict.chosenAt !== null) reason = `You gave the station to ${name}`;
+  if (conflict.fromPlan) reason = `The approved plan gives the station to ${name}`;
+  else if (conflict.chosenAt !== null) reason = `You gave the station to ${name}`;
   if (begun && winner) {
     reason = `${name} has the station until ${formatPassTime(winner.los, nowMs)} UTC`;
   }

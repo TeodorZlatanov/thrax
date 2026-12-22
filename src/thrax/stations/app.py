@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from thrax.astro.link_budget import Transmitter
 from thrax.fleet.hosting import fleet_app
@@ -42,6 +42,8 @@ from thrax.stations.simulator_position import PositionReading, SimulatorPosition
 
 POSITION_EVERY_S = 1.0
 MOST_CHOICES = 50
+MOST_PLANNED = 1000
+"""Far more conflicts than a full fleet has in 24 hours, about a hundred."""
 """The most Station choices one read returns: far more than the Logbook falls behind by."""
 
 logger = logging.getLogger(__name__)
@@ -421,8 +423,31 @@ class StationConflict(PredictedConflict):
     gets_the_station: int
     chosen_at: datetime | None
     """When the Operator chose it; None while the station stays with the Pass that begins first."""
+    from_plan: bool
+    """Whether that choice came with an approved Pass plan."""
     settled: bool
     """The overlap has begun, so it can't be changed."""
+
+
+class PlannedChoice(BaseModel):
+    """Who an approved Pass plan gives one Station conflict to."""
+
+    conflict_id: str
+    spacecraft: int
+
+
+class ApprovedChoices(BaseModel):
+    """An approved Pass plan's choices, taken in together."""
+
+    choices: Annotated[list[PlannedChoice], Field(max_length=MOST_PLANNED)]
+
+
+class TakenChoices(BaseModel):
+    """What became of an approved plan's choices."""
+
+    applied: int
+    left: int
+    """Those whose overlap had begun, or whose conflict is over or moved: they stay as they were."""
 
 
 class NewChoice(BaseModel):
@@ -451,6 +476,7 @@ def add_conflict_routes(
             **conflict.model_dump(),
             gets_the_station=choice.chosen if choice else first,
             chosen_at=choice.chosen_at if choice else None,
+            from_plan=choice is not None and choice.from_plan,
             settled=now() >= conflict.overlap_start,
         )
 
@@ -467,8 +493,31 @@ def add_conflict_routes(
 
     @app.get("/choices")
     def list_choices() -> list[StationChoice]:
-        """Return the Operator's newest choices, newest first, for the Logbook."""
-        return choices.newest(MOST_CHOICES)
+        """Return the newest choices made one by one, newest first, for the Logbook."""
+        return choices.newest_by_hand(MOST_CHOICES)
+
+    @app.post("/choices/plan", responses={503: {"description": "Flight Dynamics can't be read"}})
+    def take_plan(approved: ApprovedChoices) -> TakenChoices:
+        """Take an approved Pass plan's choices, all but those too late to change anything."""
+        at = now()
+        open_now = {each.id: each for each in predicted() if each.overlap_start > at}
+        taken = [
+            StationChoice(
+                station_id=conflict.station_id,
+                between=(conflict.passes[0].spacecraft, conflict.passes[1].spacecraft),
+                overlap_start=conflict.overlap_start,
+                overlap_end=conflict.overlap_end,
+                chosen=planned.spacecraft,
+                chosen_at=at,
+                from_plan=True,
+            )
+            for planned in approved.choices
+            if (conflict := open_now.get(planned.conflict_id)) is not None
+            and planned.spacecraft in [each.spacecraft for each in conflict.passes]
+        ]
+        if taken:
+            choices.add(*taken)
+        return TakenChoices(applied=len(taken), left=len(approved.choices) - len(taken))
 
     @app.post(
         "/conflicts/{conflict_id}/choice",

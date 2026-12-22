@@ -167,11 +167,11 @@ The one station whose Frames are forwarded to mission control while several are 
 _Avoid_: main station, active station, primary station
 
 **Station conflict**:
-Two spacecraft in one station's view at once. The station serves one of them: the one the Operator chose, or else the one whose Pass began first.
+Two spacecraft in one station's view at once. The station serves one of them: the one the Operator chose, by hand or by approving a Pass plan, or else the one whose Pass began first.
 _Avoid_: clash, double booking, collision
 
 **Pass plan**:
-Who gets the station in each Station conflict of the next 24 hours. Thrax proposes one by giving each Pass points; a proposal changes nothing.
+Who gets the station in each Station conflict of the next 24 hours. Thrax proposes one by giving each Pass points. The stations follow it only once the Operator approves it.
 _Avoid_: schedule (which is the Onboard Schedule), booking, timetable
 
 **Priority**:

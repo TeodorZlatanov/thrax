@@ -56,6 +56,8 @@ class StationChoice(BaseModel):
     overlap_end: AwareDatetime
     chosen: int
     chosen_at: AwareDatetime
+    from_plan: bool = False
+    """Whether it came with an approved Pass plan, not one by one by hand."""
 
     def settles(self, station_id: str, one: int, other: int, at: datetime) -> bool:
         """Whether this is the choice between `one` and `other` at the station at `at`."""
@@ -74,24 +76,35 @@ class StationChoices:
     def __init__(self, folder: Path) -> None:
         """Keep the choices in `folder`, which must exist and be writable."""
         self._file = folder / CHOICES_FILE_NAME
-        self._choices = self._read()
+        self._by_hand: list[StationChoice] = []
+        # A plan adds about ninety a day and every emulator asks each second, so they are found by
+        # station and pair, not by going through them all.
+        self._between: dict[tuple[str, frozenset[int]], list[StationChoice]] = {}
+        for choice in self._read():
+            self._take_in(choice)
 
-    def add(self, choice: StationChoice) -> None:
-        """Keep `choice`; a later one for the same overlap takes its place."""
+    def add(self, *choices: StationChoice) -> None:
+        """Keep `choices`, all in one write; a later one for the same overlap takes its place."""
         with self._file.open("a", encoding="utf-8") as kept:
-            kept.write(choice.model_dump_json() + "\n")
-        self._choices.append(choice)
+            kept.write("".join(choice.model_dump_json() + "\n" for choice in choices))
+        for choice in choices:
+            self._take_in(choice)
 
-    def newest(self, limit: int) -> list[StationChoice]:
-        """Return the newest `limit` choices, newest first."""
-        return self._choices[-limit:][::-1]
+    def _take_in(self, choice: StationChoice) -> None:
+        self._between.setdefault((choice.station_id, frozenset(choice.between)), []).append(choice)
+        if not choice.from_plan:
+            self._by_hand.append(choice)
+
+    def newest_by_hand(self, limit: int) -> list[StationChoice]:
+        """Return the newest `limit` choices the Operator made one by one, newest first."""
+        return self._by_hand[-limit:][::-1]
 
     def settling(self, station_id: str, one: int, other: int, at: datetime) -> StationChoice | None:
         """Return the newest choice between `one` and `other` at the station at `at`, if any."""
         return next(
             (
                 choice
-                for choice in reversed(self._choices)
+                for choice in reversed(self._between.get((station_id, frozenset((one, other))), []))
                 if choice.settles(station_id, one, other, at)
             ),
             None,

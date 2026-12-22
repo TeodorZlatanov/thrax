@@ -29,8 +29,10 @@ export const RECORDED_PLAN = {
       ],
       gets_the_station: 62611,
       decided_by: "points",
+      stands: 69024,
     },
   ],
+  approved: null,
   passes: [
     {
       spacecraft: 69024,

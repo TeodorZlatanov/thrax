@@ -162,6 +162,9 @@ isn't ready is tried again until it is.
   globe, the Passes, the alarms, the Logbook and the handover cover the whole fleet.
 - **Station conflicts** are found a day ahead. Without a choice the station stays with the
   spacecraft whose Pass began first, to the end of that Pass.
+- **The Pass Scheduler settles a day of conflicts at once**, about 90 with eight spacecraft. It gives
+  each Pass points for priority, what waits, time without contact and quality, and shows what each
+  spacecraft gains or loses. The stations follow the plan once the Operator approves it.
 - **Four models, 3U, 6U, 8U and 16U**, take the same Commands and send the same packets. Their
   mass, power, wheels, imager and limits differ. Sizes, masses, arrays and imagers come from
   EnduroSat's and other makers' pages where they are published. What isn't comes from comparable
