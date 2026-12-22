@@ -6,6 +6,7 @@ import math
 import os
 import random
 from collections.abc import AsyncGenerator, Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -17,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 
-from thrax.fleet.registry import BALKAN_2, FleetSpacecraft, first_fleet
+from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
 from thrax.ops.alarm_entries import AlarmWatcher
 from thrax.ops.anomalies import (
     Anomalies,
@@ -29,6 +30,12 @@ from thrax.ops.anomalies import (
     NeedsResolution,
     NewLink,
     NewView,
+)
+from thrax.ops.automatic_passes import (
+    AutomaticPassWatcher,
+    SpacecraftAutomaticPass,
+    SwitchWatcher,
+    last_automatic_pass,
 )
 from thrax.ops.checks import read_check
 from thrax.ops.choice_entries import ChoicesClient, ChoicesSource, ChoiceWatcher
@@ -170,6 +177,9 @@ VIEWS_EVERY_S = 60.0
 RESUME_EVERY_S = 3.0
 # Every check of an added spacecraft runs on one beat, the Live Mission's for contact.
 FLEET_EVERY_S = 5.0
+
+AUTOMATIC_PASSES_LOOK_BACK = timedelta(hours=24)
+"""How far back S17's last Automatic Pass is looked for: a Pass comes every few hours."""
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 PROCEDURES_DIRECTORY = REPOSITORY / "operations" / "procedures"
@@ -548,6 +558,32 @@ def create_app(
         spacecraft = known_fleet.of_mission(mission)
         return None if spacecraft is None else spacecraft.model
 
+    def automatic_passes_of(
+        mission: str, stations: StationsSource, yamcs: YamcsSource
+    ) -> AutomaticPassWatcher:
+        """Return the Automatic Pass watcher of the Live spacecraft whose mission is `mission`."""
+        mission_runs = Runs(pool, mission)
+
+        def switch() -> bool:
+            # Read again, not from the last refresh: turned off, nothing more may go up.
+            known_fleet.refresh()
+            spacecraft = known_fleet.of_mission(mission)
+            return (
+                spacecraft is not None
+                and spacecraft.automatic_passes
+                and spacecraft.retired_at is None
+            )
+
+        return AutomaticPassWatcher(
+            switch=switch,
+            stations=stations,
+            yamcs=yamcs,
+            procedure_active=lambda: mission_runs.active() is not None,
+            now=now,
+        )
+
+    live_automatic_passes = automatic_passes_of(LIVE, stations, yamcs)
+
     def watch(spacecraft: FleetSpacecraft) -> RunWatchers:
         """Return the watchers of a spacecraft added beside BALKAN-2-SIM."""
         assert services_of is not None
@@ -563,6 +599,7 @@ def create_app(
             images=Images(pool, mission),
             plans=ImagingPlanStore(pool, mission, spacecraft.model),
             cloud_cover=weather,
+            automatic_passes=automatic_passes_of(mission, services.stations, services.yamcs),
         )
 
     fleet_watchers = (
@@ -576,6 +613,7 @@ def create_app(
         if station_choices is None
         else ChoiceWatcher(station_choices, known_fleet, lambda mission: Logbook(pool, mission))
     )
+    switch_watcher = SwitchWatcher(known_fleet, lambda mission: Logbook(pool, mission))
 
     run_watchers: RunWatchers | None = None
 
@@ -598,6 +636,7 @@ def create_app(
                 images=Images(pool, mission),
                 plans=ImagingPlanStore(pool, mission),
                 cloud_cover=weather,
+                automatic_passes=None,
             )
         run_watchers.check()
 
@@ -685,11 +724,13 @@ def create_app(
             asyncio.create_task(_every(images_every_s, captures.check)),
             asyncio.create_task(_every(resume_every_s, resumer.check)),
             asyncio.create_task(_every(run_checks_every_s, watch_the_run)),
+            asyncio.create_task(_every(contact_every_s, live_automatic_passes.check)),
         ]
         if fleet_watchers is not None:
             watchers.append(asyncio.create_task(_every(fleet_every_s, fleet_watchers.check)))
         if choice_watcher is not None:
             watchers.append(asyncio.create_task(_every(fleet_every_s, choice_watcher.check)))
+        watchers.append(asyncio.create_task(_every(fleet_every_s, switch_watcher.check)))
         if live_weather is not None:
             watchers.append(asyncio.create_task(_every(cloud_cover_every_s, live_weather.check)))
         if view_watcher is not None:
@@ -711,6 +752,23 @@ def create_app(
     def health() -> dict[str, str]:
         """Report that the service is up."""
         return {"status": "ok"}
+
+    @app.get("/automatic-passes")
+    def read_automatic_passes() -> list[SpacecraftAutomaticPass]:
+        """Return each flying spacecraft's last Automatic Pass of the last day, in fleet order."""
+        since = now() - AUTOMATIC_PASSES_LOOK_BACK
+
+        def last_of(spacecraft: FleetSpacecraft) -> SpacecraftAutomaticPass:
+            records = of(spacecraft.mission).yamcs.commands_since(since)
+            return SpacecraftAutomaticPass(
+                mission=spacecraft.mission,
+                known=records is not None,
+                last=None if records is None else last_automatic_pass(records),
+            )
+
+        # Side by side, so one spacecraft's slow Yamcs instance doesn't hold up the others'.
+        with ThreadPoolExecutor(MOST_FLYING, thread_name_prefix="automatic-passes") as threads:
+            return list(threads.map(last_of, flying(known_fleet.refresh())))
 
     @app.get("/fleet-status")
     def read_fleet_status() -> list[InstanceStatus]:

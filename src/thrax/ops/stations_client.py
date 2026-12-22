@@ -27,8 +27,12 @@ class InContact(BaseModel):
     station_id: str
     station_name: str
     aos: datetime
+    frames_received: int
+    """The spacecraft's Frames it has heard this Pass."""
     sband: SbandInContact | None = None
     """The S-band link, when the station can receive S-band; None otherwise."""
+    carries_commands: bool = False
+    """Whether it is the uplink station, the one a Command sent now goes up through."""
 
 
 class FinishedPass(BaseModel):
@@ -58,6 +62,7 @@ class StationsSource(Protocol):
 
 class _Contact(BaseModel):
     links: list[InContact]
+    uplink_station: str | None = None
 
 
 class StationsClient:
@@ -80,11 +85,17 @@ class StationsClient:
     def in_contact(self) -> list[InContact] | None:
         """Return the stations in contact now, or None when the emulator can't be read."""
         answer = self._get("/contact")
+        if answer is None:
+            return None
         try:
-            return None if answer is None else _Contact.model_validate(answer).links
+            contact = _Contact.model_validate(answer)
         except ValidationError as error:
             logger.warning("The emulator's /contact isn't what ops reads (%s)", error)
             return None
+        return [
+            link.model_copy(update={"carries_commands": link.station_id == contact.uplink_station})
+            for link in contact.links
+        ]
 
     def finished_passes(self) -> list[FinishedPass] | None:
         """Return the newest logged passes, or None when the emulator can't be read."""

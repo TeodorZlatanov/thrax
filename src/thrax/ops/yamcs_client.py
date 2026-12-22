@@ -1,5 +1,6 @@
 """What the ops service reads from Yamcs: command history, value ranges and the alarm archive."""
 
+import itertools
 import logging
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
@@ -16,6 +17,13 @@ PAGES_AT_MOST = 20
 type Outcome = Literal["COMPLETED", "FAILED", "TIMED OUT", "REMOVED"]
 
 type AlarmLevel = Literal["WARN", "ALARM"]
+
+AUTOMATIC_PASS = "automatic-pass"
+"""The origin an Automatic Pass's Commands carry, which tells them from the Operator's."""
+
+HOUSEKEEPING = "/BALKAN2/housekeeping"
+DUMP_LINK = "UDP_FRAME_IN.vc1"
+"""Dumped packets come down on virtual channel 1, which Yamcs names in each packet's link."""
 
 DUMPED_AFTER = timedelta(minutes=1)
 """How long after its generation a sample can reach Yamcs live: any later, it came in a Dump."""
@@ -38,6 +46,15 @@ class CommandRecord(BaseModel):
     message: str | None
     waiting_in_queue: bool
     """Queued and neither released nor sent: held, or lost if Yamcs restarted since."""
+    origin: str = ""
+    """Who issued it: an address for the browser's, `automatic-pass` for an Automatic Pass's."""
+    station: str | None = None
+    """The uplink station an Automatic Pass sent it through; None for any other Command."""
+
+    @property
+    def from_automatic_pass(self) -> bool:
+        """Whether an Automatic Pass sent it, not the Operator."""
+        return self.origin == AUTOMATIC_PASS
 
 
 class ValueRange(BaseModel):
@@ -182,6 +199,21 @@ class YamcsSource(Protocol):
         """Resume a paused File Downlink; return whether Yamcs took it."""
         ...
 
+    def send_automatic(self, name: str, arguments: dict[str, str], station: str) -> str | None:
+        """Send an Automatic Pass's Command now through `station`; return its id, or None."""
+        ...
+
+    def reject_held(self, command_ids: list[str]) -> bool:
+        """Take held Commands out of the next-pass queue; return whether they are all out of it."""
+        ...
+
+    def newest_dumped_in(self, start: datetime, end: datetime) -> datetime | None:
+        """Return when the newest dumped sample in [`start`, `end`) was recorded.
+
+        `start` when none was; None when the archive can't be read.
+        """
+        ...
+
 
 def _value(value: dict) -> object:
     """A Yamcs value as Python: a time as text, a number as a number, anything else as text."""
@@ -244,6 +276,14 @@ def outcome_of(attributes: dict[str, object]) -> tuple[Outcome, str | None] | No
     return None
 
 
+def _station_of(entry: dict, attributes: dict[str, object]) -> str | None:
+    """The uplink station an Automatic Pass's Command went through, kept as its comment."""
+    comment = attributes.get("comment")
+    if entry.get("origin") != AUTOMATIC_PASS or not isinstance(comment, str):
+        return None
+    return comment
+
+
 def command_record(entry: dict) -> CommandRecord:
     """One entry of Yamcs's command history as the ops service reads it."""
     attributes = {attribute["name"]: _value(attribute["value"]) for attribute in entry["attr"]}
@@ -267,6 +307,8 @@ def command_record(entry: dict) -> CommandRecord:
         outcome=outcome[0] if outcome else None,
         message=outcome[1] if outcome else None,
         waiting_in_queue=waiting and outcome is None,
+        origin=entry.get("origin", ""),
+        station=_station_of(entry, attributes),
     )
 
 
@@ -321,6 +363,8 @@ class YamcsClient:
         self._base_url = base_url.rstrip("/")
         self._instance = instance
         self._timeout_s = timeout_s
+        # Yamcs names a Command by its time, origin and number: two in one millisecond differ.
+        self._sequence_numbers = itertools.count(1)
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         """Return the Commands issued since `start`, oldest first; None if Yamcs can't be read."""
@@ -348,9 +392,8 @@ class YamcsClient:
 
     def held_command_ids(self) -> set[str] | None:
         """Return the ids of the Commands held in the next-pass queue, or None if unreadable."""
-        url = f"{self._base_url}/api/processors/{self._instance}/realtime/queues/next-pass/commands"
         try:
-            response = httpx2.get(url, timeout=self._timeout_s)
+            response = httpx2.get(self._held_queue(), timeout=self._timeout_s)
             response.raise_for_status()
             return {command["id"] for command in response.json().get("commands", [])}
         except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
@@ -559,6 +602,91 @@ class YamcsClient:
             logger.warning("Yamcs didn't resume File Downlink %s (%s)", transfer_id, error)
             return False
         return True
+
+    def send_automatic(self, name: str, arguments: dict[str, str], station: str) -> str | None:
+        """Send an Automatic Pass's Command now; return its id, or None if it didn't go.
+
+        `station`, the uplink station, is its comment in the command history, for S17 to name.
+
+        Every Command waits in the held next-pass queue, so this one is accepted by its id at once,
+        as the browser's Send does, and the Operator's stay held. One that can't be accepted is
+        rejected, so it is never left among them.
+        """
+        realtime = f"{self._base_url}/api/processors/{self._instance}/realtime"
+        try:
+            issued = httpx2.post(
+                f"{realtime}/commands/BALKAN2/{name}",
+                json={
+                    "args": arguments,
+                    "origin": AUTOMATIC_PASS,
+                    "sequenceNumber": next(self._sequence_numbers),
+                    "comment": station,
+                },
+                timeout=self._timeout_s,
+            )
+            issued.raise_for_status()
+            command_id = issued.json()["id"]
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs didn't take the Automatic Pass's %s (%s)", name, error)
+            return None
+        held = f"{self._held_queue()}/{quote(command_id, safe='')}"
+        try:
+            httpx2.post(f"{held}:accept", timeout=self._timeout_s).raise_for_status()
+        except httpx2.HTTPError as error:
+            logger.warning("Yamcs didn't release the Automatic Pass's %s (%s)", name, error)
+            self.reject_held([command_id])
+            return None
+        return command_id
+
+    def reject_held(self, command_ids: list[str]) -> bool:
+        """Take held Commands out of the next-pass queue; return whether they are all out of it.
+
+        One already gone, released or lost to a restart of Yamcs, is out of it too. The queue is
+        read first: Yamcs answers 500 to a reject of a Command it doesn't hold.
+        """
+        held = self.held_command_ids()
+        if held is None:
+            return False
+        out = True
+        for command_id in (each for each in command_ids if each in held):
+            try:
+                httpx2.post(
+                    f"{self._held_queue()}/{quote(command_id, safe='')}:reject",
+                    timeout=self._timeout_s,
+                ).raise_for_status()
+            except httpx2.HTTPError as error:
+                logger.error("Held Command %s is left in the queue (%s)", command_id, error)
+                out = False
+        return out
+
+    def _held_queue(self) -> str:
+        return (
+            f"{self._base_url}/api/processors/{self._instance}/realtime/queues/next-pass/commands"
+        )
+
+    def newest_dumped_in(self, start: datetime, end: datetime) -> datetime | None:
+        """Return when the newest dumped sample in [`start`, `end`) was recorded.
+
+        `start` when none was; None when the archive can't be read. Yamcs filters by the link,
+        so the live packets of the Passes since are never read.
+        """
+        url = f"{self._base_url}/api/archive/{self._instance}/packets"
+        params: dict[str, str | int] = {
+            "name": HOUSEKEEPING,
+            "start": start.isoformat().replace("+00:00", "Z"),
+            "stop": end.isoformat().replace("+00:00", "Z"),
+            "order": "desc",
+            "limit": 1,
+            "filter": f'link = "{DUMP_LINK}"',
+        }
+        try:
+            response = httpx2.get(url, params=params, timeout=self._timeout_s)
+            response.raise_for_status()
+            newest = response.json().get("packet", [])
+            return datetime.fromisoformat(newest[0]["generationTime"]) if newest else start
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Yamcs's archived Housekeeping can't be read (%s)", error)
+            return None
 
     def received_value(self, parameter: str) -> ReceivedValue | None:
         """Return `parameter`'s newest realtime value; None if it has none or can't be read.

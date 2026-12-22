@@ -17,7 +17,8 @@ than a release takes, so one being released isn't mistaken for lost."""
 def _text(record: CommandRecord) -> str:
     command = " ".join([record.name, *record.arguments])
     outcome = f"{record.outcome}: {record.message}" if record.message else record.outcome
-    return f"{command} · {outcome}"
+    text = f"{command} · {outcome}"
+    return f"{text} · Automatic Pass" if record.from_automatic_pass else text
 
 
 class CommandWatcher:

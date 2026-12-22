@@ -316,6 +316,10 @@ _Avoid_: checklist, runbook, playbook
 Operator-written automation that runs against mission control without a human signing off each step.
 _Avoid_: procedure, macro, automation (as a noun)
 
+**Automatic Pass**:
+The ground's routine at one Pass of a spacecraft nobody is flying. PING feeds its watchdog, then a Dump brings down what its Onboard store recorded since the last one. Nothing else is sent, and safe mode stays the Operator's. Each spacecraft has a switch for it.
+_Avoid_: script (which the Operator writes), lights-out pass, unattended pass, autopilot
+
 **Procedure run**:
 One execution of a Procedure at a given version, with each step's outcome and time: signed off, skipped with a reason, passed or failed. It ends completed or aborted.
 _Avoid_: execution, instance, session

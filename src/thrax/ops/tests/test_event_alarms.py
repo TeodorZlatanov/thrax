@@ -170,3 +170,14 @@ def test_nothing_is_posted_while_yamcs_cant_be_read():
     events.check_stations()
 
     assert yamcs.events == []
+
+
+def test_an_automatic_pass_command_that_timed_out_raises_nothing():
+    clock = Clock()
+    yamcs = FakeYamcs(clock)
+    yamcs.commands = [command_record({**TX_ON_TIMED_OUT, "origin": "automatic-pass"})]
+    events, _, _ = watcher(yamcs=yamcs, clock=clock)
+
+    events.check_commands()
+
+    assert yamcs.events == []

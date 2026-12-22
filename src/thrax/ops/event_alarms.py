@@ -9,7 +9,12 @@ from datetime import datetime, timedelta
 
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource
 from thrax.ops.stations_client import StationsSource
-from thrax.ops.yamcs_client import OPS_EVENTS, AlarmLevel, EventSeverity, YamcsSource
+from thrax.ops.yamcs_client import (
+    OPS_EVENTS,
+    AlarmLevel,
+    EventSeverity,
+    YamcsSource,
+)
 
 OFFLINE_AFTER = timedelta(minutes=1)
 """How long the Ground Station Emulator may go unanswered before its stations count as Offline:
@@ -94,13 +99,14 @@ class EventWatcher:
     def check_commands(self) -> None:
         """Raise a WARN for each Command that failed or timed out, once, back to normal at once.
 
-        The failure is over by the time it is seen, so only its acknowledgement is left to do.
+        The failure is over by the time it is seen, so only its acknowledgement is left to do. An
+        Automatic Pass's is left out: its spacecraft's own alarms say if it is in trouble.
         """
         since = self._now() - COMMANDS_LOOK_BACK
         failed = [
             record
             for record in self._yamcs.commands_since(since) or []
-            if record.outcome in ("FAILED", "TIMED OUT")
+            if record.outcome in ("FAILED", "TIMED OUT") and not record.from_automatic_pass
         ]
         if not failed:
             return

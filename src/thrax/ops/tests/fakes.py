@@ -92,6 +92,14 @@ class FakeYamcs:
         self.extracted = 0
         self.transfers: list[FileTransfer] | None = []
         self.resumed: list[str] = []
+        self.sent: list[tuple[str, dict[str, str]]] = []
+        """The Automatic Pass's Commands, each with its arguments, in the order sent."""
+        self.accepts_commands = True
+        self.rejected: list[str] = []
+        """The held Commands taken out of the next-pass queue, by id."""
+        self.newest_dumped: datetime | None = None
+        """When the newest dumped sample was recorded; None when none ever came down."""
+        self.archive_readable = True
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -145,6 +153,44 @@ class FakeYamcs:
         return next(
             (values for each, values in (self.packets or {}).get(name, []) if each == packet), None
         )
+
+    def send_automatic(self, name: str, arguments: dict[str, str], station: str) -> str | None:
+        if not self.accepts_commands or self.commands is None:
+            return None
+        self.sent.append((name, arguments))
+        command_id = f"{len(self.sent)}-automatic-pass"
+        self.commands.append(
+            CommandRecord(
+                id=command_id,
+                name=name,
+                arguments=list(arguments.values()),
+                sent_at=self.now(),
+                outcome=None,
+                message=None,
+                waiting_in_queue=False,
+                origin="automatic-pass",
+                station=station,
+            )
+        )
+        return command_id
+
+    def reject_held(self, command_ids: list[str]) -> bool:
+        self.rejected.extend(command_ids)
+        if self.commands is not None:
+            self.commands = [
+                each.model_copy(update={"outcome": "REMOVED", "waiting_in_queue": False})
+                if each.id in command_ids
+                else each
+                for each in self.commands
+            ]
+        return True
+
+    def newest_dumped_in(self, start: datetime, end: datetime) -> datetime | None:
+        if not self.archive_readable:
+            return None
+        if self.newest_dumped is None or not start <= self.newest_dumped < end:
+            return start
+        return self.newest_dumped
 
     def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
         return None if self.raised is None else dict(self.raised)

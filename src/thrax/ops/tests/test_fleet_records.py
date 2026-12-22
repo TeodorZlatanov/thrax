@@ -14,6 +14,7 @@ from thrax.ops.sentinel_view import ImageFootprint
 from thrax.ops.spacecraft_instances import InstanceUnavailable
 from thrax.ops.stations_client import InContact
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeStations, FakeYamcs
+from thrax.ops.yamcs_client import CommandRecord, Outcome
 
 NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
 BALKAN_1_LIVE = f"live-{BALKAN_1}"
@@ -58,17 +59,21 @@ class FakeChoices:
 class Ops:
     """The ops service over two spacecraft, each with fakes of its own."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, now: Callable[[], datetime] = lambda: NOW) -> None:
         self.fleet, self.instances = FakeFleet(), FakeInstances()
         self.choices = FakeChoices()
-        self.balkan_1 = SpacecraftServices(FakeStations(), FakeFlightDynamics(), FakeYamcs())
+        self.balkan_1_yamcs = FakeYamcs()
+        self.balkan_1 = SpacecraftServices(
+            FakeStations(), FakeFlightDynamics(), self.balkan_1_yamcs
+        )
         self.balkan_1_stations = FakeStations()
+        self.balkan_2_stations, self.balkan_2_yamcs = FakeStations(), FakeYamcs()
         self.app = create_app(
             database_url=database_url,
-            stations=FakeStations(),
+            stations=self.balkan_2_stations,
             flight_dynamics=FakeFlightDynamics(),
-            yamcs=FakeYamcs(),
-            now=lambda: NOW,
+            yamcs=self.balkan_2_yamcs,
+            now=now,
             fleet=self.fleet,
             instances=self.instances,
             services_of=lambda _spacecraft: SpacecraftServices(
@@ -128,7 +133,12 @@ def test_a_procedure_runs_on_each_spacecraft_at_once(database_url: str) -> None:
 def test_an_added_spacecraft_gets_its_instance_and_its_passes_logged(database_url: str) -> None:
     ops = Ops(database_url)
     ops.balkan_1_stations.contact = [
-        InContact(station_id="svalbard", station_name="Svalbard", aos=NOW - timedelta(minutes=1))
+        InContact(
+            station_id="svalbard",
+            station_name="Svalbard",
+            aos=NOW - timedelta(minutes=1),
+            frames_received=0,
+        )
     ]
 
     with TestClient(ops.app) as client:
@@ -229,3 +239,95 @@ def test_the_16u_takes_larger_images_of_less_ground() -> None:
     assert image_bytes("ALL", "16U") == 240_000_000
     assert round(ImageFootprint(42.7, 23.3, 500, 0, model="16U").side_m) == 13_995
     assert round(ImageFootprint(42.7, 23.3, 500, 0).side_m) == 19_421
+
+
+def test_turning_the_automatic_passes_switch_is_logged_once_for_its_spacecraft(
+    database_url: str,
+) -> None:
+    ops = Ops(database_url)
+    balkan_2, balkan_1 = first_fleet(NOW)
+    ops.fleet.spacecraft = [
+        balkan_2,
+        balkan_1.model_copy(update={"automatic_passes": False, "automatic_passes_turned_at": NOW}),
+    ]
+
+    with TestClient(ops.app) as client:
+        _until(lambda: _texts(client, "fleet") != [])
+        time.sleep(0.1)
+
+        assert _texts(client, "fleet") == [(BALKAN_1_LIVE, "Automatic Passes off")]
+
+
+class MovingClock:
+    def __init__(self) -> None:
+        self.at = NOW
+
+    def __call__(self) -> datetime:
+        return self.at
+
+
+def test_an_added_spacecraft_gets_its_automatic_pass_and_balkan_2_sim_is_left_alone(
+    database_url: str,
+) -> None:
+    clock = MovingClock()
+    ops = Ops(database_url, now=clock)
+    uplink = InContact(
+        station_id="svalbard",
+        station_name="Svalbard",
+        aos=NOW - timedelta(minutes=1),
+        frames_received=40,
+        carries_commands=True,
+    )
+    ops.balkan_1_stations.contact = [uplink]
+    ops.balkan_2_stations.contact = [uplink]
+
+    with TestClient(ops.app):
+        _until(lambda: ops.instances.running != set())
+        time.sleep(0.2)
+        clock.at += timedelta(seconds=61)
+        _until(lambda: ops.balkan_1_yamcs.sent != [])
+        time.sleep(0.2)
+
+    assert ops.balkan_1_yamcs.sent == [("PING", {})]
+    assert ops.balkan_2_yamcs.sent == []
+
+
+def _automatic(name: str, at: datetime, outcome: Outcome | None) -> CommandRecord:
+    return CommandRecord(
+        id=f"{at:%H%M%S}-automatic-pass-1",
+        name=name,
+        arguments=[],
+        sent_at=at,
+        outcome=outcome,
+        message=None,
+        waiting_in_queue=False,
+        origin="automatic-pass",
+        station="Svalbard",
+    )
+
+
+def test_s17_reads_each_spacecrafts_last_automatic_pass(database_url: str) -> None:
+    ops = Ops(database_url)
+    ops.balkan_1_yamcs.commands = [
+        _automatic("PING", NOW - timedelta(hours=2), "TIMED OUT"),
+        _automatic("PING", NOW - timedelta(minutes=8), "COMPLETED"),
+        _automatic("DUMP", NOW - timedelta(minutes=7), None),
+    ]
+
+    with TestClient(ops.app) as client:
+        _until(lambda: ops.instances.running != set())
+        answer = client.get("/automatic-passes").json()
+
+    assert answer == [
+        {"mission": "live", "known": True, "last": None},
+        {
+            "mission": BALKAN_1_LIVE,
+            "known": True,
+            "last": {
+                "at": "2026-12-19T11:52:00Z",
+                "station": "Svalbard",
+                "ping": "COMPLETED",
+                "dump": {"outcome": None},
+            },
+        },
+    ]

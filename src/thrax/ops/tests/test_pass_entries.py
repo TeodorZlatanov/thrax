@@ -11,7 +11,7 @@ from thrax.ops.tests.fakes import FakeFlightDynamics, FakeStations, FakeYamcs
 
 AOS = datetime(2026, 10, 30, 11, 51, 17, 111892, tzinfo=UTC)
 LOS = AOS + timedelta(minutes=8, seconds=37)
-DUBBO = InContact(station_id="dubbo", station_name="Dubbo", aos=AOS)
+DUBBO = InContact(station_id="dubbo", station_name="Dubbo", aos=AOS, frames_received=0)
 DUBBO_PASS = FinishedPass(
     station_id="dubbo",
     station_name="Dubbo",

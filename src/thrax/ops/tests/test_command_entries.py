@@ -152,3 +152,15 @@ def test_a_queued_command_gone_from_the_queue_was_lost_to_a_restart(database_url
     assert [entry["text"] for entry in gone] == [
         "DUMP 2026-10-30T06:42:00Z 2026-10-30T06:52:33Z · REMOVED: lost when Yamcs restarted"
     ]
+
+
+def test_an_automatic_pass_command_says_so_in_its_entry(database_url):
+    yamcs = FakeYamcs()
+    yamcs.commands = [command_record({**DUMP_COMPLETED, "origin": "automatic-pass"})]
+
+    with ops(database_url, yamcs) as client:
+        entries = logged(client)
+
+    assert [entry["text"] for entry in entries] == [
+        "DUMP 2026-10-30T08:40:00Z 2026-10-30T09:12:00Z · COMPLETED · Automatic Pass"
+    ]

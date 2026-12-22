@@ -153,7 +153,9 @@ def test_the_handover_draft_reads_only_the_live_missions_notes(
 def test_the_runs_watchers_write_its_entries_on_its_clock_and_stop_with_it(
     database_url, services, run_stations
 ):
-    run_stations.contact = [InContact(station_id="dubbo", station_name="Dubbo", aos=SCENARIO_AOS)]
+    run_stations.contact = [
+        InContact(station_id="dubbo", station_name="Dubbo", aos=SCENARIO_AOS, frames_received=0)
+    ]
     with ops(database_url, services, run_stations) as client:
         mission = start_run(client)
         time.sleep(0.3)
@@ -161,7 +163,7 @@ def test_the_runs_watchers_write_its_entries_on_its_clock_and_stop_with_it(
         live = newest(client, "live")
         client.post("/scenario-runs/active/end")
         run_stations.contact = [
-            InContact(station_id="plana", station_name="Plana", aos=SCENARIO_AOS)
+            InContact(station_id="plana", station_name="Plana", aos=SCENARIO_AOS, frames_received=0)
         ]
         time.sleep(0.2)
         after = newest(client, mission)
@@ -174,7 +176,9 @@ def test_the_runs_watchers_write_its_entries_on_its_clock_and_stop_with_it(
 
 
 def test_two_runs_of_one_scenario_each_get_their_own_entries(database_url, services, run_stations):
-    run_stations.contact = [InContact(station_id="dubbo", station_name="Dubbo", aos=SCENARIO_AOS)]
+    run_stations.contact = [
+        InContact(station_id="dubbo", station_name="Dubbo", aos=SCENARIO_AOS, frames_received=0)
+    ]
     with ops(database_url, services, run_stations) as client:
         first = start_run(client)
         time.sleep(0.2)

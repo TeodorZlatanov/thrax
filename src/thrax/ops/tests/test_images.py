@@ -532,6 +532,7 @@ def in_contact(station_id: str, *, sband: bool) -> InContact:
         station_id=station_id,
         station_name=station_id.title(),
         aos=NOW - timedelta(minutes=2),
+        frames_received=0,
         sband=SbandInContact(link_margin_db=12.0, frames_received=900, frames_lost=3)
         if sband
         else None,
