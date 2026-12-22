@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Svalbard: HUBBLE 7-SIM over the globe, the rest of the fleet on their own orbits in their own colours, and the Pass Monitor for every spacecraft"></p>
+<p align="center"><img src="docs/images/orbit-tracking.jpg" width="900" alt="Orbit Tracking during a pass over Svalbard: BALKAN-1-SIM over the globe, the rest of the fleet on their own orbits in their own colours, and the next 24 hours of passes for every spacecraft"></p>
 
 <p align="center">
   <a href="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml" title="CI"><img src="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -147,7 +147,7 @@ recovery Procedure run.
 Once an Image is down, its **Sentinel-2 View** shows the real ground it covered: the latest clear
 scene from before the capture, cut to the same square the globe draws.
 
-<p align="center"><img src="docs/images/sentinel-2-view.jpg" width="900" alt="The Sentinel-2 View of an Image of Chengdu on the Payload screen: the real city from 22 July 2026, joined from four Sentinel-2 tiles, with its date, its resolution and the note that BALKAN-2-SIM didn't take it"></p>
+<p align="center"><img src="docs/images/sentinel-2-view.jpg" width="560" alt="The Sentinel-2 View of an Image of Chengdu: the real city from 22 July 2026, joined from four Sentinel-2 tiles, with its date, its resolution and the note that BALKAN-2-SIM didn't take it"></p>
 <p align="center"><sub>Chengdu, joined from four Sentinel-2 tiles. Contains modified Copernicus Sentinel data 2026.</sub></p>
 
 ## Several spacecraft
@@ -182,7 +182,7 @@ isn't ready is tried again until it is.
   for it on the Spacecraft screen. It is on for the added ones and off for BALKAN-2-SIM, which is
   flown by hand.
 
-<p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: PLATFORM-6-SIM and BALKAN-1-SIM both want Punta Arenas, with each one's Pass side by side and a button to give the station to the other"></p>
+<p align="center"><img src="docs/images/station-conflicts.jpg" width="900" alt="Station conflicts on the Ground Stations screen: BOTSAT-1-SIM and BALKAN-3-SIM both want Dubbo, with each one's Pass side by side and a button to give the station to the other"></p>
 
 ## What a Command will do
 
@@ -195,7 +195,7 @@ Flight Dynamics works out the expected attitude with the same pointing law the O
 flies, so the two agree. The view loads by itself: a browser that can't draw it still gets the
 words, and every Command still works.
 
-<p align="center"><img src="docs/images/commanding-3d-view.jpg" width="900" alt="The Commanding screen between Passes: BOTSAT-1-SIM drawn in blue lines where it should be, in SUN over the night side near Russia, and a dashed outline of how it would turn if ADCS_MODE NADIR were sent"></p>
+<p align="center"><img src="docs/images/commanding-3d-view.jpg" width="900" alt="The Commanding screen between Passes: HUBBLE 6-SIM drawn in blue lines where it should be, in SUN over Niger by day, and a dashed outline of how it would turn if ADCS_MODE NADIR were sent"></p>
 
 **Attitude** gives the same picture the whole screen, for following a Pass. A second camera looks
 along the sunlight, so the arrays look as large as the power they give. The Pass runs along the
@@ -206,7 +206,7 @@ On a spacecraft with an imager, a third camera looks through it at NASA's pictur
 with the square an Image taken now would cover. It gives the place, the width of the scene and the
 metres a pixel, and says when an Image would be too dark.
 
-<p align="center"><img src="docs/images/attitude.jpg" width="900" alt="The Attitude screen in a Pass over Svalbard: HUBBLE 7-SIM, a 16U, measured with its arrays on the Sun and 77 watts from them, a small picture of it from the Sun, the Pass from AOS to LOS with where the sunlight returned, and three dials"></p>
+<p align="center"><img src="docs/images/attitude.jpg" width="900" alt="The Attitude screen in a Pass over Svalbard: BALKAN-1-SIM, a 16U, measured with its arrays on the Sun and 77 watts from them, a small picture of it from the Sun, the Pass from AOS to LOS with the DUMP sent in it and where the sunlight returned, and three dials"></p>
 
 ## The services
 
@@ -223,7 +223,7 @@ The shared packages carry no service logic: `astro` holds the orbit and physics 
 where each ADCS mode points, `links` the UDP link, `fleet` the spacecraft flown and how a service
 hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
 
-<p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves HUBBLE 7-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
+<p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves BALKAN-1-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
 
 ## How the work is checked
 
