@@ -66,6 +66,14 @@ class FlyingSpacecraft(BaseModel):
     added_at: datetime
     retired_at: datetime | None
     can_retire: bool
+    automatic_passes: bool
+    automatic_passes_turned_at: datetime | None
+
+
+class AutomaticPasses(BaseModel):
+    """The Automatic Passes switch, as S17 turns it."""
+
+    on: bool
 
 
 class FoundOrbit(BaseModel):
@@ -126,6 +134,8 @@ def _shown(spacecraft: FleetSpacecraft) -> FlyingSpacecraft:
         added_at=spacecraft.added_at,
         retired_at=spacecraft.retired_at,
         can_retire=spacecraft.norad_id != BALKAN_2 and spacecraft.retired_at is None,
+        automatic_passes=spacecraft.automatic_passes,
+        automatic_passes_turned_at=spacecraft.automatic_passes_turned_at,
     )
 
 
@@ -288,6 +298,30 @@ def add_fleet_routes(
             retired = spacecraft.model_copy(update={"retired_at": now()})
             fleet.write([retired if each.norad_id == norad_id else each for each in flown])
             return _shown(retired)
+
+    @app.put(
+        "/fleet/{norad_id}/automatic-passes",
+        responses={
+            404: {"description": "Not in the fleet"},
+            409: {"description": "Retired"},
+        },
+    )
+    def switch_automatic_passes(norad_id: NoradId, switch: AutomaticPasses) -> FlyingSpacecraft:
+        """Turn a flying spacecraft's Automatic Passes on or off."""
+        with changing:
+            flown = current()
+            spacecraft = next((each for each in flown if each.norad_id == norad_id), None)
+            if spacecraft is None:
+                raise HTTPException(404, f"There is no spacecraft {norad_id}.")
+            if spacecraft.retired_at is not None:
+                raise HTTPException(409, f"{spacecraft.name} is retired.")
+            if spacecraft.automatic_passes == switch.on:
+                return _shown(spacecraft)
+            switched = spacecraft.model_copy(
+                update={"automatic_passes": switch.on, "automatic_passes_turned_at": now()}
+            )
+            fleet.write([switched if each.norad_id == norad_id else each for each in flown])
+            return _shown(switched)
 
     @app.get("/station-conflicts")
     def read_station_conflicts() -> list[PredictedConflict]:

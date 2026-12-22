@@ -7,9 +7,17 @@ import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 from thrax.spacecraft_model.figures import ModelName
 
@@ -67,6 +75,24 @@ class FleetSpacecraft(BaseModel):
     """Its place in the order of adding, never given to another; its ports and ID follow from it."""
     added_at: AwareDatetime
     retired_at: AwareDatetime | None = None
+    automatic_passes: bool = True
+    """Whether the ground sends PING and DUMP at each of its Passes, so nobody has to.
+
+    Left out, it is on for every spacecraft but BALKAN-2-SIM, which is flown by hand.
+    """
+    automatic_passes_turned_at: AwareDatetime | None = None
+    """When the Operator last turned the switch; None while it keeps its first setting."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _automatic_unless_balkan_2(cls, values: Any) -> Any:
+        """Give a spacecraft without the setting its default: by hand for BALKAN-2-SIM only.
+
+        A file written before the switch existed has none.
+        """
+        if isinstance(values, dict) and "automatic_passes" not in values:
+            return {**values, "automatic_passes": values.get("slot") != 0}
+        return values
 
     @property
     def spacecraft_id(self) -> int:

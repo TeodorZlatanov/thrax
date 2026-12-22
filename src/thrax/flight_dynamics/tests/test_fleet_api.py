@@ -197,6 +197,64 @@ def test_balkan_2_sim_cannot_be_retired(tmp_path: Path) -> None:
     assert _client(tmp_path, Sky()).post(f"/fleet/{BALKAN_2}/retire").status_code == 409
 
 
+def test_added_spacecraft_have_automatic_passes_and_balkan_2_sim_is_flown_by_hand(
+    tmp_path: Path,
+) -> None:
+    client = _client(tmp_path, Sky(BALKAN_3))
+
+    client.post("/fleet", json=ADD_BALKAN_3)
+
+    assert [each["automatic_passes"] for each in client.get("/fleet").json()] == [
+        False,
+        True,
+        True,
+    ]
+
+
+def test_a_fleet_file_written_before_the_switch_reads_as_on_for_every_added_one(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "fleet.json").write_text(
+        '[{"norad_id": 69024, "name": "BALKAN-2-SIM", "colour": "white", "model": "6U",'
+        ' "slot": 0, "added_at": "2026-05-03T00:00:00Z"},'
+        ' {"norad_id": 62611, "name": "BALKAN-1-SIM", "colour": "pink", "model": "16U",'
+        ' "slot": 1, "added_at": "2026-12-19T10:20:38Z"}]'
+    )
+
+    fleet = FleetFile(tmp_path).read()
+
+    assert fleet is not None
+    assert [each.automatic_passes for each in fleet] == [False, True]
+    assert [each.automatic_passes_turned_at for each in fleet] == [None, None]
+
+
+def test_the_automatic_passes_switch_is_kept_in_the_fleet_file(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky())
+
+    off = client.put(f"/fleet/{BALKAN_1}/automatic-passes", json={"on": False})
+    on = client.put(f"/fleet/{BALKAN_2}/automatic-passes", json={"on": True})
+
+    assert off.json()["automatic_passes"] is False
+    assert on.json()["automatic_passes"] is True
+    kept = FleetFile(tmp_path).read()
+    assert kept is not None
+    assert [each.automatic_passes for each in kept] == [True, False]
+    assert [each.automatic_passes_turned_at for each in kept] == [NOW, NOW]
+    assert FleetFile(tmp_path).load_or_start(NOW)[0].automatic_passes_turned_at == NOW
+
+
+def test_the_switch_of_a_retired_or_unknown_spacecraft_is_refused(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky())
+    client.post(f"/fleet/{BALKAN_1}/retire")
+
+    retired = client.put(f"/fleet/{BALKAN_1}/automatic-passes", json={"on": False})
+    unknown = client.put(f"/fleet/{BALKAN_3}/automatic-passes", json={"on": False})
+
+    assert retired.status_code == 409
+    assert "retired" in retired.json()["detail"]
+    assert unknown.status_code == 404
+
+
 def _pass(station_id: str, aos_min: float, los_min: float) -> StationPass:
     aos, los = (
         datetime(2026, 12, 19, 12, tzinfo=UTC) + timedelta(minutes=each)
@@ -297,3 +355,12 @@ def test_wrong_numbers_stop_before_celestrak_blocks_thrax(tmp_path: Path) -> Non
     assert refused.status_code == 503
     assert refused.json()["detail"].startswith("Too many numbers were looked up.")
     assert sky.requests == 20
+
+
+def test_turning_the_switch_to_where_it_is_already_is_no_turn(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky())
+
+    answer = client.put(f"/fleet/{BALKAN_1}/automatic-passes", json={"on": True})
+
+    assert answer.json()["automatic_passes"] is True
+    assert answer.json()["automatic_passes_turned_at"] is None
