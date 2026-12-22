@@ -14,7 +14,7 @@ from thrax.ops.tests.recorded_alarms import (
     SAFE_MODE_WAITING,
     STATIONS_OFFLINE_ACKNOWLEDGED,
 )
-from thrax.ops.yamcs_client import alarm_record
+from thrax.ops.yamcs_client import AlarmRecord, alarm_record
 
 # The recorded alarms were raised by test samples timed in 2021, and acknowledged in 2026.
 NOW = datetime(2021, 11, 2, 6, 0, tzinfo=UTC)
@@ -34,6 +34,26 @@ def received_live(entry: dict) -> dict:
     return changed
 
 
+class WatchedYamcs(FakeYamcs):
+    """A Yamcs that counts how often its alarms are read: once by each check for new entries."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    def alarms_since(self, start: datetime) -> list[AlarmRecord] | None:
+        self.reads += 1
+        return super().alarms_since(start)
+
+    def wait_for_a_check(self) -> None:
+        """Wait until a check that began after now has ended, which the next one's start shows."""
+        ended = self.reads + 2
+        deadline = time.monotonic() + 10
+        while self.reads < ended:
+            assert time.monotonic() < deadline, "The alarms were never checked"
+            time.sleep(0.01)
+
+
 def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
     return TestClient(
         create_app(
@@ -47,28 +67,28 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
     )
 
 
-def logged(client: TestClient, day: str) -> list[tuple[str, str]]:
-    time.sleep(0.2)
+def logged(client: TestClient, yamcs: WatchedYamcs, day: str) -> list[tuple[str, str]]:
+    yamcs.wait_for_a_check()
     entries = client.get("/logbook", params={"day": day, "kind": "alarm"}).json()
     return [(entry["at"], entry["text"]) for entry in entries]
 
 
 def test_each_alarm_raised_is_logged_at_the_time_of_its_sample(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [
         alarm_record(DUMPED_LOW_CHARGE_ACKNOWLEDGED),
         alarm_record(received_live(SAFE_MODE_WAITING)),
     ]
 
     with ops(database_url, yamcs) as client:
-        assert logged(client, RAISED_DAY) == [
+        assert logged(client, yamcs, RAISED_DAY) == [
             ("2021-11-02T04:34:43.001000Z", "ALARM raised · OBC_MODE SAFE"),
             ("2021-11-02T01:30:27.001000Z", "WARN raised · BAT_SOC 30 · in a Dump"),
         ]
 
 
 def test_each_acknowledgement_is_logged_with_its_comment(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [
         alarm_record(DUMPED_LOW_CHARGE_ACKNOWLEDGED),
         alarm_record(received_live(LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT)),
@@ -76,7 +96,7 @@ def test_each_acknowledgement_is_logged_with_its_comment(database_url):
     ]
 
     with ops(database_url, yamcs) as client:
-        assert logged(client, ACKNOWLEDGED_DAY) == [
+        assert logged(client, yamcs, ACKNOWLEDGED_DAY) == [
             (
                 "2026-10-30T13:54:24.042000Z",
                 "WARN acknowledged · BAT_SOC · Seen; battery warming up",
@@ -89,43 +109,43 @@ def test_an_acknowledgement_made_after_a_check_is_logged_by_the_next(database_ur
     waiting = alarm_record(received_live(LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT)).model_copy(
         update={"acknowledged_at": None, "comment": None}
     )
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [waiting]
 
     with ops(database_url, yamcs) as client:
-        assert logged(client, ACKNOWLEDGED_DAY) == []
+        assert logged(client, yamcs, ACKNOWLEDGED_DAY) == []
         yamcs.alarms = [alarm_record(received_live(LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT))]
-        assert len(logged(client, ACKNOWLEDGED_DAY)) == 1
-        assert len(logged(client, RAISED_DAY)) == 1
+        assert len(logged(client, yamcs, ACKNOWLEDGED_DAY)) == 1
+        assert len(logged(client, yamcs, RAISED_DAY)) == 1
 
 
 def test_repeated_checks_and_a_restart_never_log_an_alarm_twice(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [alarm_record(received_live(LOW_CHARGE_ACKNOWLEDGED_WITH_A_COMMENT))]
 
     with ops(database_url, yamcs) as client:
-        first = logged(client, RAISED_DAY) + logged(client, ACKNOWLEDGED_DAY)
+        first = logged(client, yamcs, RAISED_DAY) + logged(client, yamcs, ACKNOWLEDGED_DAY)
     with ops(database_url, yamcs) as client:
-        again = logged(client, RAISED_DAY) + logged(client, ACKNOWLEDGED_DAY)
+        again = logged(client, yamcs, RAISED_DAY) + logged(client, yamcs, ACKNOWLEDGED_DAY)
 
     assert len(first) == 2
     assert again == first
 
 
 def test_nothing_is_logged_while_yamcs_cant_be_read(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = None
 
     with ops(database_url, yamcs) as client:
-        assert logged(client, RAISED_DAY) == []
+        assert logged(client, yamcs, RAISED_DAY) == []
 
 
 def test_an_alarm_entry_names_its_alarm(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [alarm_record(received_live(SAFE_MODE_WAITING))]
 
     with ops(database_url, yamcs) as client:
-        time.sleep(0.2)
+        yamcs.wait_for_a_check()
         [entry] = client.get("/logbook", params={"day": RAISED_DAY}).json()
 
     assert entry["kind"] == "alarm"
@@ -134,11 +154,11 @@ def test_an_alarm_entry_names_its_alarm(database_url):
 
 
 def test_an_ops_event_alarm_is_logged_by_its_message(database_url):
-    yamcs = FakeYamcs()
+    yamcs = WatchedYamcs()
     yamcs.alarms = [alarm_record(STATIONS_OFFLINE_ACKNOWLEDGED)]
 
     with ops(database_url, yamcs) as client:
-        assert logged(client, ACKNOWLEDGED_DAY) == [
+        assert logged(client, yamcs, ACKNOWLEDGED_DAY) == [
             (
                 "2026-10-30T14:17:49.623000Z",
                 "ALARM acknowledged · Ground stations Offline: the Ground Station Emulator "
