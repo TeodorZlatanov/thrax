@@ -12,7 +12,9 @@ from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict
 
+from thrax.made_by import MadeBy
 from thrax.ops.logbook import AutomaticEntry, write_automatic
+from thrax.ops.made_by_columns import kept, made_by
 
 FIRST_COVERS = timedelta(hours=24)
 """What the first handover covers, with no earlier one to start from."""
@@ -109,6 +111,10 @@ class Handover(BaseModel):
     summary: str
     signed_at: datetime
     read_at: datetime | None
+    by: MadeBy | None
+    """Who signed it."""
+    read_by: MadeBy | None
+    """Who marked it read."""
 
 
 class HandoverNotFound(Exception):
@@ -140,6 +146,8 @@ class Handovers:
         report: HandoverReport,
         summary: str,
         at: datetime,
+        *,
+        by: MadeBy | None,
     ) -> Handover:
         """Store a signed handover and log it; raises DraftOutOfDate if it doesn't follow on."""
         with self._pool.connection() as connection:
@@ -152,9 +160,16 @@ class Handovers:
                     "Another handover was signed since this draft began; open Hand over again"
                 )
             signed = connection.execute(
-                "INSERT INTO handover (covers_from, covers_to, report, summary, signed_at) "
-                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (covers_from, covers_to, Json(report.model_dump(mode="json")), summary, at),
+                "INSERT INTO handover (covers_from, covers_to, report, summary, signed_at, "
+                "by_account, by_role) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    covers_from,
+                    covers_to,
+                    Json(report.model_dump(mode="json")),
+                    summary,
+                    at,
+                    *kept(by),
+                ),
             ).fetchone()
             assert signed is not None
             handover_id = signed[0]
@@ -168,6 +183,7 @@ class Handovers:
                     subject_kind="handover",
                     subject_id=str(handover_id),
                     source_key=f"handover-signed:{handover_id}",
+                    by=by,
                 ),
             )
         return self.get(handover_id)
@@ -201,14 +217,18 @@ class Handovers:
         newest = self.newest(1)
         return newest[0] if newest and newest[0].read_at is None else None
 
-    def mark_read(self, handover_id: int, at: datetime) -> Handover:
+    def mark_read(self, handover_id: int, at: datetime, *, by: MadeBy | None) -> Handover:
         """Mark a handover read; marking it again changes nothing. Raises HandoverNotFound."""
         with self._pool.connection() as connection:
             connection.execute(
-                "UPDATE handover SET read_at = %s WHERE id = %s AND read_at IS NULL",
-                (at, handover_id),
+                "UPDATE handover SET read_at = %s, read_by_account = %s, read_by_role = %s "
+                "WHERE id = %s AND read_at IS NULL",
+                (at, *kept(by), handover_id),
             )
         return self.get(handover_id)
 
 
-_COLUMNS = "id, covers_from, covers_to, report, summary, signed_at, read_at"
+_COLUMNS = (
+    "id, covers_from, covers_to, report, summary, signed_at, read_at, "
+    f"{made_by()}, {made_by('read_by')}"
+)

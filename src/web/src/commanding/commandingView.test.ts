@@ -14,6 +14,7 @@ import {
   queueRows,
   runLine,
   stageTone,
+  queuedBy,
 } from "./commandingView";
 
 const NOW_MS = Date.parse("2026-10-29T13:08:15Z");
@@ -385,4 +386,12 @@ describe("a time-tagged Command's later run", () => {
     expect(row).toMatchObject({ stage: "COMPLETED", run: "Ran 18:00:00.0 onboard · COMPLETED" });
     expect(row.message).toBe("Ran 18:00:00.0 onboard · COMPLETED");
   });
+});
+
+it("knows who queued a Command from its origin, and nobody from any other", () => {
+  const account = "7f0c2f8e-3a55-4b3e-9d1a-0d2c5c3a9b11";
+
+  expect(queuedBy(`operator-${account}`)).toEqual({ role: "operator", account });
+  expect(queuedBy("automatic-pass")).toBeNull();
+  expect(queuedBy("172.26.0.5")).toBeNull();
 });

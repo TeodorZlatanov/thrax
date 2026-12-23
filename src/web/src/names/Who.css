@@ -1,0 +1,14 @@
+/* Who did it: muted, in the sans font whatever it stands beside. */
+.who {
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* In a table's column of times it stands under the time, so the column stays narrow. */
+.time > .who {
+  display: block;
+  max-width: 160px;
+  white-space: normal;
+}

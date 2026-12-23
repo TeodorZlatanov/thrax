@@ -3,8 +3,10 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from thrax.made_by import MadeBy
 from thrax.ops.logbook import AutomaticEntry, Logbook
-from thrax.ops.yamcs_client import AlarmRecord, YamcsSource
+from thrax.ops.yamcs_changes import YamcsChanges
+from thrax.ops.yamcs_client import ActiveAlarm, AlarmRecord, YamcsSource
 
 LOOK_BACK = timedelta(days=7)
 """How far back each check reads, by when the alarm was raised: a Dump can bring down samples
@@ -30,7 +32,9 @@ def raised_entry(record: AlarmRecord) -> AutomaticEntry:
     )
 
 
-def acknowledged_entry(record: AlarmRecord, acknowledged_at: datetime) -> AutomaticEntry:
+def acknowledged_entry(
+    record: AlarmRecord, acknowledged_at: datetime, by: MadeBy | None
+) -> AutomaticEntry:
     """The entry for an acknowledgement, with its comment: "ALARM acknowledged · BAT_SOC · …"."""
     text = f"{record.level} acknowledged · {record.label}"
     return AutomaticEntry(
@@ -40,6 +44,41 @@ def acknowledged_entry(record: AlarmRecord, acknowledged_at: datetime) -> Automa
         subject_kind="alarm",
         subject_id=_identity(record),
         source_key=f"alarm-acknowledged:{_identity(record)}",
+        by=by,
+    )
+
+
+def _length(duration: timedelta) -> str:
+    minutes = round(duration / timedelta(minutes=1))
+    return f"{minutes // 60} h" if minutes >= 60 and minutes % 60 == 0 else f"{minutes} min"
+
+
+def shelved_entry(
+    alarm: ActiveAlarm,
+    record: AlarmRecord | None,
+    duration: timedelta | None,
+    *,
+    change: int,
+    at: datetime,
+    by: MadeBy | None,
+) -> AutomaticEntry:
+    """The entry for a shelve, "ALARM shelved · BAT_SOC · for 2 h", or with no `duration` its end.
+
+    `record` is the alarm in Yamcs's archive, None when it can't be read; `change` is the id of
+    who did it, among the changes made in Yamcs. Yamcs's archive keeps no shelve.
+    """
+    level = "WARN" if record is None else record.level
+    label = alarm.name.rsplit("/", 1)[-1] if record is None else record.label
+    done = "unshelved" if duration is None else "shelved"
+    text = f"{level} {done} · {label}"
+    return AutomaticEntry(
+        at=at,
+        kind="alarm",
+        text=text if duration is None else f"{text} · for {_length(duration)}",
+        subject_kind="alarm",
+        subject_id=alarm.name if record is None else _identity(record),
+        source_key=f"alarm-{done}:{change}",
+        by=by,
     )
 
 
@@ -50,10 +89,20 @@ class AlarmWatcher:
     and acknowledgements made in Thrax or in Yamcs's own web interface.
     """
 
-    def __init__(self, yamcs: YamcsSource, logbook: Logbook, now: Callable[[], datetime]) -> None:
-        """Read `yamcs` and write to `logbook`; `now` sets how far back each check reads."""
+    def __init__(
+        self,
+        yamcs: YamcsSource,
+        logbook: Logbook,
+        now: Callable[[], datetime],
+        changes: YamcsChanges,
+    ) -> None:
+        """Read `yamcs` and write to `logbook`; `now` sets how far back each check reads.
+
+        `changes` says who acknowledged an alarm.
+        """
         self._yamcs = yamcs
         self._logbook = logbook
+        self._changes = changes
         self._now = now
 
     def check(self) -> None:
@@ -61,4 +110,8 @@ class AlarmWatcher:
         for record in self._yamcs.alarms_since(self._now() - LOOK_BACK) or []:
             self._logbook.add_automatic(raised_entry(record))
             if record.acknowledged_at is not None:
-                self._logbook.add_automatic(acknowledged_entry(record, record.acknowledged_at))
+                self._logbook.add_automatic(
+                    acknowledged_entry(
+                        record, record.acknowledged_at, self._changes.who_acknowledged(record)
+                    )
+                )

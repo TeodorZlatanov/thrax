@@ -90,8 +90,8 @@ modules = [
 ]
 
 # astro is the shared maths, element_sets, ground_stations and spacecraft_model are shared data,
-# links is how Frames travel, pointing is where each ADCS mode points, and postgres is how a
-# service opens its database. None of them knows
+# links is how Frames travel, pointing is where each ADCS mode points, postgres is how a
+# service opens its database, and made_by is who a request comes from. None of them knows
 # anything about the services that use them.
 [[tool.importlinter.contracts]]
 name = "Shared packages depend on no service"
@@ -105,6 +105,7 @@ source_modules = [
   "thrax.fleet",
   "thrax.pointing",
   "thrax.postgres",
+  "thrax.made_by",
 ]
 forbidden_modules = [
   "thrax.sim",

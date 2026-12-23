@@ -12,6 +12,8 @@ from typing import Protocol
 
 from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
+from thrax.made_by import MadeBy
+
 CHOICES_FILE_NAME = "station-choices.jsonl"
 IN_VIEW_FILE_NAME = "in-view.json"
 
@@ -58,6 +60,8 @@ class StationChoice(BaseModel):
     chosen_at: AwareDatetime
     from_plan: bool = False
     """Whether it came with an approved Pass plan, not one by one by hand."""
+    by: MadeBy | None = None
+    """Who chose it by hand; a plan keeps who approved it itself."""
 
     def settles(self, station_id: str, one: int, other: int, at: datetime) -> bool:
         """Whether this is the choice between `one` and `other` at the station at `at`."""

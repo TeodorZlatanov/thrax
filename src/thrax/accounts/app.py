@@ -20,6 +20,7 @@ from thrax.accounts.accounts import (
     Account,
     Accounts,
     FirstAccountExists,
+    Someone,
     plain_username,
     write_change,
 )
@@ -271,6 +272,11 @@ def create_app(
         if signed_in is not None:
             return _state(signed_in.account, signed_in.role)
         return SessionState(account=None, first_account_needed=not accounts.any())
+
+    @app.get("/names", dependencies=[Depends(signed_in_here)])
+    def read_names() -> list[Someone]:
+        """Return the names the records are shown with, for everyone signed in."""
+        return accounts.names()
 
     @app.post(
         "/session",

@@ -206,3 +206,19 @@ def test_only_a_manager_reaches_the_accounts_whatever_role_they_act_as(mira, bro
     mira.put("/session/role", json={"role": "instructor"})
     assert mira.get("/people").status_code == 200
     assert mira.post("/session", json=MIRA).status_code == 200
+
+
+def test_everyone_signed_in_reads_the_names_and_an_erased_one_is_gone(mira, browser):
+    ivo = join(mira, browser)
+    eva = join(mira, browser, username="eva", name="Eva")
+    ids = {name: person(mira, name)["id"] for name in ("mira", "ivo", "eva")}
+    mira.put("/me/name", json={"name": "Mira Nova"})
+    act(mira, "eva", "deactivate")
+
+    def names() -> dict[str, str]:
+        return {each["id"]: each["name"] for each in ivo.get("/names").json()}
+
+    assert names() == {ids["mira"]: "Mira Nova", ids["ivo"]: "Ivo", ids["eva"]: "Eva"}
+    act(mira, "eva", "erase", username="eva")
+    assert ids["eva"] not in names()
+    assert eva.get("/names").status_code == 401

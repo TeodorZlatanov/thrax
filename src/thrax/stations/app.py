@@ -26,6 +26,7 @@ from thrax.ground_stations.catalogue import (
 )
 from thrax.ground_stations.status import InMaintenance, station_status
 from thrax.links.udp import SBAND_WAIT_FOR_ROOM_S, UdpFrameLink
+from thrax.made_by import Who
 from thrax.spacecraft_model.figures import SpacecraftModel, load_spacecraft_model
 from thrax.stations.allocation import (
     Allocation,
@@ -527,7 +528,7 @@ def add_conflict_routes(
             422: {"description": "That spacecraft isn't part of it"},
         },
     )
-    def choose(conflict_id: str, request: NewChoice) -> StationConflict:
+    def choose(conflict_id: str, request: NewChoice, by: Who) -> StationConflict:
         """Give the station to one of the two spacecraft, until the overlap begins."""
         conflict = next((each for each in predicted() if each.id == conflict_id), None)
         if conflict is None:
@@ -553,6 +554,7 @@ def add_conflict_routes(
                 overlap_end=conflict.overlap_end,
                 chosen=request.spacecraft,
                 chosen_at=now(),
+                by=by,
             )
         )
         return answered(conflict)

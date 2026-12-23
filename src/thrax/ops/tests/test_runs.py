@@ -149,6 +149,7 @@ def test_a_run_goes_step_by_step_to_completed_and_the_logbook_records_it(databas
             "value": None,
             "command_id": None,
             "command_outcome": None,
+            "by": None,
         }
     ]
     assert skipped.json()["step_records"][1]["reason"] == "In safe mode"

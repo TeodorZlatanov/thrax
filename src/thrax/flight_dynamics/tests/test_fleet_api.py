@@ -393,3 +393,24 @@ def test_the_priority_of_a_retired_or_unknown_spacecraft_is_refused(tmp_path: Pa
     unknown = client.put(f"/fleet/{BALKAN_3}/priority", json={"priority": "LOW"})
 
     assert (retired.status_code, unknown.status_code) == (409, 404)
+
+
+def test_the_file_keeps_who_added_changed_and_retired_a_spacecraft(tmp_path: Path) -> None:
+    client = _client(tmp_path, Sky(BALKAN_3))
+    account = "11111111-1111-4111-8111-111111111111"
+    headers = {"X-Thrax-Account": account, "X-Thrax-Role": "operator"}
+    client.post("/fleet", json=ADD_BALKAN_3, headers=headers)
+    client.put(f"/fleet/{BALKAN_3}/automatic-passes", json={"on": False}, headers=headers)
+    set_high = client.put(f"/fleet/{BALKAN_3}/priority", json={"priority": "HIGH"}, headers=headers)
+    client.post(f"/fleet/{BALKAN_3}/retire", headers=headers)
+
+    first, *_, added = FleetFile(tmp_path).load_or_start(NOW)
+    by = {
+        added.added_by,
+        added.automatic_passes_turned_by,
+        added.priority_set_by,
+        added.retired_by,
+    }
+    assert [each and str(each.account) for each in by] == [account]
+    assert set_high.json()["priority_set_by"] == {"account": account, "role": "operator"}
+    assert (first.added_by, first.priority_set_by) == (None, None)

@@ -246,3 +246,16 @@ def test_a_plan_leaves_an_overlap_that_has_begun_as_it_is(tmp_path: Path) -> Non
 
     assert taken == {"applied": 0, "left": 1}
     assert client.get("/conflicts").json()[0]["gets_the_station"] == ONE
+
+
+def test_a_choice_keeps_who_made_it(tmp_path: Path) -> None:
+    client = _client(tmp_path, now=at(-60), conflicts=[CONFLICT])
+    by = {"account": "11111111-1111-4111-8111-111111111111", "role": "operator"}
+    client.post(
+        "/conflicts/one/choice",
+        json={"spacecraft": TWO},
+        headers={"X-Thrax-Account": by["account"], "X-Thrax-Role": by["role"]},
+    )
+
+    assert client.get("/choices").json()[0]["by"] == by
+    assert StationChoices(tmp_path).newest_by_hand(1)[0].by is not None

@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from thrax.made_by import Who
 from thrax.ops.fault_kinds import FaultSettings
 from thrax.ops.live_start import LiveStart
 from thrax.ops.scenario_runner import (
@@ -115,7 +116,7 @@ def add_scenario_routes(
             503: {"description": "A Scenario service didn't answer; nothing started"},
         },
     )
-    def start_scenario_run(request: NewScenarioRun) -> ScenarioRun:
+    def start_scenario_run(request: NewScenarioRun, by: Who) -> ScenarioRun:
         """Start a run of a Scenario from its file's start, or from the Live Mission's state."""
         scenario = scenarios.get(request.scenario_id)
         if scenario is None:
@@ -128,7 +129,7 @@ def add_scenario_routes(
                 raise HTTPException(409, f"Can't start from the Live Mission: {shown.problem}")
             scenario = scenario.model_copy(update={"start": start})
         try:
-            return runner.start(scenario, request.start)
+            return runner.start(scenario, request.start, by=by)
         except RunInProgress as in_progress:
             raise HTTPException(409, str(in_progress)) from None
         except ServicesDown as down:
@@ -156,10 +157,10 @@ def add_scenario_routes(
             503: {"description": "The run's Simulator or Yamcs didn't answer"},
         },
     )
-    def set_scenario_clock(change: ClockChange) -> ScenarioRun:
+    def set_scenario_clock(change: ClockChange, by: Who) -> ScenarioRun:
         """Pause, resume or change the run's speed; Yamcs's time follows, and it is recorded."""
         try:
-            return runner.set_clock(speed=change.speed, paused=change.paused)
+            return runner.set_clock(speed=change.speed, paused=change.paused, by=by)
         except NoRun:
             raise HTTPException(404, "No run is active") from None
         except ServicesDown as down:
@@ -173,10 +174,10 @@ def add_scenario_routes(
             503: {"description": "The run's Simulator didn't take it; nothing is recorded"},
         },
     )
-    def inject_fault(request: NewFault) -> RunFault:
+    def inject_fault(request: NewFault, by: Who) -> RunFault:
         """Bring a Fault into the run now, known in advance; it is recorded with its onset."""
         try:
-            return runner.inject(request.fault.model_dump())
+            return runner.inject(request.fault.model_dump(), by=by)
         except NoRun:
             raise HTTPException(404, "No run is active") from None
         except ServicesDown as down:
@@ -190,10 +191,10 @@ def add_scenario_routes(
             503: {"description": "The run's Simulator didn't answer; nothing changed"},
         },
     )
-    def clear_fault(fault_id: int) -> RunFault:
+    def clear_fault(fault_id: int, by: Who) -> RunFault:
         """End an injected Fault now; a drawn one lasts until the run ends."""
         try:
-            return runner.clear(fault_id)
+            return runner.clear(fault_id, by=by)
         except NoRun:
             raise HTTPException(404, "No run is active") from None
         except NotInjected:
@@ -222,10 +223,10 @@ def add_scenario_routes(
             503: {"description": "The run's clock can't be read; nothing is recorded"},
         },
     )
-    def reveal() -> RunFaults:
+    def reveal(by: Who) -> RunFaults:
         """Show the run's drawn Faults; the Reveal is recorded and they count as known."""
         try:
-            return RunFaults(revealed=True, faults=runner.reveal())
+            return RunFaults(revealed=True, faults=runner.reveal(by=by))
         except NoRun:
             raise HTTPException(404, "No run is active") from None
         except AlreadyRevealed:
@@ -234,9 +235,9 @@ def add_scenario_routes(
             raise HTTPException(503, str(down)) from None
 
     @app.post("/scenario-runs/active/end", responses={404: {"description": "No run is active"}})
-    def end_scenario_run() -> ScenarioRun | EndedRun:
+    def end_scenario_run(by: Who) -> ScenarioRun | EndedRun:
         """End the run in progress, at the Instructor's word; the answer carries its Faults."""
         try:
-            return with_truth(runner.end("instructor"))
+            return with_truth(runner.end("instructor", by=by))
         except NoRun:
             raise HTTPException(404, "No run is active") from None

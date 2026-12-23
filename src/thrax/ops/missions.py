@@ -17,6 +17,7 @@ from thrax.ops.runs import Runs
 from thrax.ops.scenario_runner import ScenarioRunner, ServicesDown
 from thrax.ops.scenario_runs import ScenarioRuns
 from thrax.ops.stations_client import StationsSource
+from thrax.ops.yamcs_changes import YamcsChanges
 from thrax.ops.yamcs_client import YamcsSource
 from thrax.spacecraft_model.figures import ModelName
 
@@ -47,6 +48,7 @@ class MissionRecords:
     runs: Runs
     anomalies: Anomalies
     yamcs: YamcsSource
+    yamcs_changes: YamcsChanges
     now: Callable[[], datetime]
     flight_dynamics: FlightDynamicsSource | None = None
     """None for a run with no Scenario Flight Dynamics, as in tests."""
@@ -101,6 +103,7 @@ class Missions:
             runs=Runs(self._pool, mission),
             anomalies=Anomalies(self._pool, mission),
             yamcs=self._scenario_yamcs,
+            yamcs_changes=YamcsChanges(self._pool, mission),
             now=self._scenario_now,
             flight_dynamics=self._scenario_flight_dynamics,
         )
@@ -117,6 +120,12 @@ class Missions:
             return Anomalies(self._pool, reads=self._fleet.live_missions())
         return self.of(mission).anomalies
 
+    def yamcs_changes_of(self, mission: str) -> YamcsChanges:
+        """Return who changed what in `mission`'s Yamcs, or with `fleet` every spacecraft's."""
+        if mission == FLEET:
+            return YamcsChanges(self._pool, reads=self._fleet.live_missions())
+        return self.of(mission).yamcs_changes
+
     def _of_spacecraft(self, mission: str, *, writing: bool) -> MissionRecords:
         """Return an added spacecraft's records; writing to a retired one's is refused."""
         spacecraft = self._fleet.of_mission(mission)
@@ -132,6 +141,7 @@ class Missions:
             runs=Runs(self._pool, mission),
             anomalies=Anomalies(self._pool, mission),
             yamcs=services.yamcs,
+            yamcs_changes=YamcsChanges(self._pool, mission),
             now=self._live.now,
             flight_dynamics=services.flight_dynamics,
             model=spacecraft.model,

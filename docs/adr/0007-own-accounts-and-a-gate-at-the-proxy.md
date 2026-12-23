@@ -21,5 +21,6 @@ No service checks a session itself. They are reachable only through Caddy or fro
 - With `ops` down nobody can send a Command, which until then the browser sent to Yamcs itself. In return no Command goes up without Thrax's confirmation, and each can be recorded with who sent it.
 - Yamcs's web interface lists a few things by POST. Those are allowed by name, so a new version of Yamcs may need the list looked at.
 - An Account manager lets others in with an invitation, a link that works once. Nobody changes their own access, so one Account manager is always left. An erased account keeps only its id, so records stay whole.
+- A record keeps the account and the role it was made with, never the name. A changed name changes on every record, and an erased account's say "Former user". Yamcs has no accounts, so a Command's origin carries who queued it, and `ops` keeps who released or removed one, or acknowledged or shelved an alarm.
 - Thrax asks for no email address and sends none, so a forgotten password takes a link from someone who manages accounts, or from the computer Thrax runs on.
 - The first person to open a new Thrax makes the first account. That is safe on `127.0.0.1`, and has to change before Thrax is hosted, as does plain HTTP.

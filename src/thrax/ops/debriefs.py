@@ -10,11 +10,13 @@ import psycopg
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from thrax.made_by import MadeBy
 from thrax.ops.anomalies import Anomalies
 from thrax.ops.debrief_times import AlarmSeen, AnomalySeen, LinkSeen, Sample, Times, measure
 from thrax.ops.logbook import Logbook, LogbookEntry
+from thrax.ops.made_by_columns import kept, made_by
 from thrax.ops.procedures import TelemetryCheck
-from thrax.ops.scenario_runs import EndedBy, RunFault, ScenarioRun
+from thrax.ops.scenario_runs import EndedBy, RunAction, RunFault, ScenarioRun
 from thrax.ops.scenarios import fault_words
 from thrax.ops.yamcs_client import YamcsSource
 
@@ -55,6 +57,8 @@ class TimelineRow(BaseModel):
     side: Literal["truth", "operator"]
     text: str
     opens: Opens | None
+    by: MadeBy | None = None
+    """Who did it, when a person did."""
 
 
 class Reflection(BaseModel):
@@ -63,6 +67,8 @@ class Reflection(BaseModel):
     went_well: str
     do_differently: str
     signed_at: datetime
+    by: MadeBy | None
+    """Who signed it."""
 
 
 class ComparedFault(BaseModel):
@@ -110,25 +116,27 @@ class Reflections:
         """Return every signed reflection, by run."""
         with self._pool.connection() as connection:
             rows = connection.execute(
-                "SELECT run_id, went_well, do_differently, signed_at FROM debrief"
+                f"SELECT run_id, went_well, do_differently, signed_at, {made_by()} FROM debrief"
             ).fetchall()
         return {
-            run_id: Reflection(went_well=well, do_differently=differently, signed_at=at)
-            for run_id, well, differently, at in rows
+            run_id: Reflection(went_well=well, do_differently=differently, signed_at=at, by=by)
+            for run_id, well, differently, at, by in rows
         }
 
-    def sign(self, run_id: int, went_well: str, do_differently: str, at: datetime) -> Reflection:
+    def sign(
+        self, run_id: int, went_well: str, do_differently: str, at: datetime, *, by: MadeBy | None
+    ) -> Reflection:
         """Sign run `run_id`'s debrief; raises AlreadySigned for a second time."""
         try:
             with self._pool.connection() as connection:
                 connection.execute(
-                    "INSERT INTO debrief (run_id, went_well, do_differently, signed_at) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (run_id, went_well, do_differently, at),
+                    "INSERT INTO debrief (run_id, went_well, do_differently, signed_at, "
+                    "by_account, by_role) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (run_id, went_well, do_differently, at, *kept(by)),
                 )
         except psycopg.errors.UniqueViolation:
             raise AlreadySigned from None
-        return Reflection(went_well=went_well, do_differently=do_differently, signed_at=at)
+        return Reflection(went_well=went_well, do_differently=do_differently, signed_at=at, by=by)
 
 
 def listed(run: ScenarioRun, *, signed: bool) -> DebriefRun:
@@ -253,7 +261,7 @@ def _opens(entry: LogbookEntry) -> Opens:
 def timeline(
     run: ScenarioRun,
     faults: list[RunFault],
-    actions: list[tuple[str, datetime, dict]],
+    actions: list[RunAction],
     entries: list[LogbookEntry],
 ) -> list[TimelineRow]:
     """Return the run by Scenario time: the truth beside the Operator's actions.
@@ -285,11 +293,17 @@ def timeline(
         if fault.cleared_at is not None
     ]
     rows += [
-        TimelineRow(at=at, side="truth", text=_action_text(kind, detail), opens=None)
-        for kind, at, detail in actions
+        TimelineRow(
+            at=each.scenario_at,
+            side="truth",
+            text=_action_text(each.action, each.detail),
+            opens=None,
+            by=each.by,
+        )
+        for each in actions
     ]
     rows += [
-        TimelineRow(at=entry.at, side="operator", text=entry.text, opens=_opens(entry))
+        TimelineRow(at=entry.at, side="operator", text=entry.text, opens=_opens(entry), by=entry.by)
         for entry in entries
         if entry.kind in _OPERATOR_KINDS
         or (entry.kind == "alarm" and " acknowledged · " in entry.text)

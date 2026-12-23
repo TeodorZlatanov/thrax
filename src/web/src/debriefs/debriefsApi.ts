@@ -1,3 +1,4 @@
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import type { FaultSettings } from "../instructor/instructorApi";
 import { askThrax } from "../session/askThrax";
 
@@ -50,10 +51,18 @@ export type TimelineRow = {
   side: "truth" | "operator";
   text: string;
   opens: Opens | null;
+  /** Who did it; none for what no person did, or from before there were accounts. */
+  by?: MadeBy | null;
 };
 
 /** The Operator's signed reflection; it never changes once signed. */
-export type Reflection = { went_well: string; do_differently: string; signed_at: string };
+export type Reflection = {
+  went_well: string;
+  do_differently: string;
+  signed_at: string;
+  /** Who signed it; none from before there were accounts. */
+  by?: MadeBy | null;
+};
 
 /** One Fault's place in a compared attempt: its times, or a different Fault drawn there. */
 export type ComparedFault = {
@@ -100,7 +109,8 @@ function isReflection(value: unknown): value is Reflection {
     isRecord(value) &&
     isText(value.went_well) &&
     isText(value.do_differently) &&
-    isText(value.signed_at)
+    isText(value.signed_at) &&
+    isMadeBy(value.by)
   );
 }
 
@@ -150,6 +160,7 @@ function isRow(value: unknown): value is TimelineRow {
     isText(value.at) &&
     (value.side === "truth" || value.side === "operator") &&
     isText(value.text) &&
+    isMadeBy(value.by) &&
     (value.opens === null ||
       (isRecord(value.opens) &&
         ["anomaly", "run", "entry"].includes(value.opens.kind as string) &&

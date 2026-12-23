@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from thrax.made_by import MadeBy
 from thrax.spacecraft_model.figures import ModelName
 
 FLEET_FILE_NAME = "fleet.json"
@@ -77,7 +78,9 @@ class FleetSpacecraft(BaseModel):
     slot: Annotated[int, Field(ge=0, lt=MOST_EVER)]
     """Its place in the order of adding, never given to another; its ports and ID follow from it."""
     added_at: AwareDatetime
+    added_by: MadeBy | None = None
     retired_at: AwareDatetime | None = None
+    retired_by: MadeBy | None = None
     automatic_passes: bool = True
     """Whether the ground sends PING and DUMP at each of its Passes, so nobody has to.
 
@@ -85,9 +88,11 @@ class FleetSpacecraft(BaseModel):
     """
     automatic_passes_turned_at: AwareDatetime | None = None
     """When the Operator last turned the switch; None while it keeps its first setting."""
+    automatic_passes_turned_by: MadeBy | None = None
     priority: Priority = "NORMAL"
     priority_set_at: AwareDatetime | None = None
     """When the Operator last changed the priority; None while it is the first one."""
+    priority_set_by: MadeBy | None = None
 
     @model_validator(mode="before")
     @classmethod

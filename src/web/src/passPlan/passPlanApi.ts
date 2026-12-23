@@ -1,3 +1,4 @@
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import { isRecord } from "../telemetry/yamcsApi";
 import { askThrax } from "../session/askThrax";
 
@@ -48,6 +49,8 @@ export type ApprovedPlan = {
   untilMs: number;
   /** The conflicts it says nothing of. */
   uncovered: number;
+  /** Who approved it; null from before there were accounts. */
+  by: MadeBy | null;
 };
 
 /** A Pass, and the parts of it in which the station serves its spacecraft. */
@@ -198,6 +201,7 @@ function parseApproved(value: unknown): ApprovedPlan | null {
     approvedAtMs: time(approved.approved_at),
     untilMs: time(approved.until),
     uncovered: number(approved.uncovered),
+    by: isMadeBy(approved.by) ? (approved.by ?? null) : null,
   };
 }
 

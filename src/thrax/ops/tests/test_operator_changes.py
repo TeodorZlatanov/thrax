@@ -9,11 +9,19 @@ from typing import ClassVar
 import pytest
 from fastapi.testclient import TestClient
 
+from thrax.made_by import MadeBy
 from thrax.ops.app import create_app
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
-from thrax.ops.yamcs_client import ActiveAlarm, YamcsClient, YamcsRefused, YamcsUnreachable
+from thrax.ops.yamcs_client import (
+    ActiveAlarm,
+    YamcsClient,
+    YamcsRefused,
+    YamcsUnreachable,
+    queued_by,
+)
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+IVO = MadeBy.model_validate({"account": "7f0c2f8e-3a55-4b3e-9d1a-0d2c5c3a9b11", "role": "operator"})
 BATTERY = {"processor": "realtime", "name": "/BALKAN2/BAT_SOC", "seq_num": 4}
 
 
@@ -157,7 +165,7 @@ def test_the_client_asks_yamcs_as_its_api_takes_it(recorded):
     realtime = "/yamcs/api/processors/thrax-test/realtime"
     run_at = datetime(2026, 12, 23, 18, tzinfo=UTC)
 
-    assert recorded.issue("PING", {}, run_at) == "18-op-2"
+    assert recorded.issue("PING", {}, run_at, by=IVO) == "18-op-2"
     recorded.release_held("17-op-1")
     recorded.remove_held("17-op-1")
     alarm = ActiveAlarm(processor="dump", name="/yamcs/event/ops/command-failed", seq_num=2)
@@ -170,8 +178,8 @@ def test_the_client_asks_yamcs_as_its_api_takes_it(recorded):
     assert issued["extra"] == {
         "pus11ScheduleAt": {"type": "STRING", "stringValue": "2026-12-23T18:00:00.000Z"}
     }
-    # Only an Automatic Pass names itself, so the Operator's Command can't be taken for one.
-    assert "origin" not in issued
+    assert issued["origin"] == "operator-7f0c2f8e-3a55-4b3e-9d1a-0d2c5c3a9b11"
+    assert queued_by(issued["origin"]) == IVO
     assert others == [
         (f"{realtime}/queues/next-pass/commands/17-op-1:accept", None),
         (f"{realtime}/queues/next-pass/commands/17-op-1:reject", None),
@@ -184,19 +192,19 @@ def test_the_client_asks_yamcs_as_its_api_takes_it(recorded):
 
 def test_the_client_tells_a_refusal_from_silence(recorded):
     with pytest.raises(YamcsRefused, match="Invalid argument"):
-        recorded.issue("SET_MODE", {"mode": "PARTY"}, None)
+        recorded.issue("SET_MODE", {"mode": "PARTY"}, None, by=IVO)
     with pytest.raises(YamcsRefused, match="isn't in the next-pass queue"):
         recorded.release_held("99-gone")
     nobody = YamcsClient("http://127.0.0.1:9/yamcs", timeout_s=1)
     with pytest.raises(YamcsUnreachable):
-        nobody.issue("PING", {}, None)
+        nobody.issue("PING", {}, None, by=IVO)
     with pytest.raises(YamcsUnreachable):
         nobody.release_held("17-op-1")
 
 
 def test_each_command_has_its_own_number_as_a_paused_clock_gives_them_one_time(recorded):
-    recorded.issue("PING", {}, None)
-    recorded.issue("PING", {}, None)
+    recorded.issue("PING", {}, None, by=IVO)
+    recorded.issue("PING", {}, None, by=IVO)
 
     first, second = [body["sequenceNumber"] for _, body in _RecordingYamcs.asked if body]
     assert second == first + 1

@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from thrax.made_by import Who
 from thrax.ops.debriefs import (
     AlreadySigned,
     Debrief,
@@ -99,7 +100,7 @@ def add_debrief_routes(
             409: {"description": "Signed already, or the run is still going"},
         },
     )
-    def sign_debrief(run_id: int, request: NewReflection) -> Reflection:
+    def sign_debrief(run_id: int, request: NewReflection, by: Who) -> Reflection:
         """Sign an ended run's debrief with both answers; it never changes afterwards."""
         run = scenario_runs.get(run_id)
         if run is None:
@@ -108,7 +109,7 @@ def add_debrief_routes(
             raise HTTPException(409, "The run is still going. Its debrief opens when it ends.")
         try:
             return reflections.sign(
-                run_id, request.went_well, request.do_differently, datetime.now(UTC)
+                run_id, request.went_well, request.do_differently, datetime.now(UTC), by=by
             )
         except AlreadySigned:
             raise HTTPException(409, "The debrief is signed already. It never changes.") from None

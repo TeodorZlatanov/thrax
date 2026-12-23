@@ -40,6 +40,7 @@ from thrax.flight_dynamics.station_conflicts import (
     next_pass_after,
     station_conflicts,
 )
+from thrax.made_by import MadeBy, Who
 from thrax.spacecraft_model.figures import ModelName
 
 CONFLICTS_AHEAD = timedelta(hours=24)
@@ -69,8 +70,10 @@ class FlyingSpacecraft(BaseModel):
     can_retire: bool
     automatic_passes: bool
     automatic_passes_turned_at: datetime | None
+    automatic_passes_turned_by: MadeBy | None
     priority: Priority
     priority_set_at: datetime | None
+    priority_set_by: MadeBy | None
 
 
 class AutomaticPasses(BaseModel):
@@ -145,8 +148,10 @@ def _shown(spacecraft: FleetSpacecraft) -> FlyingSpacecraft:
         can_retire=spacecraft.norad_id != BALKAN_2 and spacecraft.retired_at is None,
         automatic_passes=spacecraft.automatic_passes,
         automatic_passes_turned_at=spacecraft.automatic_passes_turned_at,
+        automatic_passes_turned_by=spacecraft.automatic_passes_turned_by,
         priority=spacecraft.priority,
         priority_set_at=spacecraft.priority_set_at,
+        priority_set_by=spacecraft.priority_set_by,
     )
 
 
@@ -265,7 +270,7 @@ def add_fleet_routes(
         status_code=201,
         responses={409: {"description": "It can't be added; the detail says why"}},
     )
-    def add_spacecraft(request: NewSpacecraft) -> FlyingSpacecraft:
+    def add_spacecraft(request: NewSpacecraft, by: Who) -> FlyingSpacecraft:
         """Add a spacecraft; every service picks it up within seconds."""
         with changing:
             problem = found(request.norad_id).problem
@@ -284,6 +289,7 @@ def add_fleet_routes(
                 has_imager=request.has_imager,
                 slot=max(each.slot for each in flown) + 1,
                 added_at=now(),
+                added_by=by,
             )
             fleet.write([*flown, added])
             return _shown(added)
@@ -295,7 +301,7 @@ def add_fleet_routes(
             409: {"description": "BALKAN-2-SIM, or retired already"},
         },
     )
-    def retire(norad_id: NoradId) -> FlyingSpacecraft:
+    def retire(norad_id: NoradId, by: Who) -> FlyingSpacecraft:
         """Stop flying a spacecraft for good; its records are kept."""
         with changing:
             flown = current()
@@ -306,14 +312,17 @@ def add_fleet_routes(
                 raise HTTPException(409, "BALKAN-2-SIM can't be retired: Scenarios fly it.")
             if spacecraft.retired_at is not None:
                 raise HTTPException(409, f"{spacecraft.name} is retired already.")
-            retired = spacecraft.model_copy(update={"retired_at": now()})
+            retired = spacecraft.model_copy(update={"retired_at": now(), "retired_by": by})
             fleet.write([retired if each.norad_id == norad_id else each for each in flown])
             return _shown(retired)
 
-    def change(norad_id: int, setting: dict[str, object], *, timed_by: str) -> FlyingSpacecraft:
-        """Write one setting of a flying spacecraft, and when; setting it as it is changes nothing.
+    def change(
+        norad_id: int, setting: dict[str, object], *, kept_as: str, by: MadeBy | None
+    ) -> FlyingSpacecraft:
+        """Write one setting of a flying spacecraft; setting it as it is changes nothing.
 
-        `timed_by` names the field that keeps the time, which its Logbook entry is written at.
+        `kept_as` starts the names of the two fields that keep when, `_at`, and who, `_by`, which
+        its Logbook entry says.
         """
         with changing:
             flown = current()
@@ -324,7 +333,9 @@ def add_fleet_routes(
                 raise HTTPException(409, f"{spacecraft.name} is retired.")
             if all(getattr(spacecraft, name) == value for name, value in setting.items()):
                 return _shown(spacecraft)
-            changed = spacecraft.model_copy(update={**setting, timed_by: now()})
+            changed = spacecraft.model_copy(
+                update={**setting, f"{kept_as}_at": now(), f"{kept_as}_by": by}
+            )
             fleet.write([changed if each.norad_id == norad_id else each for each in flown])
             return _shown(changed)
 
@@ -335,10 +346,12 @@ def add_fleet_routes(
             409: {"description": "Retired"},
         },
     )
-    def switch_automatic_passes(norad_id: NoradId, switch: AutomaticPasses) -> FlyingSpacecraft:
+    def switch_automatic_passes(
+        norad_id: NoradId, switch: AutomaticPasses, by: Who
+    ) -> FlyingSpacecraft:
         """Turn a flying spacecraft's Automatic Passes on or off."""
         return change(
-            norad_id, {"automatic_passes": switch.on}, timed_by="automatic_passes_turned_at"
+            norad_id, {"automatic_passes": switch.on}, kept_as="automatic_passes_turned", by=by
         )
 
     @app.put(
@@ -348,9 +361,9 @@ def add_fleet_routes(
             409: {"description": "Retired"},
         },
     )
-    def set_priority(norad_id: NoradId, wanted: NewPriority) -> FlyingSpacecraft:
+    def set_priority(norad_id: NoradId, wanted: NewPriority, by: Who) -> FlyingSpacecraft:
         """Set how much a flying spacecraft's Passes weigh in the Pass plan."""
-        return change(norad_id, {"priority": wanted.priority}, timed_by="priority_set_at")
+        return change(norad_id, {"priority": wanted.priority}, kept_as="priority_set", by=by)
 
     @app.get("/station-conflicts")
     def read_station_conflicts() -> list[PredictedConflict]:

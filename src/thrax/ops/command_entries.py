@@ -4,7 +4,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from thrax.ops.logbook import AutomaticEntry, Logbook
-from thrax.ops.yamcs_client import CommandRecord, YamcsSource
+from thrax.ops.yamcs_changes import YamcsChanges
+from thrax.ops.yamcs_client import CommandRecord, YamcsSource, queued_by
 
 LOOK_BACK = timedelta(hours=24)
 """How far back each check reads: a Command still on its way after a day isn't coming back."""
@@ -28,10 +29,20 @@ class CommandWatcher:
     command history has it. A Command still on its way waits for a later check.
     """
 
-    def __init__(self, yamcs: YamcsSource, logbook: Logbook, now: Callable[[], datetime]) -> None:
-        """Read `yamcs` and write to `logbook`; `now` sets how far back each check reads."""
+    def __init__(
+        self,
+        yamcs: YamcsSource,
+        logbook: Logbook,
+        now: Callable[[], datetime],
+        changes: YamcsChanges,
+    ) -> None:
+        """Read `yamcs` and write to `logbook`; `now` sets how far back each check reads.
+
+        `changes` says who took a Command out of the queue.
+        """
         self._yamcs = yamcs
         self._logbook = logbook
+        self._changes = changes
         self._now = now
 
     def check(self) -> None:
@@ -59,6 +70,9 @@ class CommandWatcher:
                 )
             if record.outcome is None:
                 continue
+            by = queued_by(record.origin)
+            if record.outcome == "REMOVED":
+                by = self._changes.who_removed(record.id)
             self._logbook.add_automatic(
                 AutomaticEntry(
                     at=record.sent_at,
@@ -67,5 +81,6 @@ class CommandWatcher:
                     subject_kind="command",
                     subject_id=record.id,
                     source_key=f"command:{record.id}",
+                    by=by,
                 )
             )

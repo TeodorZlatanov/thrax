@@ -51,6 +51,7 @@ def test_a_note_is_saved_with_its_time_and_listed_on_its_day(database_url):
         "subject_id": None,
         "corrects_entry_id": None,
         "mission": "live",
+        "by": None,
     }
     assert today == [saved.json()]
     assert yesterday == []
@@ -131,7 +132,7 @@ def test_the_schema_upgrades_an_empty_database_and_leaves_an_upgraded_one_alone(
     with psycopg.connect(database_url) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()
         count = connection.execute("SELECT count(*) FROM logbook_entry").fetchone()
-    assert version == ("0020",)
+    assert version == ("0021",)
     assert count == (1,)
 
 

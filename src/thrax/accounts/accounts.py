@@ -137,6 +137,13 @@ def hold_manager(connection: Connection, by: UUID) -> int:
     return len(managers)
 
 
+class Someone(BaseModel):
+    """An account as the records name it."""
+
+    id: UUID
+    name: str
+
+
 class Accounts:
     """The accounts in PostgreSQL. A password's hash is read only to check a password."""
 
@@ -148,6 +155,15 @@ class Accounts:
         """Whether an account was ever made; one that was erased counts."""
         with self._pool.connection() as connection:
             return connection.execute("SELECT 1 FROM account LIMIT 1").fetchone() is not None
+
+    def names(self) -> list[Someone]:
+        """Return everyone's name, the deactivated ones' too; an erased account has none."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(Someone)) as cursor,
+        ):
+            cursor.execute("SELECT id, name FROM account WHERE erased_at IS NULL")
+            return cursor.fetchall()
 
     def create_first(self, name: str, username: str, password_hash: str, at: datetime) -> Account:
         """Make the first account, with every role; raises FirstAccountExists if there is one."""

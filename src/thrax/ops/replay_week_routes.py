@@ -6,6 +6,7 @@ from datetime import date, datetime
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from thrax.made_by import Who
 from thrax.ops.replay_truth import ReplayTruthSource, TruthUnavailable
 from thrax.ops.replay_weeks import (
     Mark,
@@ -60,7 +61,7 @@ def add_replay_week_routes(
             503: {"description": "The replay service gave no labels"},
         },
     )
-    def reveal_week(week: date) -> ReplayWeek:
+    def reveal_week(week: date, by: Who) -> ReplayWeek:
         """Reveal a week, once and for good: fetch ESA's labels, freeze the marks, and score."""
         if weeks.revealed(week) is not None:
             raise HTTPException(409, f"The week of {week} has been revealed already")
@@ -68,7 +69,7 @@ def add_replay_week_routes(
             raise HTTPException(503, "No replay service to give the labels")
         try:
             labels = truth.labels(week)
-            weeks.reveal(week, labels, now())
+            weeks.reveal(week, labels, now(), by=by)
         except TruthUnavailable as error:
             raise HTTPException(503, str(error)) from error
         except WeekRevealed as error:
@@ -84,10 +85,10 @@ def add_replay_week_routes(
         status_code=201,
         responses={409: {"description": "The week has been revealed"}},
     )
-    def add_mark(week: date, request: MarkRequest) -> Mark:
+    def add_mark(week: date, request: MarkRequest, by: Who) -> Mark:
         """Keep a mark on an ESA week, until its Reveal."""
         try:
-            return weeks.add(week, request, now())
+            return weeks.add(week, request, now(), by=by)
         except MarkOutOfWeek as error:
             raise HTTPException(422, str(error)) from error
         except WeekRevealed as error:

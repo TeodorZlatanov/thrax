@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, StringConstraints
 
+from thrax.made_by import Who
 from thrax.ops.checks import read_check
 from thrax.ops.logbook import LIVE
 from thrax.ops.missions import Mission, Missions
@@ -88,7 +89,7 @@ def add_run_routes(
             422: {"description": "The Procedure can't be run"},
         },
     )
-    def start_run(procedure_id: str, mission: Mission = LIVE) -> Run:
+    def start_run(procedure_id: str, by: Who, mission: Mission = LIVE) -> Run:
         """Start a run on the Procedure's first step; only one run is active at a time."""
         procedure = procedures.get(procedure_id)
         if procedure is None:
@@ -97,7 +98,7 @@ def add_run_routes(
             return with_reading(
                 mission,
                 missions.of(mission, writing=True).runs.start(
-                    procedure, missions.of(mission, writing=True).now()
+                    procedure, missions.of(mission, writing=True).now(), by=by
                 ),
             )
         except RunActive as error:
@@ -133,7 +134,9 @@ def add_run_routes(
             409: {"description": "Not the current step, or it can't be signed off yet"},
         },
     )
-    def sign_off(run_id: int, index: int, request: SignOff, mission: Mission = LIVE) -> Run:
+    def sign_off(
+        run_id: int, index: int, request: SignOff, by: Who, mission: Mission = LIVE
+    ) -> Run:
         """Sign off the current step and open the next; the last one completes the run.
 
         A Telemetry check records PASS or FAIL with the value read now. With no value received
@@ -154,16 +157,16 @@ def add_run_routes(
                     opened = current.opened_at.strftime("%H:%M:%S")
                     raise NotReady(f"No value received after {opened} UTC yet")
                 done = missions.of(mission, writing=True).runs.finish_step(
-                    run_id, index, at, reading.outcome or "FAIL", value=reading.value
+                    run_id, index, at, reading.outcome or "FAIL", by=by, value=reading.value
                 )
             elif step.kind == "command":
                 outcome, verification = command_verdict(mission, current)
                 done = missions.of(mission, writing=True).runs.finish_step(
-                    run_id, index, at, outcome, command_outcome=verification
+                    run_id, index, at, outcome, by=by, command_outcome=verification
                 )
             else:
                 done = missions.of(mission, writing=True).runs.finish_step(
-                    run_id, index, at, "SIGNED OFF"
+                    run_id, index, at, "SIGNED OFF", by=by
                 )
             return with_reading(mission, done)
 
@@ -204,7 +207,7 @@ def add_run_routes(
         "/runs/{run_id}/steps/{index}/skip",
         responses={404: {"description": "No such run"}, 409: {"description": "Not current"}},
     )
-    def skip(run_id: int, index: int, request: WithReason, mission: Mission = LIVE) -> Run:
+    def skip(run_id: int, index: int, request: WithReason, by: Who, mission: Mission = LIVE) -> Run:
         """Skip the current step with a reason and open the next."""
         with _refusals():
             return with_reading(
@@ -214,6 +217,7 @@ def add_run_routes(
                     index,
                     missions.of(mission, writing=True).now(),
                     "SKIPPED",
+                    by=by,
                     reason=request.reason,
                 ),
             )
@@ -222,11 +226,11 @@ def add_run_routes(
         "/runs/{run_id}/abort",
         responses={404: {"description": "No such run"}, 409: {"description": "It has ended"}},
     )
-    def abort(run_id: int, request: WithReason, mission: Mission = LIVE) -> Run:
+    def abort(run_id: int, request: WithReason, by: Who, mission: Mission = LIVE) -> Run:
         """End the run ABORTED, with a reason."""
         with _refusals():
             return missions.of(mission, writing=True).runs.abort(
-                run_id, missions.of(mission, writing=True).now(), request.reason
+                run_id, missions.of(mission, writing=True).now(), request.reason, by=by
             )
 
 

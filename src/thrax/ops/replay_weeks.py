@@ -12,6 +12,8 @@ from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from thrax.made_by import MadeBy
+from thrax.ops.made_by_columns import kept as who_kept
 from thrax.ops.replay_truth import Label
 
 WEEK = timedelta(days=7)
@@ -186,7 +188,9 @@ class ReplayWeeks:
         scored, _, _ = score(marks, list(revealed.labels))
         return scored
 
-    def reveal(self, week: date, labels: list[Label], at: datetime) -> Revealed:
+    def reveal(
+        self, week: date, labels: list[Label], at: datetime, *, by: MadeBy | None
+    ) -> Revealed:
         """Keep the week's labels, freeze its marks and score them; raises WeekRevealed."""
         with self._pool.connection() as connection:
             connection.execute(
@@ -199,19 +203,20 @@ class ReplayWeeks:
             _, revealed, counted = score(marks, labels)
             connection.execute(
                 "UPDATE replay_week SET revealed_at = %s, labels = %s, hits = %s, misses = %s, "
-                "false_marks = %s WHERE week_start = %s",
+                "false_marks = %s, by_account = %s, by_role = %s WHERE week_start = %s",
                 (
                     at,
                     Json([each.model_dump(mode="json") for each in revealed]),
                     len(marks) - counted.false_marks,
                     counted.of - counted.found,
                     counted.false_marks,
+                    *who_kept(by),
                     week,
                 ),
             )
         return Revealed(revealed_at=at, labels=revealed, score=counted)
 
-    def add(self, week: date, mark: MarkRequest, at: datetime) -> Mark:
+    def add(self, week: date, mark: MarkRequest, at: datetime, *, by: MadeBy | None) -> Mark:
         """Keep a new mark; raises MarkOutOfWeek or WeekRevealed."""
         _check(week, mark)
         with self._pool.connection() as connection:
@@ -223,10 +228,10 @@ class ReplayWeeks:
             _refuse_if_revealed(connection, week)
             cursor = connection.cursor(row_factory=class_row(Mark))
             kept = cursor.execute(
-                "INSERT INTO replay_mark (week_start, start_at, end_at, channel, note, created_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s) "
+                "INSERT INTO replay_mark (week_start, start_at, end_at, channel, note, created_at, "
+                "by_account, by_role) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
                 f"RETURNING {_MARK_COLUMNS}",
-                (week, mark.start, mark.end, mark.channel, mark.note, at),
+                (week, mark.start, mark.end, mark.channel, mark.note, at, *who_kept(by)),
             ).fetchone()
         assert kept is not None
         return kept

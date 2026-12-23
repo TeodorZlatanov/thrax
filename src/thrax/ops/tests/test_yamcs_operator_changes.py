@@ -10,12 +10,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from thrax.made_by import MadeBy
 from thrax.ops.yamcs_client import (
     OPS_EVENTS,
     ActiveAlarm,
     AlarmRecord,
     YamcsClient,
     YamcsRefused,
+    queued_by,
 )
 
 pytestmark = pytest.mark.yamcs
@@ -24,10 +26,12 @@ YAMCS = YamcsClient(
     os.environ.get("THRAX_YAMCS_URL", "http://localhost:8090/yamcs"), instance="thrax-test"
 )
 
+IVO = MadeBy.model_validate({"account": "7f0c2f8e-3a55-4b3e-9d1a-0d2c5c3a9b11", "role": "operator"})
+
 
 def test_the_operators_command_is_held_until_released_and_isnt_an_automatic_one():
     start = datetime.now(UTC) - timedelta(seconds=5)
-    command_id = YAMCS.issue("PING", {}, None)
+    command_id = YAMCS.issue("PING", {}, None, by=IVO)
     held = YAMCS.held_command_ids()
     YAMCS.release_held(command_id)
 
@@ -35,13 +39,14 @@ def test_the_operators_command_is_held_until_released_and_isnt_an_automatic_one(
     records = {record.id: record for record in YAMCS.commands_since(start) or []}
     assert not records[command_id].waiting_in_queue
     assert not records[command_id].from_automatic_pass
+    assert queued_by(records[command_id].origin) == IVO
     with pytest.raises(YamcsRefused, match="isn't in the next-pass queue"):
         YAMCS.release_held(command_id)
 
 
 def test_a_command_for_the_onboard_schedule_is_removed_from_the_queue():
     start = datetime.now(UTC) - timedelta(seconds=5)
-    command_id = YAMCS.issue("PING", {}, datetime.now(UTC) + timedelta(hours=1))
+    command_id = YAMCS.issue("PING", {}, datetime.now(UTC) + timedelta(hours=1), by=IVO)
     YAMCS.remove_held(command_id)
 
     records = {record.id: record for record in YAMCS.commands_since(start) or []}
@@ -50,7 +55,7 @@ def test_a_command_for_the_onboard_schedule_is_removed_from_the_queue():
 
 def test_yamcs_says_why_it_refuses_an_argument():
     with pytest.raises(YamcsRefused) as refused:
-        YAMCS.issue("SET_MODE", {"mode": "PARTY"}, None)
+        YAMCS.issue("SET_MODE", {"mode": "PARTY"}, None, by=IVO)
 
     assert str(refused.value) != ""
 

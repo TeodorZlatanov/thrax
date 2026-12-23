@@ -9,6 +9,9 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from thrax.made_by import MadeBy
+from thrax.ops.made_by_columns import kept, made_by
+
 type EntryKind = Literal[
     "pass", "command", "mode", "alarm", "procedure", "anomaly", "handover", "note"
 ]
@@ -34,6 +37,8 @@ class LogbookEntry(BaseModel):
     """For a correction note, the note it corrects."""
     mission: str
     """Whose it is: a spacecraft's Live Mission, or a Scenario run."""
+    by: MadeBy | None
+    """Who did what it records; None for what Thrax or a spacecraft did, and before accounts."""
 
 
 LIVE = "live"
@@ -52,13 +57,15 @@ class AutomaticEntry(BaseModel):
     source_key: str
     mission: str = LIVE
     """`live`, or the Scenario run whose watchers wrote it."""
+    by: MadeBy | None = None
+    """Who did what it records, when a person did."""
 
 
 class NotANote(Exception):
     """A correction named an entry that isn't a note, or doesn't exist."""
 
 
-_COLUMNS = "id, at, kind, text, subject_kind, subject_id, corrects_entry_id, mission"
+_COLUMNS = f"id, at, kind, text, subject_kind, subject_id, corrects_entry_id, mission, {made_by()}"
 
 
 class Logbook:
@@ -75,7 +82,9 @@ class Logbook:
         self._mission = mission
         self._reads = [mission] if reads is None else list(reads)
 
-    def add_note(self, text: str, at: datetime, corrects: int | None = None) -> LogbookEntry:
+    def add_note(
+        self, text: str, at: datetime, corrects: int | None = None, *, by: MadeBy | None
+    ) -> LogbookEntry:
         """Save the Operator's note at `at`; `corrects` is the id of a note it puts right."""
         with self._pool.connection() as connection:
             if corrects is not None:
@@ -87,9 +96,10 @@ class Logbook:
                     raise NotANote(f"entry {corrects} isn't a note")
             with connection.cursor(row_factory=class_row(LogbookEntry)) as cursor:
                 cursor.execute(
-                    f"INSERT INTO logbook_entry (at, kind, text, corrects_entry_id, mission) "
-                    f"VALUES (%s, 'note', %s, %s, %s) RETURNING {_COLUMNS}",
-                    (at, text, corrects, self._mission),
+                    "INSERT INTO logbook_entry (at, kind, text, corrects_entry_id, mission, "
+                    "by_account, by_role) "
+                    f"VALUES (%s, 'note', %s, %s, %s, %s, %s) RETURNING {_COLUMNS}",
+                    (at, text, corrects, self._mission, *kept(by)),
                 )
                 entry = cursor.fetchone()
         assert entry is not None
@@ -157,8 +167,9 @@ def write_automatic(connection: Connection, entry: AutomaticEntry) -> bool:
         entry.source_key if entry.mission == LIVE else f"run-{entry.mission}:{entry.source_key}"
     )
     written = connection.execute(
-        "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key, mission) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
+        "INSERT INTO logbook_entry (at, kind, text, subject_kind, subject_id, source_key, mission, "
+        "by_account, by_role) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source_key) DO NOTHING",
         (
             entry.at,
             entry.kind,
@@ -167,6 +178,7 @@ def write_automatic(connection: Connection, entry: AutomaticEntry) -> bool:
             entry.subject_id,
             source_key,
             entry.mission,
+            *kept(entry.by),
         ),
     )
     return written.rowcount == 1

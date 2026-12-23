@@ -36,6 +36,7 @@ import {
   stateActions,
 } from "./anomaliesView";
 import { Evidence } from "./Evidence";
+import { Who } from "../names/Who";
 import "./Anomalies.css";
 import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
@@ -322,7 +323,7 @@ function AnomalyCard({
       <ol className="anomaly-history">
         {historyLines(anomaly, nowMs).map((line, index) => (
           <li key={index} className="mono">
-            {line}
+            {line} <Who by={anomaly.changes[index].by} />
           </li>
         ))}
       </ol>

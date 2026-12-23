@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from thrax.fleet.registry import MOST_FLYING, FleetSpacecraft, flying
 from thrax.ground_stations.catalogue import GroundStation
+from thrax.made_by import Who
 from thrax.ops.choice_entries import ChoicesSource, PlannedChoice, PredictedConflict
 from thrax.ops.fleet_client import KnownFleet
 from thrax.ops.flight_dynamics_client import FlightDynamicsSource, PredictedPass
@@ -271,7 +272,7 @@ def add_pass_plan_routes(
             422: {"description": "That spacecraft isn't part of it"},
         },
     )
-    def change_proposal(change: ProposalChange) -> None:
+    def change_proposal(change: ProposalChange, by: Who) -> None:
         """Give a conflict of the proposal to one of the two, or back to its points."""
         at = now()
         conflict = next((each for each in predicted() if each.id == change.conflict_id), None)
@@ -291,7 +292,8 @@ def add_pass_plan_routes(
                 overlap_end=conflict.overlap_end,
                 chosen=change.spacecraft,
                 made_at=at,
-            )
+            ),
+            by=by,
         )
 
     @app.post(
@@ -301,7 +303,7 @@ def add_pass_plan_routes(
             503: {"description": "The plan can't be worked out, or the stations can't be told"},
         },
     )
-    def approve(approval: Approval) -> ApprovalResult:
+    def approve(approval: Approval, by: Who) -> ApprovalResult:
         """Have the stations follow the plan the Operator saw.
 
         An overlap that has begun since stays as it is. Any other difference refuses the approval.
@@ -330,7 +332,7 @@ def add_pass_plan_routes(
         )
         if taken is None:
             raise HTTPException(503, "Couldn't reach the Ground Station Emulator. Try again.")
-        plans.approve(plan, [still_open[each.conflict_id] for each in seen], at)
+        plans.approve(plan, [still_open[each.conflict_id] for each in seen], at, by=by)
         return ApprovalResult(
             approved=len(seen) - taken.left,
             begun=len(approval.decisions) - len(seen) + taken.left,

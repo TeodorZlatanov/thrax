@@ -21,6 +21,7 @@ from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.stations_client import StationsSource
+from thrax.ops.yamcs_changes import YamcsChanges
 from thrax.ops.yamcs_client import YamcsSource
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class RunWatchers:
         stations: StationsSource,
         flight_dynamics: FlightDynamicsSource,
         yamcs: YamcsSource,
+        yamcs_changes: YamcsChanges,
         now: Callable[[], datetime],
         images: Images,
         plans: ImagingPlanStore,
@@ -55,9 +57,9 @@ class RunWatchers:
         self._checks: list[Callable[[], None]] = [
             passes.check_contact,
             passes.check_passes,
-            CommandWatcher(yamcs, logbook, now).check,
+            CommandWatcher(yamcs, logbook, now, yamcs_changes).check,
             ModeWatcher(yamcs, logbook, now).check,
-            AlarmWatcher(yamcs, logbook, now).check,
+            AlarmWatcher(yamcs, logbook, now, yamcs_changes).check,
             events.check_stations,
             events.check_commands,
             events.check_element_set,

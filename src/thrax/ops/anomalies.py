@@ -14,7 +14,9 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from thrax.made_by import MadeBy
 from thrax.ops.logbook import LIVE, AutomaticEntry, write_automatic
+from thrax.ops.made_by_columns import kept, made_by
 
 type AnomalyState = Literal["OPEN", "INVESTIGATING", "CLOSED"]
 type LinkKind = Literal["alarm", "entry", "run"]
@@ -63,6 +65,7 @@ class StateChange(BaseModel):
     at: datetime
     state: AnomalyState
     resolution: str | None
+    by: MadeBy | None
 
 
 class AnomalySummary(BaseModel):
@@ -130,6 +133,8 @@ class Anomalies:
         at: datetime,
         links: list[NewLink] | None = None,
         views: list[NewView] | None = None,
+        *,
+        by: MadeBy | None,
     ) -> Anomaly:
         """Open an Anomaly, OPEN, numbered after the last, with its first links and views."""
         with self._pool.connection() as connection:
@@ -140,11 +145,11 @@ class Anomalies:
             ).fetchone()
             assert row is not None
             number = row[0]
-            self._record_change(connection, number, "OPEN", None, at, f"opened · {title}")
+            self._record_change(connection, number, "OPEN", None, at, f"opened · {title}", by)
             for link in links or []:
-                _add_link(connection, number, link, at)
+                _add_link(connection, number, link, at, by)
             for view in views or []:
-                _add_view(connection, number, view, at)
+                _add_view(connection, number, view, at, by)
             return self._read(connection, number)
 
     def all(self) -> list[AnomalySummary]:
@@ -187,7 +192,13 @@ class Anomalies:
             return self._read(connection, number)
 
     def change_state(
-        self, number: int, state: AnomalyState, resolution: str | None, at: datetime
+        self,
+        number: int,
+        state: AnomalyState,
+        resolution: str | None,
+        at: datetime,
+        *,
+        by: MadeBy | None,
     ) -> Anomaly:
         """Move the Anomaly to `state` and log it.
 
@@ -202,31 +213,31 @@ class Anomalies:
                 )
             if state == "CLOSED" and not resolution:
                 raise NeedsResolution("Closing needs a resolution")
-            kept = resolution if state == "CLOSED" else None
+            resolved = resolution if state == "CLOSED" else None
             connection.execute(
                 "UPDATE anomaly SET state = %s, resolution = %s, changed_at = %s WHERE number = %s",
-                (state, kept, at, number),
+                (state, resolved, at, number),
             )
             line = {
                 "INVESTIGATING": "INVESTIGATING",
-                "CLOSED": f"CLOSED · {kept}",
+                "CLOSED": f"CLOSED · {resolved}",
                 "OPEN": "reopened",
             }[state]
-            self._record_change(connection, number, state, kept, at, line)
+            self._record_change(connection, number, state, resolved, at, line, by)
             return self._read(connection, number)
 
-    def add_view(self, number: int, view: NewView, at: datetime) -> Anomaly:
+    def add_view(self, number: int, view: NewView, at: datetime, *, by: MadeBy | None) -> Anomaly:
         """Save a Telemetry view on the Anomaly; raises AnomalyNotFound."""
         with self._pool.connection() as connection:
             self._lock(connection, number)
-            _add_view(connection, number, view, at)
+            _add_view(connection, number, view, at, by)
             return self._read(connection, number)
 
-    def add_link(self, number: int, link: NewLink, at: datetime) -> Anomaly:
+    def add_link(self, number: int, link: NewLink, at: datetime, *, by: MadeBy | None) -> Anomaly:
         """Link an alarm, entry or run; the same link again does nothing. Raises AnomalyNotFound."""
         with self._pool.connection() as connection:
             self._lock(connection, number)
-            _add_link(connection, number, link, at)
+            _add_link(connection, number, link, at, by)
             return self._read(connection, number)
 
     def _record_change(
@@ -237,11 +248,12 @@ class Anomalies:
         resolution: str | None,
         at: datetime,
         line: str,
+        by: MadeBy | None,
     ) -> None:
         row = connection.execute(
-            "INSERT INTO anomaly_change (anomaly_number, at, state, resolution) "
-            "VALUES (%s, %s, %s, %s) RETURNING id",
-            (number, at, state, resolution),
+            "INSERT INTO anomaly_change (anomaly_number, at, state, resolution, by_account, "
+            "by_role) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (number, at, state, resolution, *kept(by)),
         ).fetchone()
         assert row is not None
         write_automatic(
@@ -254,6 +266,7 @@ class Anomalies:
                 subject_kind="anomaly",
                 subject_id=str(number),
                 source_key=f"anomaly-change:{row[0]}",
+                by=by,
             ),
         )
 
@@ -294,7 +307,7 @@ class Anomalies:
             links = cursor.fetchall()
         with connection.cursor(row_factory=class_row(StateChange)) as cursor:
             cursor.execute(
-                "SELECT at, state, resolution FROM anomaly_change "
+                f"SELECT at, state, resolution, {made_by()} FROM anomaly_change "
                 "WHERE anomaly_number = %s ORDER BY id",
                 (number,),
             )
@@ -315,17 +328,22 @@ class Anomalies:
         )
 
 
-def _add_view(connection: Connection, number: int, view: NewView, at: datetime) -> None:
+def _add_view(
+    connection: Connection, number: int, view: NewView, at: datetime, by: MadeBy | None
+) -> None:
     connection.execute(
-        'INSERT INTO anomaly_view (anomaly_number, parameter, start, "end", added_at) '
-        "VALUES (%s, %s, %s, %s, %s)",
-        (number, view.parameter, view.start, view.end, at),
+        'INSERT INTO anomaly_view (anomaly_number, parameter, start, "end", added_at, '
+        "by_account, by_role) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (number, view.parameter, view.start, view.end, at, *kept(by)),
     )
 
 
-def _add_link(connection: Connection, number: int, link: NewLink, at: datetime) -> None:
+def _add_link(
+    connection: Connection, number: int, link: NewLink, at: datetime, by: MadeBy | None
+) -> None:
     connection.execute(
-        "INSERT INTO anomaly_link (anomaly_number, kind, target, label, added_at) "
-        "VALUES (%s, %s, %s, %s, %s) ON CONFLICT ON CONSTRAINT anomaly_link_once DO NOTHING",
-        (number, link.kind, link.target, link.label, at),
+        "INSERT INTO anomaly_link (anomaly_number, kind, target, label, added_at, by_account, "
+        "by_role) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT ON CONSTRAINT anomaly_link_once DO NOTHING",
+        (number, link.kind, link.target, link.label, at, *kept(by)),
     )

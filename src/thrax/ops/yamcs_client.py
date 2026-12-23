@@ -2,6 +2,7 @@
 
 import itertools
 import logging
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, Protocol
@@ -9,6 +10,8 @@ from urllib.parse import quote
 
 import httpx2
 from pydantic import AfterValidator, BaseModel, Field
+
+from thrax.made_by import MadeBy
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,22 @@ type AlarmLevel = Literal["WARN", "ALARM"]
 
 AUTOMATIC_PASS = "automatic-pass"
 """The origin an Automatic Pass's Commands carry, which tells them from the Operator's."""
+
+_ORIGIN = re.compile(r"(operator|instructor)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+
+
+def origin_of(by: MadeBy) -> str:
+    """Return the origin of a Command `by` queues: Yamcs has no accounts, and keeps this with it."""
+    return f"{by.role}-{by.account}"
+
+
+def queued_by(origin: str) -> MadeBy | None:
+    """Return who queued a Command of this origin; None for an Automatic Pass's or an address."""
+    named = _ORIGIN.fullmatch(origin)
+    if named is None:
+        return None
+    return MadeBy.model_validate({"role": named[1], "account": named[2]})
+
 
 HOUSEKEEPING = "/BALKAN2/housekeeping"
 DUMP_LINK = "UDP_FRAME_IN.vc1"
@@ -48,7 +67,7 @@ class CommandRecord(BaseModel):
     waiting_in_queue: bool
     """Queued and neither released nor sent: held, or lost if Yamcs restarted since."""
     origin: str = ""
-    """Who issued it: an address for the browser's, `automatic-pass` for an Automatic Pass's."""
+    """Who issued it: `automatic-pass`, or a role and an account; an address before accounts."""
     station: str | None = None
     """The uplink station an Automatic Pass sent it through; None for any other Command."""
     accepted: bool = False
@@ -254,7 +273,14 @@ class YamcsSource(Protocol):
         """
         ...
 
-    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+    def issue(
+        self,
+        name: str,
+        arguments: CommandArguments,
+        run_at: datetime | None,
+        *,
+        by: MadeBy | None,
+    ) -> str:
         """Put the Operator's Command in the next-pass queue, and return its id.
 
         With `run_at` it goes up to the Onboard Schedule, to run then. Raises YamcsRefused or
@@ -724,12 +750,21 @@ class YamcsClient:
                 out = False
         return out
 
-    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+    def issue(
+        self,
+        name: str,
+        arguments: CommandArguments,
+        run_at: datetime | None,
+        *,
+        by: MadeBy | None,
+    ) -> str:
         """Put the Operator's Command in the next-pass queue, and return its id."""
         body: dict[str, object] = {
             "args": arguments,
             "sequenceNumber": next(self._sequence_numbers),
         }
+        if by is not None:
+            body["origin"] = origin_of(by)
         if run_at is not None:
             # Yamcs wraps a Command with this option in a TC[11,4] insert for the Onboard Schedule.
             # A TIMESTAMP value would be Yamcs's own time, 37 leap seconds off, so it goes as text.

@@ -40,6 +40,7 @@ export type Alarm = {
 export type PastAlarm = {
   kind: Alarm["kind"];
   name: string;
+  seqNum: number;
   level: AlarmLevel;
   triggeredAt: string;
   receivedAt: string;
@@ -259,6 +260,7 @@ export function parsePastAlarms(body: unknown): PastAlarm[] {
       {
         kind: alarm.kind,
         name: alarm.name,
+        seqNum: alarm.seqNum,
         level: alarm.level,
         triggeredAt: alarm.triggeredAt,
         receivedAt: alarm.receivedAt,

@@ -8,6 +8,7 @@ from typing import Protocol
 import httpx2
 from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
+from thrax.made_by import MadeBy
 from thrax.ops.fleet_client import KnownFleet
 from thrax.ops.logbook import AutomaticEntry, Logbook
 
@@ -23,6 +24,7 @@ class MadeChoice(BaseModel):
     overlap_start: AwareDatetime
     chosen: int
     chosen_at: AwareDatetime
+    by: MadeBy | None = None
 
 
 class ConflictingPass(BaseModel):
@@ -165,5 +167,6 @@ class ChoiceWatcher:
                     subject_kind="station",
                     subject_id=choice.station_id,
                     source_key=f"choice:{choice.station_id}:{choice.chosen_at.isoformat()}",
+                    by=choice.by,
                 )
             )

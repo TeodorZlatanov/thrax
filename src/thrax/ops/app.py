@@ -101,6 +101,7 @@ from thrax.ops.watchdog import (
     SpacecraftWatchdog,
     watchdog_runs_out_at,
 )
+from thrax.ops.yamcs_changes import YamcsChanges
 from thrax.ops.yamcs_client import YamcsClient, YamcsSource
 from thrax.spacecraft_model.figures import ModelName
 
@@ -238,10 +239,11 @@ def create_app(
     pool = ConnectionPool(database_url, open=False)
     logbook = Logbook(pool)
     run_yamcs = scenario_yamcs or yamcs
+    yamcs_changes = YamcsChanges(pool)
     passes = PassWatcher(stations, logbook)
-    commands = CommandWatcher(yamcs, logbook, now)
+    commands = CommandWatcher(yamcs, logbook, now, yamcs_changes)
     modes = ModeWatcher(yamcs, logbook, now)
-    alarms = AlarmWatcher(yamcs, logbook, now)
+    alarms = AlarmWatcher(yamcs, logbook, now, yamcs_changes)
     events = EventWatcher(stations, flight_dynamics, yamcs, now)
     offsets = OffsetWatcher(yamcs)
     images = ImageWatcher(yamcs, Images(pool), now)
@@ -303,6 +305,7 @@ def create_app(
             runs=runs,
             anomalies=anomalies,
             yamcs=yamcs,
+            yamcs_changes=yamcs_changes,
             now=now,
             flight_dynamics=flight_dynamics,
         ),
@@ -361,6 +364,7 @@ def create_app(
             stations=services.stations,
             flight_dynamics=services.flight_dynamics,
             yamcs=services.yamcs,
+            yamcs_changes=YamcsChanges(pool, mission),
             now=now,
             images=Images(pool, mission),
             plans=ImagingPlanStore(pool, mission, spacecraft.model),
@@ -398,6 +402,7 @@ def create_app(
                 stations=scenario_stations,
                 flight_dynamics=scenario_flight_dynamics,
                 yamcs=run_yamcs,
+                yamcs_changes=YamcsChanges(pool, mission),
                 now=runner.scenario_now,
                 images=Images(pool, mission),
                 plans=ImagingPlanStore(pool, mission),

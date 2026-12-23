@@ -12,6 +12,9 @@ from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
+from thrax.made_by import MadeBy
+from thrax.ops.made_by_columns import kept, made_by
+
 type StartedFrom = Literal["file", "live"]
 type EndedBy = Literal["plan", "instructor", "restart"]
 type ActionKind = Literal["clock", "inject", "clear", "reveal", "end"]
@@ -41,6 +44,18 @@ class ScenarioRun(BaseModel):
     """The Scenario clock's time when the run began."""
     clock_end: datetime | None
     ended_by: EndedBy | None
+    by: MadeBy | None = None
+    """Who started it."""
+
+
+class RunAction(BaseModel):
+    """An Instructor action on a run, or its end."""
+
+    action: ActionKind
+    scenario_at: datetime
+    detail: dict
+    by: MadeBy | None
+    """None for a run that ended by itself."""
 
 
 class RunFault(BaseModel):
@@ -80,7 +95,7 @@ class RunInProgress(Exception):
 
 _COLUMNS = (
     "id, scenario_id, scenario_version, scenario, started_from, started_at, ended_at, "
-    "clock_start, clock_end, ended_by"
+    f"clock_start, clock_end, ended_by, {made_by()}"
 )
 
 
@@ -143,6 +158,7 @@ class ScenarioRuns:
         started_from: StartedFrom,
         started_at: datetime,
         clock_start: datetime,
+        by: MadeBy | None,
     ) -> ScenarioRun:
         """Record a run as started; raises RunInProgress if one already is."""
         try:
@@ -150,8 +166,8 @@ class ScenarioRuns:
                 f"""
                 INSERT INTO scenario_run
                   (id, scenario_id, scenario_version, scenario, started_from, started_at,
-                   clock_start)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                   clock_start, by_account, by_role)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING {_COLUMNS}
                 """,
                 (
@@ -162,6 +178,7 @@ class ScenarioRuns:
                     started_from,
                     started_at,
                     clock_start,
+                    *kept(by),
                 ),
             )
         except psycopg.errors.UniqueViolation:
@@ -173,27 +190,38 @@ class ScenarioRuns:
         return run
 
     def record_action(
-        self, run_id: int, kind: ActionKind, *, at: datetime, scenario_at: datetime, detail: dict
+        self,
+        run_id: int,
+        kind: ActionKind,
+        *,
+        at: datetime,
+        scenario_at: datetime,
+        detail: dict,
+        by: MadeBy | None,
     ) -> None:
         """Record an Instructor action on run `run_id`, at real and Scenario time."""
         with self._pool.connection() as connection:
             connection.execute(
                 """
-                INSERT INTO scenario_action (run_id, at, scenario_at, action, detail)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO scenario_action
+                  (run_id, at, scenario_at, action, detail, by_account, by_role)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (run_id, at, scenario_at, kind, Json(detail)),
+                (run_id, at, scenario_at, kind, Json(detail), *kept(by)),
             )
 
-    def actions(self, run_id: int) -> list[tuple[str, datetime, dict]]:
-        """Return run `run_id`'s actions, oldest first: each kind, Scenario time and detail."""
-        with self._pool.connection() as connection:
-            rows = connection.execute(
-                "SELECT action, scenario_at, detail FROM scenario_action "
+    def actions(self, run_id: int) -> list[RunAction]:
+        """Return run `run_id`'s actions, oldest first."""
+        with (
+            self._pool.connection() as connection,
+            connection.cursor(row_factory=class_row(RunAction)) as cursor,
+        ):
+            cursor.execute(
+                f"SELECT action, scenario_at, detail, {made_by()} FROM scenario_action "
                 "WHERE run_id = %s ORDER BY at, id",
                 (run_id,),
-            ).fetchall()
-        return [(kind, scenario_at, detail) for kind, scenario_at, detail in rows]
+            )
+            return cursor.fetchall()
 
     def end(
         self, run_id: int, *, at: datetime, clock_end: datetime, ended_by: EndedBy

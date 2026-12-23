@@ -126,6 +126,7 @@ function row(
     runAtMs: null,
     run: null,
     automatic: false,
+    by: null,
     ...how,
   };
 }

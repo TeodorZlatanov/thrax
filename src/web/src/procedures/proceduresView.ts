@@ -1,3 +1,4 @@
+import type { MadeBy } from "../names/madeBy";
 import type { CommandStage, HistoryRow } from "../commanding/commandingView";
 import { PARAMETERS } from "../telemetry/parameters";
 import type {
@@ -35,6 +36,7 @@ export type StepRow = {
   value: string | null;
   /** How a Command step's Command's verification ended, once it is signed off. */
   verification: string | null;
+  by: MadeBy | null;
 };
 
 const OUTCOME_TONES: Record<StepOutcome, OutcomeTone> = {
@@ -107,6 +109,7 @@ export function stepRows(run: Run): StepRow[] {
       outcome,
       tone: outcome && OUTCOME_TONES[outcome],
       doneAt: record?.done_at ? utcTime(record.done_at) : null,
+      by: record?.by ?? null,
       reason: record?.reason ?? null,
       verification: record?.command_outcome ?? null,
       value: record?.value

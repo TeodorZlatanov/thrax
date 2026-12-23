@@ -59,7 +59,7 @@ def test_an_anomaly_opens_numbered_and_open_and_the_logbook_records_it(database_
         "",
     )
     assert anomaly["changes"] == [
-        {"at": "2026-10-31T09:00:00Z", "state": "OPEN", "resolution": None}
+        {"at": "2026-10-31T09:00:00Z", "state": "OPEN", "resolution": None, "by": None}
     ]
     assert (second.json()["number"], second.json()["description"]) == (2, "Six lost.")
     assert entries == [

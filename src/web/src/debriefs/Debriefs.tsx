@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { Select } from "../controls/Select";
+import { Who } from "../names/Who";
 import { isLost, usePoll } from "../polling/usePoll";
 import {
   DEBRIEFS_URL,
@@ -209,6 +210,7 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
             ) : (
               <span>{row.text}</span>
             )}
+            <Who by={row.by} />
           </li>
         ))}
       </ol>
@@ -260,7 +262,10 @@ function DebriefCard({ runId, onOpen }: DebriefCardProps) {
           <dd>{debrief.reflection.went_well}</dd>
           <dt>What I would do differently</dt>
           <dd>{debrief.reflection.do_differently}</dd>
-          <dd className="muted">Signed {dayMinute(debrief.reflection.signed_at)}</dd>
+          <dd className="muted">
+            Signed {dayMinute(debrief.reflection.signed_at)}
+            <Who by={debrief.reflection.by} prefix=" by " />
+          </dd>
         </dl>
       ) : (
         <ReflectionForm runId={run.id} onSigned={() => setChanges((count) => count + 1)} />

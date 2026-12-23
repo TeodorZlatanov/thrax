@@ -96,6 +96,8 @@
 }
 
 .logbook-entry.note .logbook-line p {
+  /* The notes drawer's notes have the same class, and a margin. */
+  margin: 0;
   font-size: 14px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -9,6 +9,7 @@ import type { SpacecraftIdentity } from "../mission/fleetApi";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
+import { Who } from "../names/Who";
 import { NotesButton } from "../notes/NotesButton";
 import type { PassesAnswer } from "../passes/passesApi";
 import { isLost } from "../polling/usePoll";
@@ -26,7 +27,9 @@ import {
 } from "./alarmsView";
 import { type ActiveAlarms, type MissionAlarm, unheardNames } from "./useAlarms";
 import "./Alarms.css";
+import { shiftRecords } from "../mission/missionAddresses";
 import { OnlyFor, RoleReason } from "../session/OnlyFor";
+import { useYamcsChanges, whoChangedAlarm, type YamcsChange } from "../yamcsFeed/yamcsChanges";
 
 // The history gains an alarm only when one ends, and is read again then, or when Yamcs is back.
 const HISTORY_POLL_MS = 300_000;
@@ -62,6 +65,7 @@ type OpenAlarmProps = {
   onOpenParameter: (parameter: string, spacecraft: SpacecraftIdentity) => void;
   onOpenAnomaly: (number: number) => void;
   nowMs: number;
+  changes: readonly YamcsChange[];
 };
 
 function OpenAlarm({
@@ -74,6 +78,7 @@ function OpenAlarm({
   onOpenParameter,
   onOpenAnomaly,
   nowMs,
+  changes,
 }: OpenAlarmProps) {
   const addresses = useMissionAddresses();
   const lost = active.unheard.has(addresses.mission);
@@ -123,7 +128,11 @@ function OpenAlarm({
           <span className={row.state === "UNACKNOWLEDGED" ? "chip outlined" : "chip"}>
             {row.state}
           </span>
-          {row.shelvedUntil && <span className="muted shelved-until"> {row.shelvedUntil}</span>}
+          {row.shelvedUntil && <span className="muted shelved-until"> {row.shelvedUntil}</span>}{" "}
+          {row.state === "SHELVED" && <Who by={whoChangedAlarm(changes, "shelve", alarm)} />}
+          {row.state === "ACKNOWLEDGED" && (
+            <Who by={whoChangedAlarm(changes, "acknowledge", alarm)} />
+          )}
         </td>
         <td className="row-actions">
           <OnlyFor role="operator">
@@ -232,11 +241,13 @@ function History({
   missions,
   nowMs,
   onOpenAnomaly,
+  changes,
 }: {
   active: ActiveAlarms;
   missions: readonly MissionAddresses[];
   nowMs: number;
   onOpenAnomaly: (number: number) => void;
+  changes: readonly YamcsChange[];
 }) {
   const open = active.alarms?.map(alarmKey).join(" ");
   const requests = missions.map((each) => ({
@@ -306,7 +317,17 @@ function History({
                   {row.raised}
                   {row.dumped && <span className="dumped"> · in a Dump</span>}
                 </td>
-                <td className="mono time">{row.acknowledged ?? "Not acknowledged"}</td>
+                <td className="mono time">
+                  {row.acknowledged ?? "Not acknowledged"}
+                  {past?.[index] && row.acknowledged && (
+                    <Who
+                      by={whoChangedAlarm(changes, "acknowledge", {
+                        ...past[index].alarm,
+                        mission: past[index].mission.mission,
+                      })}
+                    />
+                  )}
+                </td>
                 <td className="mono time">{row.cleared}</td>
                 <td className="muted">{row.comment}</td>
                 <td className="row-actions">
@@ -352,6 +373,10 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
   const unheard = unheardNames(active);
   const [panel, setPanel] = useState<RowPanel>(null);
   const choices = shelveChoices(passes, nowMs);
+  const changes = useYamcsChanges(
+    shiftRecords(useMissionAddresses()),
+    active.alarms?.map((alarm) => `${alarm.acknowledged} ${alarm.shelvedUntil}`).join() ?? "",
+  );
   return (
     <section className="screen alarms" aria-labelledby="alarms-title">
       <header className="screen-head">
@@ -425,6 +450,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
                         onOpenParameter={onOpenParameter}
                         onOpenAnomaly={onOpenAnomaly}
                         nowMs={nowMs}
+                        changes={changes}
                       />
                     </MissionAddressesProvider>
                   )
@@ -434,7 +460,13 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           </table>
         )}
       </section>
-      <History active={active} missions={missions} nowMs={nowMs} onOpenAnomaly={onOpenAnomaly} />
+      <History
+        active={active}
+        missions={missions}
+        nowMs={nowMs}
+        onOpenAnomaly={onOpenAnomaly}
+        changes={changes}
+      />
     </section>
   );
 }

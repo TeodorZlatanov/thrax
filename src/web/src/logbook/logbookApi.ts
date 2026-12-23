@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import { askThrax } from "../session/askThrax";
 
 const LOGBOOK_PATH = "/api/ops/logbook";
@@ -47,6 +48,8 @@ export type LogbookEntry = {
   corrects_entry_id: number | null;
   /** Whose it is: a spacecraft's Live Mission, or a Scenario run. */
   mission: string;
+  /** Who did it; none for what no person did, or from before there were accounts. */
+  by?: MadeBy | null;
 };
 
 function isEntry(value: unknown): value is LogbookEntry {
@@ -54,6 +57,7 @@ function isEntry(value: unknown): value is LogbookEntry {
   return (
     typeof entry?.id === "number" &&
     typeof entry.mission === "string" &&
+    isMadeBy(entry.by) &&
     !Number.isNaN(Date.parse(entry.at)) &&
     KINDS.includes(entry.kind) &&
     typeof entry.text === "string" &&

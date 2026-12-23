@@ -15,8 +15,10 @@ from psycopg.types.json import Json
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, TypeAdapter
 
+from thrax.made_by import MadeBy
 from thrax.ops.checks import CheckReading
 from thrax.ops.logbook import LIVE, AutomaticEntry, write_automatic
+from thrax.ops.made_by_columns import kept, made_by
 from thrax.ops.procedures import Procedure, Step
 
 type RunOutcome = Literal["ACTIVE", "COMPLETED", "ABORTED"]
@@ -41,6 +43,8 @@ class StepRecord(BaseModel):
     """The Command a Command step sent, as Yamcs names it."""
     command_outcome: str | None
     """How that Command's verification ended."""
+    by: MadeBy | None
+    """Who signed it off or skipped it."""
 
 
 class Run(BaseModel):
@@ -58,6 +62,10 @@ class Run(BaseModel):
     """Why it was aborted."""
     step_records: list[StepRecord]
     """The steps opened so far, in order; while ACTIVE, the last is the current one."""
+    by: MadeBy | None
+    """Who started it."""
+    ended_by: MadeBy | None
+    """Who signed off its last step, or aborted it."""
     reading: CheckReading | None = None
     """While the current step is a Telemetry check, what it sees now; read on each answer."""
 
@@ -118,11 +126,18 @@ class _RunRow(BaseModel):
     ended_at: datetime | None
     outcome: RunOutcome
     reason: str | None
+    by: MadeBy | None
+    ended_by: MadeBy | None
 
 
 _SUMMARY_COLUMNS = "id, procedure_id, version, title, started_at, ended_at, outcome, reason"
-_RUN_COLUMNS = "id, procedure_id, version, title, steps, started_at, ended_at, outcome, reason"
-_STEP_COLUMNS = "index, opened_at, done_at, outcome, reason, value, command_id, command_outcome"
+_RUN_COLUMNS = (
+    "id, procedure_id, version, title, steps, started_at, ended_at, outcome, reason, "
+    f"{made_by()}, {made_by('ended_by')}"
+)
+_STEP_COLUMNS = (
+    f"index, opened_at, done_at, outcome, reason, value, command_id, command_outcome, {made_by()}"
+)
 
 
 def _versioned(title: str, version: int) -> str:
@@ -137,7 +152,7 @@ class Runs:
         self._pool = pool
         self._mission = mission
 
-    def start(self, procedure: Procedure, at: datetime) -> Run:
+    def start(self, procedure: Procedure, at: datetime, *, by: MadeBy | None) -> Run:
         """Start a run of `procedure` at `at`, on its first step; raises RunActive or CantBeRun."""
         if procedure.problem is not None or procedure.version is None:
             raise CantBeRun(f"Can't be run: {procedure.problem}")
@@ -152,7 +167,8 @@ class Runs:
             try:
                 row = connection.execute(
                     "INSERT INTO procedure_run (procedure_id, version, title, steps, started_at, "
-                    "outcome, mission) VALUES (%s, %s, %s, %s, %s, 'ACTIVE', %s) RETURNING id",
+                    "outcome, mission, by_account, by_role) "
+                    "VALUES (%s, %s, %s, %s, %s, 'ACTIVE', %s, %s, %s) RETURNING id",
                     (
                         procedure.id,
                         procedure.version,
@@ -160,6 +176,7 @@ class Runs:
                         Json(_STEPS.dump_python(procedure.steps, mode="json")),
                         at,
                         self._mission,
+                        *kept(by),
                     ),
                 ).fetchone()
             except UniqueViolation as error:
@@ -180,6 +197,7 @@ class Runs:
                     subject_kind="run",
                     subject_id=str(run_id),
                     source_key=f"procedure-started:{run_id}",
+                    by=by,
                 ),
             )
             return self._read(connection, run_id)
@@ -231,6 +249,7 @@ class Runs:
         at: datetime,
         outcome: StepOutcome,
         *,
+        by: MadeBy | None,
         reason: str | None = None,
         value: str | None = None,
         command_outcome: str | None = None,
@@ -243,8 +262,9 @@ class Runs:
             run = self._lock_current(connection, run_id, index)
             connection.execute(
                 "UPDATE procedure_step SET done_at = %s, outcome = %s, reason = %s, value = %s, "
-                "command_outcome = %s WHERE run_id = %s AND index = %s",
-                (at, outcome, reason, value, command_outcome, run_id, index),
+                "command_outcome = %s, by_account = %s, by_role = %s "
+                "WHERE run_id = %s AND index = %s",
+                (at, outcome, reason, value, command_outcome, *kept(by), run_id, index),
             )
             if index + 1 < len(run.steps):
                 connection.execute(
@@ -253,8 +273,9 @@ class Runs:
                 )
             else:
                 connection.execute(
-                    "UPDATE procedure_run SET outcome = 'COMPLETED', ended_at = %s WHERE id = %s",
-                    (at, run_id),
+                    "UPDATE procedure_run SET outcome = 'COMPLETED', ended_at = %s, "
+                    "ended_by_account = %s, ended_by_role = %s WHERE id = %s",
+                    (at, *kept(by), run_id),
                 )
                 finished = self._read(connection, run_id)
                 write_automatic(
@@ -268,6 +289,7 @@ class Runs:
                         subject_kind="run",
                         subject_id=str(run_id),
                         source_key=f"procedure-completed:{run_id}",
+                        by=by,
                     ),
                 )
             return self._read(connection, run_id)
@@ -292,7 +314,7 @@ class Runs:
             )
             return self._read(connection, run_id)
 
-    def abort(self, run_id: int, at: datetime, reason: str) -> Run:
+    def abort(self, run_id: int, at: datetime, reason: str, *, by: MadeBy | None) -> Run:
         """End the run ABORTED at its current step; raises RunNotFound or NotTheCurrentStep.
 
         It names no step: the Operator aborts the run, wherever another tab has taken it.
@@ -301,9 +323,9 @@ class Runs:
             run = self._lock_current(connection, run_id, None)
             index = run.step_records[-1].index
             connection.execute(
-                "UPDATE procedure_run SET outcome = 'ABORTED', ended_at = %s, reason = %s "
-                "WHERE id = %s",
-                (at, reason, run_id),
+                "UPDATE procedure_run SET outcome = 'ABORTED', ended_at = %s, reason = %s, "
+                "ended_by_account = %s, ended_by_role = %s WHERE id = %s",
+                (at, reason, *kept(by), run_id),
             )
             write_automatic(
                 connection,
@@ -316,6 +338,7 @@ class Runs:
                     subject_kind="run",
                     subject_id=str(run_id),
                     source_key=f"procedure-aborted:{run_id}",
+                    by=by,
                 ),
             )
             return self._read(connection, run_id)

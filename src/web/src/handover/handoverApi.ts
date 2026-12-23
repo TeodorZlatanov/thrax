@@ -1,3 +1,4 @@
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import { askThrax } from "../session/askThrax";
 
 /** The ops service's handovers. */
@@ -46,6 +47,9 @@ export type Handover = {
   summary: string;
   signed_at: string;
   read_at: string | null;
+  /** Who signed it, and who marked it read; none from before there were accounts. */
+  by?: MadeBy | null;
+  read_by?: MadeBy | null;
 };
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -105,7 +109,9 @@ function isHandover(value: unknown): value is Handover {
     isReport(value.report) &&
     isText(value.summary) &&
     isTime(value.signed_at) &&
-    (value.read_at === null || isTime(value.read_at))
+    (value.read_at === null || isTime(value.read_at)) &&
+    isMadeBy(value.by) &&
+    isMadeBy(value.read_by)
   );
 }
 

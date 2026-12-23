@@ -24,6 +24,7 @@ import {
   KIND_FILTERS,
   utcDay,
 } from "./logbookView";
+import { Who } from "../names/Who";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import {
   isLive,
@@ -354,6 +355,7 @@ export function Logbook({
                       {row.text}
                     </p>
                     {row.correction && <small className="muted">{row.correction}</small>}
+                    <Who by={entry?.by} />
                   </div>
                   {row.target && canOpen(row.target, row.mission) && (
                     <button

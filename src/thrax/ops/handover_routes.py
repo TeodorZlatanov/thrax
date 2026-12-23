@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
+from thrax.made_by import Who
 from thrax.ops.handovers import (
     DraftOutOfDate,
     Handover,
@@ -50,13 +51,18 @@ def add_handover_routes(app: FastAPI, *, handovers: Handovers, now: Callable[[],
             422: {"description": "No summary, or a report of the wrong shape"},
         },
     )
-    def sign_handover(request: NewHandover) -> Handover:
+    def sign_handover(request: NewHandover, by: Who) -> Handover:
         """Sign a handover; it is kept as signed, and the Logbook records it."""
         if request.covers_to <= request.covers_from:
             raise HTTPException(422, "A handover covers a time after its start")
         try:
             return handovers.sign(
-                request.covers_from, request.covers_to, request.report, request.summary, now()
+                request.covers_from,
+                request.covers_to,
+                request.report,
+                request.summary,
+                now(),
+                by=by,
             )
         except DraftOutOfDate as error:
             raise HTTPException(409, str(error)) from error
@@ -82,9 +88,9 @@ def add_handover_routes(app: FastAPI, *, handovers: Handovers, now: Callable[[],
             raise HTTPException(404, str(error)) from error
 
     @app.post("/handovers/{handover_id}/read", responses={404: {"description": "No such handover"}})
-    def mark_handover_read(handover_id: int) -> Handover:
+    def mark_handover_read(handover_id: int, by: Who) -> Handover:
         """Mark a handover read, so S8 stops showing it; doing it again changes nothing."""
         try:
-            return handovers.mark_read(handover_id, now())
+            return handovers.mark_read(handover_id, now(), by=by)
         except HandoverNotFound as error:
             raise HTTPException(404, str(error)) from error

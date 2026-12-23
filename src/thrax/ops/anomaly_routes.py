@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, StringConstraints
 
+from thrax.made_by import Who
 from thrax.ops.anomalies import (
     Anomaly,
     AnomalyNotFound,
@@ -66,7 +67,7 @@ def add_anomaly_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
         return missions.anomalies_of(mission).all()
 
     @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
-    def open_anomaly(request: NewAnomaly, mission: Mission = LIVE) -> Anomaly:
+    def open_anomaly(request: NewAnomaly, by: Who, mission: Mission = LIVE) -> Anomaly:
         """Open an Anomaly, OPEN, with any first links and views; the Logbook records it."""
         views = [checked_view(view) for view in request.views]
         return missions.of(mission, writing=True).anomalies.open(
@@ -75,6 +76,7 @@ def add_anomaly_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
             missions.of(mission, writing=True).now(),
             request.links,
             views,
+            by=by,
         )
 
     @app.get("/anomalies/{number}", responses={404: {"description": "No such Anomaly"}})
@@ -104,32 +106,40 @@ def add_anomaly_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
         },
     )
     def change_anomaly_state(
-        number: int, request: StateRequest, mission: Mission = LIVE
+        number: int, request: StateRequest, by: Who, mission: Mission = LIVE
     ) -> Anomaly:
         """Start investigating, close with a resolution, or reopen; the Logbook records it."""
         with _anomaly_refusals():
             return missions.of(mission, writing=True).anomalies.change_state(
-                number, request.state, request.resolution, missions.of(mission, writing=True).now()
+                number,
+                request.state,
+                request.resolution,
+                missions.of(mission, writing=True).now(),
+                by=by,
             )
 
     @app.post(
         "/anomalies/{number}/views",
         responses={404: {"description": "No such Anomaly"}, 422: {"description": "A bad view"}},
     )
-    def add_anomaly_view(number: int, request: NewView, mission: Mission = LIVE) -> Anomaly:
+    def add_anomaly_view(
+        number: int, request: NewView, by: Who, mission: Mission = LIVE
+    ) -> Anomaly:
         """Save a Telemetry view: a parameter over a time range."""
         view = checked_view(request)
         with _anomaly_refusals():
             return missions.of(mission, writing=True).anomalies.add_view(
-                number, view, missions.of(mission, writing=True).now()
+                number, view, missions.of(mission, writing=True).now(), by=by
             )
 
     @app.post("/anomalies/{number}/links", responses={404: {"description": "No such Anomaly"}})
-    def add_anomaly_link(number: int, request: NewLink, mission: Mission = LIVE) -> Anomaly:
+    def add_anomaly_link(
+        number: int, request: NewLink, by: Who, mission: Mission = LIVE
+    ) -> Anomaly:
         """Link an alarm, a Logbook entry or a run; the same link again changes nothing."""
         with _anomaly_refusals():
             return missions.of(mission, writing=True).anomalies.add_link(
-                number, request, missions.of(mission, writing=True).now()
+                number, request, missions.of(mission, writing=True).now(), by=by
             )
 
 

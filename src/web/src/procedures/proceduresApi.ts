@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import { askThrax } from "../session/askThrax";
 
 const PROCEDURES_PATH = "/api/ops/procedures";
@@ -88,6 +89,8 @@ export type StepRecord = {
   value: string | null;
   command_id: string | null;
   command_outcome: string | null;
+  /** Who did it; none for what no person did, or from before there were accounts. */
+  by?: MadeBy | null;
 };
 
 /** What the current Telemetry check sees now: a fresh value and its verdict, or nothing yet. */
@@ -112,6 +115,9 @@ export type Run = {
   step_records: StepRecord[];
   /** While the current step is a Telemetry check, what it sees now. */
   reading: CheckReading | null;
+  /** Who started it, and who signed off its last step or aborted it. */
+  by?: MadeBy | null;
+  ended_by?: MadeBy | null;
 };
 
 const STEP_OUTCOMES: readonly string[] = ["SIGNED OFF", "SKIPPED", "PASS", "FAIL", "FAILED"];
@@ -189,7 +195,8 @@ function isStepRecord(value: unknown): value is StepRecord {
     isTextOrNull(record.reason) &&
     isTextOrNull(record.value) &&
     isTextOrNull(record.command_id) &&
-    isTextOrNull(record.command_outcome)
+    isTextOrNull(record.command_outcome) &&
+    isMadeBy(record.by)
   );
 }
 
@@ -220,7 +227,9 @@ function isRun(value: unknown): value is Run {
     Array.isArray(run.step_records) &&
     run.step_records.length > 0 &&
     run.step_records.every(isStepRecord) &&
-    (run.reading === null || isReading(run.reading))
+    (run.reading === null || isReading(run.reading)) &&
+    isMadeBy(run.by) &&
+    isMadeBy(run.ended_by)
   );
 }
 

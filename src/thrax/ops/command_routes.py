@@ -8,9 +8,11 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 
+from thrax.made_by import Who
 from thrax.ops.logbook import LIVE
 from thrax.ops.mdb import MdbNames
-from thrax.ops.missions import Mission, Missions
+from thrax.ops.missions import Mission, MissionOrFleet, Missions
+from thrax.ops.yamcs_changes import YamcsChange
 from thrax.ops.yamcs_client import CommandArguments
 from thrax.ops.yamcs_refusals import yamcs_refusals
 
@@ -45,13 +47,15 @@ def add_command_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
             503: {"description": "Yamcs isn't responding"},
         },
     )
-    def queue_command(command: NewCommand, mission: Mission = LIVE) -> QueuedCommand:
+    def queue_command(command: NewCommand, by: Who, mission: Mission = LIVE) -> QueuedCommand:
         """Put a Command in the next-pass queue, where it waits to be released."""
         if command.name not in names.commands:
             raise HTTPException(422, f"{command.name} isn't a Command")
         yamcs = missions.of(mission, writing=True).yamcs
         with yamcs_refusals():
-            return QueuedCommand(id=yamcs.issue(command.name, command.arguments, command.run_at))
+            return QueuedCommand(
+                id=yamcs.issue(command.name, command.arguments, command.run_at, by=by)
+            )
 
     @app.post(
         "/commands/{command_id}/release",
@@ -61,11 +65,14 @@ def add_command_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
             503: {"description": "Yamcs isn't responding"},
         },
     )
-    def release_command(command_id: str, mission: Mission = LIVE) -> None:
+    def release_command(command_id: str, by: Who, mission: Mission = LIVE) -> None:
         """Send a Command held in the next-pass queue."""
-        yamcs = missions.of(mission, writing=True).yamcs
-        with yamcs_refusals():
-            yamcs.release_held(command_id)
+        records = missions.of(mission, writing=True)
+        with (
+            yamcs_refusals(),
+            records.yamcs_changes.of_command(command_id, "release", at=records.now(), by=by),
+        ):
+            records.yamcs.release_held(command_id)
 
     @app.delete(
         "/commands/{command_id}",
@@ -75,8 +82,16 @@ def add_command_routes(app: FastAPI, *, missions: Missions, names: MdbNames) -> 
             503: {"description": "Yamcs isn't responding"},
         },
     )
-    def remove_command(command_id: str, mission: Mission = LIVE) -> None:
+    def remove_command(command_id: str, by: Who, mission: Mission = LIVE) -> None:
         """Take a Command out of the next-pass queue; it never goes up."""
-        yamcs = missions.of(mission, writing=True).yamcs
-        with yamcs_refusals():
-            yamcs.remove_held(command_id)
+        records = missions.of(mission, writing=True)
+        with (
+            yamcs_refusals(),
+            records.yamcs_changes.of_command(command_id, "remove", at=records.now(), by=by),
+        ):
+            records.yamcs.remove_held(command_id)
+
+    @app.get("/yamcs-changes")
+    def read_yamcs_changes(mission: MissionOrFleet = LIVE) -> list[YamcsChange]:
+        """Return who released, removed, acknowledged or shelved what in Yamcs, newest first."""
+        return missions.yamcs_changes_of(mission).newest()

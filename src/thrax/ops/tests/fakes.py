@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
+from thrax.made_by import MadeBy
 from thrax.ops.cloud_cover import Place
 from thrax.ops.earth_search import ClearScenes, Scene
 from thrax.ops.flight_dynamics_client import (
@@ -112,6 +113,7 @@ class FakeYamcs:
         """When the newest dumped sample was recorded; None when none ever came down."""
         self.archive_readable = True
         self.issued: list[tuple[str, CommandArguments, datetime | None]] = []
+        self.issued_by: list[MadeBy | None] = []
         self.released: list[str] = []
         self.alarm_changes: list[tuple[ActiveAlarm, AlarmAction, AlarmSettings]] = []
         self.refuses: str | None = None
@@ -215,9 +217,17 @@ class FakeYamcs:
         if self.refuses is not None:
             raise YamcsRefused(self.refuses)
 
-    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+    def issue(
+        self,
+        name: str,
+        arguments: CommandArguments,
+        run_at: datetime | None,
+        *,
+        by: MadeBy | None,
+    ) -> str:
         self._asked()
         self.issued.append((name, arguments, run_at))
+        self.issued_by.append(by)
         command_id = f"{len(self.issued)}-operator"
         self.held = {*(self.held or ()), command_id}
         return command_id

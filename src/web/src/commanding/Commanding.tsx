@@ -4,6 +4,8 @@ import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { UnbrokenDates } from "../controls/UnbrokenDates";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
+import { Who } from "../names/Who";
+import { useYamcsChanges, whoChangedCommand, type YamcsChange } from "../yamcsFeed/yamcsChanges";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -390,9 +392,28 @@ function olderCommandsUrl(addresses: MissionAddresses): string {
   return `/yamcs/commanding/history?c=${encodeURIComponent(addresses.yamcsInstance)}`;
 }
 
-function HistoryDetails({ row }: { row: HistoryRow }) {
+function HistoryDetails({ row, changes }: { row: HistoryRow; changes: readonly YamcsChange[] }) {
+  const released = whoChangedCommand(changes, "release", row.id);
+  const removed = whoChangedCommand(changes, "remove", row.id);
   return (
     <dl className="history-details">
+      {(
+        [
+          ["Queued by", row.by],
+          ["Released by", released],
+          ["Removed by", removed],
+        ] as const
+      ).map(
+        ([label, by]) =>
+          by && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                <Who by={by} />
+              </dd>
+            </div>
+          ),
+      )}
       {row.steps.map((step) => (
         <div key={step.name}>
           <dt>{step.name}</dt>
@@ -453,6 +474,7 @@ function History({
 }: HistoryProps) {
   const addresses = useMissionAddresses();
   const [expanded, setExpanded] = useState<string | null>(commandToShow);
+  const changes = useYamcsChanges(addresses, rows?.map((row) => row.stage).join() ?? "");
   const ready = commandToShow !== null && rows !== null;
   useEffect(() => {
     if (!ready) return;
@@ -529,6 +551,7 @@ function History({
                       >
                         {row.sentAt}
                       </button>
+                      <Who by={row.by} />
                     </td>
                     <td className="mono">
                       {narrow ? <BreakableName name={row.command} /> : row.command}
@@ -556,7 +579,7 @@ function History({
                   {open && (
                     <tr id={detailsId} className="history-expanded">
                       <td colSpan={narrow ? 3 : 5}>
-                        <HistoryDetails row={row} />
+                        <HistoryDetails row={row} changes={changes} />
                       </td>
                     </tr>
                   )}

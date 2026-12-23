@@ -11,6 +11,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Literal, NoReturn
 
+from thrax.made_by import MadeBy
 from thrax.ops.scenario_runs import (
     EndedBy,
     RunFault,
@@ -163,7 +164,9 @@ class ScenarioRunner:
         self._windows: dict[int, list[tuple[datetime, datetime]]] = {}
         self._windows_checked_at: dict[int, datetime] = {}
 
-    def start(self, scenario: Scenario, started_from: Literal["file", "live"]) -> ScenarioRun:
+    def start(
+        self, scenario: Scenario, started_from: Literal["file", "live"], *, by: MadeBy | None
+    ) -> ScenarioRun:
         """Clear the Scenario's archive, load the run and set Yamcs's time, then record it.
 
         Raises RunInProgress while another run is active, and ServicesDown, leaving the
@@ -207,6 +210,7 @@ class ScenarioRunner:
             started_from=started_from,
             started_at=self._real_now(),
             clock_start=scenario.start.epoch,
+            by=by,
         )
         for fault_id, choice, onset in drawn:
             self._runs.add_fault(
@@ -220,8 +224,11 @@ class ScenarioRunner:
             )
         return run
 
-    def end(self, ended_by: EndedBy) -> ScenarioRun:
-        """End the active run, recording the Scenario time it reached; raises NoRun if none."""
+    def end(self, ended_by: EndedBy, *, by: MadeBy | None = None) -> ScenarioRun:
+        """End the active run, recording the Scenario time it reached; raises NoRun if none.
+
+        `by` is the Instructor who ended it, None when it ended by itself.
+        """
         run = self._runs.active()
         if run is None:
             raise NoRun
@@ -237,7 +244,7 @@ class ScenarioRunner:
                 logger.warning("The Scenario Simulator didn't take the end: %s", error)
         now = self._real_now()
         self._runs.record_action(
-            run.id, "end", at=now, scenario_at=clock_end, detail={"ended_by": ended_by}
+            run.id, "end", at=now, scenario_at=clock_end, detail={"ended_by": ended_by}, by=by
         )
         ended = self._runs.end(run.id, at=now, clock_end=clock_end, ended_by=ended_by)
         for kept in (self._last_clock, self._yamcs_speed, self._windows, self._windows_checked_at):
@@ -252,7 +259,7 @@ class ScenarioRunner:
             logger.exception("Run %s couldn't be measured at its end", run.id)
         return ended
 
-    def set_clock(self, *, speed: int, paused: bool) -> ScenarioRun:
+    def set_clock(self, *, speed: int, paused: bool, by: MadeBy | None) -> ScenarioRun:
         """Pause, resume or change the active run's speed, keep Yamcs in step, and record it.
 
         Raises NoRun if none is active, and ServicesDown if its Simulator or Yamcs didn't answer.
@@ -275,10 +282,11 @@ class ScenarioRunner:
             at=self._real_now(),
             scenario_at=clock.utc,
             detail={"speed": speed, "paused": paused},
+            by=by,
         )
         return run
 
-    def inject(self, fault: dict) -> RunFault:
+    def inject(self, fault: dict, *, by: MadeBy | None) -> RunFault:
         """Bring a Fault into the active run now, known in advance, and record it.
 
         Raises NoRun, or ServicesDown when the Simulator didn't take it, so nothing is recorded.
@@ -293,7 +301,7 @@ class ScenarioRunner:
         except ScenarioServiceError as error:
             raise ServicesDown(SERVICES_DOWN) from error
         self._runs.record_action(
-            run.id, "inject", at=self._real_now(), scenario_at=onset, detail=fault
+            run.id, "inject", at=self._real_now(), scenario_at=onset, detail=fault, by=by
         )
         return self._runs.add_fault(
             run.id,
@@ -305,7 +313,7 @@ class ScenarioRunner:
             known_in_advance=True,
         )
 
-    def clear(self, fault_id: int) -> RunFault:
+    def clear(self, fault_id: int, *, by: MadeBy | None) -> RunFault:
         """End an injected Fault of the active run now, and record it.
 
         Raises NoRun, NotInjected for a drawn or unknown Fault, or ServicesDown.
@@ -321,14 +329,19 @@ class ScenarioRunner:
         except ScenarioServiceError as error:
             raise ServicesDown(SERVICES_DOWN) from error
         self._runs.record_action(
-            run.id, "clear", at=self._real_now(), scenario_at=at, detail={"fault": fault_id}
+            run.id,
+            "clear",
+            at=self._real_now(),
+            scenario_at=at,
+            detail={"fault": fault_id},
+            by=by,
         )
         cleared = self._runs.clear_fault(run.id, fault_id, at)
         if cleared is None:
             raise NotInjected
         return cleared
 
-    def reveal(self) -> list[RunFault]:
+    def reveal(self, *, by: MadeBy | None) -> list[RunFault]:
         """Show the active run's drawn Faults, recording when; they count as known in advance.
 
         Raises NoRun, AlreadyRevealed, or ServicesDown when the run's clock can't be read.
@@ -339,7 +352,9 @@ class ScenarioRunner:
         if self._runs.revealed(run.id):
             raise AlreadyRevealed
         at = self.scenario_now()
-        self._runs.record_action(run.id, "reveal", at=self._real_now(), scenario_at=at, detail={})
+        self._runs.record_action(
+            run.id, "reveal", at=self._real_now(), scenario_at=at, detail={}, by=by
+        )
         self._runs.mark_drawn_known(run.id)
         return self._runs.faults(run.id)
 

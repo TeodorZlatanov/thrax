@@ -9,6 +9,8 @@ from typing import Annotated, Any
 from fastapi import FastAPI
 from pydantic import Field
 
+from thrax.made_by import MadeBy, Who
+from thrax.ops.alarm_entries import LOOK_BACK, shelved_entry
 from thrax.ops.logbook import LIVE
 from thrax.ops.missions import Mission, Missions
 from thrax.ops.yamcs_client import ActiveAlarm, AlarmAction, AlarmSettings
@@ -38,24 +40,54 @@ def add_alarm_routes(app: FastAPI, *, missions: Missions) -> None:
     """Add the endpoints that change the active alarms of `missions`."""
 
     def change(
-        mission: str, alarm: ActiveAlarm, action: AlarmAction, settings: AlarmSettings
+        mission: str,
+        alarm: ActiveAlarm,
+        action: AlarmAction,
+        settings: AlarmSettings,
+        by: MadeBy | None,
+        shelved_for: timedelta | None = None,
     ) -> None:
-        yamcs = missions.of(mission, writing=True).yamcs
-        with yamcs_refusals():
-            yamcs.change_alarm(alarm, action, settings)
+        records = missions.of(mission, writing=True)
+        at = records.now()
+        with (
+            yamcs_refusals(),
+            records.yamcs_changes.of_alarm(alarm, action, at=at, by=by) as change_id,
+        ):
+            records.yamcs.change_alarm(alarm, action, settings)
+        if action == "acknowledge":
+            return
+        archived = records.yamcs.alarms_since(at - LOOK_BACK) or []
+        record = next(
+            (
+                each
+                for each in reversed(archived)
+                if (each.name, each.seq_num) == (alarm.name, alarm.seq_num)
+            ),
+            None,
+        )
+        records.logbook.add_automatic(
+            shelved_entry(alarm, record, shelved_for, change=change_id, at=at, by=by)
+        )
 
     @app.post("/alarms/acknowledge", status_code=204, responses=RESPONSES)
-    def acknowledge(alarm: AcknowledgedAlarm, mission: Mission = LIVE) -> None:
+    def acknowledge(alarm: AcknowledgedAlarm, by: Who, mission: Mission = LIVE) -> None:
         """Acknowledge an active alarm; the Logbook records it from Yamcs's archive."""
         comment = alarm.comment.strip()
-        change(mission, alarm, "acknowledge", {"comment": comment} if comment else {})
+        change(mission, alarm, "acknowledge", {"comment": comment} if comment else {}, by)
 
     @app.post("/alarms/shelve", status_code=204, responses=RESPONSES)
-    def shelve(alarm: ShelvedAlarm, mission: Mission = LIVE) -> None:
+    def shelve(alarm: ShelvedAlarm, by: Who, mission: Mission = LIVE) -> None:
         """Shelve an active alarm, which raises no notice until the time is over."""
-        change(mission, alarm, "shelve", {"shelveDuration": alarm.duration_ms})
+        change(
+            mission,
+            alarm,
+            "shelve",
+            {"shelveDuration": alarm.duration_ms},
+            by,
+            timedelta(milliseconds=alarm.duration_ms),
+        )
 
     @app.post("/alarms/unshelve", status_code=204, responses=RESPONSES)
-    def unshelve(alarm: ActiveAlarm, mission: Mission = LIVE) -> None:
+    def unshelve(alarm: ActiveAlarm, by: Who, mission: Mission = LIVE) -> None:
         """Take a shelve back before it ends."""
-        change(mission, alarm, "unshelve", {})
+        change(mission, alarm, "unshelve", {}, by)

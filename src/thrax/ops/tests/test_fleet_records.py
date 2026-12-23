@@ -571,6 +571,7 @@ def test_approving_has_the_stations_follow_the_plan_with_one_logbook_entry(
             "approved_at": "2026-12-19T12:00:00Z",
             "until": "2026-12-20T12:00:00Z",
             "uncovered": 0,
+            "by": None,
         }
         assert _texts(client, "fleet") == [
             ("live", "Pass plan approved · 1 conflict, 1 by hand"),

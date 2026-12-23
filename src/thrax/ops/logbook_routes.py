@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from thrax.made_by import Who
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, LogbookEntry, NotANote
 from thrax.ops.missions import Mission, MissionOrFleet, Missions
 
@@ -42,11 +43,11 @@ def add_logbook_routes(app: FastAPI, *, missions: Missions) -> None:
         status_code=201,
         responses={422: {"description": "Empty, or correcting an entry that isn't a note"}},
     )
-    def add_note(note: NewNote, mission: Mission = LIVE) -> LogbookEntry:
+    def add_note(note: NewNote, by: Who, mission: Mission = LIVE) -> LogbookEntry:
         """Save a note; a saved note is never changed, only followed by a correction."""
         try:
             return missions.of(mission, writing=True).logbook.add_note(
-                note.text, missions.of(mission, writing=True).now(), note.corrects
+                note.text, missions.of(mission, writing=True).now(), note.corrects, by=by
             )
         except NotANote as error:
             raise HTTPException(422, str(error)) from error

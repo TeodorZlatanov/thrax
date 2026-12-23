@@ -190,6 +190,7 @@ describe("a Command step", () => {
     runAtMs: null,
     run: null,
     automatic: false,
+    by: null,
   });
 
   it("is unsent until ops records its Command", () => {

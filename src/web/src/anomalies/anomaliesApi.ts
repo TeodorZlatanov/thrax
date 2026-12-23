@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { isMadeBy, type MadeBy } from "../names/madeBy";
 import { askThrax } from "../session/askThrax";
 
 const ANOMALIES_PATH = "/api/ops/anomalies";
@@ -34,7 +35,13 @@ export type AnomalyLink = {
 };
 
 /** One step in an Anomaly's history. */
-export type StateChange = { at: string; state: AnomalyState; resolution: string | null };
+export type StateChange = {
+  at: string;
+  state: AnomalyState;
+  resolution: string | null;
+  /** Who did it; none for what no person did, or from before there were accounts. */
+  by?: MadeBy | null;
+};
 
 /** An Anomaly as S12's list shows it. */
 export type AnomalySummary = {
@@ -109,7 +116,8 @@ function isChange(value: unknown): value is StateChange {
     isRecord(value) &&
     isTime(value.at) &&
     STATES.includes(value.state as string) &&
-    (value.resolution === null || isText(value.resolution))
+    (value.resolution === null || isText(value.resolution)) &&
+    isMadeBy(value.by)
   );
 }
 

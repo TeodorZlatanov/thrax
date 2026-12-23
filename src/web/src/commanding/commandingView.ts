@@ -1,3 +1,4 @@
+import type { MadeBy } from "../names/madeBy";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { usablePasses } from "../passes/passGreying";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -160,10 +161,18 @@ export type HistoryRow = {
   run: string | null;
   /** Whether an Automatic Pass sent it, not the Operator. */
   automatic: boolean;
+  /** Who queued it; null for an Automatic Pass's, or one from before there were accounts. */
+  by: MadeBy | null;
 };
 
 /** The origin an Automatic Pass's Commands carry in Yamcs. */
 export const AUTOMATIC_PASS = "automatic-pass";
+
+/** Who queued a Command, from its origin, `operator-` and their account; null for any other. */
+export function queuedBy(origin: string): MadeBy | null {
+  const [, role, account] = /^(operator|instructor)-([0-9a-f-]{36})$/.exec(origin) ?? [];
+  return account === undefined ? null : { role: role as MadeBy["role"], account };
+}
 
 /** The failure reasons BALKAN-2-SIM's reports carry, by number, as XTCE labels them. */
 export const FAILURE_REASONS: Record<number, string> = {
@@ -337,6 +346,7 @@ export function historyRow(
     runAtMs,
     run,
     automatic: entry.origin === AUTOMATIC_PASS,
+    by: queuedBy(entry.origin),
     steps: STEPS.flatMap(({ key, name }) => {
       const status = attributes[`${key}_Status`];
       if (typeof status !== "string") return [];

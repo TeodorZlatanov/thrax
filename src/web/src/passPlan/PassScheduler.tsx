@@ -6,6 +6,7 @@ import type { SpacecraftIdentity } from "../mission/fleetApi";
 import { SpacecraftName } from "../mission/SpacecraftName";
 import { useFleet } from "../mission/useFleet";
 import { useScenarioRun } from "../mission/useScenarioRun";
+import { useNameOf } from "../names/useNames";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import { isLost, usePoll } from "../polling/usePoll";
@@ -441,6 +442,8 @@ export function PassScheduler({
     });
   };
 
+  const approvedBy = useNameOf(plan?.approved?.by);
+
   return (
     <section
       className={`screen pass-scheduler${lost ? " greyed" : ""}`}
@@ -449,7 +452,9 @@ export function PassScheduler({
       <header className="screen-head">
         <div>
           <h1 id="pass-scheduler-title">Pass Scheduler</h1>
-          <p className="screen-line">{plan ? planStateText(plan) : "Who gets each station"}</p>
+          <p className="screen-line">
+            {plan ? planStateText(plan, approvedBy) : "Who gets each station"}
+          </p>
         </div>
         <div className="actions">
           <OnlyFor role="operator">

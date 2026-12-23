@@ -14,6 +14,7 @@ import {
 } from "../commanding/commandingView";
 import { OtherRuns } from "./OtherRuns";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
+import { Who } from "../names/Who";
 import { NotesButton } from "../notes/NotesButton";
 import type { GroundStation } from "../orbit/flightDynamicsApi";
 import type { PassesAnswer } from "../passes/passesApi";
@@ -272,6 +273,7 @@ function DoneStep({ row }: { row: StepRow }) {
       <p className="step-record">
         {row.outcome && <span className={`chip ${row.tone}`}>{row.outcome}</span>}
         {row.doneAt && <span className="mono muted">{row.doneAt}</span>}
+        <Who by={row.by} />
         {row.value !== null && <span className="mono">{row.value}</span>}
         {row.verification && <span className="muted">Verification {row.verification}</span>}
         {row.reason && <span className="muted">{row.reason}</span>}
@@ -318,6 +320,11 @@ function RunRecord({ runId, nowMs, onBack }: { runId: number; nowMs: number; onB
             <span className="mono muted">
               {summary.started} to {summary.ended}
             </span>
+            <Who by={run.by} prefix="Started by " />
+            <Who
+              by={run.ended_by}
+              prefix={run.outcome === "ABORTED" ? "Aborted by " : "Completed by "}
+            />
             {run.reason && <span className="muted">{run.reason}</span>}
           </p>
           <ol className="run-steps">

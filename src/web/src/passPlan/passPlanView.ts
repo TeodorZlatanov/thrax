@@ -122,12 +122,13 @@ function dayText(ms: number): string {
 
 const conflictsText = (count: number) => (count === 1 ? "1 conflict" : `${count} conflicts`);
 
-/** Which plan the stations follow, for the screen's header. */
-export function planStateText({ approved }: PassPlan): string {
+/** Which plan the stations follow, for the screen's header, and who approved it if known. */
+export function planStateText({ approved }: PassPlan, approvedBy: string | null): string {
   if (approved === null) return "No approved plan · the first to arrive gets the station";
   const covered =
     approved.uncovered === 0 ? "" : ` · ${conflictsText(approved.uncovered)} not covered`;
-  return `Approved ${dayText(approved.approvedAtMs)} · until ${dayText(approved.untilMs)}${covered}`;
+  const by = approvedBy === null ? "" : ` by ${approvedBy}`;
+  return `Approved ${dayText(approved.approvedAtMs)}${by} · until ${dayText(approved.untilMs)}${covered}`;
 }
 
 /** What approving a plan does, for its confirmation. */

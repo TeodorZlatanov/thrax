@@ -228,7 +228,7 @@ metres a pixel, and says when an Image would be too dark.
 | `accounts` | Who may use Thrax, invitations, their sessions and roles, and the check Caddy makes on every request | PostgreSQL |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
-where each ADCS mode points, `links` the UDP link, `postgres` how a service opens its database,
+where each ADCS mode points, `links` the UDP link, `postgres` how a service opens its database, `made_by` who a request comes from,
 `fleet` the spacecraft flown and how a service hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
 
 <p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves BALKAN-1-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
@@ -375,8 +375,6 @@ Third-party code is kept on a short leash, in the lockfile settings and in the c
 Thrax is a complete system that runs on one machine with Docker Compose. It is not deployed
 anywhere. This is what is still to do before it could run as a production service:
 
-- **Names on records.** Everyone signs in with their own account and acts as a Viewer, an Operator
-  or an Instructor, checked at the proxy for every request. Records don't say yet who made them.
 - **Hosting.** Sessions travel over plain HTTP on `localhost`, and whoever opens a new Thrax first
   makes the first account. Both have to change before it is reachable from anywhere else.
 - **Live updates.** Telemetry, Commands, the Command queue and alarms arrive over Yamcs's

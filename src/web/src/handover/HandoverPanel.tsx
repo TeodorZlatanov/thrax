@@ -8,6 +8,7 @@ import type { MissionAddresses } from "../mission/missionAddresses";
 import { MissionAddressesProvider } from "../mission/MissionAddressesProvider";
 import { useShiftMissions } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
+import { Who } from "../names/Who";
 import { isLost, usePoll } from "../polling/usePoll";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import { parseScheduleReport, scheduleReportUrl } from "../schedule/scheduleApi";
@@ -271,8 +272,13 @@ function Signed({ id, nowMs }: { id: number; nowMs: number }) {
   return (
     <>
       <p className="handover-covers muted">
-        Signed {time(handover.signed_at)} UTC · covers {time(handover.covers_from)} to{" "}
+        Signed {time(handover.signed_at)} UTC
+        <Who by={handover.by} prefix=" by " /> · covers {time(handover.covers_from)} to{" "}
         {time(handover.covers_to)} UTC
+      </p>
+      <p className="handover-covers muted">
+        {handover.read_at === null ? "Not read yet" : `Read ${time(handover.read_at)} UTC`}
+        <Who by={handover.read_by} prefix=" by " />
       </p>
       <p className="handover-signed-summary">{handover.summary}</p>
       <ReportSections report={handover.report} nowMs={nowMs} />
