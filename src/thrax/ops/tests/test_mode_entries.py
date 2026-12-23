@@ -1,13 +1,16 @@
 """The Logbook's mode entries, from the Mode's and the ADCS mode's value ranges in Yamcs."""
 
-import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
+from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 from thrax.ops.tests.recorded_ranges import ADCS_MODE_RANGES
+from thrax.ops.tests.watched_checks import WatchedChecks
 from thrax.ops.yamcs_client import ValueRange, value_range
 
 NOW = datetime(2026, 10, 30, 13, 0, tzinfo=UTC)
@@ -26,10 +29,21 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
     )
 
 
-def logged(client: TestClient) -> list[tuple[str, str]]:
-    time.sleep(0.2)
-    entries = client.get("/logbook", params={"day": "2026-10-30", "kind": "mode"}).json()
-    return [(entry["at"], entry["text"]) for entry in entries]
+@pytest.fixture
+def checks(monkeypatch: pytest.MonkeyPatch) -> WatchedChecks:
+    return WatchedChecks(monkeypatch, ModeWatcher, "check")
+
+
+@pytest.fixture
+def logged(checks: WatchedChecks) -> Callable[[TestClient], list[tuple[str, str]]]:
+    """Read the day's mode entries, once a new check for them has ended."""
+
+    def read(client: TestClient) -> list[tuple[str, str]]:
+        checks.wait_for_one()
+        entries = client.get("/logbook", params={"day": "2026-10-30", "kind": "mode"}).json()
+        return [(entry["at"], entry["text"]) for entry in entries]
+
+    return read
 
 
 def mode(at: str, value: str, samples: int = 60) -> ValueRange:
@@ -47,7 +61,9 @@ def test_a_range_is_read_with_its_start_value_and_samples():
     assert first.samples == 420
 
 
-def test_the_live_mission_s_morning_gives_two_adcs_changes_and_no_decoding_junk(database_url):
+def test_the_live_mission_s_morning_gives_two_adcs_changes_and_no_decoding_junk(
+    database_url, logged
+):
     yamcs = FakeYamcs()
     yamcs.ranges = {"ADCS_MODE": [value_range(entry) for entry in ADCS_MODE_RANGES["range"]]}
 
@@ -60,7 +76,9 @@ def test_the_live_mission_s_morning_gives_two_adcs_changes_and_no_decoding_junk(
     ]
 
 
-def test_each_mode_change_is_one_entry_at_its_time_and_the_first_range_is_none(database_url):
+def test_each_mode_change_is_one_entry_at_its_time_and_the_first_range_is_none(
+    database_url, logged
+):
     yamcs = FakeYamcs()
     yamcs.ranges = {
         "OBC_MODE": [
@@ -79,7 +97,7 @@ def test_each_mode_change_is_one_entry_at_its_time_and_the_first_range_is_none(d
     ]
 
 
-def test_the_same_mode_either_side_of_a_gap_is_no_change(database_url):
+def test_the_same_mode_either_side_of_a_gap_is_no_change(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.ranges = {
         "OBC_MODE": [
@@ -92,7 +110,7 @@ def test_the_same_mode_either_side_of_a_gap_is_no_change(database_url):
         assert logged(client) == []
 
 
-def test_a_change_a_dump_brings_down_later_is_logged_at_its_own_time(database_url):
+def test_a_change_a_dump_brings_down_later_is_logged_at_its_own_time(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.ranges = {
         "OBC_MODE": [mode("2026-10-30T03:00:00Z", "NOMINAL"), mode("2026-10-30T09:30:00Z", "SAFE")]
@@ -113,7 +131,7 @@ def test_a_change_a_dump_brings_down_later_is_logged_at_its_own_time(database_ur
     assert ("2026-10-30T04:41:00Z", "Mode NOMINAL → SAFE") in dumped
 
 
-def test_checking_again_or_restarting_writes_nothing_new(database_url):
+def test_checking_again_or_restarting_writes_nothing_new(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.ranges = {
         "ADCS_MODE": [mode("2026-10-30T08:00:00Z", "DETUMBLE"), mode("2026-10-30T08:20:00Z", "SUN")]
@@ -128,7 +146,7 @@ def test_checking_again_or_restarting_writes_nothing_new(database_url):
     assert again == first
 
 
-def test_ranges_older_than_7_days_are_not_read(database_url):
+def test_ranges_older_than_7_days_are_not_read(database_url, checks):
     yamcs = FakeYamcs()
     old = NOW - timedelta(days=8)
     yamcs.ranges = {
@@ -139,7 +157,7 @@ def test_ranges_older_than_7_days_are_not_read(database_url):
     }
 
     with ops(database_url, yamcs) as client:
-        time.sleep(0.2)
+        checks.wait_for_one()
         entries = client.get("/logbook", params={"limit": 10}).json()
 
     assert entries == []

@@ -1,12 +1,14 @@
 """The Logbook's Command entries, from Yamcs's command history: one each, once verification ends."""
 
 import copy
-import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
 
 from thrax.ops.app import create_app
+from thrax.ops.command_entries import CommandWatcher
 from thrax.ops.tests.fakes import FakeFlightDynamics, FakeYamcs, NoStations
 from thrax.ops.tests.recorded_commands import (
     DUMP_COMPLETED,
@@ -14,6 +16,7 @@ from thrax.ops.tests.recorded_commands import (
     TX_OFF_REMOVED,
     TX_ON_TIMED_OUT,
 )
+from thrax.ops.tests.watched_checks import WatchedChecks
 from thrax.ops.yamcs_client import command_record
 
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
@@ -32,9 +35,16 @@ def ops(database_url: str, yamcs: FakeYamcs) -> TestClient:
     )
 
 
-def logged(client: TestClient, day: str = "2026-10-30") -> list[dict]:
-    time.sleep(0.2)
-    return client.get("/logbook", params={"day": day, "kind": "command"}).json()
+@pytest.fixture
+def logged(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[dict]]:
+    """Read a day's Command entries, once a new check for them has ended."""
+    checks = WatchedChecks(monkeypatch, CommandWatcher, "check")
+
+    def read(client: TestClient, day: str = "2026-10-30") -> list[dict]:
+        checks.wait_for_one()
+        return client.get("/logbook", params={"day": day, "kind": "command"}).json()
+
+    return read
 
 
 def without_completion(entry: dict) -> dict:
@@ -78,7 +88,7 @@ def test_a_command_still_on_its_way_isnt_finished():
     assert command_record(on_its_way).outcome is None
 
 
-def test_each_finished_command_gets_one_entry_at_the_time_it_went_up(database_url):
+def test_each_finished_command_gets_one_entry_at_the_time_it_went_up(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.commands = [command_record(DUMP_COMPLETED), command_record(TX_ON_TIMED_OUT)]
 
@@ -96,7 +106,7 @@ def test_each_finished_command_gets_one_entry_at_the_time_it_went_up(database_ur
     assert entries[0]["subject_id"] == DUMP_COMPLETED["id"]
 
 
-def test_a_command_on_its_way_waits_and_is_written_once_it_ends(database_url):
+def test_a_command_on_its_way_waits_and_is_written_once_it_ends(database_url, logged):
     on_its_way = without_completion(DUMP_COMPLETED)
     yamcs = FakeYamcs()
     yamcs.commands = [command_record(on_its_way)]
@@ -110,7 +120,7 @@ def test_a_command_on_its_way_waits_and_is_written_once_it_ends(database_url):
     assert [entry["text"].split(" · ")[1] for entry in after] == ["COMPLETED"]
 
 
-def test_a_removed_command_is_logged_and_checking_again_writes_nothing_new(database_url):
+def test_a_removed_command_is_logged_and_checking_again_writes_nothing_new(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.commands = [command_record(TX_OFF_REMOVED)]
 
@@ -123,7 +133,7 @@ def test_a_removed_command_is_logged_and_checking_again_writes_nothing_new(datab
     assert again == first
 
 
-def test_yamcs_unreachable_writes_nothing_and_ops_carries_on(database_url):
+def test_yamcs_unreachable_writes_nothing_and_ops_carries_on(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.commands = None
 
@@ -136,7 +146,7 @@ def test_yamcs_unreachable_writes_nothing_and_ops_carries_on(database_url):
     assert len(recovered) == 1
 
 
-def test_a_queued_command_gone_from_the_queue_was_lost_to_a_restart(database_url):
+def test_a_queued_command_gone_from_the_queue_was_lost_to_a_restart(database_url, logged):
     lost = command_record(DUMP_LOST_TO_A_RESTART)
     yamcs = FakeYamcs()
     yamcs.commands = [lost]
@@ -154,7 +164,7 @@ def test_a_queued_command_gone_from_the_queue_was_lost_to_a_restart(database_url
     ]
 
 
-def test_an_automatic_pass_command_says_so_in_its_entry(database_url):
+def test_an_automatic_pass_command_says_so_in_its_entry(database_url, logged):
     yamcs = FakeYamcs()
     yamcs.commands = [command_record({**DUMP_COMPLETED, "origin": "automatic-pass"})]
 
