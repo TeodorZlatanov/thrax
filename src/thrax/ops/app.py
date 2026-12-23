@@ -7,7 +7,7 @@ import random
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from xml.etree import ElementTree
@@ -85,17 +85,9 @@ from thrax.ops.pass_entries import PassWatcher
 from thrax.ops.pass_planning import PlannedFrom, add_pass_plan_routes
 from thrax.ops.pass_plans import PassPlans
 from thrax.ops.procedures import load_procedures
-from thrax.ops.replay_truth import ReplayTruthClient, ReplayTruthSource, TruthUnavailable
-from thrax.ops.replay_weeks import (
-    Mark,
-    MarkOutOfWeek,
-    MarkRequest,
-    NoSuchMark,
-    ReplayWeeks,
-    Revealed,
-    WeekRevealed,
-    WeekSummary,
-)
+from thrax.ops.replay_truth import ReplayTruthClient, ReplayTruthSource
+from thrax.ops.replay_week_routes import add_replay_week_routes
+from thrax.ops.replay_weeks import ReplayWeeks
 from thrax.ops.request_fields import Text
 from thrax.ops.run_routes import add_run_routes
 from thrax.ops.run_watchers import RunWatchers
@@ -224,14 +216,6 @@ class ListedScenario(BaseModel):
     starts_at: datetime | None
     problem: str | None
     last_run_ended_at: datetime | None
-
-
-class ReplayWeek(BaseModel):
-    """An ESA week's marks, and once it is revealed, its labels and score (null until then)."""
-
-    week_start: date
-    marks: list[Mark]
-    revealed: Revealed | None
 
 
 async def _every(seconds: float, check: Callable[[], None]) -> None:
@@ -847,89 +831,7 @@ def create_app(
 
     add_run_routes(app, missions=missions, procedures=procedures)
 
-    @app.get("/replay-weeks")
-    def replay_week_summaries() -> list[WeekSummary]:
-        """Return each ESA week with marks or a Reveal, oldest first."""
-        return replay_weeks.summaries()
-
-    @app.get("/replay-weeks/{week}")
-    def replay_week(week: date) -> ReplayWeek:
-        """Return a week's marks, and when it was revealed."""
-        return ReplayWeek(
-            week_start=week,
-            marks=replay_weeks.scored_marks(week),
-            revealed=replay_weeks.revealed(week),
-        )
-
-    @app.post(
-        "/replay-weeks/{week}/reveal",
-        responses={
-            409: {"description": "The week has been revealed already"},
-            503: {"description": "The replay service gave no labels"},
-        },
-    )
-    def reveal_week(week: date) -> ReplayWeek:
-        """Reveal a week, once and for good: fetch ESA's labels, freeze the marks, and score."""
-        if replay_weeks.revealed(week) is not None:
-            raise HTTPException(409, f"The week of {week} has been revealed already")
-        if replay_truth is None:
-            raise HTTPException(503, "No replay service to give the labels")
-        try:
-            labels = replay_truth.labels(week)
-            replay_weeks.reveal(week, labels, now())
-        except TruthUnavailable as error:
-            raise HTTPException(503, str(error)) from error
-        except WeekRevealed as error:
-            raise HTTPException(409, str(error)) from error
-        return ReplayWeek(
-            week_start=week,
-            marks=replay_weeks.scored_marks(week),
-            revealed=replay_weeks.revealed(week),
-        )
-
-    @app.post(
-        "/replay-weeks/{week}/marks",
-        status_code=201,
-        responses={409: {"description": "The week has been revealed"}},
-    )
-    def add_mark(week: date, request: MarkRequest) -> Mark:
-        """Keep a mark on an ESA week, until its Reveal."""
-        try:
-            return replay_weeks.add(week, request, now())
-        except MarkOutOfWeek as error:
-            raise HTTPException(422, str(error)) from error
-        except WeekRevealed as error:
-            raise HTTPException(409, str(error)) from error
-
-    @app.put(
-        "/replay-weeks/{week}/marks/{mark_id}",
-        responses={404: {"description": "No such mark"}, 409: {"description": "Revealed"}},
-    )
-    def edit_mark(week: date, mark_id: int, request: MarkRequest) -> Mark:
-        """Change a mark, until the week's Reveal."""
-        try:
-            return replay_weeks.edit(week, mark_id, request, now())
-        except MarkOutOfWeek as error:
-            raise HTTPException(422, str(error)) from error
-        except WeekRevealed as error:
-            raise HTTPException(409, str(error)) from error
-        except NoSuchMark as error:
-            raise HTTPException(404, str(error)) from error
-
-    @app.delete(
-        "/replay-weeks/{week}/marks/{mark_id}",
-        status_code=204,
-        responses={404: {"description": "No such mark"}, 409: {"description": "Revealed"}},
-    )
-    def remove_mark(week: date, mark_id: int) -> None:
-        """Remove a mark, until the week's Reveal."""
-        try:
-            replay_weeks.remove(week, mark_id)
-        except WeekRevealed as error:
-            raise HTTPException(409, str(error)) from error
-        except NoSuchMark as error:
-            raise HTTPException(404, str(error)) from error
-
+    add_replay_week_routes(app, weeks=replay_weeks, truth=replay_truth, now=now)
     add_handover_routes(app, handovers=handovers, now=now)
 
     add_image_routes(
