@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from thrax.fleet.registry import BALKAN_1, BALKAN_2, Fleet, FleetSpacecraft, first_fleet
-from thrax.ops.app import SpacecraftServices, create_app
+from thrax.ops.app import create_app
 from thrax.ops.choice_entries import (
     ConflictingPass,
     MadeChoice,
@@ -17,6 +17,7 @@ from thrax.ops.choice_entries import (
 )
 from thrax.ops.flight_dynamics_client import PredictedPass
 from thrax.ops.imaging_plans import image_bytes
+from thrax.ops.missions import SpacecraftServices
 from thrax.ops.sentinel_view import ImageFootprint
 from thrax.ops.spacecraft_instances import InstanceUnavailable
 from thrax.ops.stations_client import FinishedPass, InContact

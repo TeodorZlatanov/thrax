@@ -8,7 +8,6 @@ import random
 from collections.abc import AsyncGenerator, Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager, suppress
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
@@ -95,6 +94,13 @@ from thrax.ops.kept_views import CataloguedImage, SentinelViews, ViewReader, Vie
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
 from thrax.ops.mdb import MdbNames, read_mdb_names
+from thrax.ops.missions import (
+    Mission,
+    MissionOrFleet,
+    MissionRecords,
+    Missions,
+    SpacecraftServices,
+)
 from thrax.ops.mode_entries import ModeWatcher
 from thrax.ops.offset_watcher import OffsetWatcher
 from thrax.ops.pass_entries import PassWatcher
@@ -205,46 +211,11 @@ class NewNote(BaseModel):
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-type Mission = Annotated[str, Query(pattern=r"^(live(-[0-9]+)?|[0-9]+)$")]
-"""Whose records a request reads or writes: `live` for BALKAN-2-SIM's Live Mission, `live-` and the
-catalogue number for another spacecraft's, or a Scenario run's id."""
-
-type MissionOrFleet = Annotated[str, Query(pattern=r"^(fleet|live(-[0-9]+)?|[0-9]+)$")]
-"""Whose records a request reads: one mission's, or with `fleet` every spacecraft's together."""
-
-FLEET = "fleet"
-
-
-@dataclass(frozen=True)
-class SpacecraftServices:
-    """One added spacecraft's services, as the ops service reads them."""
-
-    stations: StationsSource
-    flight_dynamics: FlightDynamicsSource
-    yamcs: YamcsSource
-
-
 class _OnlyTheFirst:
     """The fleet when none is given: BALKAN-2-SIM alone."""
 
     def read(self) -> list[FleetSpacecraft]:
         return first_fleet(datetime.now(UTC))[:1]
-
-
-@dataclass(frozen=True)
-class MissionRecords:
-    """One mission's records, the Yamcs instance its checks read, and its clock."""
-
-    logbook: Logbook
-    runs: Runs
-    anomalies: Anomalies
-    yamcs: YamcsSource
-    now: Callable[[], datetime]
-    flight_dynamics: FlightDynamicsSource | None = None
-    """None for a run with no Scenario Flight Dynamics, as in tests."""
-    model: ModelName = "6U"
-    has_imager: bool = True
-    """The spacecraft model the mission flies."""
 
 
 class NewCapture(BaseModel):
@@ -525,13 +496,22 @@ def create_app(
         draws=draws,
         on_end=measure_run,
     )
-    live = MissionRecords(
-        logbook=logbook,
-        runs=runs,
-        anomalies=anomalies,
-        yamcs=yamcs,
-        now=now,
-        flight_dynamics=flight_dynamics,
+    missions = Missions(
+        pool,
+        live=MissionRecords(
+            logbook=logbook,
+            runs=runs,
+            anomalies=anomalies,
+            yamcs=yamcs,
+            now=now,
+            flight_dynamics=flight_dynamics,
+        ),
+        fleet=known_fleet,
+        services_of=services_of,
+        runner=runner,
+        scenario_runs=scenario_runs,
+        scenario_yamcs=run_yamcs,
+        scenario_flight_dynamics=scenario_flight_dynamics,
     )
 
     def model_of(mission: str) -> ModelName | None:
@@ -632,57 +612,6 @@ def create_app(
             return run
         return EndedRun(**run.model_dump(), faults=scenario_runs.faults(run.id))
 
-    def scenario_now() -> datetime:
-        try:
-            return runner.scenario_now()
-        except ServicesDown as down:
-            raise HTTPException(503, str(down)) from None
-
-    def of(mission: str, *, writing: bool = False) -> MissionRecords:
-        """Return `mission`'s records; writing to a run that has ended is refused with 409."""
-        if mission == LIVE:
-            return live
-        if mission.startswith(LIVE):
-            return of_spacecraft(mission, writing=writing)
-        active = scenario_runs.active()
-        if writing and (active is None or str(active.id) != mission):
-            raise HTTPException(409, "The run has ended.")
-        return MissionRecords(
-            logbook=Logbook(pool, mission),
-            runs=Runs(pool, mission),
-            anomalies=Anomalies(pool, mission),
-            yamcs=run_yamcs,
-            now=scenario_now,
-            flight_dynamics=scenario_flight_dynamics,
-        )
-
-    def of_spacecraft(mission: str, *, writing: bool) -> MissionRecords:
-        """Return an added spacecraft's records; writing to a retired one's is refused."""
-        spacecraft = known_fleet.of_mission(mission)
-        if spacecraft is None and services_of is not None and not known_fleet.is_known:
-            raise HTTPException(503, "Flight Dynamics isn't responding, so the fleet isn't known.")
-        if spacecraft is None or services_of is None:
-            raise HTTPException(404, f"There is no mission {mission}")
-        if writing and spacecraft.retired_at is not None:
-            raise HTTPException(409, f"{spacecraft.name} is retired. Its records don't change.")
-        services = services_of(spacecraft)
-        return MissionRecords(
-            logbook=Logbook(pool, mission),
-            runs=Runs(pool, mission),
-            anomalies=Anomalies(pool, mission),
-            yamcs=services.yamcs,
-            now=now,
-            flight_dynamics=services.flight_dynamics,
-            model=spacecraft.model,
-            has_imager=spacecraft.has_imager,
-        )
-
-    def logbook_of(mission: str) -> Logbook:
-        """Return `mission`'s Logbook to read, or with `fleet` every spacecraft's as one."""
-        if mission == FLEET:
-            return Logbook(pool, reads=known_fleet.live_missions())
-        return of(mission).logbook
-
     def checked_view(view: NewView) -> NewView:
         """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
         if view.parameter not in names.parameters:
@@ -770,7 +699,7 @@ def create_app(
         since = now() - AUTOMATIC_PASSES_LOOK_BACK
 
         def last_of(spacecraft: FleetSpacecraft) -> SpacecraftAutomaticPass:
-            records = of(spacecraft.mission).yamcs.commands_since(since)
+            records = missions.of(spacecraft.mission).yamcs.commands_since(since)
             return SpacecraftAutomaticPass(
                 mission=spacecraft.mission,
                 known=records is not None,
@@ -788,7 +717,9 @@ def create_app(
 
         def watchdog_of(spacecraft: FleetSpacecraft) -> SpacecraftWatchdog:
             watchdog = WATCHDOGS[spacecraft.model]
-            records = of(spacecraft.mission).yamcs.commands_since(at - watchdog - QUEUED_AT_MOST)
+            records = missions.of(spacecraft.mission).yamcs.commands_since(
+                at - watchdog - QUEUED_AT_MOST
+            )
             return SpacecraftWatchdog(
                 mission=spacecraft.mission,
                 known=records is not None,
@@ -818,11 +749,11 @@ def create_app(
     ) -> list[LogbookEntry]:
         """Return a day's entries or the newest `limit`, newest first; or `since`, oldest first."""
         if day is not None:
-            return logbook_of(mission).on_day(day, frozenset(kind) if kind else None)
+            return missions.logbook_of(mission).on_day(day, frozenset(kind) if kind else None)
         if since is not None:
-            return logbook_of(mission).since(since, frozenset(kind) if kind else None)
+            return missions.logbook_of(mission).since(since, frozenset(kind) if kind else None)
         if limit is not None:
-            return logbook_of(mission).newest(limit)
+            return missions.logbook_of(mission).newest(limit)
         raise HTTPException(422, "Ask for a day, a limit or a start")
 
     @app.post(
@@ -833,8 +764,8 @@ def create_app(
     def add_note(note: NewNote, mission: Mission = LIVE) -> LogbookEntry:
         """Save a note; a saved note is never changed, only followed by a correction."""
         try:
-            return of(mission, writing=True).logbook.add_note(
-                note.text, of(mission, writing=True).now(), note.corrects
+            return missions.of(mission, writing=True).logbook.add_note(
+                note.text, missions.of(mission, writing=True).now(), note.corrects
             )
         except NotANote as error:
             raise HTTPException(422, str(error)) from error
@@ -845,7 +776,7 @@ def create_app(
         step = run.steps[current.index] if current is not None else None
         if current is None or step is None or step.kind != "check":
             return run
-        newest = of(mission).yamcs.received_value(step.parameter)
+        newest = missions.of(mission).yamcs.received_value(step.parameter)
         return run.model_copy(update={"reading": read_check(step, newest, current.opened_at)})
 
     @app.get("/scenarios")
@@ -1075,7 +1006,7 @@ def create_app(
     @app.get("/procedures")
     def list_procedures(mission: Mission = LIVE) -> list[ListedProcedure]:
         """Return every Procedure file by title, with its newest run, or its problem if broken."""
-        last = of(mission).runs.last_runs()
+        last = missions.of(mission).runs.last_runs()
         return [
             ListedProcedure(**procedure.model_dump(), last_run=last.get(procedure.id))
             for procedure in procedures.values()
@@ -1098,7 +1029,9 @@ def create_app(
         try:
             return with_reading(
                 mission,
-                of(mission, writing=True).runs.start(procedure, of(mission, writing=True).now()),
+                missions.of(mission, writing=True).runs.start(
+                    procedure, missions.of(mission, writing=True).now()
+                ),
             )
         except RunActive as error:
             raise HTTPException(409, str(error)) from error
@@ -1108,7 +1041,7 @@ def create_app(
     @app.get("/runs/active")
     def active_run(mission: Mission = LIVE) -> Run | None:
         """Return the active run on its current step, or null."""
-        run = of(mission).runs.active()
+        run = missions.of(mission).runs.active()
         return None if run is None else with_reading(mission, run)
 
     @app.get("/runs")
@@ -1116,13 +1049,13 @@ def create_app(
         limit: Annotated[int, Query(ge=1, le=RUNS_AT_MOST)] = 20, mission: Mission = LIVE
     ) -> list[RunSummary]:
         """Return the newest runs, newest first."""
-        return of(mission).runs.newest(limit)
+        return missions.of(mission).runs.newest(limit)
 
     @app.get("/runs/{run_id}", responses={404: {"description": "No such run"}})
     def read_run(run_id: int, mission: Mission = LIVE) -> Run:
         """Return one run's record."""
         try:
-            return with_reading(mission, of(mission).runs.get(run_id))
+            return with_reading(mission, missions.of(mission).runs.get(run_id))
         except RunNotFound as error:
             raise HTTPException(404, str(error)) from error
 
@@ -1140,27 +1073,31 @@ def create_app(
         since it opened, it is refused unless `fail` says to record FAIL.
         """
         with _refusals():
-            run = of(mission, writing=True).runs.get(run_id)
+            run = missions.of(mission, writing=True).runs.get(run_id)
             current = current_step(run, index)
             step = run.steps[index]
-            at = of(mission, writing=True).now()
+            at = missions.of(mission, writing=True).now()
             if step.kind == "check":
                 reading = read_check(
-                    step, of(mission).yamcs.received_value(step.parameter), current.opened_at
+                    step,
+                    missions.of(mission).yamcs.received_value(step.parameter),
+                    current.opened_at,
                 )
                 if reading.outcome is None and not request.fail:
                     opened = current.opened_at.strftime("%H:%M:%S")
                     raise NotReady(f"No value received after {opened} UTC yet")
-                done = of(mission, writing=True).runs.finish_step(
+                done = missions.of(mission, writing=True).runs.finish_step(
                     run_id, index, at, reading.outcome or "FAIL", value=reading.value
                 )
             elif step.kind == "command":
                 outcome, verification = command_verdict(mission, current)
-                done = of(mission, writing=True).runs.finish_step(
+                done = missions.of(mission, writing=True).runs.finish_step(
                     run_id, index, at, outcome, command_outcome=verification
                 )
             else:
-                done = of(mission, writing=True).runs.finish_step(run_id, index, at, "SIGNED OFF")
+                done = missions.of(mission, writing=True).runs.finish_step(
+                    run_id, index, at, "SIGNED OFF"
+                )
             return with_reading(mission, done)
 
     def command_verdict(mission: str, current: StepRecord) -> tuple[StepOutcome, str]:
@@ -1172,7 +1109,7 @@ def create_app(
         if current.command_id is None:
             raise NotReady("Send the Command first")
         # Yamcs files a Command by when it was issued, just after the step opened.
-        records = of(mission).yamcs.commands_since(current.opened_at - COMMAND_LOOK_BACK)
+        records = missions.of(mission).yamcs.commands_since(current.opened_at - COMMAND_LOOK_BACK)
         if records is None:
             raise NotReady("Yamcs can't be read, so the Command's verification is unknown")
         record = next((each for each in records if each.id == current.command_id), None)
@@ -1192,7 +1129,9 @@ def create_app(
     ) -> Run:
         """Record the Command the step sent, which the browser sends through Yamcs as on S5."""
         with _refusals():
-            return of(mission, writing=True).runs.record_command(run_id, index, request.command_id)
+            return missions.of(mission, writing=True).runs.record_command(
+                run_id, index, request.command_id
+            )
 
     @app.post(
         "/runs/{run_id}/steps/{index}/skip",
@@ -1203,8 +1142,12 @@ def create_app(
         with _refusals():
             return with_reading(
                 mission,
-                of(mission, writing=True).runs.finish_step(
-                    run_id, index, of(mission, writing=True).now(), "SKIPPED", reason=request.reason
+                missions.of(mission, writing=True).runs.finish_step(
+                    run_id,
+                    index,
+                    missions.of(mission, writing=True).now(),
+                    "SKIPPED",
+                    reason=request.reason,
                 ),
             )
 
@@ -1215,8 +1158,8 @@ def create_app(
     def abort(run_id: int, request: WithReason, mission: Mission = LIVE) -> Run:
         """End the run ABORTED, with a reason."""
         with _refusals():
-            return of(mission, writing=True).runs.abort(
-                run_id, of(mission, writing=True).now(), request.reason
+            return missions.of(mission, writing=True).runs.abort(
+                run_id, missions.of(mission, writing=True).now(), request.reason
             )
 
     @app.get("/replay-weeks")
@@ -1362,7 +1305,7 @@ def create_app(
     @app.get("/file-downlinks")
     def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
         """Return the mission's File Downlinks of the last 7 days, newest first."""
-        records = of(mission)
+        records = missions.of(mission)
         since = records.now() - IMAGES_LOOK_BACK
         transfers = records.yamcs.file_transfers(since)
         if transfers is None:
@@ -1376,11 +1319,13 @@ def create_app(
     @app.get("/payload-store")
     def read_payload_store(mission: Mission = LIVE) -> PayloadStore:
         """Return the mission's Payload Store, as its newest live Housekeeping gives it."""
-        return payload_store(of(mission).yamcs, Images(pool, mission).newest_file_list_at())
+        return payload_store(
+            missions.of(mission).yamcs, Images(pool, mission).newest_file_list_at()
+        )
 
     def imaging_plans(mission: str) -> ImagingPlans:
         """The mission's Draft, with its Commands and problems as of now, and its uplinked plans."""
-        records = of(mission)
+        records = missions.of(mission)
         now = records.now()
         draft, uplinked = ImagingPlanStore(pool, mission, records.model).plans(now)
         store = payload_store(records.yamcs, None)
@@ -1433,7 +1378,7 @@ def create_app(
     )
     def add_capture(request: NewCapture, mission: Mission = LIVE) -> ImagingPlans:
         """Add a capture of an Imaging Opportunity at its best moment to the Draft."""
-        records = of(mission, writing=True)
+        records = missions.of(mission, writing=True)
         if not records.has_imager:
             raise HTTPException(409, "This spacecraft carries no imager.")
         source = records.flight_dynamics
@@ -1460,7 +1405,7 @@ def create_app(
     )
     def remove_capture(capture_id: int, mission: Mission = LIVE) -> ImagingPlans:
         """Take a capture out of the Draft."""
-        records = of(mission, writing=True)
+        records = missions.of(mission, writing=True)
         if not ImagingPlanStore(pool, mission).remove_capture(records.now(), capture_id):
             raise HTTPException(404, "The Draft has no such capture.")
         return imaging_plans(mission)
@@ -1468,7 +1413,7 @@ def create_app(
     @app.put("/imaging-plans/draft")
     def set_draft_ending(request: DraftEnding, mission: Mission = LIVE) -> ImagingPlans:
         """Set the ADCS mode the Draft ends in."""
-        records = of(mission, writing=True)
+        records = missions.of(mission, writing=True)
         ImagingPlanStore(pool, mission).set_ending(records.now(), request.ending_adcs_mode)
         return imaging_plans(mission)
 
@@ -1478,7 +1423,7 @@ def create_app(
     )
     def record_uplink(request: UplinkedCommands, mission: Mission = LIVE) -> ImagingPlans:
         """Record the Draft's Commands as sent, by their Yamcs ids; a new empty Draft follows."""
-        records = of(mission, writing=True)
+        records = missions.of(mission, writing=True)
         commands = imaging_plans(mission).draft.commands
         if not commands or len(commands) != len(request.command_ids):
             raise HTTPException(409, f"The Draft has {len(commands)} Commands to record.")
@@ -1488,18 +1433,16 @@ def create_app(
     @app.get("/anomalies")
     def list_anomalies(mission: MissionOrFleet = LIVE) -> list[AnomalySummary]:
         """Return every Anomaly: OPEN and INVESTIGATING first, then CLOSED."""
-        if mission == FLEET:
-            return Anomalies(pool, reads=known_fleet.live_missions()).all()
-        return of(mission).anomalies.all()
+        return missions.anomalies_of(mission).all()
 
     @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
     def open_anomaly(request: NewAnomaly, mission: Mission = LIVE) -> Anomaly:
         """Open an Anomaly, OPEN, with any first links and views; the Logbook records it."""
         views = [checked_view(view) for view in request.views]
-        return of(mission, writing=True).anomalies.open(
+        return missions.of(mission, writing=True).anomalies.open(
             request.title,
             request.description.strip(),
-            of(mission, writing=True).now(),
+            missions.of(mission, writing=True).now(),
             request.links,
             views,
         )
@@ -1508,7 +1451,7 @@ def create_app(
     def read_anomaly(number: int, mission: Mission = LIVE) -> Anomaly:
         """Return one Anomaly with its views, links and history."""
         with _anomaly_refusals():
-            return of(mission).anomalies.get(number)
+            return missions.of(mission).anomalies.get(number)
 
     @app.patch(
         "/anomalies/{number}",
@@ -1518,8 +1461,8 @@ def create_app(
         """Change the title or description, unless the Anomaly is CLOSED."""
         description = None if request.description is None else request.description.strip()
         with _anomaly_refusals():
-            return of(mission, writing=True).anomalies.edit(
-                number, request.title, description, of(mission, writing=True).now()
+            return missions.of(mission, writing=True).anomalies.edit(
+                number, request.title, description, missions.of(mission, writing=True).now()
             )
 
     @app.post(
@@ -1535,8 +1478,8 @@ def create_app(
     ) -> Anomaly:
         """Start investigating, close with a resolution, or reopen; the Logbook records it."""
         with _anomaly_refusals():
-            return of(mission, writing=True).anomalies.change_state(
-                number, request.state, request.resolution, of(mission, writing=True).now()
+            return missions.of(mission, writing=True).anomalies.change_state(
+                number, request.state, request.resolution, missions.of(mission, writing=True).now()
             )
 
     @app.post(
@@ -1547,16 +1490,16 @@ def create_app(
         """Save a Telemetry view: a parameter over a time range."""
         view = checked_view(request)
         with _anomaly_refusals():
-            return of(mission, writing=True).anomalies.add_view(
-                number, view, of(mission, writing=True).now()
+            return missions.of(mission, writing=True).anomalies.add_view(
+                number, view, missions.of(mission, writing=True).now()
             )
 
     @app.post("/anomalies/{number}/links", responses={404: {"description": "No such Anomaly"}})
     def add_anomaly_link(number: int, request: NewLink, mission: Mission = LIVE) -> Anomaly:
         """Link an alarm, a Logbook entry or a run; the same link again changes nothing."""
         with _anomaly_refusals():
-            return of(mission, writing=True).anomalies.add_link(
-                number, request, of(mission, writing=True).now()
+            return missions.of(mission, writing=True).anomalies.add_link(
+                number, request, missions.of(mission, writing=True).now()
             )
 
     return app
