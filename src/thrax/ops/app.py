@@ -15,7 +15,7 @@ from xml.etree import ElementTree
 
 from fastapi import FastAPI, HTTPException, Query, Response
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, StringConstraints
 
 from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
 from thrax.ground_stations.catalogue import load_station_catalogue
@@ -83,11 +83,11 @@ from thrax.ops.imaging_plans import (
 )
 from thrax.ops.kept_views import CataloguedImage, SentinelViews, ViewReader, ViewWatcher
 from thrax.ops.live_start import LiveStart, live_start
-from thrax.ops.logbook import LIVE, NEWEST_AT_MOST, EntryKind, Logbook, LogbookEntry, NotANote
+from thrax.ops.logbook import LIVE, Logbook
+from thrax.ops.logbook_routes import add_logbook_routes
 from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.missions import (
     Mission,
-    MissionOrFleet,
     MissionRecords,
     Missions,
     SpacecraftServices,
@@ -190,13 +190,6 @@ SPACECRAFT_DATABASE = (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class NewNote(BaseModel):
-    """A note the Operator writes; `corrects` names the note it puts right, if any."""
-
-    text: str = Field(min_length=1)
-    corrects: int | None = None
 
 
 type Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -699,36 +692,7 @@ def create_app(
         """Return whether each added spacecraft's Yamcs instance is up."""
         return [] if fleet_watchers is None else fleet_watchers.statuses()
 
-    @app.get("/logbook", responses={422: {"description": "No day, limit or start"}})
-    def read_logbook(
-        day: date | None = None,
-        kind: Annotated[list[EntryKind] | None, Query()] = None,
-        limit: Annotated[int | None, Query(ge=1, le=NEWEST_AT_MOST)] = None,
-        since: datetime | None = None,
-        mission: MissionOrFleet = LIVE,
-    ) -> list[LogbookEntry]:
-        """Return a day's entries or the newest `limit`, newest first; or `since`, oldest first."""
-        if day is not None:
-            return missions.logbook_of(mission).on_day(day, frozenset(kind) if kind else None)
-        if since is not None:
-            return missions.logbook_of(mission).since(since, frozenset(kind) if kind else None)
-        if limit is not None:
-            return missions.logbook_of(mission).newest(limit)
-        raise HTTPException(422, "Ask for a day, a limit or a start")
-
-    @app.post(
-        "/logbook/notes",
-        status_code=201,
-        responses={422: {"description": "Empty, or correcting an entry that isn't a note"}},
-    )
-    def add_note(note: NewNote, mission: Mission = LIVE) -> LogbookEntry:
-        """Save a note; a saved note is never changed, only followed by a correction."""
-        try:
-            return missions.of(mission, writing=True).logbook.add_note(
-                note.text, missions.of(mission, writing=True).now(), note.corrects
-            )
-        except NotANote as error:
-            raise HTTPException(422, str(error)) from error
+    add_logbook_routes(app, missions=missions)
 
     def with_reading(mission: str, run: Run) -> Run:
         """Add what the current Telemetry check sees now, read from Yamcs for this answer."""
