@@ -68,13 +68,8 @@ from thrax.ops.fleet_entries import FleetSettingWatcher
 from thrax.ops.fleet_watchers import FleetWatchers, InstanceStatus
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
 from thrax.ops.ground_pictures import GIBS_URL, GibsClient, GroundPictures, Tile
-from thrax.ops.handovers import (
-    DraftOutOfDate,
-    Handover,
-    HandoverNotFound,
-    HandoverReport,
-    Handovers,
-)
+from thrax.ops.handover_routes import add_handover_routes
+from thrax.ops.handovers import Handovers
 from thrax.ops.images import LOOK_BACK as IMAGES_LOOK_BACK
 from thrax.ops.images import (
     DownlinkResumer,
@@ -117,6 +112,7 @@ from thrax.ops.replay_weeks import (
     WeekRevealed,
     WeekSummary,
 )
+from thrax.ops.request_fields import Text
 from thrax.ops.run_watchers import RunWatchers
 from thrax.ops.runs import (
     CantBeRun,
@@ -171,7 +167,6 @@ ELEMENT_SET_EVERY_S = 300.0
 
 COMMAND_LOOK_BACK = timedelta(minutes=1)
 RUNS_AT_MOST = 100
-HANDOVERS_AT_MOST = 100
 # Often enough that a run ends within a second of its planned length, even at 60x.
 SCENARIO_EVERY_S = 1.0
 # A Pass holds the run's clock at 1x, so its AOS entry is as prompt as the Live Mission's.
@@ -331,9 +326,6 @@ class ListedProcedure(Procedure):
     last_run: RunSummary | None
 
 
-type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-
-
 class NewAnomaly(BaseModel):
     """An Anomaly to open, with the first links and views it comes with from S9 or S11."""
 
@@ -357,27 +349,12 @@ class StateRequest(BaseModel):
     resolution: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
 
 
-class NewHandover(BaseModel):
-    """A handover to sign: the range it covers, the drafted report, and the summary."""
-
-    covers_from: datetime
-    covers_to: datetime
-    report: HandoverReport
-    summary: Text
-
-
 class ReplayWeek(BaseModel):
     """An ESA week's marks, and once it is revealed, its labels and score (null until then)."""
 
     week_start: date
     marks: list[Mark]
     revealed: Revealed | None
-
-
-class DraftStart(BaseModel):
-    """When the next handover's draft starts."""
-
-    covers_from: datetime
 
 
 class SignOff(BaseModel):
@@ -1325,57 +1302,7 @@ def create_app(
         except NoSuchMark as error:
             raise HTTPException(404, str(error)) from error
 
-    @app.get("/handovers/draft-start")
-    def handover_draft_start() -> DraftStart:
-        """When the next draft starts: where the last handover ended, or 24 hours ago."""
-        return DraftStart(covers_from=handovers.draft_start(now()))
-
-    @app.post(
-        "/handovers",
-        status_code=201,
-        responses={
-            409: {"description": "Another handover was signed since the draft began"},
-            422: {"description": "No summary, or a report of the wrong shape"},
-        },
-    )
-    def sign_handover(request: NewHandover) -> Handover:
-        """Sign a handover; it is kept as signed, and the Logbook records it."""
-        if request.covers_to <= request.covers_from:
-            raise HTTPException(422, "A handover covers a time after its start")
-        try:
-            return handovers.sign(
-                request.covers_from, request.covers_to, request.report, request.summary, now()
-            )
-        except DraftOutOfDate as error:
-            raise HTTPException(409, str(error)) from error
-
-    @app.get("/handovers")
-    def list_handovers(
-        limit: Annotated[int, Query(ge=1, le=HANDOVERS_AT_MOST)] = 20,
-    ) -> list[Handover]:
-        """Return the newest handovers, newest first."""
-        return handovers.newest(limit)
-
-    @app.get("/handovers/unread")
-    def unread_handover() -> Handover | None:
-        """Return the newest handover while it is unread, for S8's card; null otherwise."""
-        return handovers.unread()
-
-    @app.get("/handovers/{handover_id}", responses={404: {"description": "No such handover"}})
-    def read_handover(handover_id: int) -> Handover:
-        """Return one handover, as signed."""
-        try:
-            return handovers.get(handover_id)
-        except HandoverNotFound as error:
-            raise HTTPException(404, str(error)) from error
-
-    @app.post("/handovers/{handover_id}/read", responses={404: {"description": "No such handover"}})
-    def mark_handover_read(handover_id: int) -> Handover:
-        """Mark a handover read, so S8 stops showing it; doing it again changes nothing."""
-        try:
-            return handovers.mark_read(handover_id, now())
-        except HandoverNotFound as error:
-            raise HTTPException(404, str(error)) from error
+    add_handover_routes(app, handovers=handovers, now=now)
 
     @app.get("/images")
     def list_images(mission: Mission = LIVE) -> list[CataloguedImage]:
