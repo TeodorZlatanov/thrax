@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { askThrax } from "../session/askThrax";
 
 const PROCEDURES_PATH = "/api/ops/procedures";
 const RUNS_PATH = "/api/ops/runs";
@@ -249,7 +250,7 @@ export function parseActiveRun(body: unknown): Run | null {
 async function changeRun(url: string, body: object, method = "POST"): Promise<Run> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

@@ -4,6 +4,7 @@ import type { MissionAddresses } from "../mission/missionAddresses";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { LOST_AFTER_MS } from "../polling/usePoll";
 import { yamcsFeed } from "./yamcsFeed";
+import { askThrax } from "../session/askThrax";
 
 const READ_AGAIN_AFTER_MS = 1000;
 
@@ -63,7 +64,7 @@ function follow<T>(
     unreadTimer ??= setTimeout(() => show({ lost: true }), LOST_AFTER_MS);
     try {
       const signal = AbortSignal.any([current.signal, AbortSignal.timeout(LOST_AFTER_MS)]);
-      const response = await fetch(record.url(instance), { signal });
+      const response = await askThrax(record.url(instance), { signal });
       if (!response.ok) throw new Error(`Yamcs answered ${response.status}`);
       const body: unknown = await response.json();
       if (current.signal.aborted) return;

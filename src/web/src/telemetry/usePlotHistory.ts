@@ -10,6 +10,7 @@ import {
 import { WINDOW_MS } from "./plotModel";
 import type { PlotRange } from "./plotRange";
 import type { TelemetryValue } from "./yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 const ARCHIVE_PAGE_TIMEOUT_MS = 10_000;
 const TRY_AGAIN_AFTER_MS = 10_000;
@@ -24,7 +25,7 @@ export type PlotHistory =
 type Answered = { request: string; history: PlotHistory };
 
 async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, {
+  const response = await askThrax(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(ARCHIVE_PAGE_TIMEOUT_MS)]),
   });
   if (!response.ok) throw new Error(`The archive answered ${response.status}`);

@@ -15,6 +15,8 @@ host needs nothing but python3 and Docker.
     ./manage.py check               format check, lint, typecheck, import contracts, tests
     ./manage.py test-yamcs          the tests that need the running Yamcs (start it with up)
     ./manage.py test-yamcs-java     the Java tests of Thrax's Yamcs extensions, run by Maven
+    ./manage.py password-link <username>
+                                    print a link that lets an account choose a new password
     ./manage.py hooks               turn on the git hooks in .githooks/ (once per clone)
 """
 
@@ -102,6 +104,8 @@ def main(argv: list[str]) -> int:
                 "test",
                 *args,
             )
+        case "password-link":
+            return in_toolbox("python", "-m", "thrax.accounts.make_password_link", *args)
         case "hooks":
             return subprocess.call(["git", "config", "core.hooksPath", ".githooks"], cwd=ROOT)
         case _:

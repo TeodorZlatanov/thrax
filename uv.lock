@@ -1879,6 +1879,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
+    { name = "argon2-cffi" },
     { name = "fastapi" },
     { name = "granian" },
     { name = "httpx2" },
@@ -1909,6 +1910,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "fastapi", specifier = ">=0.161.1" },
     { name = "granian", specifier = ">=2.8.5" },
     { name = "httpx2", specifier = ">=2.16.0" },

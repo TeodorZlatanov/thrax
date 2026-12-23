@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { parsePassDetail, type SkyPathPoint } from "../passes/passesApi";
+import { askThrax } from "../session/askThrax";
 
 /** How long to wait before asking again for a pass detail that couldn't be fetched. */
 const RETRY_AFTER_MS = 10_000;
@@ -31,7 +32,7 @@ export function useSkyPaths(passIds: readonly string[]): SkyPaths {
 
     const fetchSkyPath = async (passId: string) => {
       try {
-        const response = await fetch(`${passesUrl}/${encodeURIComponent(passId)}`, {
+        const response = await askThrax(`${passesUrl}/${encodeURIComponent(passId)}`, {
           signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
         });
         if (!response.ok) throw new Error(`Flight Dynamics answered ${response.status}`);

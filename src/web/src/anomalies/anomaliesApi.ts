@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { askThrax } from "../session/askThrax";
 
 const ANOMALIES_PATH = "/api/ops/anomalies";
 
@@ -147,7 +148,7 @@ export function anomalyUrl(addresses: MissionAddresses, number: number, part = "
 async function send(url: string, method: string, body: object): Promise<Anomaly> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { Place } from "../pictureApi";
 import { groundPoint } from "./earth";
 import { tileAt, tileDegrees, type TileId, tileKey, tilesFor } from "./groundTiles";
+import { askThrax } from "../../session/askThrax";
 
 /**
  * How the ground in the view stands: none in sight, a picture, one on its way, or none to be had,
@@ -161,7 +162,7 @@ export class GroundPictures {
       tile.againAtMs = performance.now() + againInMs;
     };
     try {
-      const response = await fetch(`/api/ops/ground-pictures/${tileKey(tile.id)}`, {
+      const response = await askThrax(`/api/ops/ground-pictures/${tileKey(tile.id)}`, {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       // Only `ops` itself says when to ask again; a proxy in front of a stopped `ops` doesn't.

@@ -50,6 +50,8 @@ import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import "./AppShell.css";
+import { AccountMenu } from "../session/AccountMenu";
+import { useSession } from "../session/useSession";
 import { MissionMenu } from "./MissionMenu";
 import { ScenarioBanner } from "./ScenarioBanner";
 import { SCREEN_PATHS, type Screen, useScreen } from "./screens";
@@ -266,7 +268,9 @@ export function AppShell() {
     HEALTH_POLL_MS,
     parseHealth,
   );
-  const noServiceAnswers = clock.status === "lost" && isLost(flightDynamicsHealth);
+  const { onlyAccountsDown } = useSession();
+  const noServiceAnswers =
+    clock.status === "lost" && isLost(flightDynamicsHealth) && !onlyAccountsDown;
   const passes = usePredictionPoll(`${addresses.flightDynamics}/passes`, parsePasses);
   const eclipses = usePredictionPoll(`${addresses.flightDynamics}/eclipses`, parseEclipses);
   const pastEclipses = usePredictionPoll(
@@ -468,7 +472,7 @@ export function AppShell() {
         inert={noServiceAnswers}
       >
         <div className="rail-slot">
-          <nav className="rail" aria-label="Screens">
+          <div className="rail">
             <div className="rail-head">
               <div className="rail-logo" aria-label="THRAX">
                 <ThraxMark />
@@ -505,45 +509,48 @@ export function AppShell() {
               </button>
             </div>
             <hr />
-            {RAIL.map((entry) => (
-              <a
-                key={entry.screen}
-                href={SCREEN_PATHS[entry.screen]}
-                className={entry.screen === screen ? "rail-item active" : "rail-item"}
-                aria-current={entry.screen === screen ? "page" : undefined}
-                onClick={(event) => {
-                  // A new tab or window opens as the browser does it; a plain click stays here.
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey)
-                    return;
-                  event.preventDefault();
-                  // The rail opens the Logbook on today, whatever day an event log entry chose.
-                  if (entry.screen === "logbook") {
-                    setLogbookDayWanted(null);
-                    setLogbookMissionWanted(null);
-                    setHandoverWanted(null);
-                  }
-                  if (entry.screen === "procedures") setProcedureRunWanted(null);
-                  if (entry.screen === "telemetry") setPlotRangeWanted(null);
-                  if (entry.screen === "anomalies") setAnomalyWanted(null);
-                  if (entry.screen === "debriefs") setDebriefWanted(null);
-                  setPastRun(null);
-                  openScreen(entry.screen);
-                }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  aria-hidden="true"
+            <nav className="rail-screens" aria-label="Screens">
+              {RAIL.map((entry) => (
+                <a
+                  key={entry.screen}
+                  href={SCREEN_PATHS[entry.screen]}
+                  className={entry.screen === screen ? "rail-item active" : "rail-item"}
+                  aria-current={entry.screen === screen ? "page" : undefined}
+                  onClick={(event) => {
+                    // A new tab or window opens as the browser does it; a plain click stays here.
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey)
+                      return;
+                    event.preventDefault();
+                    // The rail opens the Logbook on today, whatever day an event log entry chose.
+                    if (entry.screen === "logbook") {
+                      setLogbookDayWanted(null);
+                      setLogbookMissionWanted(null);
+                      setHandoverWanted(null);
+                    }
+                    if (entry.screen === "procedures") setProcedureRunWanted(null);
+                    if (entry.screen === "telemetry") setPlotRangeWanted(null);
+                    if (entry.screen === "anomalies") setAnomalyWanted(null);
+                    if (entry.screen === "debriefs") setDebriefWanted(null);
+                    setPastRun(null);
+                    openScreen(entry.screen);
+                  }}
                 >
-                  {entry.icon}
-                </svg>
-                <span className="rail-label">{entry.name}</span>
-              </a>
-            ))}
-          </nav>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    {entry.icon}
+                  </svg>
+                  <span className="rail-label">{entry.name}</span>
+                </a>
+              ))}
+            </nav>
+            <AccountMenu />
+          </div>
         </div>
 
         {scenarioRun && <ScenarioBanner run={scenarioRun} clock={clock} />}

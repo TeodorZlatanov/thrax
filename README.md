@@ -4,7 +4,7 @@
   <a href="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml" title="CI"><img src="https://github.com/TeodorZlatanov/thrax/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://www.docker.com/" title="Docker"><img src="https://img.shields.io/badge/runs%20on-Docker-2496ED" alt="Docker"></a>
   <a href="https://www.python.org/" title="Python 3.14"><img src="https://img.shields.io/badge/python-3.14-blue" alt="Python 3.14"></a>
-  <a href="https://fastapi.tiangolo.com/" title="FastAPI"><img src="https://img.shields.io/badge/FastAPI-6%20services-009688" alt="FastAPI"></a>
+  <a href="https://fastapi.tiangolo.com/" title="FastAPI"><img src="https://img.shields.io/badge/FastAPI-7%20services-009688" alt="FastAPI"></a>
   <a href="https://yamcs.org/" title="Yamcs 5.13"><img src="https://img.shields.io/badge/Yamcs-5.13-1F4E79" alt="Yamcs 5.13"></a>
   <a href="https://www.postgresql.org/" title="PostgreSQL 18"><img src="https://img.shields.io/badge/postgres-18-4169E1" alt="PostgreSQL 18"></a>
   <a href="https://react.dev/" title="React 19"><img src="https://img.shields.io/badge/React-19-61DAFB" alt="React 19"></a>
@@ -83,6 +83,7 @@ flowchart TD
         FD["flight_dynamics<br/>fleet · passes · eclipses<br/>imaging opportunities"]
         Ops["ops<br/>logbook · procedures · anomalies<br/>handovers · scenarios · images"]
         Replay["replay<br/>CatSat · ESA weeks"]
+        Accounts["accounts<br/>who may use Thrax"]
     end
 
     subgraph link["Space link · CCSDS Frames over UDP"]
@@ -92,6 +93,7 @@ flowchart TD
 
     Caddy -->|"/api/fd · /api/ops · /api/replay"| services
     Caddy -->|"/yamcs"| Yamcs
+    Caddy -.->|"signed in?"| Accounts
 
     CelesTrak[("CelesTrak<br/>element sets")] --> FD
     OpenMeteo[("Open-Meteo<br/>cloud cover")] --> Ops
@@ -100,11 +102,13 @@ flowchart TD
     SatNOGS[("SatNOGS DB<br/>CatSat Frames")] --> Replay
     ESA[("ESA-ADB<br/>anomaly dataset")] --> Replay
     Ops --> Postgres[("PostgreSQL")]
+    Accounts --> Postgres
     Ops -->|"events"| Yamcs
     Replay -->|"recorded Frames"| Yamcs
 ```
 
-Caddy also routes `/api/sim` and `/api/stations` to those two services' own HTTP APIs. A Scenario
+Caddy asks `accounts` about every request before passing it on, so nothing but the sign-in page
+answers someone signed out. It also routes `/api/sim` and `/api/stations` to those two services' own HTTP APIs. A Scenario
 run starts a second set of `sim`, `flight_dynamics` and `stations` with their own Yamcs instance.
 `ops` steers them through `/instructor/` endpoints that Caddy never routes, so the operator's
 screens can't see the injected faults until the debrief reveals them.
@@ -221,10 +225,11 @@ metres a pixel, and says when an Image would be too dark.
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
 | `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, ground pictures, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search, NASA GIBS |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
+| `accounts` | Who may use Thrax, their sessions, and the check Caddy makes on every request | PostgreSQL |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
-where each ADCS mode points, `links` the UDP link, `fleet` the spacecraft flown and how a service
-hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
+where each ADCS mode points, `links` the UDP link, `postgres` how a service opens its database,
+`fleet` the spacecraft flown and how a service hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the shared data.
 
 <p align="center"><img src="docs/images/ground-stations.jpg" width="900" alt="Ground Stations during a pass over Svalbard, which serves BALKAN-1-SIM: elevation, range, range rate, Eb/N0, link margin, Doppler shift and Frames received"></p>
 
@@ -240,7 +245,7 @@ hosts them, and `element_sets`, `ground_stations` and `spacecraft_model` the sha
   shared packages depend on no service, and the Onboard Software never reaches into the physics.
 - **Decisions are written down.** `docs/adr/` records the choices that are hard to reverse: a
   hybrid Simulator shadowing the real orbit, Yamcs as the core, a canvas globe instead of Cesium,
-  and one Yamcs instance per spacecraft.
+  one Yamcs instance per spacecraft, and accounts of Thrax's own checked at the proxy.
 - **One command checks everything.** `./manage.py check` runs format, lint, types (`ty`, `tsc`),
   the import contracts, about 1,150 Python tests and 800 web tests. The pre-commit hook runs it on
   every commit, and CI runs the same steps on every push, plus the tests against a real Yamcs and a
@@ -288,7 +293,9 @@ Central and takes a few minutes. `docker compose logs -f yamcs` shows the progre
 | Operator UI | http://localhost:8080 |
 | Yamcs web interface | http://localhost:8080/yamcs/ |
 
-Every port is bound to `127.0.0.1`. There is no login.
+Every port is bound to `127.0.0.1`. The first time you open Thrax, it asks you to create the first
+account, and from then on to sign in. If you forget the password,
+`./manage.py password-link <username>` prints a link to choose a new one.
 
 **Optional data.** The live mission and the Scenarios need nothing more. Replay has two sources
 that need setup:
@@ -363,8 +370,10 @@ Third-party code is kept on a short leash, in the lockfile settings and in the c
 Thrax is a complete system that runs on one machine with Docker Compose. It is not deployed
 anywhere. This is what is still to do before it could run as a production service:
 
-- **Login and roles.** There is no login. It needs OIDC sign-in and roles (viewer, Operator,
-  Instructor), checked on the server for every operation.
+- **Roles.** Everyone signs in, and the proxy checks every request, but everyone signed in can do
+  everything. It needs roles (Viewer, Operator, Instructor) and a way to invite people.
+- **Hosting.** Sessions travel over plain HTTP on `localhost`, and whoever opens a new Thrax first
+  makes the first account. Both have to change before it is reachable from anywhere else.
 - **Live updates.** Telemetry, Commands, the Command queue and alarms arrive over Yamcs's
   WebSocket. Thrax's own services are still polled, and `ops` should push its changes the same way.
 - **Delivery.** CI checks every push, but there is no production image and no deploy yet. The

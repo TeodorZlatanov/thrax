@@ -7,6 +7,7 @@ import {
 import { FLEET_URL } from "../mission/fleetApi";
 import type { Priority } from "../passPlan/passPlanApi";
 import { isRecord } from "../telemetry/yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 /** The most spacecraft that fly at once, as Flight Dynamics refuses a ninth. */
 export const MOST_FLYING = 8;
@@ -38,7 +39,7 @@ const UNREACHABLE = "Couldn't reach Flight Dynamics. Try again.";
 type FleetChange = { method: "POST" | "PUT"; body: object };
 
 async function ask(url: string, change?: FleetChange): Promise<unknown> {
-  const response = await fetch(
+  const response = await askThrax(
     url,
     change === undefined
       ? {}

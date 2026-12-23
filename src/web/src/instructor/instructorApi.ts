@@ -1,3 +1,5 @@
+import { askThrax } from "../session/askThrax";
+
 /** The ops service's Scenarios and runs, which only S13 reads. */
 export const SCENARIOS_URL = "/api/ops/scenarios";
 
@@ -95,7 +97,7 @@ export function parseRunOrNone(body: unknown): { run: ScenarioRun | null } {
 async function send(url: string, body: object | null): Promise<ScenarioRun> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body === null ? null : JSON.stringify(body),
@@ -197,7 +199,7 @@ export type ClockSetting = { speed: 1 | 10 | 60; paused: boolean };
 export async function setScenarioClock(setting: ClockSetting): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${ACTIVE_RUN_URL}/clock`, {
+    response = await askThrax(`${ACTIVE_RUN_URL}/clock`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(setting),
@@ -290,7 +292,7 @@ export function parseFaults(body: unknown): RunFaults {
 async function sendFault(url: string, body: object | null): Promise<RunFault> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body === null ? null : JSON.stringify(body),
@@ -321,7 +323,7 @@ export function clearFault(faultId: number): Promise<RunFault> {
 export async function revealFaults(): Promise<RunFaults> {
   let response: Response;
   try {
-    response = await fetch(`${ACTIVE_RUN_URL}/reveal`, { method: "POST" });
+    response = await askThrax(`${ACTIVE_RUN_URL}/reveal`, { method: "POST" });
   } catch {
     throw new Error("Couldn't reach the ops service. Try again.");
   }

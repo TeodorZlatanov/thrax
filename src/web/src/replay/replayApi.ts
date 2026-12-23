@@ -1,5 +1,6 @@
 import { parseTrack, type Track } from "../orbit/flightDynamicsApi";
 import { isRecord } from "../telemetry/yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 /** A SatNOGS station that heard a stretch, placed by its grid locator when it gave one. */
 export type Station = {
@@ -84,7 +85,7 @@ export function parseReplayStatus(body: unknown): ReplayStatus {
 
 /** Start fetching the last 2 weeks of CatSat; throws the service's reason when it refuses. */
 export async function startFetch(): Promise<void> {
-  const response = await fetch(`${REPLAY_URL}/fetch`, { method: "POST" });
+  const response = await askThrax(`${REPLAY_URL}/fetch`, { method: "POST" });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     throw new Error(
@@ -95,7 +96,7 @@ export async function startFetch(): Promise<void> {
 
 /** Delete a kept stretch. */
 export async function deleteStretch(id: string): Promise<void> {
-  const response = await fetch(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}`, {
+  const response = await askThrax(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
   if (!response.ok) throw new Error("Couldn't delete the stretch. Try again.");
@@ -167,7 +168,7 @@ export function parseOpenProgress(body: unknown): OpenProgress {
 
 /** Open a kept stretch; throws the service's reason when it refuses. */
 export async function openStretch(id: string): Promise<void> {
-  const response = await fetch(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}/open`, {
+  const response = await askThrax(`${REPLAY_URL}/stretches/${encodeURIComponent(id)}/open`, {
     method: "POST",
   });
   if (!response.ok) throw new Error("Couldn't open the stretch. Try again.");
@@ -215,7 +216,7 @@ export async function changePlayhead(change: {
   speed?: (typeof SPEEDS)[number];
   at?: string;
 }): Promise<Playhead> {
-  const response = await fetch(`${REPLAY_URL}/playhead`, {
+  const response = await askThrax(`${REPLAY_URL}/playhead`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(change),
@@ -300,7 +301,7 @@ export function orbitUrl(stretchId: string, atIso: string): string {
 
 /** Ask CelesTrak again for a stretch kept without an element set; throws the reason it fails. */
 export async function askCelesTrakAgain(stretchId: string): Promise<void> {
-  const response = await fetch(
+  const response = await askThrax(
     `${REPLAY_URL}/stretches/${encodeURIComponent(stretchId)}/element-set`,
     { method: "POST" },
   );
@@ -337,7 +338,7 @@ export function parseEsaState(body: unknown): EsaState {
 
 /** Open a Mission 2 week by its Monday; throws when the service refuses. */
 export async function openWeek(week: string): Promise<void> {
-  const response = await fetch(`${REPLAY_URL}/esa/weeks/${encodeURIComponent(week)}/open`, {
+  const response = await askThrax(`${REPLAY_URL}/esa/weeks/${encodeURIComponent(week)}/open`, {
     method: "POST",
   });
   if (!response.ok) throw new Error("Couldn't open the week. Try again.");
@@ -417,7 +418,7 @@ export function parseReplayWeek(body: unknown): ReplayWeek {
 export type MarkDraft = { start: string; end: string; channel: number | null; note: string };
 
 async function sendMark(url: string, method: string, mark?: MarkDraft): Promise<void> {
-  const response = await fetch(url, {
+  const response = await askThrax(url, {
     method,
     headers: mark === undefined ? undefined : { "content-type": "application/json" },
     body: mark === undefined ? undefined : JSON.stringify(mark),

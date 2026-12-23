@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { LOST_AFTER_MS, type Poll, type PollOptions } from "./usePoll";
+import { askThrax } from "../session/askThrax";
 
 /** One of the addresses polled together, and what its answer is known by. */
 export type KeyedRequest = { key: string; url: string };
@@ -57,7 +58,7 @@ export function usePollEach<T>(
           AbortSignal.timeout(Math.min(Math.max(everyMs, LOST_AFTER_MS), 30_000)),
         ]);
         const ask = async ({ key, url }: KeyedRequest): Promise<KeyedAnswer<T>> => {
-          const response = await fetch(url, { signal });
+          const response = await askThrax(url, { signal });
           if (!response.ok) throw new Error(`${url} answered ${response.status}`);
           return { key, answer: parse(await response.json()), lost: false };
         };

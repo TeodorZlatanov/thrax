@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { alarmCount } from "../alarms/alarmsView";
 import { type ActiveAlarms, alarmsOf } from "../alarms/useAlarms";
+import { useDismissal } from "../controls/useDismissal";
 import { SPACECRAFT_COLOURS } from "../mission/fleetApi";
 import { flyingOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
@@ -40,23 +41,8 @@ export function MissionMenu({ alarms, justSwitched, onManage, onInstructor }: Mi
     if (justSwitched) button.current?.focus();
   }, [justSwitched]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    const closeOutside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    document.addEventListener("pointerdown", closeOutside);
-    return () => {
-      document.removeEventListener("keydown", closeOnEscape);
-      document.removeEventListener("pointerdown", closeOutside);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissal(open, close, root, button);
 
   return (
     <div className="mission-menu" ref={root}>

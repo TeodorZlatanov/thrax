@@ -1,0 +1,94 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+
+import { ModalDialog } from "../controls/ModalDialog";
+import { addressAfterSignIn, linkTokenOf } from "./afterSignIn";
+import type { SignedInAccount } from "./sessionApi";
+import { PasswordLinkPage, SignInForm, SignInPage } from "./SignInPage";
+import { SessionContext } from "./useSession";
+import { useSessionCheck } from "./useSessionCheck";
+import { rememberSignedIn, wasSignedIn } from "./wasSignedIn";
+
+/** Start afresh on Mission Overview, with nothing left of whoever was signed in. */
+function startAfresh(): void {
+  window.location.assign("/");
+}
+
+/**
+ * Shows Thrax only to someone signed in, and the sign-in page to anyone else.
+ *
+ * When the session ends while a screen is open, the screen stays as it is under a dialog that asks
+ * to sign in again, so nothing typed is lost. Somebody else signing in there starts afresh.
+ */
+function SignedInOnly({ children }: { children: ReactNode }) {
+  const { latest, unreachable, onlyAccountsDown, take, checkNow } = useSessionCheck();
+  // Who the screens were opened for, kept when the session ends.
+  const [opened, setOpened] = useState<SignedInAccount | null>(null);
+  const [endedBefore] = useState(wasSignedIn);
+  const [elsewhere] = useState(() => addressAfterSignIn(window.location));
+  const opensOn = useRef<HTMLInputElement>(null);
+
+  const current = latest?.account ?? null;
+  if (opened === null && current !== null) setOpened(current);
+  // Another window of this browser signed out, and somebody else in.
+  const replaced = opened !== null && current !== null && current.id !== opened.id;
+
+  useEffect(() => {
+    if (opened === null) return;
+    rememberSignedIn();
+    if (elsewhere !== null) window.location.replace(elsewhere);
+  }, [opened, elsewhere]);
+  useEffect(() => {
+    if (replaced) startAfresh();
+  }, [replaced]);
+
+  const account = current ?? opened;
+  const session = useMemo(() => ({ account, onlyAccountsDown }), [account, onlyAccountsDown]);
+
+  const signedIn = (by: SignedInAccount) => take({ account: by, firstAccountNeeded: false });
+
+  if (opened === null) {
+    if (latest === null && !unreachable) return null;
+    return (
+      <SignInPage
+        firstAccountNeeded={latest?.firstAccountNeeded ?? false}
+        sessionEnded={endedBefore}
+        unreachable={unreachable}
+        onSignedIn={signedIn}
+        onFirstAccountExists={checkNow}
+      />
+    );
+  }
+  if (replaced || elsewhere !== null) return null;
+
+  return (
+    <SessionContext value={session}>
+      <div className="session-frame">
+        {unreachable && (
+          <p className="session-strip" role="status">
+            Thrax can&apos;t check sessions right now. Retrying.
+          </p>
+        )}
+        {children}
+        {latest !== null && current === null && (
+          // It can't be closed: nothing on the screen under it works without a session.
+          <ModalDialog title="Your session ended" initialFocus={opensOn}>
+            <p className="muted">Sign in to go on where you were. Nothing you typed is lost.</p>
+            <SignInForm
+              unreachable={unreachable}
+              username={opened.username}
+              opensOn={opensOn}
+              onSignedIn={signedIn}
+            />
+          </ModalDialog>
+        )}
+      </div>
+    </SessionContext>
+  );
+}
+
+/** The way into Thrax: a password link's own page, and everything else behind signing in. */
+export function SessionGate({ children }: { children: ReactNode }) {
+  const [linkToken] = useState(() => linkTokenOf(window.location));
+  if (linkToken !== null) return <PasswordLinkPage token={linkToken} onSignedIn={startAfresh} />;
+  return <SignedInOnly>{children}</SignedInOnly>;
+}

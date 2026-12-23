@@ -1,5 +1,6 @@
 import type { MissionAddresses } from "../mission/missionAddresses";
 import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
+import { askThrax } from "../session/askThrax";
 
 /** The Yamcs processors that raise alarms: live Telemetry, and the Onboard store's Dumps. */
 export type AlarmProcessor = "realtime" | "dump";
@@ -276,7 +277,7 @@ async function changeAlarm(
   action: string,
   body: object,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await askThrax(
     `${alarmsUrl(addresses, alarm.processor)}${alarm.name}/${alarm.seqNum}:${action}`,
     {
       method: "POST",

@@ -1,0 +1,126 @@
+const ACCOUNTS_URL = "/api/accounts";
+/** Who this browser is signed in as. */
+export const SESSION_URL = `${ACCOUNTS_URL}/session`;
+
+/** The account a browser is signed in to. */
+export type SignedInAccount = { id: string; name: string; username: string };
+
+/** What the page needs before it shows anything. */
+export type SessionState = { account: SignedInAccount | null; firstAccountNeeded: boolean };
+
+/** What came of sending one of the sign-in page's forms. */
+export type Outcome =
+  | { kind: "signed-in"; account: SignedInAccount }
+  | { kind: "wrong" }
+  | { kind: "wait"; untilMs: number }
+  | { kind: "field"; field: string; problem: string }
+  | { kind: "first-account-exists" }
+  | { kind: "link-ended" }
+  | { kind: "unreachable" };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseAccount(value: unknown): SignedInAccount {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.name !== "string" ||
+    typeof value.username !== "string"
+  ) {
+    throw new Error("Not an account");
+  }
+  return { id: value.id, name: value.name, username: value.username };
+}
+
+/** Check `GET /session`'s answer. */
+export function parseSession(body: unknown): SessionState {
+  if (!isRecord(body)) throw new Error("Not a session");
+  return {
+    account: body.account === null ? null : parseAccount(body.account),
+    firstAccountNeeded: body.first_account_needed === true,
+  };
+}
+
+async function outcomeOf(response: Response): Promise<Outcome> {
+  if (response.ok) {
+    return { kind: "signed-in", account: parseAccount((await response.json()).account) };
+  }
+  if (response.status === 401) return { kind: "wrong" };
+  if (response.status === 409) return { kind: "first-account-exists" };
+  if (response.status === 410) return { kind: "link-ended" };
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get("retry-after"));
+    return { kind: "wait", untilMs: Date.now() + (seconds > 0 ? seconds : 60) * 1000 };
+  }
+  if (response.status === 422) {
+    const detail: unknown = (await response.json()).detail;
+    if (
+      isRecord(detail) &&
+      typeof detail.field === "string" &&
+      typeof detail.problem === "string"
+    ) {
+      return { kind: "field", field: detail.field, problem: detail.problem };
+    }
+  }
+  return { kind: "unreachable" };
+}
+
+async function send(path: string, body: object): Promise<Outcome> {
+  try {
+    const response = await fetch(`${ACCOUNTS_URL}/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return await outcomeOf(response);
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+/** Sign in with a username and its password. */
+export function signIn(username: string, password: string): Promise<Outcome> {
+  return send("session", { username, password });
+}
+
+/** Make the first account, and sign in to it. */
+export function createFirstAccount(
+  name: string,
+  username: string,
+  password: string,
+): Promise<Outcome> {
+  return send("first-account", { name, username, password });
+}
+
+/** Give a password link's account a new password, and sign in to it. */
+export function choosePassword(token: string, password: string): Promise<Outcome> {
+  return send("links/password", { token, password });
+}
+
+/** Whose password a link changes; null when it no longer works. Throws when nothing answers. */
+export async function lookAtLink(token: string): Promise<{ username: string } | null> {
+  const response = await fetch(`${ACCOUNTS_URL}/links/look`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (response.status === 410) return null;
+  const body: unknown = response.ok ? await response.json() : null;
+  if (!isRecord(body) || typeof body.username !== "string") {
+    throw new Error(`The link can't be read: ${response.status}`);
+  }
+  return { username: body.username };
+}
+
+/** End this browser's session; throws when it can't be ended. */
+export async function signOut(): Promise<void> {
+  const response = await fetch(SESSION_URL, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`Signing out answered ${response.status}`);
+}

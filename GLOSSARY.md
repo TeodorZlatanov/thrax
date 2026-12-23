@@ -12,6 +12,18 @@ _Avoid_: EnduroSat (the real satellite's owner), the company, the team
 The mission control platform Thrax Orbital uses to fly its spacecraft.
 _Avoid_: the app, the MCS, the system
 
+**Account**:
+Someone's own way into Thrax: a name, a username and a password. The first one is made on the empty sign-in page.
+_Avoid_: user, profile, login
+
+**Session**:
+One browser signed in to an account, from signing in until it signs out, is left unused or is a week old. Every request to Thrax needs one.
+_Avoid_: login, token
+
+**Password link**:
+An address that lets whoever holds it choose an account's new password, once. Thrax sends no email, so someone passes it on.
+_Avoid_: reset email, reset token
+
 ## Spacecraft
 
 **BALKAN-2-SIM**:

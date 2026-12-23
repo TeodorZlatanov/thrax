@@ -9,6 +9,7 @@ import { parameterInfo, parameterOptionsFor } from "./replayParameters";
 import { bandAt, decimate, dragInterval, runsByMedian } from "./replayView";
 import { REPLAY_ARCHIVES, type ReplayKind } from "./replayApi";
 import "../telemetry/Telemetry.css";
+import { askThrax } from "../session/askThrax";
 
 const PLOT_HEIGHT_PX = 120;
 /** Above this many samples a plot shows its line alone: a dot each would bury it. */
@@ -47,7 +48,7 @@ const CATEGORY_CLASS = { Anomaly: "anomaly", "Rare Event": "rare", "Communicatio
 type Read = { key: string; series: ArchivedSeries | null; failed: boolean };
 
 async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url);
+  const response = await askThrax(url);
   if (!response.ok) throw new Error(`Yamcs answered ${response.status}`);
   return response.json();
 }

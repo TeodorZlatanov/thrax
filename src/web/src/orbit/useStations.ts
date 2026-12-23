@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { type GroundStation, parseStations } from "./flightDynamicsApi";
+import { askThrax } from "../session/askThrax";
 
 const RETRY_EVERY_MS = 10_000;
 const TIMEOUT_MS = 3000;
@@ -23,7 +24,7 @@ export function useStations(): StationsLoad {
     const attempt = async () => {
       try {
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-        const response = await fetch(url, { signal });
+        const response = await askThrax(url, { signal });
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const stations = parseStations(await response.json());
         setLoad({ stations, status: "loaded" });

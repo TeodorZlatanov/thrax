@@ -1,4 +1,5 @@
 import { isRecord } from "../telemetry/yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 /** Where ops proposes who gets each station over the next 24 hours. */
 export const PASS_PLAN_URL = "/api/ops/pass-plan";
@@ -221,7 +222,7 @@ export function parsePassPlan(body: unknown): PassPlanAnswer {
 const UNREACHABLE = "Couldn't reach the ops service. Try again.";
 
 async function send(path: string, method: "PUT" | "POST", body: object): Promise<unknown> {
-  const response = await fetch(`${PASS_PLAN_URL}/${path}`, {
+  const response = await askThrax(`${PASS_PLAN_URL}/${path}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

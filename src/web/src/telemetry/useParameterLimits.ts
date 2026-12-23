@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import type { PlotLimit } from "./plotModel";
 import { parseParameterLimits } from "./yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 const DATABASE_TIMEOUT_MS = 10_000;
 const NO_LIMITS: readonly PlotLimit[] = [];
@@ -20,7 +21,7 @@ async function fetchLimits(
   name: string,
   signal: AbortSignal,
 ): Promise<readonly PlotLimit[]> {
-  const response = await fetch(url, {
+  const response = await askThrax(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(DATABASE_TIMEOUT_MS)]),
   });
   if (!response.ok) throw new Error(`The spacecraft database answered ${response.status}`);

@@ -1,4 +1,5 @@
 import { isRecord } from "../telemetry/yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 export const CONFLICTS_URL = "/api/stations/conflicts";
 
@@ -98,7 +99,7 @@ export async function chooseSpacecraft(
   spacecraft: number,
 ): Promise<StationConflict> {
   const unreachable = "Couldn't reach the Ground Station Emulator. Try again.";
-  const response = await fetch(`${CONFLICTS_URL}/${encodeURIComponent(conflictId)}/choice`, {
+  const response = await askThrax(`${CONFLICTS_URL}/${encodeURIComponent(conflictId)}/choice`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ spacecraft }),

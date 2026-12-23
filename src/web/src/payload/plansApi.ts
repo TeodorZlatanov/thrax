@@ -1,6 +1,7 @@
 import { opsMissionUrl, type MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 import type { Bands } from "./payloadApi";
+import { askThrax } from "../session/askThrax";
 
 /** The ADCS mode a plan leaves BALKAN-2-SIM in after its last capture. */
 export type EndingMode = "NADIR" | "SUN";
@@ -105,7 +106,7 @@ export function parsePlans(body: unknown): ImagingPlans {
 async function change(url: string, method: string, body?: object): Promise<ImagingPlans> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),

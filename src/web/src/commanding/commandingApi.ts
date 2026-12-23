@@ -3,6 +3,7 @@ import type { SpacecraftIdentity } from "../mission/fleetApi";
 import type { MissionAddresses } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
+import { askThrax } from "../session/askThrax";
 
 /** Yamcs's API, shared by every mission; each mission has its own instance in it. */
 export const YAMCS_API = "/yamcs/api";
@@ -455,7 +456,7 @@ export async function releaseCommand(
   id: string,
   action: "accept" | "reject",
 ): Promise<void> {
-  const response = await fetch(`${queueUrl(addresses)}/${encodeURIComponent(id)}:${action}`, {
+  const response = await askThrax(`${queueUrl(addresses)}/${encodeURIComponent(id)}:${action}`, {
     method: "POST",
   });
   if (!response.ok) throw new Error(await yamcsReason(response));
@@ -492,7 +493,7 @@ export async function issueCommand(
       pus11ScheduleAt: { type: "STRING", stringValue: new Date(runAtMs).toISOString() },
     };
   }
-  const response = await fetch(
+  const response = await askThrax(
     `${YAMCS_API}/processors/${addresses.yamcsInstance}/realtime/commands${command.qualifiedName}`,
     {
       method: "POST",

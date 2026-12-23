@@ -51,6 +51,7 @@ services:
     environment:
       HOME: /home/dev
       THRAX_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax
+      THRAX_ACCOUNTS_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax_accounts
       THRAX_TEST_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax_test
     volumes:
       - .:/workspace
@@ -207,8 +208,21 @@ services:
       deps: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
 
-  # The operations database, which only the ops service uses. Its password is a local development
-  # value: the database is reachable only inside the Docker network.
+  # The accounts service: who may use Thrax and who is signed in. Caddy asks it about every request
+  # before passing one on, so without it nobody gets in.
+  accounts:
+    <<: *app
+    command: ["python", "-m", "thrax.accounts"]
+    environment:
+      THRAX_RELOAD: "1"
+      THRAX_ACCOUNTS_DATABASE_URL: postgresql://thrax:thrax@postgres:5432/thrax_accounts
+      THRAX_ADDRESSES: http://localhost:8080 http://127.0.0.1:8080
+    depends_on:
+      deps: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+
+  # The databases: the ops service's, and the accounts service's own, which it creates. The password
+  # is a local development value: the server is reachable only inside the Docker network.
   postgres:
     image: postgres:18.6-alpine
     profiles: [dev]

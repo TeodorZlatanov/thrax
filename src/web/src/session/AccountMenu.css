@@ -1,0 +1,61 @@
+/* The foot of the rail. Where even the shortest entries don't fit, it stays and they scroll. */
+.rail-account {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  width: 100%;
+  margin-top: auto;
+  background: var(--rail);
+}
+
+/* Fixed, because the rail clips what is wider than itself. */
+.account-menu {
+  position: fixed;
+  bottom: calc(var(--rail-item) + 18px);
+  left: var(--rail-inset);
+  width: 220px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+  font-size: 13px;
+}
+
+.account-menu p {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+
+.account-menu small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rail .account-menu hr {
+  width: 100%;
+  margin: 6px 0;
+  border-top-color: var(--divider);
+}
+
+.account-menu > button {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-menu > button:hover,
+.account-menu > button:focus-visible {
+  background: rgba(150, 200, 255, 0.08);
+}
+
+.account-menu .account-menu-problem {
+  color: var(--alarm);
+  font-size: 12px;
+}

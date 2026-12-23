@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { CURRENT_VALUE_NAMES } from "./parameters";
 import { parseValues, type TelemetrySnapshot } from "./yamcsApi";
+import { askThrax } from "../session/askThrax";
 
 const ARCHIVE_POLL_MS = 10_000;
 
@@ -13,7 +14,7 @@ async function lastArchivedValues(
 ): Promise<TelemetrySnapshot> {
   const newest = await Promise.all(
     CURRENT_VALUE_NAMES.map(async (name) => {
-      const response = await fetch(
+      const response = await askThrax(
         `/yamcs/api/archive/${yamcsInstance}/parameters/BALKAN2/${name}?limit=1&order=desc`,
         { signal },
       );

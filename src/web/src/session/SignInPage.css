@@ -1,0 +1,199 @@
+/* The sign-in page: the form at the left, and the Thrax mark drawn as a real globe. */
+.sign-in-page {
+  display: grid;
+  grid-template-columns: minmax(488px, 38%) minmax(0, 1fr);
+  min-height: max(100vh, 720px);
+}
+
+.sign-in-page main {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 40px 64px;
+  font-size: 12px;
+}
+
+.sign-in-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.sign-in-brand svg {
+  width: 28px;
+  height: 28px;
+}
+
+.sign-in-form {
+  align-self: center;
+  width: 360px;
+  padding: var(--space-8) 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sign-in-form h1 {
+  margin-bottom: var(--space-6);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.sign-in-form h1:has(+ .muted) {
+  margin-bottom: var(--space-2);
+}
+
+.sign-in-form h1 + .muted {
+  margin-bottom: var(--space-6);
+}
+
+.sign-in-note {
+  margin-bottom: 20px;
+  padding: 10px var(--space-3);
+}
+
+.sign-in-globe {
+  display: grid;
+  place-items: center;
+}
+
+/* 94% of the window with the globe's own margin in the picture: 88% of it across. */
+.sign-in-globe img {
+  height: min(94vh, 1040px);
+  aspect-ratio: 1;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.account-input {
+  position: relative;
+}
+
+.account-input .field-input {
+  width: 100%;
+  padding: 0 var(--space-3);
+}
+
+.account-input .field-input:has(+ .show-password) {
+  padding-right: 60px;
+}
+
+.show-password {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.show-password:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.account-problem {
+  display: flex;
+  gap: 6px;
+}
+
+.account-problem svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+.account-form .button.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.account-form .action-reason {
+  margin-top: calc(-1 * var(--space-2));
+  line-height: 1.45;
+}
+
+/* It shows only when the answer takes long enough to be noticed. */
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation:
+    spinner-turn 0.8s linear infinite,
+    spinner-appear 0s 0.1s both;
+}
+
+@keyframes spinner-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes spinner-appear {
+  from {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s, 0s;
+  }
+}
+
+/* The strip over every screen while sessions can't be checked, as the Alarm strip stands. */
+.session-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.session-frame > .shell {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.session-strip {
+  padding: 10px var(--space-6);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+/* A window too narrow for both keeps the form. */
+@media (max-width: 1023px) {
+  .sign-in-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sign-in-globe {
+    display: none;
+  }
+}

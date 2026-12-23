@@ -3,47 +3,118 @@
 	auto_https off
 }
 
+# A service gets the account from the gate alone, and never the session's cookie.
+(to_service) {
+	header_up -Cookie
+}
+
+# With the accounts service down every request fails, and must do so at once: requests left waiting
+# would use up the browser's few connections, and not even the page would load.
+(fail_fast) {
+	fail_duration 2s
+	transport http {
+		dial_timeout 1s
+	}
+}
+
 :8080 {
-	# A Scenario service's /instructor/ paths are for ops alone, inside the Docker network: the
-	# browser never reaches the Instructor channel. Caddy runs respond before reverse_proxy.
-	handle_path /api/scenario/sim/* {
-		@instructor path /instructor /instructor/*
-		respond @instructor 404
-		reverse_proxy scenario-sim:8001
+	# Only the gate says who a request is from: whatever the browser claims is removed first.
+	request_header -X-Thrax-*
+
+	# Signing in is the one thing the accounts service does for someone signed out. It checks the
+	# session itself for the rest. The gate's own question is for this proxy alone.
+	@accounts path /api/accounts/*
+	handle @accounts {
+		uri strip_prefix /api/accounts
+		respond /check* 404
+		reverse_proxy accounts:8006 {
+			import fail_fast
+		}
 	}
-	handle_path /api/scenario/fd/* {
-		@instructor path /instructor /instructor/*
-		respond @instructor 404
-		reverse_proxy scenario-fd:8002
+
+	# Everything else that isn't the page itself passes the gate, whatever is added here later.
+	@gated {
+		path /api /api/* /yamcs /yamcs/*
+		not path /api/accounts/*
 	}
-	handle_path /api/scenario/stations/* {
-		@instructor path /instructor /instructor/*
-		respond @instructor 404
-		reverse_proxy scenario-stations:8003
+	handle @gated {
+		forward_auth accounts:8006 {
+			uri /check
+			copy_headers X-Thrax-Account
+			# The question about a WebSocket isn't one itself.
+			header_up -Upgrade
+			header_up -Connection
+			import fail_fast
+		}
+
+		# A Scenario service's /instructor/ paths are for ops alone, inside the Docker network: the
+		# browser never reaches the Instructor channel. Caddy runs respond before reverse_proxy.
+		handle_path /api/scenario/sim/* {
+			@instructor path /instructor /instructor/*
+			respond @instructor 404
+			reverse_proxy scenario-sim:8001 {
+				import to_service
+			}
+		}
+		handle_path /api/scenario/fd/* {
+			@instructor path /instructor /instructor/*
+			respond @instructor 404
+			reverse_proxy scenario-fd:8002 {
+				import to_service
+			}
+		}
+		handle_path /api/scenario/stations/* {
+			@instructor path /instructor /instructor/*
+			respond @instructor 404
+			reverse_proxy scenario-stations:8003 {
+				import to_service
+			}
+		}
+		handle_path /api/sim/* {
+			reverse_proxy sim:8001 {
+				import to_service
+			}
+		}
+		handle_path /api/fd/* {
+			reverse_proxy flight_dynamics:8002 {
+				import to_service
+			}
+		}
+		handle_path /api/stations/* {
+			reverse_proxy stations:8003 {
+				import to_service
+			}
+		}
+		handle_path /api/ops/* {
+			reverse_proxy ops:8004 {
+				import to_service
+			}
+		}
+		# ESA's labels for a week are for ops alone, at Reveal: the browser never reaches /truth/.
+		handle_path /api/replay/* {
+			@truth path /truth /truth/*
+			respond @truth 404
+			reverse_proxy replay:8005 {
+				import to_service
+			}
+		}
+		# Yamcs's web interface and API. Its own context path is /yamcs, so the path is passed on as
+		# is. The gate sees the live link only as it opens, so it is closed every hour: it opens
+		# again by itself, and is asked about again.
+		handle /yamcs* {
+			reverse_proxy yamcs:8090 {
+				import to_service
+				stream_timeout 1h
+			}
+		}
+		handle {
+			respond 404
+		}
 	}
-	handle_path /api/sim/* {
-		reverse_proxy sim:8001
-	}
-	handle_path /api/fd/* {
-		reverse_proxy flight_dynamics:8002
-	}
-	handle_path /api/stations/* {
-		reverse_proxy stations:8003
-	}
-	handle_path /api/ops/* {
-		reverse_proxy ops:8004
-	}
-	# ESA's labels for a week are for ops alone, at Reveal: the browser never reaches /truth/.
-	handle_path /api/replay/* {
-		@truth path /truth /truth/*
-		respond @truth 404
-		reverse_proxy replay:8005
-	}
-	# Yamcs's web interface and API. Its own context path is /yamcs, so the path is passed on as is.
-	handle /yamcs/* {
-		reverse_proxy yamcs:8090
-	}
+
 	handle {
-		reverse_proxy web:5173
+		reverse_proxy web:5173 {
+			import to_service
+		}
 	}
 }

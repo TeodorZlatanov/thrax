@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { parseSparkSamples, type SparkSample } from "./subsystemsView";
+import { askThrax } from "../session/askThrax";
 
 /** The sparklines' window: the last 2 hours. */
 export const SPARKLINE_WINDOW_MS = 2 * 3600_000;
@@ -34,7 +35,7 @@ export function useSparklines(
     const load = async () => {
       const entries = await Promise.all(
         key.split(",").map(async (name) => {
-          const response = await fetch(
+          const response = await askThrax(
             `/yamcs/api/archive/${yamcsInstance}/parameters/BALKAN2/${name}/samples?${query}`,
             { signal: aborted.signal },
           );

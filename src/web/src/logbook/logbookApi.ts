@@ -1,4 +1,5 @@
 import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
+import { askThrax } from "../session/askThrax";
 
 const LOGBOOK_PATH = "/api/ops/logbook";
 
@@ -85,7 +86,7 @@ export async function addNote(
   text: string,
   corrects: number | null,
 ): Promise<LogbookEntry> {
-  const response = await fetch(opsMissionUrl(addresses, `${LOGBOOK_PATH}/notes`), {
+  const response = await askThrax(opsMissionUrl(addresses, `${LOGBOOK_PATH}/notes`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, corrects }),

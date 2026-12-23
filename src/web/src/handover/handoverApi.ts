@@ -1,3 +1,5 @@
+import { askThrax } from "../session/askThrax";
+
 /** The ops service's handovers. */
 export const HANDOVERS_URL = "/api/ops/handovers";
 export const DRAFT_START_URL = `${HANDOVERS_URL}/draft-start`;
@@ -133,7 +135,7 @@ export function handoverUrl(id: number): string {
 async function send(url: string, body: object | null): Promise<Handover> {
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await askThrax(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body === null ? null : JSON.stringify(body),

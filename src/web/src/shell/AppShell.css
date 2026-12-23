@@ -65,14 +65,19 @@
   opacity: 1;
 }
 
+/* Its entries stand in the rail's own column. */
+.rail-screens {
+  display: contents;
+}
+
 /* A short wait before opening on hover, so crossing the rail on the way to the menu doesn't. */
 .shell:not(.rail-expanded) .rail:hover {
   transition-delay: 120ms;
 }
 
-/* Seventeen 44 px entries need about 940 px; a shorter window gets 38 px ones, which fit 797 px, and
-   the shortest 35 px ones, which fit 710 px. */
-@media (max-height: 945px) {
+/* Seventeen 44 px entries and the account need 991 px. A shorter window gets 38 px ones, which fit
+   837 px, then 35 px ones, which fit 745 px, and the shortest 33 px ones, which fit 709 px. */
+@media (max-height: 990px) {
   .shell {
     --rail-item: 38px;
   }
@@ -83,13 +88,19 @@
   }
 }
 
-@media (max-height: 800px) {
+@media (max-height: 836px) {
   .shell {
     --rail-item: 35px;
   }
 
   .rail {
     gap: 2px;
+  }
+}
+
+@media (max-height: 744px) {
+  .shell {
+    --rail-item: 33px;
   }
 }
 

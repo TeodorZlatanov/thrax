@@ -16,11 +16,12 @@ Both run in Docker (`tools/browsers/`). Start, stop, or reset them with `tools/b
 - **App URL, from inside the browsers:** `http://localhost:8080`, the same as on the host. Each browser forwards its own `localhost:8080` to the `caddy` service (`FORWARD_PORTS` in `tools/browsers/compose.yaml`), so Vite sees a `localhost` host.
 - **How to start the app:** `./manage.py up` (see `docs/agents/commands.md`).
 - The 3D globe (from Stage 1) needs WebGL; headless Chromium renders it in software, which is slower but correct.
-- No `--allowed-origins` limit: the browsers hold no logins.
+- No `--allowed-origins` limit: a session of this local Thrax is worth nothing anywhere else.
 
 ## Logging in
 
-- There is no login.
+- Every screen needs a session (from milestone 17). Ask the user to sign the test browser in, or for an account to test with. Never create the first account on the user's own Thrax, or reset a password there, without asking: the first account holds every role.
+- A session lasts 7 days and survives a restart of the browsers, which keep their profile; `browsers.sh reset` signs them out.
 
 ## Test data and side effects
 

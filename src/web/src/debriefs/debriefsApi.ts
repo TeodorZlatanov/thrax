@@ -1,4 +1,5 @@
 import type { FaultSettings } from "../instructor/instructorApi";
+import { askThrax } from "../session/askThrax";
 
 /** The ops service's debriefs, one for each Scenario run. */
 export const DEBRIEFS_URL = "/api/ops/debriefs";
@@ -188,7 +189,7 @@ export async function signDebrief(
 ): Promise<Reflection> {
   let response: Response;
   try {
-    response = await fetch(`${debriefUrl(runId)}/sign`, {
+    response = await askThrax(`${debriefUrl(runId)}/sign`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ went_well: wentWell, do_differently: doDifferently }),

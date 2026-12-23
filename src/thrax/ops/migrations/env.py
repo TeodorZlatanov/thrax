@@ -5,7 +5,7 @@ import os
 from alembic import context
 from sqlalchemy import create_engine
 
-from thrax.ops.database import sqlalchemy_url
+from thrax.postgres import sqlalchemy_url
 
 configured = context.config.get_main_option("sqlalchemy.url")
 url = configured or sqlalchemy_url(os.environ["THRAX_DATABASE_URL"])

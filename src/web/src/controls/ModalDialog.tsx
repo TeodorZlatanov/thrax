@@ -5,8 +5,8 @@ import "./ModalDialog.css";
 type ModalDialogProps = {
   title: string;
   children: ReactNode;
-  /** Esc, or a click outside the panel. */
-  onClose: () => void;
+  /** Esc, or a click outside the panel. Without it neither closes the dialog. */
+  onClose?: () => void;
   initialFocus: RefObject<HTMLElement | null>;
   className?: string;
 };
@@ -43,13 +43,15 @@ export function ModalDialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        onClose?.();
       }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself, outside its panel.
-        if (event.target === dialog.current) onClose();
+        if (event.target === dialog.current) onClose?.();
       }}
       onKeyDown={(event) => {
+        // A browser lets a second Esc close a dialog that refused the first, so it never sees one.
+        if (event.key === "Escape" && !onClose) event.preventDefault();
         // Tab goes round the dialog's controls; a modal dialog alone lets it out to the page.
         if (event.key !== "Tab") return;
         const controls = [

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { askThrax } from "../session/askThrax";
 
 /** The state of one polled endpoint. */
 export type Poll<T> = {
@@ -74,7 +75,7 @@ export function usePoll<T>(
         // A slow answer still counts, so a request may run until the endpoint would be lost.
         const timeoutMs = Math.min(Math.max(everyMs, LOST_AFTER_MS), LONGEST_ANSWER_MS);
         const signal = AbortSignal.any([unmounted.signal, AbortSignal.timeout(timeoutMs)]);
-        const response = await fetch(url, { signal });
+        const response = await askThrax(url, { signal });
         if (!response.ok) throw new Error(`${url} answered ${response.status}`);
         const latest = parse(await response.json());
         if (cancelled) return;
