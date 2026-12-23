@@ -17,8 +17,6 @@ host needs nothing but python3 and Docker.
     ./manage.py test-yamcs-java     the Java tests of Thrax's Yamcs extensions, run by Maven
     ./manage.py password-link <username>
                                     print a link that lets an account choose a new password
-    ./manage.py set-roles <username> [operator] [instructor]
-                                    give an account exactly these roles; none leaves a Viewer
     ./manage.py hooks               turn on the git hooks in .githooks/ (once per clone)
 """
 
@@ -108,8 +106,6 @@ def main(argv: list[str]) -> int:
             )
         case "password-link":
             return in_toolbox("python", "-m", "thrax.accounts.make_password_link", *args)
-        case "set-roles":
-            return in_toolbox("python", "-m", "thrax.accounts.set_roles", *args)
         case "hooks":
             return subprocess.call(["git", "config", "core.hooksPath", ".githooks"], cwd=ROOT)
         case _:

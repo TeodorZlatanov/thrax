@@ -51,6 +51,7 @@ class SignedIn:
 
     account: Account
     role: Role
+    session: UUID
 
 
 def acting_role(account: Account, chosen: str | None) -> Role:
@@ -63,11 +64,14 @@ def acting_role(account: Account, chosen: str | None) -> Role:
     return next(iter(account.roles), Role.VIEWER)
 
 
-def end_sessions(connection: Connection, account: UUID, at: datetime) -> None:
-    """End every session of `account`."""
+def end_sessions(
+    connection: Connection, account: UUID, at: datetime, keep: UUID | None = None
+) -> None:
+    """End every session of `account`, but the one to `keep`."""
     connection.execute(
-        "UPDATE session SET ended_at = %s WHERE account_id = %s AND ended_at IS NULL",
-        (at, account),
+        "UPDATE session SET ended_at = %s "
+        "WHERE account_id = %s AND ended_at IS NULL AND id IS DISTINCT FROM %s::uuid",
+        (at, account, keep),
     )
 
 
@@ -101,7 +105,7 @@ class Sessions:
         hashed = token_hash(token)
         with self._pool.connection() as connection:
             row = connection.execute(
-                f"SELECT {ACCOUNT_COLUMNS}, acting_role FROM session "
+                f"SELECT {ACCOUNT_COLUMNS}, session.id, acting_role FROM session "
                 "JOIN account ON account.id = account_id "
                 "WHERE token_hash = %s AND ended_at IS NULL AND active "
                 "AND started_at > %s AND last_used_at > %s",
@@ -114,7 +118,7 @@ class Sessions:
                 (at, hashed, at - _NOTED_EVERY),
             )
         account = account_of_row(row)
-        return SignedIn(account, acting_role(account, row[-1]))
+        return SignedIn(account, acting_role(account, row[-1]), row[-2])
 
     def act_as(self, token: str, role: Role) -> None:
         """Act as `role` in the session `token` proves, from its next request on."""

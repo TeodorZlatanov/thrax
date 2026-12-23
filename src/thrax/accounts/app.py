@@ -7,25 +7,31 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from thrax.accounts.accounts import (
+    Access,
     Account,
     Accounts,
     FirstAccountExists,
     plain_username,
-    username_problem,
     write_change,
 )
+from thrax.accounts.fields import Typed, checked_new_account, refuse_field
 from thrax.accounts.gate import from_elsewhere
+from thrax.accounts.invitations import Invitations, UsernameTaken
+from thrax.accounts.own_account import OwnAccount
+from thrax.accounts.own_account_routes import own_account_routes
 from thrax.accounts.password_links import LinkEnded, PasswordLinks, PasswordRefused
 from thrax.accounts.passwords import Passwords, password_problem
+from thrax.accounts.people import People
+from thrax.accounts.people_routes import people_routes
 from thrax.accounts.rules import READING, Role, refusal
 from thrax.accounts.sessions import LASTS, Sessions, SignedIn, acting_role, browser_name
 from thrax.accounts.sign_in_tries import AT_MOST, SignInTries
@@ -36,11 +42,10 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 FORGET_EVERY_S = 3600.0
 FROM_ELSEWHERE = "This didn't come from Thrax's own page."
 WRONG = "Wrong username or password."
+SIGN_IN_FIRST = "Sign in to Thrax first."
+LINK_ENDED = "This link no longer works."
 
 logger = logging.getLogger(__name__)
-
-type Typed = Annotated[str, Field(max_length=1000)]
-"""What someone typed into a field, bounded before anything is done with it."""
 
 type SessionCookie = Annotated[str | None, Cookie(alias=COOKIE)]
 type Origin = Annotated[str | None, Header()]
@@ -56,6 +61,7 @@ class SignedInAccount(BaseModel):
     roles: list[Role]
     """Those it holds beside Viewer, which everyone is."""
     acting_as: Role
+    manages_accounts: bool
 
 
 class SessionState(BaseModel):
@@ -96,32 +102,42 @@ class NewPassword(LinkToken):
     password: Typed
 
 
-class LinkedAccount(BaseModel):
+class Joining(LinkToken, NewAccount):
+    """The account somebody invited makes, as typed."""
+
+
+class PasswordLinkFound(BaseModel):
     """Whose password a link changes."""
 
+    kind: Literal["password"] = "password"
     username: str
 
 
-def _state(signed_in: SignedIn) -> SessionState:
-    account = signed_in.account
+class InvitationFound(BaseModel):
+    """What a link invites its holder to."""
+
+    kind: Literal["invitation"] = "invitation"
+    invited_by: str | None
+    """None once whoever made it was erased."""
+    access: Access
+
+
+def _state(account: Account, role: Role) -> SessionState:
     return SessionState(
         account=SignedInAccount(
             id=str(account.id),
             name=account.name,
             username=account.username,
             roles=account.roles,
-            acting_as=signed_in.role,
+            acting_as=role,
+            manages_accounts=account.manages_accounts,
         )
     )
 
 
 def _new_session(account: Account) -> SessionState:
     """The state of a session just started, which acts as the first role its account holds."""
-    return _state(SignedIn(account, acting_role(account, None)))
-
-
-def _refuse_field(field: str, problem: str) -> NoReturn:
-    raise HTTPException(422, {"field": field, "problem": problem})
+    return _state(account, acting_role(account, None))
 
 
 def create_app(
@@ -141,6 +157,7 @@ def create_app(
     accounts = Accounts(pool)
     sessions = Sessions(pool)
     links = PasswordLinks(pool)
+    invitations = Invitations(pool)
     tries = SignInTries(pool)
     checker = passwords or Passwords()
 
@@ -172,12 +189,35 @@ def create_app(
     # No page of its own endpoints: this service answers people who aren't signed in.
     app = FastAPI(title="Thrax accounts", lifespan=lifespan, openapi_url=None)
 
-    def own_page(origin: Origin = None) -> None:
+    def own_page(request: Request, origin: Origin = None) -> None:
         """Refuse a change another site asks for."""
-        if from_elsewhere("POST", origin, own_addresses):
+        if from_elsewhere(request.method, origin, own_addresses):
             raise HTTPException(403, FROM_ELSEWHERE)
 
     from_own_page = [Depends(own_page)]
+
+    def signed_in_here(thrax_session: SessionCookie = None) -> SignedIn:
+        """Say whose session a request is in, and refuse one in none."""
+        signed_in = sessions.signed_in(thrax_session, now())
+        if signed_in is None:
+            raise HTTPException(401, SIGN_IN_FIRST)
+        return signed_in
+
+    def with_password(username: str, password: str, at: datetime) -> Account | None:
+        """Return the active account these belong to; None when they don't, which costs a try."""
+        tried = tries.take(username, at)
+        if isinstance(tried, datetime):
+            wait_s = max(1, round((tried - at).total_seconds()))
+            raise HTTPException(429, "Too many tries.", headers={"Retry-After": str(wait_s)})
+        found = accounts.with_password(username)
+        if not checker.matches(password, None if found is None else found[1]):
+            if found is not None and tried == AT_MOST:
+                with pool.connection() as connection:
+                    write_change(connection, at, "locked", found[0].id, None)
+            return None
+        assert found is not None
+        tries.forget(username)
+        return found[0]
 
     def give_cookie(response: Response, token: str) -> None:
         response.set_cookie(
@@ -213,7 +253,7 @@ def create_app(
         if signed_in is None:
             if x_forwarded_method in READING and "text/html" in accept:
                 return RedirectResponse(f"/?then={quote(x_forwarded_uri, safe='')}", 303)
-            raise HTTPException(401, "Sign in to Thrax first.")
+            raise HTTPException(401, SIGN_IN_FIRST)
         if refused := refusal(signed_in.role, x_forwarded_method, x_forwarded_uri):
             raise HTTPException(403, {"problem": refused.problem, "needs": refused.needs})
         return Response(
@@ -229,7 +269,7 @@ def create_app(
         """Say who this browser is signed in as, or whether the first account is still to make."""
         signed_in = sessions.signed_in(thrax_session, now())
         if signed_in is not None:
-            return _state(signed_in)
+            return _state(signed_in.account, signed_in.role)
         return SessionState(account=None, first_account_needed=not accounts.any())
 
     @app.post(
@@ -248,23 +288,13 @@ def create_app(
     ) -> SessionState:
         """Start a session. The answer never tells a wrong username from a wrong password."""
         at = now()
-        username = plain_username(typed.username)
-        tried = tries.take(username, at)
-        if isinstance(tried, datetime):
-            wait_s = max(1, round((tried - at).total_seconds()))
-            raise HTTPException(429, "Too many tries.", headers={"Retry-After": str(wait_s)})
-        found = accounts.with_password(username)
-        if not checker.matches(typed.password, None if found is None else found[1]):
-            if found is not None and tried == AT_MOST:
-                with pool.connection() as connection:
-                    write_change(connection, at, "locked", found[0].id, None)
+        account = with_password(plain_username(typed.username), typed.password, at)
+        if account is None:
             raise HTTPException(401, WRONG)
-        assert found is not None
-        tries.forget(username)
         if thrax_session:
             sessions.end(thrax_session, at)
-        give_cookie(response, sessions.start(found[0].id, browser_name(user_agent), at))
-        return _new_session(found[0])
+        give_cookie(response, sessions.start(account.id, browser_name(user_agent), at))
+        return _new_session(account)
 
     @app.put(
         "/session/role",
@@ -275,11 +305,11 @@ def create_app(
         """Act as another role the account holds, in every window of this browser."""
         signed_in = sessions.signed_in(thrax_session, now())
         if signed_in is None or thrax_session is None:
-            raise HTTPException(401, "Sign in to Thrax first.")
+            raise HTTPException(401, SIGN_IN_FIRST)
         if chosen.role not in signed_in.account.roles:
             raise HTTPException(403, f"This account isn't an {chosen.role.capitalize()}.")
         sessions.act_as(thrax_session, chosen.role)
-        return _state(SignedIn(signed_in.account, chosen.role))
+        return _state(signed_in.account, chosen.role)
 
     @app.delete("/session", status_code=204, dependencies=from_own_page)
     def sign_out(response: Response, thrax_session: SessionCookie = None) -> None:
@@ -300,15 +330,7 @@ def create_app(
         """Make the first account, with every role, and sign it in. It works once, ever."""
         if accounts.any():
             raise HTTPException(409, "The first account exists now.")
-        name, username = typed.name.strip(), plain_username(typed.username)
-        if not name:
-            _refuse_field("name", "Enter your name.")
-        if len(name) > 80:
-            _refuse_field("name", "Use at most 80 characters.")
-        if problem := username_problem(username):
-            _refuse_field("username", problem)
-        if problem := password_problem(typed.password, username):
-            _refuse_field("password", problem)
+        name, username = checked_new_account(typed.name, typed.username, typed.password)
         at = now()
         try:
             account = accounts.create_first(name, username, checker.hash(typed.password), at)
@@ -322,12 +344,49 @@ def create_app(
         dependencies=from_own_page,
         responses={410: {"description": "The link no longer works"}},
     )
-    def look_at_link(held: LinkToken) -> LinkedAccount:
-        """Say whose password a link changes, without using it."""
+    def look_at_link(held: LinkToken) -> PasswordLinkFound | InvitationFound:
+        """Say what a link is for, without using it."""
+        at = now()
+        with suppress(LinkEnded):
+            return PasswordLinkFound(username=links.account_of(held.token, at).username)
         try:
-            return LinkedAccount(username=links.account_of(held.token, now()).username)
+            invited_by, access = invitations.look(held.token, at)
         except LinkEnded:
-            raise HTTPException(410, "This link no longer works.") from None
+            raise HTTPException(410, LINK_ENDED) from None
+        return InvitationFound(invited_by=invited_by, access=access)
+
+    @app.post(
+        "/links/join",
+        status_code=201,
+        dependencies=from_own_page,
+        responses={410: {"description": "The link no longer works"}},
+    )
+    def join(
+        typed: Joining,
+        response: Response,
+        user_agent: UserAgent = "",
+        thrax_session: SessionCookie = None,
+    ) -> SessionState:
+        """Make the account an invitation is for, and sign this browser in to it."""
+        name, username = checked_new_account(typed.name, typed.username, typed.password)
+        at = now()
+        try:
+            account, token = invitations.use(
+                typed.token,
+                name,
+                username,
+                lambda: checker.hash(typed.password),
+                browser_name(user_agent),
+                at,
+            )
+        except LinkEnded:
+            raise HTTPException(410, LINK_ENDED) from None
+        except UsernameTaken:
+            refuse_field("username", "That username is taken.")
+        if thrax_session:
+            sessions.end(thrax_session, at)
+        give_cookie(response, token)
+        return _new_session(account)
 
     @app.post(
         "/links/password",
@@ -347,13 +406,34 @@ def create_app(
         try:
             account, token = links.use(chosen.token, hash_for, browser_name(user_agent), now())
         except LinkEnded:
-            raise HTTPException(410, "This link no longer works.") from None
+            raise HTTPException(410, LINK_ENDED) from None
         except PasswordRefused as refused:
-            _refuse_field("password", str(refused))
+            refuse_field("password", str(refused))
         tries.forget(account.username)
         give_cookie(response, token)
         return _new_session(account)
 
+    app.include_router(
+        own_account_routes(
+            own=OwnAccount(pool),
+            passwords=checker,
+            signed_in=signed_in_here,
+            with_password=with_password,
+            now=now,
+        ),
+        dependencies=from_own_page,
+    )
+    app.include_router(
+        people_routes(
+            people=People(pool),
+            invitations=invitations,
+            links=links,
+            tries=tries,
+            signed_in=signed_in_here,
+            now=now,
+        ),
+        dependencies=from_own_page,
+    )
     return app
 
 

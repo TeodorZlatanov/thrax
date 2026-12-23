@@ -50,6 +50,8 @@ import { CpuIcon, Subsystems } from "../subsystems/Subsystems";
 import { Telemetry } from "../telemetry/Telemetry";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import "./AppShell.css";
+import { Accounts } from "../accounts/Accounts";
+import { YourAccount } from "../accounts/YourAccount";
 import { AccountMenu } from "../session/AccountMenu";
 import { InstructorsOnly } from "../session/InstructorsOnly";
 import { useActsAs } from "../session/roles";
@@ -280,6 +282,15 @@ export function AppShell() {
     }
     wasInstructor.current = isInstructor;
   }, [isInstructor, screen, openScreen]);
+  // So does the Accounts screen, with the permission to manage them.
+  const managesAccounts = account?.managesAccounts ?? false;
+  const wasManager = useRef(managesAccounts);
+  useEffect(() => {
+    if (wasManager.current && !managesAccounts && screen === "accounts") {
+      openScreen("mission-overview");
+    }
+    wasManager.current = managesAccounts;
+  }, [managesAccounts, screen, openScreen]);
   const noServiceAnswers =
     clock.status === "lost" && isLost(flightDynamicsHealth) && !onlyAccountsDown;
   const passes = usePredictionPoll(`${addresses.flightDynamics}/passes`, parsePasses);
@@ -560,7 +571,10 @@ export function AppShell() {
                 </a>
               ))}
             </nav>
-            <AccountMenu onActing={(role) => role === "instructor" && openScreen("instructor")} />
+            <AccountMenu
+              onActing={(role) => role === "instructor" && openScreen("instructor")}
+              onOpen={openScreen}
+            />
           </div>
         </div>
 
@@ -773,6 +787,13 @@ export function AppShell() {
             ) : (
               <InstructorsOnly onLeave={() => openScreen("mission-overview")} />
             ))}
+          {screen === "accounts" && (
+            <Accounts
+              onLeave={() => openScreen("mission-overview")}
+              onOpenYours={() => openScreen("your-account")}
+            />
+          )}
+          {screen === "your-account" && <YourAccount />}
           {screen === "debriefs" && (
             <Debriefs
               key={debriefWanted ?? "newest"}

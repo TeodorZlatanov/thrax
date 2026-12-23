@@ -225,7 +225,7 @@ metres a pixel, and says when an Image would be too dark.
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
 | `ops` | The Operator's Commands and alarm changes on their way to Yamcs, Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, ground pictures, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search, NASA GIBS |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
-| `accounts` | Who may use Thrax, their sessions and roles, and the check Caddy makes on every request | PostgreSQL |
+| `accounts` | Who may use Thrax, invitations, their sessions and roles, and the check Caddy makes on every request | PostgreSQL |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
 where each ADCS mode points, `links` the UDP link, `postgres` how a service opens its database,
@@ -298,6 +298,9 @@ account, and from then on to sign in. If you forget the password,
 `./manage.py password-link <username>` prints a link to choose a new one. The first account can act
 as Operator, who flies the spacecraft, or as Instructor, who runs Scenarios, one at a time. Yamcs's
 web interface shows everything and changes nothing.
+
+To let someone else in, open **Accounts** from the menu at the foot of the rail, choose their roles
+and send them the link it makes. Thrax sends nothing itself.
 
 **Optional data.** The live mission and the Scenarios need nothing more. Replay has two sources
 that need setup:
@@ -372,9 +375,8 @@ Third-party code is kept on a short leash, in the lockfile settings and in the c
 Thrax is a complete system that runs on one machine with Docker Compose. It is not deployed
 anywhere. This is what is still to do before it could run as a production service:
 
-- **Accounts for others.** Everyone signs in and acts as a Viewer, an Operator or an Instructor,
-  checked at the proxy for every request. There is no way yet to invite someone, and records don't
-  say who made them.
+- **Names on records.** Everyone signs in with their own account and acts as a Viewer, an Operator
+  or an Instructor, checked at the proxy for every request. Records don't say yet who made them.
 - **Hosting.** Sessions travel over plain HTTP on `localhost`, and whoever opens a new Thrax first
   makes the first account. Both have to change before it is reachable from anywhere else.
 - **Live updates.** Telemetry, Commands, the Command queue and alarms arrive over Yamcs's

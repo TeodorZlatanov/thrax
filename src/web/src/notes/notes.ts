@@ -13,6 +13,8 @@ const SCREEN_NOTES: Record<Screen, string[]> = {
   anomalies: [],
   // The Instructor screen steers a run and S14 reviews it; neither teaches a formula.
   instructor: [],
+  accounts: [],
+  "your-account": [],
   debriefs: [],
   spacecraft: ["sixteen-u"],
   payload: ["sband-data-volume", "ground-sample-distance"],

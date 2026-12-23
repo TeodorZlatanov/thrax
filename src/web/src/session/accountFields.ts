@@ -1,6 +1,6 @@
-/** One field of the sign-in page's forms. */
+/** One field of a form about an account. */
 export type Field = {
-  name: "name" | "username" | "password";
+  name: "name" | "username" | "current" | "password";
   label: string;
   /** What to say when it is left empty. */
   missing: string;
@@ -8,7 +8,7 @@ export type Field = {
   help?: string;
 };
 
-/** The fields of the sign-in page's forms, each the same wherever it stands. */
+/** The fields about an account, each the same wherever it stands. */
 export const FIELDS = {
   name: { name: "name", label: "Name", missing: "Enter your name.", autoComplete: "name" },
   username: {
@@ -21,6 +21,12 @@ export const FIELDS = {
     name: "password",
     label: "Password",
     missing: "Enter your password.",
+    autoComplete: "current-password",
+  },
+  currentPassword: {
+    name: "current",
+    label: "Current password",
+    missing: "Enter your current password.",
     autoComplete: "current-password",
   },
   newPassword: {

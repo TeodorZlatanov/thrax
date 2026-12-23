@@ -16,10 +16,11 @@ function somethingUnsent(): boolean {
 type AccountMenuProps = {
   /** The role was changed here, so the screen can follow it. */
   onActing: (role: HeldRole) => void;
+  onOpen: (screen: "your-account" | "accounts") => void;
 };
 
 /** The foot of the rail: who is signed in and as what, and a menu above it to change either. */
-export function AccountMenu({ onActing }: AccountMenuProps) {
+export function AccountMenu({ onActing, onOpen }: AccountMenuProps) {
   const { account, actAs } = useSession();
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -39,6 +40,11 @@ export function AccountMenu({ onActing }: AccountMenuProps) {
     }
     setOpen(false);
     onActing(role);
+  };
+
+  const openScreen = (screen: "your-account" | "accounts") => {
+    setOpen(false);
+    onOpen(screen);
   };
 
   const leave = async () => {
@@ -100,6 +106,14 @@ export function AccountMenu({ onActing }: AccountMenuProps) {
                   Act as {ROLE_NAMES[role]}
                 </button>
               ))}
+          <button type="button" onClick={() => openScreen("your-account")}>
+            Your account
+          </button>
+          {account.managesAccounts && (
+            <button type="button" onClick={() => openScreen("accounts")}>
+              Accounts
+            </button>
+          )}
           <button
             type="button"
             onClick={() => (somethingUnsent() ? setAsking(true) : void leave())}

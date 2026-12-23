@@ -4,7 +4,7 @@ import { ModalDialog } from "../controls/ModalDialog";
 import { addressAfterSignIn, linkTokenOf } from "./afterSignIn";
 import type { HeldRole } from "./roles";
 import { chooseRole, type SignedInAccount } from "./sessionApi";
-import { PasswordLinkPage, SignInForm, SignInPage } from "./SignInPage";
+import { LinkPage, SignInForm, SignInPage } from "./SignInPage";
 import { SessionContext } from "./useSession";
 import { useSessionCheck } from "./useSessionCheck";
 import { rememberSignedIn, wasSignedIn } from "./wasSignedIn";
@@ -12,6 +12,11 @@ import { rememberSignedIn, wasSignedIn } from "./wasSignedIn";
 /** Start afresh on Mission Overview, with nothing left of whoever was signed in. */
 function startAfresh(): void {
   window.location.assign("/");
+}
+
+/** Everything an account holds, to tell when any of it changed. */
+function heldBy(account: SignedInAccount): string {
+  return [...account.roles, account.managesAccounts].join();
 }
 
 /**
@@ -32,7 +37,7 @@ function SignedInOnly({ children }: { children: ReactNode }) {
   const current = latest?.account ?? null;
   // Followed as its role changes, so it stands right when the session ends.
   if (current !== null && current !== opened && (opened === null || current.id === opened.id)) {
-    if (opened !== null && opened.roles.join() !== current.roles.join()) setRolesChanged(true);
+    if (opened !== null && heldBy(opened) !== heldBy(current)) setRolesChanged(true);
     setOpened(current);
   }
   // Another window of this browser signed out, and somebody else in.
@@ -62,8 +67,8 @@ function SignedInOnly({ children }: { children: ReactNode }) {
     [take, checkNow],
   );
   const session = useMemo(
-    () => ({ account, onlyAccountsDown, actAs }),
-    [account, onlyAccountsDown, actAs],
+    () => ({ account, onlyAccountsDown, actAs, checkNow }),
+    [account, onlyAccountsDown, actAs, checkNow],
   );
 
   const signedIn = (by: SignedInAccount) => take({ account: by, firstAccountNeeded: false });
@@ -121,9 +126,9 @@ function SignedInOnly({ children }: { children: ReactNode }) {
   );
 }
 
-/** The way into Thrax: a password link's own page, and everything else behind signing in. */
+/** The way into Thrax: a link's own page, and everything else behind signing in. */
 export function SessionGate({ children }: { children: ReactNode }) {
   const [linkToken] = useState(() => linkTokenOf(window.location));
-  if (linkToken !== null) return <PasswordLinkPage token={linkToken} onSignedIn={startAfresh} />;
+  if (linkToken !== null) return <LinkPage token={linkToken} onSignedIn={startAfresh} />;
   return <SignedInOnly>{children}</SignedInOnly>;
 }

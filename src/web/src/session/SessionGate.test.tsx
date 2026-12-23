@@ -367,7 +367,7 @@ describe("roles", () => {
 describe("a password link", () => {
   it("changes the password of its account", async () => {
     openAt("/link#secret");
-    service.answers["links/look"] = () => answer(200, { username: "mira" });
+    service.answers["links/look"] = () => answer(200, { kind: "password", username: "mira" });
     service.answers["links/password"] = () => answer(200, { account: MIRA });
     open();
     await screen.findByText(/^For mira\./);
@@ -387,5 +387,37 @@ describe("a password link", () => {
     open();
 
     await screen.findByRole("heading", { name: "This link no longer works" });
+  });
+});
+
+describe("an invitation", () => {
+  const INVITATION = {
+    kind: "invitation",
+    invited_by: "Mira",
+    access: { is_operator: true, is_instructor: false, manages_accounts: true },
+  };
+
+  it("says who invited them and as what, and keeps a taken username to be changed", async () => {
+    openAt("/link#secret");
+    service.answers["links/look"] = () => answer(200, INVITATION);
+    service.answers["links/join"] = () =>
+      answer(422, { detail: { field: "username", problem: "That username is taken." } });
+    open();
+    await screen.findByText("Mira invited you as Operator and Account manager.");
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+    type("Name", "Ivo");
+    type("Username", "mira");
+    type("Password", "over the south pole");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That username is taken.");
+
+    service.answers["links/join"] = () => answer(201, { account: IVO });
+    type("Username", "ivo");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    expect(service.sent.at(-1)).toEqual({
+      path: "links/join",
+      body: { token: "secret", name: "Ivo", username: "ivo", password: "over the south pole" },
+    });
   });
 });

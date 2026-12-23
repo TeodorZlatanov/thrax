@@ -43,7 +43,7 @@ def test_a_link_changes_the_password_once_and_signs_out_everywhere_else(browser,
         again = other.post("/links/password", json={"token": token, "password": NEW})
 
         assert status == 0
-        assert looked.json() == {"username": "mira"}
+        assert looked.json() == {"kind": "password", "username": "mira"}
         assert used.status_code == 200
         assert (who(other), who(first)) == ("mira", None)
         assert again.status_code == 410

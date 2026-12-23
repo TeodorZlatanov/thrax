@@ -20,5 +20,6 @@ No service checks a session itself. They are reachable only through Caddy or fro
 - Caddy's address is the only way in. A port published from any service, or from Yamcs, would go round the check.
 - With `ops` down nobody can send a Command, which until then the browser sent to Yamcs itself. In return no Command goes up without Thrax's confirmation, and each can be recorded with who sent it.
 - Yamcs's web interface lists a few things by POST. Those are allowed by name, so a new version of Yamcs may need the list looked at.
+- An Account manager lets others in with an invitation, a link that works once. Nobody changes their own access, so one Account manager is always left. An erased account keeps only its id, so records stay whole.
 - Thrax asks for no email address and sends none, so a forgotten password takes a link from someone who manages accounts, or from the computer Thrax runs on.
 - The first person to open a new Thrax makes the first account. That is safe on `127.0.0.1`, and has to change before Thrax is hosted, as does plain HTTP.

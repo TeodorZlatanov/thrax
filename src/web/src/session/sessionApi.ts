@@ -1,6 +1,8 @@
+import { type Access, parseAccess } from "./access";
 import type { HeldRole, Role } from "./roles";
 
-const ACCOUNTS_URL = "/api/accounts";
+/** The accounts service, which checks the session itself. */
+export const ACCOUNTS_URL = "/api/accounts";
 /** Who this browser is signed in as. */
 export const SESSION_URL = `${ACCOUNTS_URL}/session`;
 
@@ -12,7 +14,15 @@ export type SignedInAccount = {
   /** The roles it holds beside Viewer. */
   roles: HeldRole[];
   actingAs: Role;
+  /** Beside any role: whether it may open the Accounts screen. */
+  managesAccounts: boolean;
 };
+
+/** What a link in someone's hands is for. */
+export type LinkFound =
+  | { kind: "password"; username: string }
+  /** `invitedBy` is null once whoever made it was erased. */
+  | { kind: "invitation"; invitedBy: string | null; access: Access };
 
 /** What the page needs before it shows anything. */
 export type SessionState = { account: SignedInAccount | null; firstAccountNeeded: boolean };
@@ -49,6 +59,7 @@ function parseAccount(value: unknown): SignedInAccount {
     username: value.username,
     roles: value.roles,
     actingAs: value.acting_as as Role,
+    managesAccounts: value.manages_accounts === true,
   };
 }
 
@@ -118,8 +129,18 @@ export function choosePassword(token: string, password: string): Promise<Outcome
   return send("links/password", { token, password });
 }
 
-/** Whose password a link changes; null when it no longer works. Throws when nothing answers. */
-export async function lookAtLink(token: string): Promise<{ username: string } | null> {
+/** Make the account an invitation is for, and sign in to it. */
+export function join(
+  token: string,
+  name: string,
+  username: string,
+  password: string,
+): Promise<Outcome> {
+  return send("links/join", { token, name, username, password });
+}
+
+/** What a link is for; null when it no longer works. Throws when nothing answers. */
+export async function lookAtLink(token: string): Promise<LinkFound | null> {
   const response = await fetch(`${ACCOUNTS_URL}/links/look`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -128,10 +149,14 @@ export async function lookAtLink(token: string): Promise<{ username: string } | 
   });
   if (response.status === 410) return null;
   const body: unknown = response.ok ? await response.json() : null;
-  if (!isRecord(body) || typeof body.username !== "string") {
-    throw new Error(`The link can't be read: ${response.status}`);
+  if (isRecord(body) && body.kind === "password" && typeof body.username === "string") {
+    return { kind: "password", username: body.username };
   }
-  return { username: body.username };
+  if (isRecord(body) && body.kind === "invitation") {
+    const invitedBy = typeof body.invited_by === "string" ? body.invited_by : null;
+    return { kind: "invitation", invitedBy, access: parseAccess(body.access) };
+  }
+  throw new Error(`The link can't be read: ${response.status}`);
 }
 
 /** End this browser's session; throws when it can't be ended. */

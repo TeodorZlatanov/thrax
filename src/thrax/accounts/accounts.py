@@ -14,10 +14,39 @@ from pydantic import BaseModel
 from thrax.accounts.rules import Role
 
 type ChangeKind = Literal[
-    "created", "password-link-made", "password-changed", "roles-changed", "locked"
+    "created",
+    "invitation-made",
+    "invitation-cancelled",
+    "joined",
+    "name-changed",
+    "password-link-made",
+    "password-changed",
+    "roles-changed",
+    "deactivated",
+    "reactivated",
+    "erased",
+    "locked",
 ]
 
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
+
+
+class Access(BaseModel):
+    """What an account may do beside looking."""
+
+    is_operator: bool
+    is_instructor: bool
+    manages_accounts: bool
+
+    @property
+    def columns(self) -> tuple[bool, bool, bool]:
+        """Its values in the order every table keeps them."""
+        return self.is_operator, self.is_instructor, self.manages_accounts
+
+
+def access_of_row(row: Sequence[Any]) -> Access:
+    """Read the access a row starts with: Operator, Instructor, and managing accounts."""
+    return Access(is_operator=row[0], is_instructor=row[1], manages_accounts=row[2])
 
 
 class Account(BaseModel):
@@ -29,6 +58,7 @@ class Account(BaseModel):
     active: bool
     is_operator: bool
     is_instructor: bool
+    manages_accounts: bool
 
     @property
     def roles(self) -> list[Role]:
@@ -37,7 +67,10 @@ class Account(BaseModel):
         return [role for role, holds in held.items() if holds]
 
 
-ACCOUNT_COLUMNS = "account.id, name, username, active, is_operator, is_instructor"
+ACCOUNT_COLUMNS = (
+    "account.id, account.name, account.username, account.active, "
+    "account.is_operator, account.is_instructor, account.manages_accounts"
+)
 """An Account's columns, in its order, so a row that starts with them can be read as one."""
 
 
@@ -48,6 +81,10 @@ def account_of_row(row: Sequence[Any]) -> Account:
 
 class NoSuchAccount(Exception):
     """No active account has that username."""
+
+
+class NotAnAccountManager(Exception):
+    """Whoever asks for a change to the accounts doesn't manage them, or no longer does."""
 
 
 class FirstAccountExists(Exception):
@@ -67,13 +104,37 @@ def username_problem(username: str) -> str | None:
 
 
 def write_change(
-    connection: Connection, at: datetime, kind: ChangeKind, account: UUID, by: UUID | None
+    connection: Connection,
+    at: datetime,
+    kind: ChangeKind,
+    account: UUID | None,
+    by: UUID | None,
+    access: Access | None = None,
 ) -> None:
-    """Add to the list of account changes; `by` is None when nobody signed in did it."""
+    """Add to the list of account changes.
+
+    `by` is None when nobody signed in did it, and `account` for an invitation, which has none.
+    `access` is what they hold from now on, where the change is about that.
+    """
     connection.execute(
-        "INSERT INTO account_change (at, by_account_id, account_id, kind) VALUES (%s, %s, %s, %s)",
-        (at, by, account, kind),
+        "INSERT INTO account_change (at, by_account_id, account_id, kind, is_operator, "
+        "is_instructor, manages_accounts) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (at, by, account, kind, *(access.columns if access else (None, None, None))),
     )
+
+
+def hold_manager(connection: Connection, by: UUID) -> int:
+    """Return how many can manage accounts, and hold them all until the transaction ends.
+
+    Two of them can't take the permission from each other at once. Raises NotAnAccountManager
+    when `by` isn't one.
+    """
+    managers = connection.execute(
+        "SELECT id FROM account WHERE manages_accounts AND active ORDER BY id FOR UPDATE"
+    ).fetchall()
+    if (by,) not in managers:
+        raise NotAnAccountManager
+    return len(managers)
 
 
 class Accounts:
@@ -106,7 +167,8 @@ class Accounts:
             account = cursor.fetchone()
             if account is None:
                 raise FirstAccountExists
-            write_change(connection, at, "created", account.id, account.id)
+            everything = Access(is_operator=True, is_instructor=True, manages_accounts=True)
+            write_change(connection, at, "created", account.id, account.id, everything)
         return account
 
     def with_password(self, username: str) -> tuple[Account, str] | None:
@@ -118,15 +180,3 @@ class Accounts:
                 (username,),
             ).fetchone()
         return None if row is None else (account_of_row(row), row[-1])
-
-    def set_roles(self, username: str, roles: frozenset[Role], at: datetime) -> None:
-        """Give an account exactly `roles`; everyone stays a Viewer. Raises NoSuchAccount."""
-        with self._pool.connection() as connection:
-            row = connection.execute(
-                "UPDATE account SET is_operator = %s, is_instructor = %s "
-                "WHERE username = %s AND active RETURNING id",
-                (Role.OPERATOR in roles, Role.INSTRUCTOR in roles, username),
-            ).fetchone()
-            if row is None:
-                raise NoSuchAccount(f"No active account has the username {username}.")
-            write_change(connection, at, "roles-changed", row[0], None)

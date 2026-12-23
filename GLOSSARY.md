@@ -13,7 +13,7 @@ The mission control platform Thrax Orbital uses to fly its spacecraft.
 _Avoid_: the app, the MCS, the system
 
 **Account**:
-Someone's own way into Thrax: a name, a username and a password. The first one is made on the empty sign-in page.
+Someone's own way into Thrax: a name, a username and a password. The first one is made on the empty sign-in page, every other one from an Invitation.
 _Avoid_: user, profile, login
 
 **Role**:
@@ -27,6 +27,18 @@ _Avoid_: guest, reader
 **Operator**:
 The role that flies the spacecraft: it sends Commands, answers alarms, runs Procedures and keeps the records of the shift.
 _Avoid_: user, controller
+
+**Account manager**:
+Someone who may invite people, change what others' accounts may do, and shut them out. It is a permission beside the roles, whatever they act as, and nobody changes their own.
+_Avoid_: admin, superuser
+
+**Invitation**:
+An address that lets whoever holds it make one account, once, with the roles it was made with. It works for 7 days, unless it is cancelled.
+_Avoid_: sign-up link, registration
+
+**Former user**:
+What stands in the place of a name once its account was erased. Records keep the account, so they stay whole.
+_Avoid_: deleted user, unknown
 
 **Session**:
 One browser signed in to an account, from signing in until it signs out, is left unused or is a week old. Every request to Thrax needs one.

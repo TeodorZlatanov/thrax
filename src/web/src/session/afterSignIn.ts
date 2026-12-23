@@ -15,7 +15,7 @@ export function addressAfterSignIn(location: { search: string; origin: string })
   return address.pathname + address.search + address.hash;
 }
 
-/** The secret of a password link, `/link#…`; null on any other address. */
+/** The secret of an invitation or a password link, `/link#…`; null on any other address. */
 export function linkTokenOf(location: { pathname: string; hash: string }): string | null {
   return location.pathname === "/link" ? location.hash.slice(1) : null;
 }

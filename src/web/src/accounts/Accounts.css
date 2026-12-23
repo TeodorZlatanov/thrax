@@ -1,0 +1,169 @@
+/* The Accounts screen (S21) and Your account (S22). */
+.accounts > .card,
+.your-account-cards {
+  margin-bottom: var(--space-4);
+}
+
+.accounts-table .chip {
+  margin-left: var(--space-2);
+}
+
+.accounts-table td {
+  overflow-wrap: anywhere;
+}
+
+.accounts-empty {
+  padding: var(--space-2) 10px;
+  font-size: 13px;
+}
+
+/* A row opened: the roles at the left, what else can be done at the right. */
+.person-editor {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.4fr);
+  gap: var(--space-6);
+  padding-top: var(--space-2);
+}
+
+.person-editor form,
+.person-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.access-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 0;
+  font-size: 13px;
+}
+
+.access-choices legend {
+  margin-bottom: var(--space-2);
+}
+
+.access-choices > div {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 0 var(--space-2);
+  align-items: center;
+}
+
+.access-choices small {
+  grid-column: 2;
+  font-size: 12px;
+}
+
+.link-once {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.link-once-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.link-once .field-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+/* Wide enough for both of its words, so the link doesn't move. */
+.link-once .button {
+  min-width: 72px;
+}
+
+.account-changes {
+  list-style: none;
+  font-size: 13px;
+}
+
+.account-changes li {
+  display: flex;
+  gap: var(--space-4);
+  padding: 8px 10px;
+  border-top: 1px solid var(--divider);
+  overflow-wrap: anywhere;
+}
+
+.account-changes li:first-child {
+  border-top: 0;
+}
+
+.account-changes time {
+  flex: none;
+  width: 124px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.account-changes.greyed {
+  color: var(--inactive);
+}
+
+.account-changes + .button {
+  margin: var(--space-2) 10px 0;
+}
+
+.your-account-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: var(--space-4);
+}
+
+.your-account-cards .account-form {
+  max-width: 360px;
+}
+
+.account-facts {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: 13px;
+}
+
+.account-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.accounts-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 10px;
+}
+
+.accounts-skeleton span {
+  height: 12px;
+  border-radius: var(--radius-tag);
+  background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.06) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .accounts-skeleton span {
+    animation: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .person-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

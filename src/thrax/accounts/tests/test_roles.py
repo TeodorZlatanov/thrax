@@ -1,25 +1,10 @@
 """Roles: holding them, acting as one at a time, and losing one while signed in."""
 
-import pytest
-
-from thrax.accounts import set_roles
+from thrax.accounts.tests.people import change, first_account, join
 from thrax.accounts.tests.test_gate import NOTES, ask
 from thrax.accounts.tests.test_signing_in import FIRST, MIRA
 
 SCENARIO_RUNS = "/api/ops/scenario-runs"
-
-
-@pytest.fixture
-def give(database_url, monkeypatch, capsys):
-    """Run `./manage.py set-roles`, and return its exit status and what it printed."""
-    monkeypatch.setenv("THRAX_ACCOUNTS_DATABASE_URL", database_url)
-
-    def run(*arguments: str) -> tuple[int, str]:
-        status = set_roles.main(list(arguments))
-        printed = capsys.readouterr()
-        return status, printed.out + printed.err
-
-    return run
 
 
 def acting(client) -> tuple[str, list[str]]:
@@ -62,21 +47,19 @@ def test_each_browser_acts_as_its_own_role(browser):
         assert acting(other)[0] == "instructor"
 
 
-def test_a_role_taken_away_is_gone_at_the_next_request(browser, give):
+def test_a_role_taken_away_while_acting_as_it_leaves_the_other_then_a_viewer(browser):
     with browser() as client:
-        client.post("/first-account", json=FIRST)
-        client.put("/session/role", json={"role": "instructor"})
-        assert give("Mira", "operator") == (
-            0,
-            "mira: Viewer, Operator, from the next request on.\n",
-        )
-        assert acting(client) == ("operator", ["operator"])
-        assert client.put("/session/role", json={"role": "instructor"}).status_code == 403
+        mira = first_account(client)
+        ivo = join(mira, browser, "operator", "instructor")
+        ivo.put("/session/role", json={"role": "instructor"})
+        assert change(mira, "ivo", "operator") == 204
+        assert acting(ivo) == ("operator", ["operator"])
+        assert ivo.put("/session/role", json={"role": "instructor"}).status_code == 403
 
-        give("mira")
-        assert acting(client) == ("viewer", [])
-        assert ask(client, "POST", NOTES).status_code == 403
-        assert ask(client).status_code == 204
+        assert change(mira, "ivo") == 204
+        assert acting(ivo) == ("viewer", [])
+        assert ask(ivo, "POST", NOTES).status_code == 403
+        assert ask(ivo).status_code == 204
 
 
 def test_nobody_acts_as_a_role_that_isnt_one_or_signed_out(browser):
@@ -91,13 +74,3 @@ def test_nobody_acts_as_a_role_that_isnt_one_or_signed_out(browser):
             headers={"Origin": "http://localhost:3000"},
         )
         assert elsewhere.status_code == 403
-
-
-def test_roles_are_given_only_to_an_account_and_only_the_two(browser, give):
-    with browser() as client:
-        client.post("/first-account", json=FIRST)
-
-        assert give("ivo", "operator") == (1, "No active account has the username ivo.\n")
-        assert give("mira", "admin")[0] == 2
-        assert give()[0] == 2
-        assert acting(client)[1] == ["operator", "instructor"]

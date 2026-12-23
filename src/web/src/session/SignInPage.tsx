@@ -2,12 +2,15 @@ import { type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { screenForPath } from "../shell/screens";
 import { ThraxMark } from "../shell/ThraxMark";
+import { accessText } from "./access";
 import { AccountForm } from "./AccountForm";
 import { FIELDS } from "./accountFields";
 import { OrbitsGlobe } from "./OrbitsGlobe";
 import {
   choosePassword,
   createFirstAccount,
+  join,
+  type LinkFound,
   lookAtLink,
   signIn,
   type SignedInAccount,
@@ -66,8 +69,8 @@ function EndedLink() {
     <>
       <h1>This link no longer works</h1>
       <p className="muted">
-        It was used already, or it is more than 7 days old. Ask whoever manages accounts for a new
-        one.
+        It was used or cancelled, or it is more than 7 days old. Ask whoever manages accounts for a
+        new one.
       </p>
       <button type="button" className="button primary" onClick={() => window.location.assign("/")}>
         Go to sign in
@@ -76,9 +79,65 @@ function EndedLink() {
   );
 }
 
-/** The page a password link opens: a new password for its account. */
-export function PasswordLinkPage({ token, onSignedIn }: { token: string; onSignedIn: () => void }) {
-  const [username, setUsername] = useState<string | null>(null);
+/** What the holder of an open link does with it: join, or choose a new password. */
+function LinkForm({
+  token,
+  found,
+  unreachable,
+  onSignedIn,
+  onEnded,
+}: {
+  token: string;
+  /** Null until the link was looked at. */
+  found: LinkFound | null;
+  unreachable: boolean;
+  onSignedIn: () => void;
+  onEnded: () => void;
+}) {
+  const shared = { onSignedIn, onEnded, unreachable };
+  if (found === null) {
+    return (
+      <p className="muted" role="status">
+        {unreachable ? "Thrax can't check accounts right now. Retrying." : "Checking your link."}
+      </p>
+    );
+  }
+  if (found.kind === "invitation") {
+    const as = accessText(found.access);
+    return (
+      <>
+        <h1>Join Thrax</h1>
+        <p className="muted">
+          {found.invitedBy === null
+            ? `You're invited as ${as}.`
+            : `${found.invitedBy} invited you as ${as}.`}
+        </p>
+        <AccountForm
+          fields={[FIELDS.name, FIELDS.username, FIELDS.newPassword]}
+          action="Create account"
+          submit={(typed) => join(token, typed.name, typed.username, typed.password)}
+          {...shared}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Choose a new password</h1>
+      <p className="muted">For {found.username}. Every other browser is signed out.</p>
+      <AccountForm
+        fields={[FIELDS.newPassword]}
+        action="Save password"
+        submit={(typed) => choosePassword(token, typed.password)}
+        {...shared}
+      />
+    </>
+  );
+}
+
+/** The page an invitation or a password link opens. */
+export function LinkPage({ token, onSignedIn }: { token: string; onSignedIn: () => void }) {
+  const [found, setFound] = useState<LinkFound | null>(null);
   const [ended, setEnded] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
 
@@ -87,10 +146,10 @@ export function PasswordLinkPage({ token, onSignedIn }: { token: string; onSigne
     let again: ReturnType<typeof setTimeout> | undefined;
     const look = async () => {
       try {
-        const found = await lookAtLink(token);
+        const answer = await lookAtLink(token);
         if (gone) return;
         setUnreachable(false);
-        if (found) setUsername(found.username);
+        if (answer) setFound(answer);
         else setEnded(true);
       } catch {
         if (gone) return;
@@ -105,29 +164,19 @@ export function PasswordLinkPage({ token, onSignedIn }: { token: string; onSigne
     };
   }, [token]);
 
-  if (ended) {
-    return (
-      <Page>
-        <EndedLink />
-      </Page>
-    );
-  }
   return (
     <Page>
-      <h1>Choose a new password</h1>
-      <p className="muted">
-        {username === null
-          ? "Checking your link."
-          : `For ${username}. Every other browser is signed out.`}
-      </p>
-      <AccountForm
-        fields={[FIELDS.newPassword]}
-        action="Save password"
-        submit={(typed) => choosePassword(token, typed.password)}
-        onSignedIn={onSignedIn}
-        onEnded={() => setEnded(true)}
-        unreachable={unreachable}
-      />
+      {ended ? (
+        <EndedLink />
+      ) : (
+        <LinkForm
+          token={token}
+          found={found}
+          unreachable={unreachable}
+          onSignedIn={onSignedIn}
+          onEnded={() => setEnded(true)}
+        />
+      )}
     </Page>
   );
 }

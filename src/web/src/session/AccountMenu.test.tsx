@@ -27,19 +27,25 @@ afterEach(() => {
 
 const actAs = vi.fn(async () => true);
 const onActing = vi.fn();
+const onOpen = vi.fn();
 
-function openMenu(note = "", roles: HeldRole[] = ["operator", "instructor"]) {
+function openMenu(
+  note = "",
+  roles: HeldRole[] = ["operator", "instructor"],
+  managesAccounts = false,
+) {
   const account: SignedInAccount = {
     id: "1",
     name: "Mira Nova",
     username: "mira",
     roles,
     actingAs: roles[0] ?? "viewer",
+    managesAccounts,
   };
   render(
-    <SessionContext value={{ account, onlyAccountsDown: false, actAs }}>
+    <SessionContext value={{ account, onlyAccountsDown: false, actAs, checkNow: () => {} }}>
       <textarea defaultValue={note} />
-      <AccountMenu onActing={onActing} />
+      <AccountMenu onActing={onActing} onOpen={onOpen} />
     </SessionContext>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Your account: Mira Nova" }));
@@ -98,4 +104,17 @@ it("offers no role to someone with one, or none", () => {
   screen.getByText("mira · Viewer");
 
   expect(screen.queryByRole("button", { name: /^Act as/ })).toBeNull();
+});
+
+it("opens one's own account, and the Accounts screen only for an Account manager", () => {
+  openMenu();
+  expect(screen.queryByRole("button", { name: "Accounts" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Your account" }));
+  expect(onOpen).toHaveBeenLastCalledWith("your-account");
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+
+  cleanup();
+  openMenu("", [], true);
+  fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+  expect(onOpen).toHaveBeenLastCalledWith("accounts");
 });
