@@ -20,17 +20,8 @@ from pydantic import BaseModel, Field, StringConstraints
 from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
 from thrax.ground_stations.catalogue import load_station_catalogue
 from thrax.ops.alarm_entries import AlarmWatcher
-from thrax.ops.anomalies import (
-    Anomalies,
-    Anomaly,
-    AnomalyNotFound,
-    AnomalyState,
-    AnomalySummary,
-    ChangeRefused,
-    NeedsResolution,
-    NewLink,
-    NewView,
-)
+from thrax.ops.anomalies import Anomalies
+from thrax.ops.anomaly_routes import add_anomaly_routes
 from thrax.ops.automatic_passes import (
     AutomaticPassWatcher,
     SpacecraftAutomaticPass,
@@ -295,29 +286,6 @@ class ListedProcedure(Procedure):
     """A Procedure as S10 lists it, with its newest run, if it has one."""
 
     last_run: RunSummary | None
-
-
-class NewAnomaly(BaseModel):
-    """An Anomaly to open, with the first links and views it comes with from S9 or S11."""
-
-    title: Text
-    description: str = ""
-    links: list[NewLink] = []
-    views: list[NewView] = []
-
-
-class AnomalyEdit(BaseModel):
-    """A new title or description; a field left out stays as it is."""
-
-    title: Text | None = None
-    description: str | None = None
-
-
-class StateRequest(BaseModel):
-    """The state to move an Anomaly to; CLOSED needs a resolution."""
-
-    state: AnomalyState
-    resolution: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
 
 
 class ReplayWeek(BaseModel):
@@ -611,14 +579,6 @@ def create_app(
         if run is None or run.ended_at is None:
             return run
         return EndedRun(**run.model_dump(), faults=scenario_runs.faults(run.id))
-
-    def checked_view(view: NewView) -> NewView:
-        """Refuse a view of an unknown parameter, or one that ends before it starts, with 422."""
-        if view.parameter not in names.parameters:
-            raise HTTPException(422, f"{view.parameter} isn't a Telemetry parameter")
-        if view.end <= view.start:
-            raise HTTPException(422, "End must be after the start")
-        return view
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -1430,92 +1390,9 @@ def create_app(
         ImagingPlanStore(pool, mission).uplink(records.now(), commands, request.command_ids)
         return imaging_plans(mission)
 
-    @app.get("/anomalies")
-    def list_anomalies(mission: MissionOrFleet = LIVE) -> list[AnomalySummary]:
-        """Return every Anomaly: OPEN and INVESTIGATING first, then CLOSED."""
-        return missions.anomalies_of(mission).all()
-
-    @app.post("/anomalies", status_code=201, responses={422: {"description": "A bad view"}})
-    def open_anomaly(request: NewAnomaly, mission: Mission = LIVE) -> Anomaly:
-        """Open an Anomaly, OPEN, with any first links and views; the Logbook records it."""
-        views = [checked_view(view) for view in request.views]
-        return missions.of(mission, writing=True).anomalies.open(
-            request.title,
-            request.description.strip(),
-            missions.of(mission, writing=True).now(),
-            request.links,
-            views,
-        )
-
-    @app.get("/anomalies/{number}", responses={404: {"description": "No such Anomaly"}})
-    def read_anomaly(number: int, mission: Mission = LIVE) -> Anomaly:
-        """Return one Anomaly with its views, links and history."""
-        with _anomaly_refusals():
-            return missions.of(mission).anomalies.get(number)
-
-    @app.patch(
-        "/anomalies/{number}",
-        responses={404: {"description": "No such Anomaly"}, 409: {"description": "CLOSED"}},
-    )
-    def edit_anomaly(number: int, request: AnomalyEdit, mission: Mission = LIVE) -> Anomaly:
-        """Change the title or description, unless the Anomaly is CLOSED."""
-        description = None if request.description is None else request.description.strip()
-        with _anomaly_refusals():
-            return missions.of(mission, writing=True).anomalies.edit(
-                number, request.title, description, missions.of(mission, writing=True).now()
-            )
-
-    @app.post(
-        "/anomalies/{number}/state",
-        responses={
-            404: {"description": "No such Anomaly"},
-            409: {"description": "A change the rules refuse"},
-            422: {"description": "CLOSED without a resolution"},
-        },
-    )
-    def change_anomaly_state(
-        number: int, request: StateRequest, mission: Mission = LIVE
-    ) -> Anomaly:
-        """Start investigating, close with a resolution, or reopen; the Logbook records it."""
-        with _anomaly_refusals():
-            return missions.of(mission, writing=True).anomalies.change_state(
-                number, request.state, request.resolution, missions.of(mission, writing=True).now()
-            )
-
-    @app.post(
-        "/anomalies/{number}/views",
-        responses={404: {"description": "No such Anomaly"}, 422: {"description": "A bad view"}},
-    )
-    def add_anomaly_view(number: int, request: NewView, mission: Mission = LIVE) -> Anomaly:
-        """Save a Telemetry view: a parameter over a time range."""
-        view = checked_view(request)
-        with _anomaly_refusals():
-            return missions.of(mission, writing=True).anomalies.add_view(
-                number, view, missions.of(mission, writing=True).now()
-            )
-
-    @app.post("/anomalies/{number}/links", responses={404: {"description": "No such Anomaly"}})
-    def add_anomaly_link(number: int, request: NewLink, mission: Mission = LIVE) -> Anomaly:
-        """Link an alarm, a Logbook entry or a run; the same link again changes nothing."""
-        with _anomaly_refusals():
-            return missions.of(mission, writing=True).anomalies.add_link(
-                number, request, missions.of(mission, writing=True).now()
-            )
+    add_anomaly_routes(app, missions=missions, names=names)
 
     return app
-
-
-@contextmanager
-def _anomaly_refusals() -> Generator[None]:
-    """Answer a missing Anomaly with 404, a refused change with 409, and no resolution with 422."""
-    try:
-        yield
-    except AnomalyNotFound as error:
-        raise HTTPException(404, str(error)) from error
-    except ChangeRefused as error:
-        raise HTTPException(409, str(error)) from error
-    except NeedsResolution as error:
-        raise HTTPException(422, str(error)) from error
 
 
 @contextmanager
