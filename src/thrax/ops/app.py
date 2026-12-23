@@ -17,6 +17,7 @@ from psycopg_pool import ConnectionPool
 from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
 from thrax.ground_stations.catalogue import load_station_catalogue
 from thrax.ops.alarm_entries import AlarmWatcher
+from thrax.ops.alarm_routes import add_alarm_routes
 from thrax.ops.anomalies import Anomalies
 from thrax.ops.anomaly_routes import add_anomaly_routes
 from thrax.ops.automatic_passes import (
@@ -33,6 +34,7 @@ from thrax.ops.cloud_cover import (
     OpenMeteoClient,
 )
 from thrax.ops.command_entries import CommandWatcher
+from thrax.ops.command_routes import add_command_routes
 from thrax.ops.database import upgrade_schema
 from thrax.ops.debrief_routes import add_debrief_routes
 from thrax.ops.debriefs import Reflections, measured
@@ -523,6 +525,8 @@ def create_app(
         """Return whether each added spacecraft's Yamcs instance is up."""
         return [] if fleet_watchers is None else fleet_watchers.statuses()
 
+    add_command_routes(app, missions=missions, names=names)
+    add_alarm_routes(app, missions=missions)
     add_logbook_routes(app, missions=missions)
 
     add_scenario_routes(

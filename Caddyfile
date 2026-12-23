@@ -40,7 +40,7 @@
 	handle @gated {
 		forward_auth accounts:8006 {
 			uri /check
-			copy_headers X-Thrax-Account
+			copy_headers X-Thrax-Account X-Thrax-Role
 			# The question about a WebSocket isn't one itself.
 			header_up -Upgrade
 			header_up -Connection

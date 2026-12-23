@@ -37,6 +37,7 @@ import {
 } from "./anomaliesView";
 import { Evidence } from "./Evidence";
 import "./Anomalies.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // Anomalies change only when the Operator changes them; a change of ours asks again at once.
 const ANOMALIES_POLL_MS = 15_000;
@@ -91,49 +92,51 @@ function TextForm({
           .finally(() => setSending(false));
       }}
     >
-      <label className="field-label" htmlFor={`${id}-text`}>
-        {label}
-      </label>
-      <input
-        id={`${id}-text`}
-        className="field-input"
-        value={text}
-        maxLength={200}
-        // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form opens because its button was clicked
-        autoFocus
-        onChange={(event) => setText(event.target.value)}
-      />
-      {more && (
-        <>
-          <label className="field-label" htmlFor={`${id}-more`}>
-            {more.label}
-          </label>
-          <textarea
-            id={`${id}-more`}
-            className="field-input"
-            value={extra}
-            maxLength={4000}
-            onChange={(event) => setExtra(event.target.value)}
-          />
-        </>
-      )}
-      <div className="form-buttons">
-        <button
-          type="submit"
-          className="button primary small"
-          disabled={disabled || sending || text.trim() === ""}
-        >
-          {submit}
-        </button>
-        <button type="button" className="button small" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-      {problem && (
-        <p className="anomaly-problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <OnlyFor role="operator">
+        <label className="field-label" htmlFor={`${id}-text`}>
+          {label}
+        </label>
+        <input
+          id={`${id}-text`}
+          className="field-input"
+          value={text}
+          maxLength={200}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form opens because its button was clicked
+          autoFocus
+          onChange={(event) => setText(event.target.value)}
+        />
+        {more && (
+          <>
+            <label className="field-label" htmlFor={`${id}-more`}>
+              {more.label}
+            </label>
+            <textarea
+              id={`${id}-more`}
+              className="field-input"
+              value={extra}
+              maxLength={4000}
+              onChange={(event) => setExtra(event.target.value)}
+            />
+          </>
+        )}
+        <div className="form-buttons">
+          <button
+            type="submit"
+            className="button primary small"
+            disabled={disabled || sending || text.trim() === ""}
+          >
+            {submit}
+          </button>
+          <button type="button" className="button small" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+        {problem && (
+          <p className="anomaly-problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </OnlyFor>
     </form>
   );
 }
@@ -223,48 +226,52 @@ function AnomalyCard({
         </p>
       )}
       {form === null && (
-        <div className="anomaly-actions">
-          {actions.includes("investigate") && (
-            <button
-              type="button"
-              className="button primary small"
-              disabled={greyed}
-              onClick={() => change(changeAnomalyState(addresses, anomaly.number, "INVESTIGATING"))}
-            >
-              Start investigating
-            </button>
-          )}
-          {actions.includes("close") && (
-            <button
-              type="button"
-              className="button small"
-              disabled={greyed}
-              onClick={() => setForm("close")}
-            >
-              Close
-            </button>
-          )}
-          {actions.includes("reopen") && (
-            <button
-              type="button"
-              className="button small"
-              disabled={greyed}
-              onClick={() => change(changeAnomalyState(addresses, anomaly.number, "OPEN"))}
-            >
-              Reopen
-            </button>
-          )}
-          {anomaly.state !== "CLOSED" && (
-            <button
-              type="button"
-              className="button small"
-              disabled={greyed}
-              onClick={() => setForm("edit")}
-            >
-              Edit
-            </button>
-          )}
-        </div>
+        <OnlyFor role="operator">
+          <div className="anomaly-actions">
+            {actions.includes("investigate") && (
+              <button
+                type="button"
+                className="button primary small"
+                disabled={greyed}
+                onClick={() =>
+                  change(changeAnomalyState(addresses, anomaly.number, "INVESTIGATING"))
+                }
+              >
+                Start investigating
+              </button>
+            )}
+            {actions.includes("close") && (
+              <button
+                type="button"
+                className="button small"
+                disabled={greyed}
+                onClick={() => setForm("close")}
+              >
+                Close
+              </button>
+            )}
+            {actions.includes("reopen") && (
+              <button
+                type="button"
+                className="button small"
+                disabled={greyed}
+                onClick={() => change(changeAnomalyState(addresses, anomaly.number, "OPEN"))}
+              >
+                Reopen
+              </button>
+            )}
+            {anomaly.state !== "CLOSED" && (
+              <button
+                type="button"
+                className="button small"
+                disabled={greyed}
+                onClick={() => setForm("edit")}
+              >
+                Edit
+              </button>
+            )}
+          </div>
+        </OnlyFor>
       )}
       {form === "close" && (
         <TextForm
@@ -372,16 +379,19 @@ export function Anomalies({
         </div>
         <div className="actions">
           <SpacecraftFilter filter={filter} />
-          <button
-            type="button"
-            className="button primary"
-            disabled={lost || opening}
-            onClick={() => setOpening(true)}
-          >
-            New Anomaly
-          </button>
+          <OnlyFor role="operator">
+            <button
+              type="button"
+              className="button primary"
+              disabled={lost || opening}
+              onClick={() => setOpening(true)}
+            >
+              New Anomaly
+            </button>
+          </OnlyFor>
         </div>
       </header>
+      <RoleReason role="operator" />
       <div className="anomalies-layout">
         <section
           className={`surface card anomaly-list${lost ? " greyed" : ""}`}

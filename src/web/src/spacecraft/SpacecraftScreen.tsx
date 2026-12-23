@@ -25,6 +25,7 @@ import { alarmsText, modeTone, type SpacecraftStatus, useFleetStatus } from "./f
 import { type StartStep, useStartSteps } from "./startSteps";
 import { useWatchdogs, type WatchdogLine, watchdogLine } from "./watchdog";
 import "./SpacecraftScreen.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 const ELEMENT_SET_POLL_MS = 60_000;
 const AUTOMATIC_PASSES_POLL_MS = 30_000;
@@ -120,21 +121,23 @@ function AutomaticPasses({
   const lineId = `automatic-pass-${spacecraft.noradId}`;
   return (
     <div className="automatic-passes">
-      <label>
-        Automatic Passes
-        <span className="switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={on}
-            disabled={disabled}
-            aria-label={`Automatic Passes for ${spacecraft.name}`}
-            aria-describedby={line ? lineId : undefined}
-            onChange={(event) => turn(event.target.checked)}
-          />
-          <span aria-hidden="true" />
-        </span>
-      </label>
+      <OnlyFor role="operator">
+        <label>
+          Automatic Passes
+          <span className="switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={on}
+              disabled={disabled}
+              aria-label={`Automatic Passes for ${spacecraft.name}`}
+              aria-describedby={line ? lineId : undefined}
+              onChange={(event) => turn(event.target.checked)}
+            />
+            <span aria-hidden="true" />
+          </span>
+        </label>
+      </OnlyFor>
       <p className="automatic-pass-line" id={lineId}>
         {line && <LineText line={line} />}
       </p>
@@ -249,15 +252,17 @@ function SpacecraftCard({
           {active ? "Open Mission Overview" : `Work with ${spacecraft.name}`}
         </button>
         {spacecraft.canRetire && (
-          <button
-            type="button"
-            className="button"
-            disabled={disabled || retireBlocked !== null}
-            title={retireBlocked ?? undefined}
-            onClick={onRetire}
-          >
-            Retire
-          </button>
+          <OnlyFor role="operator">
+            <button
+              type="button"
+              className="button"
+              disabled={disabled || retireBlocked !== null}
+              title={retireBlocked ?? undefined}
+              onClick={onRetire}
+            >
+              Retire
+            </button>
+          </OnlyFor>
         )}
       </div>
       {spacecraft.canRetire && retireBlocked && <p className="action-reason">{retireBlocked}</p>}
@@ -355,16 +360,19 @@ export function SpacecraftScreen({
           {full && (
             <span className="muted">{MOST_FLYING} spacecraft are flying. Retire one first.</span>
           )}
-          <button
-            type="button"
-            className="button primary"
-            disabled={full || fleet.lost}
-            onClick={() => setAdding(true)}
-          >
-            Add spacecraft
-          </button>
+          <OnlyFor role="operator">
+            <button
+              type="button"
+              className="button primary"
+              disabled={full || fleet.lost}
+              onClick={() => setAdding(true)}
+            >
+              Add spacecraft
+            </button>
+          </OnlyFor>
         </div>
       </header>
+      <RoleReason role="operator" />
       {fleet.lost && (
         <p className="fleet-retrying" role="status">
           Flight Dynamics isn&apos;t responding. Retrying.

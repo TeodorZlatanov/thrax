@@ -10,6 +10,7 @@ import { chooseSpacecraft, type StationConflict } from "./conflictsApi";
 import { type ConflictSide, conflictView, type ConflictView } from "./conflictsView";
 import { useWaiting } from "./useWaiting";
 import "./ConflictsCard.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 /** How many conflicts show at first: a full fleet has some ninety a day. */
 const SHOWN_AT_FIRST = 6;
@@ -51,9 +52,11 @@ function Side({ side, settled, disabled, onGive }: SideProps) {
         </div>
       </dl>
       {!settled && !side.getsTheStation && (
-        <button type="button" className="button small" disabled={disabled} onClick={onGive}>
-          Give it to {side.spacecraft.name}
-        </button>
+        <OnlyFor role="operator">
+          <button type="button" className="button small" disabled={disabled} onClick={onGive}>
+            Give it to {side.spacecraft.name}
+          </button>
+        </OnlyFor>
       )}
     </div>
   );
@@ -197,6 +200,7 @@ export function ConflictsCard({
           Plan all
         </button>
       </div>
+      {listed.length > 0 && <RoleReason role="operator" />}
       {lost && (
         <p className="station-offline" role="status">
           The Ground Station Emulator isn&apos;t responding. Retrying.

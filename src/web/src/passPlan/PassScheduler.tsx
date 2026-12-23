@@ -33,6 +33,7 @@ import {
 } from "./passPlanView";
 import { PlanTimeline } from "./PlanTimeline";
 import "./PassScheduler.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 const PLAN_POLL_MS = 30_000;
 
@@ -101,13 +102,15 @@ function FleetCard({
                   {!each.waitingKnown && <span className="muted"> · Waiting not known</span>}
                 </th>
                 <td>
-                  <Select
-                    label={`Priority of ${named.name}`}
-                    labelDisplay="hidden"
-                    value={priorityOf(each)}
-                    options={PRIORITY_OPTIONS}
-                    onChange={(priority) => onPriority(each.spacecraft, priority)}
-                  />
+                  <OnlyFor role="operator">
+                    <Select
+                      label={`Priority of ${named.name}`}
+                      labelDisplay="hidden"
+                      value={priorityOf(each)}
+                      options={PRIORITY_OPTIONS}
+                      onChange={(priority) => onPriority(each.spacecraft, priority)}
+                    />
+                  </OnlyFor>
                 </td>
                 <Compared
                   planned={each.planned.passes}
@@ -335,12 +338,14 @@ function ConflictsTable({
                     <tr className="plan-points-row">
                       <td colSpan={7}>
                         <PointsTable conflict={conflict} spacecraftOf={spacecraftOf} />
-                        <ConflictActions
-                          conflict={conflict}
-                          spacecraftOf={spacecraftOf}
-                          disabled={disabled}
-                          onGive={onGive}
-                        />
+                        <OnlyFor role="operator">
+                          <ConflictActions
+                            conflict={conflict}
+                            spacecraftOf={spacecraftOf}
+                            disabled={disabled}
+                            onGive={onGive}
+                          />
+                        </OnlyFor>
                       </td>
                     </tr>
                   )}
@@ -447,17 +452,20 @@ export function PassScheduler({
           <p className="screen-line">{plan ? planStateText(plan) : "Who gets each station"}</p>
         </div>
         <div className="actions">
-          <button
-            type="button"
-            className="button primary"
-            disabled={plan === null || lost || sending || openConflicts(plan).length === 0}
-            onClick={() => setApproving(plan)}
-          >
-            Approve plan
-          </button>
+          <OnlyFor role="operator">
+            <button
+              type="button"
+              className="button primary"
+              disabled={plan === null || lost || sending || openConflicts(plan).length === 0}
+              onClick={() => setApproving(plan)}
+            >
+              Approve plan
+            </button>
+          </OnlyFor>
           <NotesButton screen="pass-scheduler" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       {inScenario && <p className="muted">This plans the Live Mission, not the Scenario run.</p>}
       {lost && (
         <p className="warning-text" role="status">

@@ -1,8 +1,9 @@
 """Accounts (D42) and the list of changes to them (D45), in PostgreSQL."""
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from psycopg import Connection
@@ -10,7 +11,11 @@ from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
 
-type ChangeKind = Literal["created", "password-link-made", "password-changed", "locked"]
+from thrax.accounts.rules import Role
+
+type ChangeKind = Literal[
+    "created", "password-link-made", "password-changed", "roles-changed", "locked"
+]
 
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
 
@@ -22,6 +27,27 @@ class Account(BaseModel):
     name: str
     username: str
     active: bool
+    is_operator: bool
+    is_instructor: bool
+
+    @property
+    def roles(self) -> list[Role]:
+        """The roles it holds beside Viewer, which everyone is, the one to start with first."""
+        held = {Role.OPERATOR: self.is_operator, Role.INSTRUCTOR: self.is_instructor}
+        return [role for role, holds in held.items() if holds]
+
+
+ACCOUNT_COLUMNS = "account.id, name, username, active, is_operator, is_instructor"
+"""An Account's columns, in its order, so a row that starts with them can be read as one."""
+
+
+def account_of_row(row: Sequence[Any]) -> Account:
+    """Read the account a row starts with, selected as ACCOUNT_COLUMNS."""
+    return Account(**dict(zip(Account.model_fields, row, strict=False)))
+
+
+class NoSuchAccount(Exception):
+    """No active account has that username."""
 
 
 class FirstAccountExists(Exception):
@@ -74,7 +100,7 @@ class Accounts:
                 "INSERT INTO account (name, username, password_hash, is_operator, is_instructor, "
                 "manages_accounts, active, created_at) "
                 "SELECT %s, %s, %s, true, true, true, true, %s "
-                "WHERE NOT EXISTS (SELECT 1 FROM account) RETURNING id, name, username, active",
+                f"WHERE NOT EXISTS (SELECT 1 FROM account) RETURNING {ACCOUNT_COLUMNS}",
                 (name, username, password_hash, at),
             )
             account = cursor.fetchone()
@@ -87,10 +113,20 @@ class Accounts:
         """Return the active account with this username, and its password's hash."""
         with self._pool.connection() as connection:
             row = connection.execute(
-                "SELECT id, name, username, active, password_hash FROM account "
+                f"SELECT {ACCOUNT_COLUMNS}, password_hash FROM account "
                 "WHERE username = %s AND active",
                 (username,),
             ).fetchone()
-        if row is None:
-            return None
-        return Account(id=row[0], name=row[1], username=row[2], active=row[3]), row[4]
+        return None if row is None else (account_of_row(row), row[-1])
+
+    def set_roles(self, username: str, roles: frozenset[Role], at: datetime) -> None:
+        """Give an account exactly `roles`; everyone stays a Viewer. Raises NoSuchAccount."""
+        with self._pool.connection() as connection:
+            row = connection.execute(
+                "UPDATE account SET is_operator = %s, is_instructor = %s "
+                "WHERE username = %s AND active RETURNING id",
+                (Role.OPERATOR in roles, Role.INSTRUCTOR in roles, username),
+            ).fetchone()
+            if row is None:
+                raise NoSuchAccount(f"No active account has the username {username}.")
+            write_change(connection, at, "roles-changed", row[0], None)

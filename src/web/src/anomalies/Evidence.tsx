@@ -22,6 +22,7 @@ import {
   viewRange,
   viewText,
 } from "./anomaliesView";
+import { OnlyFor } from "../session/OnlyFor";
 
 const PARAMETER_OPTIONS = PARAMETERS.map((parameter) => ({
   value: parameter.name,
@@ -301,46 +302,52 @@ export function Evidence({
         </ul>
       )}
       {open === null && (
-        <div className="anomaly-actions evidence-actions">
-          <button
-            type="button"
-            className="button small"
-            disabled={disabled}
-            onClick={() => setOpen("view")}
-          >
-            Add Telemetry view
-          </button>
-          <button
-            type="button"
-            className="button small"
-            disabled={disabled}
-            onClick={() => setOpen("link")}
-          >
-            Link
-          </button>
-        </div>
+        <OnlyFor role="operator">
+          <div className="anomaly-actions evidence-actions">
+            <button
+              type="button"
+              className="button small"
+              disabled={disabled}
+              onClick={() => setOpen("view")}
+            >
+              Add Telemetry view
+            </button>
+            <button
+              type="button"
+              className="button small"
+              disabled={disabled}
+              onClick={() => setOpen("link")}
+            >
+              Link
+            </button>
+          </div>
+        </OnlyFor>
       )}
       {open === "view" && (
-        <ViewForm
-          anomaly={anomaly}
-          nowMs={nowMs}
-          disabled={disabled}
-          onAdded={(changed) => {
-            setOpen(null);
-            onChanged(changed);
-          }}
-          onCancel={() => setOpen(null)}
-        />
+        <OnlyFor role="operator">
+          <ViewForm
+            anomaly={anomaly}
+            nowMs={nowMs}
+            disabled={disabled}
+            onAdded={(changed) => {
+              setOpen(null);
+              onChanged(changed);
+            }}
+            onCancel={() => setOpen(null)}
+          />
+        </OnlyFor>
       )}
       {open === "link" && (
-        <LinkPicker
-          anomaly={anomaly}
-          nowMs={nowMs}
-          openAlarms={openAlarms}
-          disabled={disabled}
-          onLinked={onChanged}
-          onClose={() => setOpen(null)}
-        />
+        <OnlyFor role="operator">
+          <LinkPicker
+            anomaly={anomaly}
+            nowMs={nowMs}
+            openAlarms={openAlarms}
+            disabled={disabled}
+            onLinked={onChanged}
+            onClose={() => setOpen(null)}
+          />
+        </OnlyFor>
       )}
     </>
   );

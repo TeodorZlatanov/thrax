@@ -4,6 +4,8 @@ import { LIVE_ADDRESSES } from "../mission/missionAddresses";
 import {
   commandArgs,
   issueCommand,
+  releaseCommand,
+  removeCommand,
   COMMAND_HISTORY,
   parseCommandHistory,
   parseCommandList,
@@ -338,24 +340,44 @@ describe("Yamcs's archived PUS 1 reports", () => {
   });
 });
 
-describe("issuing Commands", () => {
+describe("changing the queue", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("gives each Command its own sequence number, as a paused clock gives them one time", async () => {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(() => Promise.resolve(Response.json({ id: "1-origin-1" })));
-    const ping = { qualifiedName: "/BALKAN2/PING", arguments: [] };
+  function answering(response: Response) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(response));
+  }
 
-    await issueCommand(LIVE_ADDRESSES, ping, {});
-    await issueCommand(LIVE_ADDRESSES, ping, {});
+  it("asks ops, for the mission, and never Yamcs itself", async () => {
+    const fetch = answering(Response.json({ id: "1-ops-1" }));
+    const mode = {
+      name: "SET_MODE",
+      arguments: [{ name: "mode", kind: "enumeration" as const, choices: ["NOMINAL", "SAFE"] }],
+    };
 
-    const numbers = fetch.mock.calls.map(
-      ([, init]) => (JSON.parse(String(init?.body)) as { sequenceNumber: number }).sequenceNumber,
+    await issueCommand(LIVE_ADDRESSES, mode, { mode: "SAFE" }, Date.parse("2026-12-23T18:00:00Z"));
+    await releaseCommand(LIVE_ADDRESSES, "1-ops-1");
+    await removeCommand(LIVE_ADDRESSES, "2/odd");
+
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, url])).toEqual([
+      ["POST", "/api/ops/commands?mission=live"],
+      ["POST", "/api/ops/commands/1-ops-1/release?mission=live"],
+      ["DELETE", "/api/ops/commands/2%2Fodd?mission=live"],
+    ]);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      name: "SET_MODE",
+      arguments: { mode: "SAFE" },
+      run_at: "2026-12-23T18:00:00.000Z",
+    });
+  });
+
+  it("rejects with Yamcs's own reason", async () => {
+    answering(Response.json({ detail: "Value 900 is not in the range" }, { status: 409 }));
+
+    await expect(releaseCommand(LIVE_ADDRESSES, "1-ops-1")).rejects.toThrow(
+      "Value 900 is not in the range",
     );
-    expect(numbers[1]).toBe(numbers[0] + 1);
   });
 });
 

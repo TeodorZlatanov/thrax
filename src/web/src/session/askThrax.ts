@@ -2,8 +2,11 @@ type Listener = () => void;
 
 const refused = new Set<Listener>();
 
-/** Ended sessions answer 401; the proxy answers 502 and 503 when it can't ask about a session. */
-const ABOUT_THE_SESSION = new Set([401, 502, 503]);
+/**
+ * An ended session answers 401, and a role that can't do it 403, as after a role was taken away.
+ * The proxy answers 502 and 503 when it can't ask about a session.
+ */
+const ABOUT_THE_SESSION = new Set([401, 403, 502, 503]);
 
 /** Hear of each request that may have failed for want of a session, until the answer is called. */
 export function onRefused(listener: Listener): () => void {

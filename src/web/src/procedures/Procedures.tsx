@@ -47,6 +47,7 @@ import {
   stepRows,
 } from "./proceduresView";
 import "./Procedures.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // The list only changes when ops restarts with new files; the active run changes as it is worked.
 const PROCEDURES_POLL_MS = 30_000;
@@ -201,55 +202,59 @@ function CurrentStep({ row, run, lost, commanding, onChanged }: CurrentStepProps
         </p>
       )}
       {step.kind === "command" && sent?.phase === "unsent" && (
-        <CommandStepSend
-          step={step}
-          run={run}
-          index={row.index}
-          library={commanding.library}
-          sendBlocked={commanding.sendBlocked}
-          lost={lost}
-          onChanged={onChanged}
-        />
+        <OnlyFor role="operator">
+          <CommandStepSend
+            step={step}
+            run={run}
+            index={row.index}
+            library={commanding.library}
+            sendBlocked={commanding.sendBlocked}
+            lost={lost}
+            onChanged={onChanged}
+          />
+        </OnlyFor>
       )}
       {sent?.phase === "sent" && <CommandStepVerification row={sent.row} />}
-      {skipping ? (
-        <ReasonForm
-          label="Why skip this step?"
-          submit="Skip step"
-          disabled={lost}
-          onSubmit={(reason) => skipStep(addresses, run, row.index, reason).then(onChanged)}
-          onCancel={() => setSkipping(false)}
-        />
-      ) : (
-        <div className="step-actions">
-          <button
-            type="button"
-            className="button primary small"
-            disabled={lost || sending || !canSignOff}
-            onClick={() => signOff()}
-          >
-            Sign off
-          </button>
-          {check?.kind === "waiting" && (
+      <OnlyFor role="operator">
+        {skipping ? (
+          <ReasonForm
+            label="Why skip this step?"
+            submit="Skip step"
+            disabled={lost}
+            onSubmit={(reason) => skipStep(addresses, run, row.index, reason).then(onChanged)}
+            onCancel={() => setSkipping(false)}
+          />
+        ) : (
+          <div className="step-actions">
+            <button
+              type="button"
+              className="button primary small"
+              disabled={lost || sending || !canSignOff}
+              onClick={() => signOff()}
+            >
+              Sign off
+            </button>
+            {check?.kind === "waiting" && (
+              <button
+                type="button"
+                className="button small"
+                disabled={lost || sending}
+                onClick={() => signOff(true)}
+              >
+                Sign off as FAIL
+              </button>
+            )}
             <button
               type="button"
               className="button small"
-              disabled={lost || sending}
-              onClick={() => signOff(true)}
+              disabled={lost}
+              onClick={() => setSkipping(true)}
             >
-              Sign off as FAIL
+              Skip
             </button>
-          )}
-          <button
-            type="button"
-            className="button small"
-            disabled={lost}
-            onClick={() => setSkipping(true)}
-          >
-            Skip
-          </button>
-        </div>
-      )}
+          </div>
+        )}
+      </OnlyFor>
       {problem && (
         <p className="step-problem" role="alert">
           {problem}
@@ -435,31 +440,35 @@ function RunCard({ run, lost, commanding, onChanged }: RunCardProps) {
         <h3 id="run-title">
           {run.title} v{run.version}
         </h3>
-        {!aborting && (
-          <button
-            type="button"
-            className="button small abort"
-            disabled={lost}
-            onClick={() => setAborting(true)}
-          >
-            Abort
-          </button>
-        )}
+        <OnlyFor role="operator">
+          {!aborting && (
+            <button
+              type="button"
+              className="button small abort"
+              disabled={lost}
+              onClick={() => setAborting(true)}
+            >
+              Abort
+            </button>
+          )}
+        </OnlyFor>
       </div>
       {lost && (
         <p className="run-retrying" role="status">
           The ops service isn&apos;t responding. Retrying.
         </p>
       )}
-      {aborting && (
-        <ReasonForm
-          label="Why abort the run?"
-          submit="Abort run"
-          disabled={lost}
-          onSubmit={(reason) => abortRun(addresses, run, reason).then(onChanged)}
-          onCancel={() => setAborting(false)}
-        />
-      )}
+      <OnlyFor role="operator">
+        {aborting && (
+          <ReasonForm
+            label="Why abort the run?"
+            submit="Abort run"
+            disabled={lost}
+            onSubmit={(reason) => abortRun(addresses, run, reason).then(onChanged)}
+            onCancel={() => setAborting(false)}
+          />
+        )}
+      </OnlyFor>
       <ol className="run-steps">
         {rows.map((row) => (
           <li
@@ -559,6 +568,7 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
           <NotesButton screen="procedures" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       <OtherRuns />
       <div className="procedures-layout">
         <section
@@ -599,20 +609,22 @@ export function Procedures({ passes, stations, contact, nowMs, initialRunId }: P
                       )}
                     </div>
                     {procedure.problem === null && (
-                      <button
-                        type="button"
-                        className="button small"
-                        disabled={lost || problem !== null}
-                        title={problem ?? undefined}
-                        onClick={() => {
-                          setStartError(null);
-                          startRun(addresses, procedure.id)
-                            .then(onChanged)
-                            .catch((error: unknown) => setStartError((error as Error).message));
-                        }}
-                      >
-                        Start
-                      </button>
+                      <OnlyFor role="operator">
+                        <button
+                          type="button"
+                          className="button small"
+                          disabled={lost || problem !== null}
+                          title={problem ?? undefined}
+                          onClick={() => {
+                            setStartError(null);
+                            startRun(addresses, procedure.id)
+                              .then(onChanged)
+                              .catch((error: unknown) => setStartError((error as Error).message));
+                          }}
+                        >
+                          Start
+                        </button>
+                      </OnlyFor>
                     )}
                   </li>
                 );

@@ -4,6 +4,7 @@ import { isLost, usePoll } from "../polling/usePoll";
 import { markHandoverRead, parseUnreadHandover, UNREAD_HANDOVER_URL } from "./handoverApi";
 import { handoverCardView } from "./handoverCard";
 import "./HandoverCard.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // A handover is signed once a shift; the card only has to notice one within a minute.
 const UNREAD_POLL_MS = 30_000;
@@ -51,25 +52,28 @@ export function HandoverCard({ nowMs, onRead }: HandoverCardProps) {
         <button type="button" className="button" onClick={() => onRead(handover.id)}>
           Read the handover
         </button>
-        <button
-          type="button"
-          className="text-link handover-mark-read"
-          disabled={lost}
-          onClick={() => {
-            setProblem(null);
-            markHandoverRead(handover.id)
-              .then(() => setMarked((count) => count + 1))
-              .catch((error: unknown) => setProblem((error as Error).message));
-          }}
-        >
-          Mark read
-        </button>
+        <OnlyFor role="operator">
+          <button
+            type="button"
+            className="text-link handover-mark-read"
+            disabled={lost}
+            onClick={() => {
+              setProblem(null);
+              markHandoverRead(handover.id)
+                .then(() => setMarked((count) => count + 1))
+                .catch((error: unknown) => setProblem((error as Error).message));
+            }}
+          >
+            Mark read
+          </button>
+        </OnlyFor>
         {problem && (
           <span className="field-problem" role="alert">
             {problem}
           </span>
         )}
       </div>
+      <RoleReason role="operator" />
     </section>
   );
 }

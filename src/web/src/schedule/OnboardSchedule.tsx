@@ -64,6 +64,7 @@ import {
 } from "./scheduleView";
 import "../commanding/Commanding.css";
 import "./OnboardSchedule.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 const REPORT_POLL_MS = 2000;
 // The Command list changes only when Yamcs restarts with a new database.
@@ -88,13 +89,13 @@ type OnboardScheduleProps = {
 /** Send a Command now during contact, or hold it in the next-pass queue. */
 async function sendOrQueue(
   addresses: MissionAddresses,
-  command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
+  command: Pick<LibraryCommand, "name" | "arguments">,
   values: FormValues,
   sendNow: boolean,
   runAtMs: number | null = null,
 ): Promise<void> {
   const id = await issueCommand(addresses, command, values, runAtMs);
-  if (sendNow) await releaseCommand(addresses, id, "accept");
+  if (sendNow) await releaseCommand(addresses, id);
 }
 
 type AddEntryProps = {
@@ -252,24 +253,26 @@ function AddEntry({ commands, offset, contact, yamcsLost, nowMs, onClose }: AddE
           />
         ))}
         <div className="form-actions">
-          <div className="form-buttons">
-            <button
-              type="submit"
-              className={sendBlocked ? "button" : "button primary"}
-              disabled={sendBlocked !== null || sending}
-              aria-describedby={sendBlocked ? "add-entry-blocked" : undefined}
-            >
-              Add to schedule
-            </button>
-            <button
-              type="button"
-              className={sendBlocked ? "button primary" : "button"}
-              disabled={yamcsLost || sending}
-              onClick={() => submit(false)}
-            >
-              Queue for next pass
-            </button>
-          </div>
+          <OnlyFor role="operator">
+            <div className="form-buttons">
+              <button
+                type="submit"
+                className={sendBlocked ? "button" : "button primary"}
+                disabled={sendBlocked !== null || sending}
+                aria-describedby={sendBlocked ? "add-entry-blocked" : undefined}
+              >
+                Add to schedule
+              </button>
+              <button
+                type="button"
+                className={sendBlocked ? "button primary" : "button"}
+                disabled={yamcsLost || sending}
+                onClick={() => submit(false)}
+              >
+                Queue for next pass
+              </button>
+            </div>
+          </OnlyFor>
           {sendBlocked && (
             <p id="add-entry-blocked" className="action-reason">
               {sendBlocked}
@@ -449,24 +452,26 @@ function AddTransmitWindow({
           </p>
         )}
         <div className="form-actions">
-          <div className="form-buttons">
-            <button
-              type="submit"
-              className={sendBlocked ? "button" : "button primary"}
-              disabled={sendBlocked !== null || sending}
-              aria-describedby={sendBlocked ? "add-window-blocked" : undefined}
-            >
-              Add to schedule
-            </button>
-            <button
-              type="button"
-              className={sendBlocked && !blocked ? "button primary" : "button"}
-              disabled={yamcsLost || sending || blocked !== null}
-              onClick={() => void add(false)}
-            >
-              Queue for next pass
-            </button>
-          </div>
+          <OnlyFor role="operator">
+            <div className="form-buttons">
+              <button
+                type="submit"
+                className={sendBlocked ? "button" : "button primary"}
+                disabled={sendBlocked !== null || sending}
+                aria-describedby={sendBlocked ? "add-window-blocked" : undefined}
+              >
+                Add to schedule
+              </button>
+              <button
+                type="button"
+                className={sendBlocked && !blocked ? "button primary" : "button"}
+                disabled={yamcsLost || sending || blocked !== null}
+                onClick={() => void add(false)}
+              >
+                Queue for next pass
+              </button>
+            </div>
+          </OnlyFor>
           {sendBlocked && (
             <p id="add-window-blocked" className="action-reason">
               {sendBlocked}
@@ -558,15 +563,17 @@ function Entries({ rows, notice, greyed, onDelete }: EntriesProps) {
                     {row.unconfirmed && (
                       <span className="chip neutral">SENT, NOT CONFIRMED YET</span>
                     )}
-                    <button
-                      type="button"
-                      className="button small"
-                      disabled={greyed}
-                      aria-label={`Delete ${row.command} at ${row.runAt}`}
-                      onClick={() => onDelete(row)}
-                    >
-                      Delete
-                    </button>
+                    <OnlyFor role="operator">
+                      <button
+                        type="button"
+                        className="button small"
+                        disabled={greyed}
+                        aria-label={`Delete ${row.command} at ${row.runAt}`}
+                        onClick={() => onDelete(row)}
+                      >
+                        Delete
+                      </button>
+                    </OnlyFor>
                   </td>
                 </tr>
               ))}
@@ -618,7 +625,7 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
 
   // The Onboard Schedule's own Commands go up at once in contact, or wait in the next-pass queue.
   const sendScheduleCommand = async (
-    command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
+    command: Pick<LibraryCommand, "name" | "arguments">,
     values: FormValues,
   ) => {
     setError(null);
@@ -642,53 +649,56 @@ export function OnboardSchedule({ passes, stations, contact, nowMs }: OnboardSch
           </p>
         </div>
         <div className="actions">
-          {state?.action === "enable" && (
+          <OnlyFor role="operator">
+            {state?.action === "enable" && (
+              <button
+                type="button"
+                className="button"
+                disabled={yamcsLost}
+                onClick={() => void sendScheduleCommand(SCHEDULE_ENABLE, {})}
+              >
+                Enable schedule
+              </button>
+            )}
+            {state?.action === "disable" && (
+              <button
+                type="button"
+                className="button"
+                disabled={yamcsLost}
+                onClick={() => setConfirmingDisable(true)}
+              >
+                Disable schedule
+              </button>
+            )}
             <button
               type="button"
               className="button"
               disabled={yamcsLost}
-              onClick={() => void sendScheduleCommand(SCHEDULE_ENABLE, {})}
+              onClick={() => void sendScheduleCommand(SCHEDULE_LIST, {})}
             >
-              Enable schedule
+              Request list
             </button>
-          )}
-          {state?.action === "disable" && (
             <button
               type="button"
               className="button"
-              disabled={yamcsLost}
-              onClick={() => setConfirmingDisable(true)}
+              disabled={windowing || library.latest === null}
+              onClick={() => setWindowing(true)}
             >
-              Disable schedule
+              Add transmit window
             </button>
-          )}
-          <button
-            type="button"
-            className="button"
-            disabled={yamcsLost}
-            onClick={() => void sendScheduleCommand(SCHEDULE_LIST, {})}
-          >
-            Request list
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={windowing || library.latest === null}
-            onClick={() => setWindowing(true)}
-          >
-            Add transmit window
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            disabled={adding || library.latest === null}
-            onClick={() => setAdding(true)}
-          >
-            Add entry
-          </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={adding || library.latest === null}
+              onClick={() => setAdding(true)}
+            >
+              Add entry
+            </button>
+          </OnlyFor>
           <NotesButton screen="onboard-schedule" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       {yamcsLost && (
         <p className="commanding-paused" role="status">
           Commanding paused: Yamcs isn&apos;t responding. Retrying.

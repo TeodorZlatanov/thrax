@@ -2,12 +2,13 @@
 
 import itertools
 import logging
-from datetime import datetime, timedelta
-from typing import Literal, Protocol
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal, Protocol
 from urllib.parse import quote
 
 import httpx2
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,43 @@ class ArchivedPacket(BaseModel):
     """Yamcs's own number for it, which with its time picks it out."""
 
 
+type AlarmProcessor = Literal["realtime", "dump"]
+"""Which of Yamcs's processors holds an alarm: the live one, or the one a Dump comes down in."""
+
+
+type AlarmAction = Literal["acknowledge", "shelve", "unshelve"]
+
+type AlarmSettings = dict[str, str | int]
+"""What goes with an alarm action, as Yamcs names it: a comment, or how long to shelve for."""
+
+type CommandArguments = dict[str, str | int | float]
+
+
+def _alarm_name(name: str) -> str:
+    """Refuse a name that isn't one plain path, since it becomes part of Yamcs's address."""
+    root, *parts = name.split("/")
+    if root or not parts or any(part in ("", ".", "..") for part in parts):
+        raise ValueError("not an alarm's name")
+    return name
+
+
+class ActiveAlarm(BaseModel):
+    """An active alarm as Yamcs names it."""
+
+    processor: AlarmProcessor
+    name: Annotated[str, AfterValidator(_alarm_name), Field(max_length=300)]
+    """As in an AlarmRecord."""
+    seq_num: Annotated[int, Field(ge=0)]
+
+
+class YamcsRefused(Exception):
+    """Yamcs wouldn't do what the Operator asked; the message is its own reason."""
+
+
+class YamcsUnreachable(Exception):
+    """Yamcs gave no answer, so whether it did what was asked isn't known."""
+
+
 type TransferState = Literal["QUEUED", "RUNNING", "PAUSED", "CANCELLING", "COMPLETED", "FAILED"]
 
 
@@ -214,6 +252,28 @@ class YamcsSource(Protocol):
 
         `start` when none was; None when the archive can't be read.
         """
+        ...
+
+    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+        """Put the Operator's Command in the next-pass queue, and return its id.
+
+        With `run_at` it goes up to the Onboard Schedule, to run then. Raises YamcsRefused or
+        YamcsUnreachable, as the next three do.
+        """
+        ...
+
+    def release_held(self, command_id: str) -> None:
+        """Send a Command held in the next-pass queue."""
+        ...
+
+    def remove_held(self, command_id: str) -> None:
+        """Take one of the Operator's Commands out of the next-pass queue."""
+        ...
+
+    def change_alarm(
+        self, alarm: ActiveAlarm, action: AlarmAction, settings: AlarmSettings
+    ) -> None:
+        """Acknowledge, shelve or unshelve an active alarm."""
         ...
 
 
@@ -366,8 +426,10 @@ class YamcsClient:
         self._base_url = base_url.rstrip("/")
         self._instance = instance
         self._timeout_s = timeout_s
-        # Yamcs names a Command by its time, origin and number: two in one millisecond differ.
-        self._sequence_numbers = itertools.count(1)
+        # Yamcs names a Command by its time, origin and number: two in one millisecond differ. They
+        # start from the clock, as a paused Scenario clock gives Commands sent before and after a
+        # restart of ops the same time.
+        self._sequence_numbers = itertools.count(int(time.time() * 1000) % 1_000_000_000)
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         """Return the Commands issued since `start`, oldest first; None if Yamcs can't be read."""
@@ -661,6 +723,66 @@ class YamcsClient:
                 logger.error("Held Command %s is left in the queue (%s)", command_id, error)
                 out = False
         return out
+
+    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+        """Put the Operator's Command in the next-pass queue, and return its id."""
+        body: dict[str, object] = {
+            "args": arguments,
+            "sequenceNumber": next(self._sequence_numbers),
+        }
+        if run_at is not None:
+            # Yamcs wraps a Command with this option in a TC[11,4] insert for the Onboard Schedule.
+            # A TIMESTAMP value would be Yamcs's own time, 37 leap seconds off, so it goes as text.
+            at = run_at.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            body["extra"] = {"pus11ScheduleAt": {"type": "STRING", "stringValue": at}}
+        issued = self._ask(f"realtime/commands/BALKAN2/{quote(name, safe='')}", body)
+        command_id = issued.get("id")
+        if not isinstance(command_id, str):
+            raise YamcsUnreachable("Yamcs took the Command and didn't say its id.")
+        return command_id
+
+    def release_held(self, command_id: str) -> None:
+        """Send a Command held in the next-pass queue."""
+        self._change_held(command_id, "accept")
+
+    def remove_held(self, command_id: str) -> None:
+        """Take one of the Operator's Commands out of the next-pass queue."""
+        self._change_held(command_id, "reject")
+
+    def change_alarm(
+        self, alarm: ActiveAlarm, action: AlarmAction, settings: AlarmSettings
+    ) -> None:
+        """Acknowledge, shelve or unshelve an active alarm."""
+        self._ask(f"{alarm.processor}/alarms{quote(alarm.name)}/{alarm.seq_num}:{action}", settings)
+
+    def _change_held(self, command_id: str, action: Literal["accept", "reject"]) -> None:
+        held = self.held_command_ids()
+        if held is None:
+            raise YamcsUnreachable("Yamcs isn't responding.")
+        # Yamcs answers 500, with no reason, about a Command it doesn't hold.
+        if command_id not in held:
+            raise YamcsRefused("That Command isn't in the next-pass queue any more.")
+        self._ask(f"realtime/queues/next-pass/commands/{quote(command_id, safe='')}:{action}", None)
+
+    def _ask(self, path: str, body: dict | None) -> dict:
+        """Ask one of the instance's processors for a change; raise with Yamcs's own reason."""
+        url = f"{self._base_url}/api/processors/{self._instance}/{path}"
+        try:
+            response = httpx2.post(url, json=body, timeout=self._timeout_s)
+        except httpx2.HTTPError as error:
+            raise YamcsUnreachable("Yamcs isn't responding.") from error
+        try:
+            answer = response.json() if response.content else {}
+        except ValueError:
+            answer = {}
+        if not isinstance(answer, dict):
+            answer = {}
+        if response.is_success:
+            return answer
+        reason = answer.get("msg")
+        if response.status_code >= 500 and not reason:
+            raise YamcsUnreachable(f"Yamcs failed (HTTP {response.status_code}).")
+        raise YamcsRefused(reason or f"Yamcs refused (HTTP {response.status_code}).")
 
     def _held_queue(self) -> str:
         return (

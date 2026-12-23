@@ -1,13 +1,14 @@
 """Sessions (D43): who is signed in, in which browser, and until when."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from psycopg import Connection
-from psycopg.rows import class_row
 from psycopg_pool import ConnectionPool
 
-from thrax.accounts.accounts import Account
+from thrax.accounts.accounts import ACCOUNT_COLUMNS, Account, account_of_row
+from thrax.accounts.rules import Role
 from thrax.accounts.tokens import new_token, token_hash
 
 LASTS = timedelta(days=7)
@@ -44,6 +45,24 @@ def browser_name(user_agent: str) -> str:
     return browser if system is None else f"{browser} on {system}"
 
 
+@dataclass(frozen=True)
+class SignedIn:
+    """Who a session is of, and the role they act as in it."""
+
+    account: Account
+    role: Role
+
+
+def acting_role(account: Account, chosen: str | None) -> Role:
+    """Return the role a session acts as: the one chosen in it while the account holds it.
+
+    Otherwise the first it holds, so a role taken away is gone at the next request.
+    """
+    if chosen is not None and Role(chosen) in account.roles:
+        return Role(chosen)
+    return next(iter(account.roles), Role.VIEWER)
+
+
 def end_sessions(connection: Connection, account: UUID, at: datetime) -> None:
     """End every session of `account`."""
     connection.execute(
@@ -75,30 +94,35 @@ class Sessions:
         with self._pool.connection() as connection:
             return start_session(connection, account, browser, at)
 
-    def account_of(self, token: str | None, at: datetime) -> Account | None:
+    def signed_in(self, token: str | None, at: datetime) -> SignedIn | None:
         """Return whose session `token` proves, and note its use; None if it has ended."""
         if not token:
             return None
         hashed = token_hash(token)
-        with (
-            self._pool.connection() as connection,
-            connection.cursor(row_factory=class_row(Account)) as cursor,
-        ):
-            cursor.execute(
-                "SELECT account.id, name, username, active FROM session "
+        with self._pool.connection() as connection:
+            row = connection.execute(
+                f"SELECT {ACCOUNT_COLUMNS}, acting_role FROM session "
                 "JOIN account ON account.id = account_id "
                 "WHERE token_hash = %s AND ended_at IS NULL AND active "
                 "AND started_at > %s AND last_used_at > %s",
                 (hashed, at - LASTS, at - UNUSED_ENDS_AFTER),
+            ).fetchone()
+            if row is None:
+                return None
+            connection.execute(
+                "UPDATE session SET last_used_at = %s WHERE token_hash = %s AND last_used_at < %s",
+                (at, hashed, at - _NOTED_EVERY),
             )
-            account = cursor.fetchone()
-            if account is not None:
-                cursor.execute(
-                    "UPDATE session SET last_used_at = %s "
-                    "WHERE token_hash = %s AND last_used_at < %s",
-                    (at, hashed, at - _NOTED_EVERY),
-                )
-        return account
+        account = account_of_row(row)
+        return SignedIn(account, acting_role(account, row[-1]))
+
+    def act_as(self, token: str, role: Role) -> None:
+        """Act as `role` in the session `token` proves, from its next request on."""
+        with self._pool.connection() as connection:
+            connection.execute(
+                "UPDATE session SET acting_role = %s WHERE token_hash = %s",
+                (role, token_hash(token)),
+            )
 
     def end(self, token: str, at: datetime) -> None:
         """End the session `token` proves; one that has ended stays as it is."""

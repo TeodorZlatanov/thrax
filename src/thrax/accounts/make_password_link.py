@@ -11,8 +11,8 @@ from datetime import UTC, datetime
 from psycopg import OperationalError
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from thrax.accounts.accounts import plain_username
-from thrax.accounts.password_links import NoSuchAccount, PasswordLinks
+from thrax.accounts.accounts import NoSuchAccount, plain_username
+from thrax.accounts.password_links import PasswordLinks
 
 
 def main(arguments: list[str]) -> int:

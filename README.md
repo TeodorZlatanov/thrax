@@ -223,9 +223,9 @@ metres a pixel, and says when an Image would be too dark.
 | `sim` | The true position, the Sim Clock, and the Onboard Software: power, thermal, ADCS (DETUMBLE, SUN, NADIR, TARGET), imager, onboard store, schedule | `stations` over UDP |
 | `stations` | Which station can hear a spacecraft and which one it serves, link margin, Frame loss | `sim` and Yamcs over UDP, `flight_dynamics` |
 | Yamcs | The XTCE spacecraft database, Telemetry decoding, limits and alarms, Command queue and verification, the archive | `stations` over UDP |
-| `ops` | Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, ground pictures, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search, NASA GIBS |
+| `ops` | The Operator's Commands and alarm changes on their way to Yamcs, Logbook, Procedure runs, Anomalies, signed handovers, Scenario runs and debriefs, Image catalogue, Sentinel-2 Views, ground pictures, Imaging Plans | PostgreSQL, Yamcs, Open-Meteo, Earth Search, NASA GIBS |
 | `replay` | Stretches of CatSat Frames, ESA weeks and their scoring | SatNOGS DB, Yamcs |
-| `accounts` | Who may use Thrax, their sessions, and the check Caddy makes on every request | PostgreSQL |
+| `accounts` | Who may use Thrax, their sessions and roles, and the check Caddy makes on every request | PostgreSQL |
 
 The shared packages carry no service logic: `astro` holds the orbit and physics maths, `pointing`
 where each ADCS mode points, `links` the UDP link, `postgres` how a service opens its database,
@@ -295,7 +295,9 @@ Central and takes a few minutes. `docker compose logs -f yamcs` shows the progre
 
 Every port is bound to `127.0.0.1`. The first time you open Thrax, it asks you to create the first
 account, and from then on to sign in. If you forget the password,
-`./manage.py password-link <username>` prints a link to choose a new one.
+`./manage.py password-link <username>` prints a link to choose a new one. The first account can act
+as Operator, who flies the spacecraft, or as Instructor, who runs Scenarios, one at a time. Yamcs's
+web interface shows everything and changes nothing.
 
 **Optional data.** The live mission and the Scenarios need nothing more. Replay has two sources
 that need setup:
@@ -370,8 +372,9 @@ Third-party code is kept on a short leash, in the lockfile settings and in the c
 Thrax is a complete system that runs on one machine with Docker Compose. It is not deployed
 anywhere. This is what is still to do before it could run as a production service:
 
-- **Roles.** Everyone signs in, and the proxy checks every request, but everyone signed in can do
-  everything. It needs roles (Viewer, Operator, Instructor) and a way to invite people.
+- **Accounts for others.** Everyone signs in and acts as a Viewer, an Operator or an Instructor,
+  checked at the proxy for every request. There is no way yet to invite someone, and records don't
+  say who made them.
 - **Hosting.** Sessions travel over plain HTTP on `localhost`, and whoever opens a new Thrax first
   makes the first account. Both have to change before it is reachable from anywhere else.
 - **Live updates.** Telemetry, Commands, the Command queue and alarms arrive over Yamcs's

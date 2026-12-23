@@ -51,6 +51,8 @@ import { Telemetry } from "../telemetry/Telemetry";
 import { useYamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import "./AppShell.css";
 import { AccountMenu } from "../session/AccountMenu";
+import { InstructorsOnly } from "../session/InstructorsOnly";
+import { useActsAs } from "../session/roles";
 import { useSession } from "../session/useSession";
 import { MissionMenu } from "./MissionMenu";
 import { ScenarioBanner } from "./ScenarioBanner";
@@ -268,7 +270,16 @@ export function AppShell() {
     HEALTH_POLL_MS,
     parseHealth,
   );
-  const { onlyAccountsDown } = useSession();
+  const { account, onlyAccountsDown, actAs } = useSession();
+  const isInstructor = useActsAs("instructor");
+  // The Instructor's screen closes with the role, whether given up here or taken away.
+  const wasInstructor = useRef(isInstructor);
+  useEffect(() => {
+    if (wasInstructor.current && !isInstructor && screen === "instructor") {
+      openScreen("mission-overview");
+    }
+    wasInstructor.current = isInstructor;
+  }, [isInstructor, screen, openScreen]);
   const noServiceAnswers =
     clock.status === "lost" && isLost(flightDynamicsHealth) && !onlyAccountsDown;
   const passes = usePredictionPoll(`${addresses.flightDynamics}/passes`, parsePasses);
@@ -549,7 +560,7 @@ export function AppShell() {
                 </a>
               ))}
             </nav>
-            <AccountMenu />
+            <AccountMenu onActing={(role) => role === "instructor" && openScreen("instructor")} />
           </div>
         </div>
 
@@ -756,7 +767,12 @@ export function AppShell() {
                 }}
               />,
             )}
-          {screen === "instructor" && <Instructor onEnded={openDebrief} />}
+          {screen === "instructor" &&
+            (isInstructor ? (
+              <Instructor onEnded={openDebrief} />
+            ) : (
+              <InstructorsOnly onLeave={() => openScreen("mission-overview")} />
+            ))}
           {screen === "debriefs" && (
             <Debriefs
               key={debriefWanted ?? "newest"}
@@ -814,7 +830,10 @@ export function AppShell() {
             <MissionMenu
               alarms={activeAlarms}
               justSwitched={arrival !== null}
-              onInstructor={() => openScreen("instructor")}
+              onInstructor={() => {
+                if (account?.roles.includes("instructor")) void actAs("instructor");
+                openScreen("instructor");
+              }}
               onManage={() => openScreen("spacecraft")}
             />
             <PassStatusPill status={status} onShow={openPassCard} />

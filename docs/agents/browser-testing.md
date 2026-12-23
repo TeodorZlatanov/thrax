@@ -21,6 +21,7 @@ Both run in Docker (`tools/browsers/`). Start, stop, or reset them with `tools/b
 ## Logging in
 
 - Every screen needs a session (from milestone 17). Ask the user to sign the test browser in, or for an account to test with. Never create the first account on the user's own Thrax, or reset a password there, without asking: the first account holds every role.
+- What a screen offers depends on the role the session acts as. The account button at the foot of the rail changes it for someone who holds both.
 - A session lasts 7 days and survives a restart of the browsers, which keep their profile; `browsers.sh reset` signs them out.
 
 ## Test data and side effects

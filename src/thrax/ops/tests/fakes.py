@@ -18,15 +18,21 @@ from thrax.ops.sentinel_view import ImageFootprint, SentinelView
 from thrax.ops.stations_client import FinishedPass, InContact
 from thrax.ops.yamcs_client import (
     OPS_EVENTS,
+    ActiveAlarm,
+    AlarmAction,
     AlarmLevel,
     AlarmRecord,
+    AlarmSettings,
     ArchivedPacket,
+    CommandArguments,
     CommandRecord,
     EventSeverity,
     FileTransfer,
     MeasuredOffset,
     ReceivedValue,
     ValueRange,
+    YamcsRefused,
+    YamcsUnreachable,
 )
 
 
@@ -105,6 +111,12 @@ class FakeYamcs:
         self.newest_dumped: datetime | None = None
         """When the newest dumped sample was recorded; None when none ever came down."""
         self.archive_readable = True
+        self.issued: list[tuple[str, CommandArguments, datetime | None]] = []
+        self.released: list[str] = []
+        self.alarm_changes: list[tuple[ActiveAlarm, AlarmAction, AlarmSettings]] = []
+        self.refuses: str | None = None
+        """Yamcs's reason for refusing whatever the Operator asks; None takes it."""
+        self.unreachable = False
 
     def commands_since(self, start: datetime) -> list[CommandRecord] | None:
         if self.commands is None:
@@ -196,6 +208,39 @@ class FakeYamcs:
         if self.newest_dumped is None or not start <= self.newest_dumped < end:
             return start
         return self.newest_dumped
+
+    def _asked(self) -> None:
+        if self.unreachable:
+            raise YamcsUnreachable("Yamcs isn't responding.")
+        if self.refuses is not None:
+            raise YamcsRefused(self.refuses)
+
+    def issue(self, name: str, arguments: CommandArguments, run_at: datetime | None) -> str:
+        self._asked()
+        self.issued.append((name, arguments, run_at))
+        command_id = f"{len(self.issued)}-operator"
+        self.held = {*(self.held or ()), command_id}
+        return command_id
+
+    def _take_held(self, command_id: str) -> None:
+        self._asked()
+        if command_id not in (self.held or ()):
+            raise YamcsRefused("That Command isn't in the next-pass queue any more.")
+        self.held = (self.held or set()) - {command_id}
+
+    def release_held(self, command_id: str) -> None:
+        self._take_held(command_id)
+        self.released.append(command_id)
+
+    def remove_held(self, command_id: str) -> None:
+        self._take_held(command_id)
+        self.rejected.append(command_id)
+
+    def change_alarm(
+        self, alarm: ActiveAlarm, action: AlarmAction, settings: AlarmSettings
+    ) -> None:
+        self._asked()
+        self.alarm_changes.append((alarm, action, settings))
 
     def raised_event_alarms(self) -> dict[str, AlarmLevel] | None:
         return None if self.raised is None else dict(self.raised)

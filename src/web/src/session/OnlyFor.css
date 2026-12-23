@@ -1,0 +1,27 @@
+/* Its controls stand as if it weren't there. */
+.only-for {
+  display: contents;
+}
+
+/* Why the actions of a screen or a card can't be used, once for all of them. */
+.role-reason {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 28px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.screen > .role-reason {
+  margin-bottom: var(--space-4);
+}
+
+.card > .role-reason {
+  margin-bottom: var(--space-2);
+}
+
+/* The Alarm strip stands over every screen: where the screen says it, the strip needn't. */
+.shell:has(.screen > .role-reason) .alarm-strip .role-reason {
+  display: none;
+}

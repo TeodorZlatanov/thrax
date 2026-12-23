@@ -40,6 +40,7 @@ import { viewStatus } from "./sentinelView";
 import { SentinelViewDialog } from "./SentinelViewDialog";
 import { Skeleton } from "./Skeleton";
 import "./Payload.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 const IMAGES_POLL_MS = 10_000;
 const STORE_POLL_MS = 5000;
@@ -164,22 +165,24 @@ function ImagesCard({ addresses, contact, inDownlink, onOpenImage }: ImagesCardP
     >
       <div className="card-head">
         <h3 id="images-title">Images</h3>
-        <button
-          type="button"
-          className="button small"
-          disabled={toDownlink.length === 0}
-          onClick={() => void downlink()}
-        >
-          Downlink{toDownlink.length > 1 ? ` ${toDownlink.length}` : ""}
-        </button>
-        <button
-          type="button"
-          className="button small"
-          disabled={toDelete.length === 0}
-          onClick={() => setConfirming(true)}
-        >
-          Delete{toDelete.length > 1 ? ` ${toDelete.length}` : ""}
-        </button>
+        <OnlyFor role="operator">
+          <button
+            type="button"
+            className="button small"
+            disabled={toDownlink.length === 0}
+            onClick={() => void downlink()}
+          >
+            Downlink{toDownlink.length > 1 ? ` ${toDownlink.length}` : ""}
+          </button>
+          <button
+            type="button"
+            className="button small"
+            disabled={toDelete.length === 0}
+            onClick={() => setConfirming(true)}
+          >
+            Delete{toDelete.length > 1 ? ` ${toDelete.length}` : ""}
+          </button>
+        </OnlyFor>
       </div>
       {held.length > 0 && (
         <p className="muted" role="status">
@@ -399,9 +402,11 @@ function PayloadStoreCard({ addresses, contact }: PayloadStoreCardProps) {
     >
       <div className="card-head">
         <h3 id="payload-store-title">Payload Store</h3>
-        <button type="button" className="button small" onClick={() => void refresh()}>
-          Refresh
-        </button>
+        <OnlyFor role="operator">
+          <button type="button" className="button small" onClick={() => void refresh()}>
+            Refresh
+          </button>
+        </OnlyFor>
       </div>
       {view === null ? (
         isLost(poll) ? (
@@ -508,6 +513,7 @@ function ImagerScreen({ passes, stations, contact, nowMs, onOpenImage }: Payload
           <NotesButton screen="payload" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       {/* Two columns, each stacking its cards, so a tall card on one side leaves no gap on the
           other. */}
       <div className="payload-layout">

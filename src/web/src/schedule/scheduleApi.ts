@@ -19,12 +19,12 @@ export function scheduleReportUrl(addresses: MissionAddresses): string {
 }
 
 /** The Onboard Schedule's own Commands, which the add entry form doesn't offer. */
-export const SCHEDULE_LIST = { qualifiedName: "/BALKAN2/SCHEDULE_LIST", arguments: [] };
-export const SCHEDULE_ENABLE = { qualifiedName: "/BALKAN2/SCHEDULE_ENABLE", arguments: [] };
-export const SCHEDULE_DISABLE = { qualifiedName: "/BALKAN2/SCHEDULE_DISABLE", arguments: [] };
+export const SCHEDULE_LIST = { name: "SCHEDULE_LIST", arguments: [] };
+export const SCHEDULE_ENABLE = { name: "SCHEDULE_ENABLE", arguments: [] };
+export const SCHEDULE_DISABLE = { name: "SCHEDULE_DISABLE", arguments: [] };
 
 export const SCHEDULE_DELETE = {
-  qualifiedName: "/BALKAN2/SCHEDULE_DELETE",
+  name: "SCHEDULE_DELETE",
   arguments: [
     { name: "entry_apid", kind: "integer", min: 0, max: 2047, unit: "" },
     { name: "entry_sequence_count", kind: "integer", min: 0, max: 16383, unit: "" },

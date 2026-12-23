@@ -21,6 +21,7 @@ import {
   scenarioChoices,
 } from "./debriefsView";
 import "./Debriefs.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 const RUNS_POLL_MS = 10_000;
 const DEBRIEF_POLL_MS = 10_000;
@@ -95,42 +96,45 @@ function ReflectionForm({ runId, onSigned }: ReflectionFormProps) {
           .finally(() => setSigning(false));
       }}
     >
-      <label className="field-label" htmlFor={wellId}>
-        What went well
-      </label>
-      <textarea
-        id={wellId}
-        className="field-input"
-        value={wentWell}
-        onChange={(event) => setWentWell(event.target.value)}
-      />
-      <label className="field-label" htmlFor={differentlyId}>
-        What I would do differently
-      </label>
-      <textarea
-        id={differentlyId}
-        className="field-input"
-        value={doDifferently}
-        onChange={(event) => setDoDifferently(event.target.value)}
-      />
-      <div className="form-buttons">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={missing || signing}
-          aria-describedby={missing ? whyId : undefined}
-        >
-          Sign debrief
-        </button>
-        <span id={whyId} className="muted">
-          {missing ? "Answer both first" : "A signed debrief can't be changed"}
-        </span>
-      </div>
-      {problem && (
-        <p className="field-problem" role="alert">
-          {problem}
-        </p>
-      )}
+      <OnlyFor role="operator">
+        <label className="field-label" htmlFor={wellId}>
+          What went well
+        </label>
+        <textarea
+          id={wellId}
+          className="field-input"
+          value={wentWell}
+          onChange={(event) => setWentWell(event.target.value)}
+        />
+        <label className="field-label" htmlFor={differentlyId}>
+          What I would do differently
+        </label>
+        <textarea
+          id={differentlyId}
+          className="field-input"
+          value={doDifferently}
+          onChange={(event) => setDoDifferently(event.target.value)}
+        />
+        <div className="form-buttons">
+          <button
+            type="submit"
+            className="button primary"
+            disabled={missing || signing}
+            aria-describedby={missing ? whyId : undefined}
+          >
+            Sign debrief
+          </button>
+          <span id={whyId} className="muted">
+            {missing ? "Answer both first" : "A signed debrief can't be changed"}
+          </span>
+        </div>
+        {problem && (
+          <p className="field-problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </OnlyFor>
+      <RoleReason role="operator" />
     </form>
   );
 }

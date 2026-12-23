@@ -3,17 +3,27 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askThrax } from "./askThrax";
+import { OnlyFor, RoleReason } from "./OnlyFor";
 import { SessionGate } from "./SessionGate";
 import { useSession } from "./useSession";
 
-const MIRA = { id: "1", name: "Mira", username: "mira" };
-const IVO = { id: "2", name: "Ivo", username: "ivo" };
+/** As the accounts service writes them. */
+const MIRA = {
+  id: "1",
+  name: "Mira",
+  username: "mira",
+  roles: ["operator", "instructor"],
+  acting_as: "operator",
+};
+const IVO = { id: "2", name: "Ivo", username: "ivo", roles: ["operator"], acting_as: "operator" };
 
 /** The accounts service: who is signed in, and what each form answers. */
 const service = {
   account: null as typeof MIRA | null,
   firstAccountNeeded: false,
   down: false,
+  /** The status every other service answers with; null follows the session. */
+  refuses: null as number | null,
   answers: {} as Record<string, () => Response>,
   sent: [] as { path: string; body: unknown }[],
 };
@@ -38,7 +48,7 @@ function openAt(address: string): void {
 }
 
 beforeEach(() => {
-  Object.assign(service, { account: null, firstAccountNeeded: false, down: false });
+  Object.assign(service, { account: null, firstAccountNeeded: false, down: false, refuses: null });
   service.answers = {};
   service.sent = [];
   assign.mockClear();
@@ -73,7 +83,7 @@ beforeEach(() => {
       service.sent.push({ path, body: JSON.parse(String(init?.body)) });
       return service.answers[path]();
     }
-    return answer(service.account ? 200 : 401, {});
+    return answer(service.refuses ?? (service.account ? 200 : 401), {});
   });
 });
 afterEach(() => {
@@ -91,6 +101,10 @@ function Screen() {
       <button type="button" onClick={() => void askThrax("/api/ops/logbook/notes")}>
         Save note
       </button>
+      <OnlyFor role="operator">
+        <button type="button">Release queue</button>
+      </OnlyFor>
+      <RoleReason role="operator" />
     </>
   );
 }
@@ -295,6 +309,58 @@ describe("while sessions can't be checked", () => {
     });
 
     screen.getByText("Nothing is known");
+  });
+});
+
+describe("roles", () => {
+  const usable = () => screen.getByText("Release queue").matches(":not(:disabled)");
+
+  async function openAs(roles: string[], actingAs: string) {
+    service.account = { ...MIRA, roles, acting_as: actingAs };
+    open();
+    await screen.findByText("Signed in as Mira");
+  }
+
+  it("lets an Operator act, and says nothing about it", async () => {
+    await openAs(["operator"], "operator");
+
+    expect(usable()).toBe(true);
+    expect(screen.queryByText(/Operator/)).toBeNull();
+  });
+
+  it("tells a Viewer who can", async () => {
+    await openAs([], "viewer");
+
+    expect(usable()).toBe(false);
+    screen.getByText("Only an Operator can do this.");
+    expect(screen.queryByRole("button", { name: "Switch" })).toBeNull();
+  });
+
+  it("switches someone who holds the role, and keeps what they typed", async () => {
+    await openAs(["operator", "instructor"], "instructor");
+    type("Note", "Seen at AOS");
+    expect(usable()).toBe(false);
+    screen.getByText(/Needs Operator\. You're acting as Instructor\./);
+    service.answers["session/role"] = () => {
+      service.account = MIRA;
+      return answer(200, { account: MIRA });
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+
+    await waitFor(() => expect(usable()).toBe(true));
+    expect(service.sent).toEqual([{ path: "session/role", body: { role: "operator" } }]);
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Seen at AOS");
+    expect(screen.queryByText("Your roles changed.")).toBeNull();
+  });
+
+  it("says when a role was taken away, at the next thing refused", async () => {
+    await openAs(["operator"], "operator");
+    service.account = { ...MIRA, roles: [], acting_as: "viewer" };
+    service.refuses = 403;
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+
+    await screen.findByText("Your roles changed.");
+    expect(usable()).toBe(false);
   });
 });
 

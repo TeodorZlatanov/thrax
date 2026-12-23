@@ -197,6 +197,9 @@
 }
 
 .session-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px var(--space-6);
   border-bottom: 1px solid var(--border);
   background: var(--surface);

@@ -16,6 +16,18 @@ _Avoid_: the app, the MCS, the system
 Someone's own way into Thrax: a name, a username and a password. The first one is made on the empty sign-in page.
 _Avoid_: user, profile, login
 
+**Role**:
+What an account may do beside looking: Operator, Instructor, both or neither. Someone who holds both acts as one at a time.
+_Avoid_: permission, group, access level
+
+**Viewer**:
+Someone signed in who acts in neither role. They see everything but the Instructor screen, and change nothing.
+_Avoid_: guest, reader
+
+**Operator**:
+The role that flies the spacecraft: it sends Commands, answers alarms, runs Procedures and keeps the records of the shift.
+_Avoid_: user, controller
+
 **Session**:
 One browser signed in to an account, from signing in until it signs out, is left unused or is a week old. Every request to Thrax needs one.
 _Avoid_: login, token

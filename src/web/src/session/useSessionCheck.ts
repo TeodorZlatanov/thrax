@@ -20,6 +20,10 @@ export type SessionCheck = {
   checkNow: () => void;
 };
 
+function sameState(one: SessionState | null, other: SessionState): boolean {
+  return JSON.stringify(one) === JSON.stringify(other);
+}
+
 /** Ask who this browser is signed in as: every 10 seconds, and as soon as a request is refused. */
 export function useSessionCheck(): SessionCheck {
   const [latest, setLatest] = useState<SessionState | null>(null);
@@ -47,7 +51,8 @@ export function useSessionCheck(): SessionCheck {
         if (!response.ok) throw new Error(`${SESSION_URL} answered ${response.status}`);
         const state = parseSession(await response.json());
         if (asked === newest.current) {
-          setLatest(state);
+          // The same object while nothing changed, so the screens don't redraw at every check.
+          setLatest((before) => (sameState(before, state) ? before : state));
           setFailures(0);
         }
       } catch {

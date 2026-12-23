@@ -5,6 +5,8 @@ import pytest
 from thrax.accounts.tests.conftest import ADDRESS
 from thrax.accounts.tests.test_signing_in import FIRST
 
+NOTES = "/api/ops/logbook/notes"
+
 
 def ask(client, method="GET", uri="/api/ops/logbook", **headers):
     return client.get(
@@ -23,10 +25,11 @@ def test_signed_out_nothing_is_let_through(browser, method):
 def test_signed_in_a_request_goes_on_with_the_account_it_is_from(browser):
     with browser() as client:
         account = client.post("/first-account", json=FIRST).json()["account"]
-        answer = ask(client, "POST")
+        answer = ask(client, "POST", NOTES)
 
     assert answer.status_code == 204
     assert answer.headers["x-thrax-account"] == account["id"]
+    assert answer.headers["x-thrax-role"] == "operator"
 
 
 def test_signed_in_another_sites_request_is_refused(browser):

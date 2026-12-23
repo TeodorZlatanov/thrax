@@ -49,7 +49,7 @@ function answer(url: string): unknown {
   if (url.endsWith("/clock")) {
     return { utc: "2026-12-21T09:44:00+00:00", day_of_year: 355, mode: "live" };
   }
-  if (url.includes("/realtime/commands/")) return { id: "1-ping" };
+  if (url.startsWith("/api/ops/commands")) return { id: "1-ping" };
   return {};
 }
 
@@ -129,10 +129,10 @@ it("says it can't draw, and still sends and queues Commands", async () => {
   fireEvent.click(send);
   await act(() => vi.advanceTimersByTimeAsync(100));
 
-  expect(asked).toContain("POST /yamcs/api/processors/thrax/realtime/commands/BALKAN2/PING");
-  expect(asked.some((each) => each.startsWith("POST") && each.endsWith("1-ping:accept"))).toBe(
-    true,
-  );
+  expect(asked.filter((each) => each.startsWith("POST"))).toEqual([
+    "POST /api/ops/commands?mission=live",
+    "POST /api/ops/commands/1-ping/release?mission=live",
+  ]);
 });
 
 it("sends nothing when a Command is only chosen", async () => {

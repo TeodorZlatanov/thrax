@@ -1,9 +1,18 @@
+import type { HeldRole, Role } from "./roles";
+
 const ACCOUNTS_URL = "/api/accounts";
 /** Who this browser is signed in as. */
 export const SESSION_URL = `${ACCOUNTS_URL}/session`;
 
 /** The account a browser is signed in to. */
-export type SignedInAccount = { id: string; name: string; username: string };
+export type SignedInAccount = {
+  id: string;
+  name: string;
+  username: string;
+  /** The roles it holds beside Viewer. */
+  roles: HeldRole[];
+  actingAs: Role;
+};
 
 /** What the page needs before it shows anything. */
 export type SessionState = { account: SignedInAccount | null; firstAccountNeeded: boolean };
@@ -27,11 +36,20 @@ function parseAccount(value: unknown): SignedInAccount {
     !isRecord(value) ||
     typeof value.id !== "string" ||
     typeof value.name !== "string" ||
-    typeof value.username !== "string"
+    typeof value.username !== "string" ||
+    !Array.isArray(value.roles) ||
+    !value.roles.every((role) => role === "operator" || role === "instructor") ||
+    !(value.acting_as === "viewer" || value.roles.includes(value.acting_as))
   ) {
     throw new Error("Not an account");
   }
-  return { id: value.id, name: value.name, username: value.username };
+  return {
+    id: value.id,
+    name: value.name,
+    username: value.username,
+    roles: value.roles,
+    actingAs: value.acting_as as Role,
+  };
 }
 
 /** Check `GET /session`'s answer. */
@@ -123,4 +141,16 @@ export async function signOut(): Promise<void> {
     signal: AbortSignal.timeout(5_000),
   });
   if (!response.ok) throw new Error(`Signing out answered ${response.status}`);
+}
+
+/** Act as another role the account holds, in every window of this browser. */
+export async function chooseRole(role: HeldRole): Promise<SignedInAccount> {
+  const response = await fetch(`${SESSION_URL}/role`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`Changing the role answered ${response.status}`);
+  return parseAccount((await response.json()).account);
 }

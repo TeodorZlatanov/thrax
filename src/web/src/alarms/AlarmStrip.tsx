@@ -8,6 +8,7 @@ import { AcknowledgeForm } from "./AcknowledgeForm";
 import { alarmKey, alarmNotice } from "./alarmsView";
 import { noticeClosed, readNoticeClosedThrough, saveNoticeClosedThrough } from "./noticeDismissal";
 import { type ActiveAlarms, spacecraftOfAlarm } from "./useAlarms";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 /**
  * The newest unacknowledged alarm, in a strip across the top that moves the screen down instead of
@@ -41,25 +42,30 @@ export function AlarmStrip({ active, onOpen }: { active: ActiveAlarms; onOpen: (
       {notice.dumped && <span className="alarm-strip-note">{notice.dumped}</span>}
       {notice.more > 0 && <span className="alarm-strip-note">+{notice.more} more</span>}
       <div className="alarm-strip-actions">
+        <RoleReason role="operator" />
         {acknowledging === key ? (
           <MissionAddressesProvider addresses={raisedBy ?? addresses}>
-            <AcknowledgeForm
-              alarm={notice.alarm}
-              disabled={lost}
-              onAcknowledged={() => setAcknowledging(null)}
-              onCancel={() => setAcknowledging(null)}
-            />
+            <OnlyFor role="operator">
+              <AcknowledgeForm
+                alarm={notice.alarm}
+                disabled={lost}
+                onAcknowledged={() => setAcknowledging(null)}
+                onCancel={() => setAcknowledging(null)}
+              />
+            </OnlyFor>
           </MissionAddressesProvider>
         ) : (
           <>
-            <button
-              type="button"
-              className="button small"
-              disabled={lost}
-              onClick={() => setAcknowledging(key)}
-            >
-              Acknowledge
-            </button>
+            <OnlyFor role="operator">
+              <button
+                type="button"
+                className="button small"
+                disabled={lost}
+                onClick={() => setAcknowledging(key)}
+              >
+                Acknowledge
+              </button>
+            </OnlyFor>
             <a
               className="text-link"
               href="/alarms"

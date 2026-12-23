@@ -7,16 +7,18 @@ from uuid import UUID
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
-from thrax.accounts.accounts import Account, write_change
+from thrax.accounts.accounts import (
+    ACCOUNT_COLUMNS,
+    Account,
+    NoSuchAccount,
+    account_of_row,
+    write_change,
+)
 from thrax.accounts.sessions import end_sessions, start_session
 from thrax.accounts.tokens import new_token, token_hash
 
 LASTS = timedelta(days=7)
 KEPT_AFTER_ITS_END = timedelta(days=30)
-
-
-class NoSuchAccount(Exception):
-    """No active account has that username."""
 
 
 class LinkEnded(Exception):
@@ -30,7 +32,7 @@ class PasswordRefused(Exception):
 def _holder(connection: Connection, token: str, at: datetime) -> tuple[UUID, Account]:
     """Return an open link's id and account, and hold it until the transaction ends."""
     row = connection.execute(
-        "SELECT link.id, account.id, name, username, active FROM link "
+        f"SELECT {ACCOUNT_COLUMNS}, link.id FROM link "
         "JOIN account ON account.id = account_id "
         "WHERE token_hash = %s AND kind = 'password' AND used_at IS NULL "
         "AND cancelled_at IS NULL AND expires_at > %s AND active FOR UPDATE OF link",
@@ -38,7 +40,7 @@ def _holder(connection: Connection, token: str, at: datetime) -> tuple[UUID, Acc
     ).fetchone()
     if row is None:
         raise LinkEnded
-    return row[0], Account(id=row[1], name=row[2], username=row[3], active=row[4])
+    return row[-1], account_of_row(row)
 
 
 class PasswordLinks:

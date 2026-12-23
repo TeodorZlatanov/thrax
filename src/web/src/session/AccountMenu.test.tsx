@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AccountMenu } from "./AccountMenu";
+import type { HeldRole } from "./roles";
+import type { SignedInAccount } from "./sessionApi";
 import { SessionContext } from "./useSession";
 
 const assign = vi.fn();
@@ -23,13 +25,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openMenu(note = "") {
+const actAs = vi.fn(async () => true);
+const onActing = vi.fn();
+
+function openMenu(note = "", roles: HeldRole[] = ["operator", "instructor"]) {
+  const account: SignedInAccount = {
+    id: "1",
+    name: "Mira Nova",
+    username: "mira",
+    roles,
+    actingAs: roles[0] ?? "viewer",
+  };
   render(
-    <SessionContext
-      value={{ account: { id: "1", name: "Mira Nova", username: "mira" }, onlyAccountsDown: false }}
-    >
+    <SessionContext value={{ account, onlyAccountsDown: false, actAs }}>
       <textarea defaultValue={note} />
-      <AccountMenu />
+      <AccountMenu onActing={onActing} />
     </SessionContext>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Your account: Mira Nova" }));
@@ -71,4 +81,21 @@ it("closes on Esc and gives the button the focus back", () => {
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Your account: Mira Nova" }),
   );
+});
+
+it("changes the role of someone who holds both, and tells the screen", async () => {
+  openMenu();
+  screen.getByText("mira · Operator");
+  fireEvent.click(screen.getByRole("button", { name: "Act as Instructor" }));
+
+  await waitFor(() => expect(onActing).toHaveBeenCalledWith("instructor"));
+  expect(actAs).toHaveBeenCalledWith("instructor");
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+});
+
+it("offers no role to someone with one, or none", () => {
+  openMenu("", []);
+  screen.getByText("mira · Viewer");
+
+  expect(screen.queryByRole("button", { name: /^Act as/ })).toBeNull();
 });

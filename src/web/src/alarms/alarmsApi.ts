@@ -1,4 +1,4 @@
-import type { MissionAddresses } from "../mission/missionAddresses";
+import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
 import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import { askThrax } from "../session/askThrax";
 
@@ -274,17 +274,15 @@ export function parsePastAlarms(body: unknown): PastAlarm[] {
 async function changeAlarm(
   addresses: MissionAddresses,
   alarm: Alarm,
-  action: string,
-  body: object,
+  action: "acknowledge" | "shelve" | "unshelve",
+  settings: { comment?: string; duration_ms?: number } = {},
 ): Promise<void> {
-  const response = await askThrax(
-    `${alarmsUrl(addresses, alarm.processor)}${alarm.name}/${alarm.seqNum}:${action}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-  ).catch(() => null);
+  const { processor, name, seqNum } = alarm;
+  const response = await askThrax(opsMissionUrl(addresses, `/api/ops/alarms/${action}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ processor, name, seq_num: seqNum, ...settings }),
+  }).catch(() => null);
   if (!response?.ok) throw new Error("Couldn't reach Yamcs. Try again.");
 }
 
@@ -294,12 +292,12 @@ export function shelveAlarm(
   alarm: Alarm,
   durationMs: number,
 ): Promise<void> {
-  return changeAlarm(addresses, alarm, "shelve", { shelveDuration: Math.round(durationMs) });
+  return changeAlarm(addresses, alarm, "shelve", { duration_ms: Math.round(durationMs) });
 }
 
 /** Take a shelve back before it ends. Rejects as acknowledge does. */
 export function unshelveAlarm(addresses: MissionAddresses, alarm: Alarm): Promise<void> {
-  return changeAlarm(addresses, alarm, "unshelve", {});
+  return changeAlarm(addresses, alarm, "unshelve");
 }
 
 /**

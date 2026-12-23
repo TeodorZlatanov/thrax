@@ -11,6 +11,7 @@ import type { Bands } from "./payloadApi";
 import { Skeleton } from "./Skeleton";
 import { opportunitiesUrl, parseOpportunities, parseTargets, targetsUrl } from "./targetsApi";
 import { areaRows, earlierOpportunity, noOpportunityText } from "./targetsView";
+import { OnlyFor } from "../session/OnlyFor";
 
 // The files are read once at start, and the opportunities change only with a new element set.
 const TARGETS_POLL_MS = 60_000;
@@ -163,13 +164,15 @@ export function AreasOfInterestCard({
                                       options={BANDS_OPTIONS}
                                       onChange={(value) => setBands({ ...bands, [id]: value })}
                                     />
-                                    <button
-                                      type="button"
-                                      className="button small"
-                                      onClick={() => void add(id)}
-                                    >
-                                      Add to plan
-                                    </button>
+                                    <OnlyFor role="operator">
+                                      <button
+                                        type="button"
+                                        className="button small"
+                                        onClick={() => void add(id)}
+                                      >
+                                        Add to plan
+                                      </button>
+                                    </OnlyFor>
                                   </span>
                                 )}
                               </li>

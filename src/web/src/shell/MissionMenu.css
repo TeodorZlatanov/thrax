@@ -136,3 +136,18 @@ button.mission-menu-row:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* The role someone acts as, unless it is Operator's: a fact about them, so never in colour. */
+.mission-and-role {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* With the chip, the narrower windows have no room for the spacecraft's model and number, which
+   the menu and S17 give too. */
+@media (max-width: 1439px) {
+  .mission-and-role:has(.role-chip) .spacecraft small {
+    display: none;
+  }
+}

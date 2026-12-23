@@ -15,6 +15,7 @@ import {
   setEnding,
 } from "./plansApi";
 import { Skeleton } from "./Skeleton";
+import { OnlyFor } from "../session/OnlyFor";
 
 type ImagingPlanCardProps = {
   addresses: MissionAddresses;
@@ -104,43 +105,49 @@ export function ImagingPlanCard({
                   <span className="muted capture-detail">
                     {row.bands} · {row.size} · <span className="mono">{row.slew}</span>
                   </span>
-                  <button
-                    type="button"
-                    className="button small"
-                    aria-label={`Remove ${row.area} at ${row.when}`}
-                    onClick={() => void act(() => removeCapture(addresses, row.id))}
-                  >
-                    Remove
-                  </button>
+                  <OnlyFor role="operator">
+                    <button
+                      type="button"
+                      className="button small"
+                      aria-label={`Remove ${row.area} at ${row.when}`}
+                      onClick={() => void act(() => removeCapture(addresses, row.id))}
+                    >
+                      Remove
+                    </button>
+                  </OnlyFor>
                 </li>
               ))}
             </ul>
           )}
-          <fieldset className="plan-ending">
-            <legend>Then</legend>
-            {(["NADIR", "SUN"] satisfies EndingMode[]).map((mode) => (
-              <label key={mode}>
-                <input
-                  type="radio"
-                  name="plan-ending"
-                  value={mode}
-                  checked={draft.ending_adcs_mode === mode}
-                  onChange={() => void act(() => setEnding(addresses, mode))}
-                />
-                {mode}
-              </label>
-            ))}
-          </fieldset>
+          <OnlyFor role="operator">
+            <fieldset className="plan-ending">
+              <legend>Then</legend>
+              {(["NADIR", "SUN"] satisfies EndingMode[]).map((mode) => (
+                <label key={mode}>
+                  <input
+                    type="radio"
+                    name="plan-ending"
+                    value={mode}
+                    checked={draft.ending_adcs_mode === mode}
+                    onChange={() => void act(() => setEnding(addresses, mode))}
+                  />
+                  {mode}
+                </label>
+              ))}
+            </fieldset>
+          </OnlyFor>
           <p className="plan-space mono">{spaceLine(draft)}</p>
           <div className="plan-uplink">
-            <button
-              type="button"
-              className="button primary"
-              disabled={blocked !== null || sending}
-              onClick={() => setConfirming(true)}
-            >
-              Uplink plan
-            </button>
+            <OnlyFor role="operator">
+              <button
+                type="button"
+                className="button primary"
+                disabled={blocked !== null || sending}
+                onClick={() => setConfirming(true)}
+              >
+                Uplink plan
+              </button>
+            </OnlyFor>
             {blocked !== null && (
               <span className="plan-blocked" role="status">
                 {blocked}

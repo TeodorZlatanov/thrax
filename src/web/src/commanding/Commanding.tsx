@@ -33,6 +33,7 @@ import {
   issueCommand,
   type QueuedCommand,
   releaseCommand,
+  removeCommand,
 } from "./commandingApi";
 import {
   commandingContactView,
@@ -44,6 +45,7 @@ import {
 import { ArgumentField } from "./ArgumentField";
 import { useCommandHistory } from "./useCommandHistory";
 import "./Commanding.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // The Command list changes only when Yamcs restarts with a new database.
 const COMMAND_LIST_POLL_MS = 30_000;
@@ -182,7 +184,7 @@ function CommandForm({
     setRefusal(null);
     try {
       const id = await issueCommand(addresses, command, values);
-      if (action === "send") await releaseCommand(addresses, id, "accept");
+      if (action === "send") await releaseCommand(addresses, id);
     } catch (error) {
       setRefusal(error instanceof Error ? error.message : "Yamcs refused the Command.");
     } finally {
@@ -249,24 +251,26 @@ function CommandForm({
         ))}
         <div className="form-actions">
           {/* The main action is Send in contact, and Queue for next pass outside it. */}
-          <div className="form-buttons">
-            <button
-              type="submit"
-              className={sendBlocked ? "button" : "button primary"}
-              disabled={sendBlocked !== null || sending}
-              aria-describedby={sendBlocked ? "send-blocked" : undefined}
-            >
-              Send to {addresses.spacecraft.name}
-            </button>
-            <button
-              type="button"
-              className={sendBlocked ? "button primary" : "button"}
-              disabled={yamcsLost || sending}
-              onClick={() => submit("queue")}
-            >
-              Queue for next pass
-            </button>
-          </div>
+          <OnlyFor role="operator">
+            <div className="form-buttons">
+              <button
+                type="submit"
+                className={sendBlocked ? "button" : "button primary"}
+                disabled={sendBlocked !== null || sending}
+                aria-describedby={sendBlocked ? "send-blocked" : undefined}
+              >
+                Send to {addresses.spacecraft.name}
+              </button>
+              <button
+                type="button"
+                className={sendBlocked ? "button primary" : "button"}
+                disabled={yamcsLost || sending}
+                onClick={() => submit("queue")}
+              >
+                Queue for next pass
+              </button>
+            </div>
+          </OnlyFor>
           {sendBlocked && (
             <p id="send-blocked" className="action-reason">
               {sendBlocked}
@@ -345,14 +349,16 @@ function QueueCard({ rows, target, greyed, onRemove }: QueueCardProps) {
                 </td>
                 <td className="mono time">{row.queuedAt}</td>
                 <td className="row-actions">
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={greyed}
-                    onClick={() => onRemove(row.id)}
-                  >
-                    Remove
-                  </button>
+                  <OnlyFor role="operator">
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={greyed}
+                      onClick={() => onRemove(row.id)}
+                    >
+                      Remove
+                    </button>
+                  </OnlyFor>
                 </td>
               </tr>
             ))}
@@ -662,7 +668,7 @@ export function Commanding({
     setReleasing(true);
     setQueueError(null);
     try {
-      for (const command of queued) await releaseCommand(addresses, command.id, "accept");
+      for (const command of queued) await releaseCommand(addresses, command.id);
     } catch (error) {
       setQueueError(error instanceof Error ? error.message : "Yamcs refused the release.");
     } finally {
@@ -672,7 +678,7 @@ export function Commanding({
   const remove = async (id: string) => {
     setQueueError(null);
     try {
-      await releaseCommand(addresses, id, "reject");
+      await removeCommand(addresses, id);
     } catch (error) {
       setQueueError(error instanceof Error ? error.message : "Yamcs refused to remove it.");
     }
@@ -697,17 +703,20 @@ export function Commanding({
               Show the view
             </button>
           )}
-          <button
-            type="button"
-            className="button"
-            disabled={!canRelease}
-            onClick={() => (risky.length > 0 ? setConfirmingRelease(true) : void releaseQueue())}
-          >
-            Release queue ({queued.length})
-          </button>
+          <OnlyFor role="operator">
+            <button
+              type="button"
+              className="button"
+              disabled={!canRelease}
+              onClick={() => (risky.length > 0 ? setConfirmingRelease(true) : void releaseQueue())}
+            >
+              Release queue ({queued.length})
+            </button>
+          </OnlyFor>
           <NotesButton screen="commanding" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       {yamcsLost && (
         <p className="commanding-paused" role="status">
           Commanding paused: Yamcs isn&apos;t responding. Retrying.

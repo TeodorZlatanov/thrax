@@ -38,6 +38,7 @@ import { spacecraftOf, useFleet } from "../mission/useFleet";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { useScenarioRun } from "../mission/useScenarioRun";
 import "./Logbook.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // New entries are written within seconds of what they record, so a few seconds' poll is enough.
 const LOGBOOK_POLL_MS = 5000;
@@ -223,18 +224,21 @@ export function Logbook({
         {/* A shift hands over the Live Mission; a run ends in its debrief instead. */}
         {scenarioRun === null && (
           <div className="actions">
-            <button
-              type="button"
-              className="button primary"
-              disabled={lost}
-              aria-haspopup="dialog"
-              onClick={() => setHandover({ kind: "draft" })}
-            >
-              Hand over
-            </button>
+            <OnlyFor role="operator">
+              <button
+                type="button"
+                className="button primary"
+                disabled={lost}
+                aria-haspopup="dialog"
+                onClick={() => setHandover({ kind: "draft" })}
+              >
+                Hand over
+              </button>
+            </OnlyFor>
           </div>
         )}
       </header>
+      <RoleReason role="operator" />
       <HandoverPanel
         shown={handover}
         nowMs={nowMs}
@@ -254,42 +258,44 @@ export function Logbook({
           if (text.trim() !== "" && !saving && !lost) void save();
         }}
       >
-        <label htmlFor={composerId} className="field-label">
-          {corrects
-            ? correctionStart(corrects).replace(/: $/, "")
-            : owners.length > 1
-              ? `Note on ${addresses.spacecraft.name}`
-              : "Note"}
-        </label>
-        <textarea
-          id={composerId}
-          className="field-input note-text"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder="What did you see, and what did you do about it?"
-        />
-        {problem && <p className="field-problem">{problem}</p>}
-        <div className="form-buttons">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={text.trim() === "" || saving || lost}
-          >
-            {corrects ? "Add correction" : "Add note"}
-          </button>
-          {corrects && (
+        <OnlyFor role="operator">
+          <label htmlFor={composerId} className="field-label">
+            {corrects
+              ? correctionStart(corrects).replace(/: $/, "")
+              : owners.length > 1
+                ? `Note on ${addresses.spacecraft.name}`
+                : "Note"}
+          </label>
+          <textarea
+            id={composerId}
+            className="field-input note-text"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="What did you see, and what did you do about it?"
+          />
+          {problem && <p className="field-problem">{problem}</p>}
+          <div className="form-buttons">
             <button
-              type="button"
-              className="button"
-              onClick={() => {
-                setCorrects(null);
-                setText("");
-              }}
+              type="submit"
+              className="button primary"
+              disabled={text.trim() === "" || saving || lost}
             >
-              Cancel
+              {corrects ? "Add correction" : "Add note"}
             </button>
-          )}
-        </div>
+            {corrects && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setCorrects(null);
+                  setText("");
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </OnlyFor>
       </form>
 
       <div className="logbook-filters">
@@ -379,18 +385,20 @@ export function Logbook({
                       </MissionAddressesProvider>
                     )}
                   {row.kind === "note" && entry && !isRetired(row.mission) && (
-                    <button
-                      type="button"
-                      className="button small row-action"
-                      disabled={lost}
-                      onClick={() => {
-                        setCorrects(entry);
-                        setText(correctionStart(entry));
-                        document.getElementById(composerId)?.focus();
-                      }}
-                    >
-                      Correct
-                    </button>
+                    <OnlyFor role="operator">
+                      <button
+                        type="button"
+                        className="button small row-action"
+                        disabled={lost}
+                        onClick={() => {
+                          setCorrects(entry);
+                          setText(correctionStart(entry));
+                          document.getElementById(composerId)?.focus();
+                        }}
+                      >
+                        Correct
+                      </button>
+                    </OnlyFor>
                   )}
                 </li>
               );

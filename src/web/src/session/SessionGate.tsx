@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ModalDialog } from "../controls/ModalDialog";
 import { addressAfterSignIn, linkTokenOf } from "./afterSignIn";
-import type { SignedInAccount } from "./sessionApi";
+import type { HeldRole } from "./roles";
+import { chooseRole, type SignedInAccount } from "./sessionApi";
 import { PasswordLinkPage, SignInForm, SignInPage } from "./SignInPage";
 import { SessionContext } from "./useSession";
 import { useSessionCheck } from "./useSessionCheck";
@@ -23,12 +24,17 @@ function SignedInOnly({ children }: { children: ReactNode }) {
   const { latest, unreachable, onlyAccountsDown, take, checkNow } = useSessionCheck();
   // Who the screens were opened for, kept when the session ends.
   const [opened, setOpened] = useState<SignedInAccount | null>(null);
+  const [rolesChanged, setRolesChanged] = useState(false);
   const [endedBefore] = useState(wasSignedIn);
   const [elsewhere] = useState(() => addressAfterSignIn(window.location));
   const opensOn = useRef<HTMLInputElement>(null);
 
   const current = latest?.account ?? null;
-  if (opened === null && current !== null) setOpened(current);
+  // Followed as its role changes, so it stands right when the session ends.
+  if (current !== null && current !== opened && (opened === null || current.id === opened.id)) {
+    if (opened !== null && opened.roles.join() !== current.roles.join()) setRolesChanged(true);
+    setOpened(current);
+  }
   // Another window of this browser signed out, and somebody else in.
   const replaced = opened !== null && current !== null && current.id !== opened.id;
 
@@ -42,7 +48,23 @@ function SignedInOnly({ children }: { children: ReactNode }) {
   }, [replaced]);
 
   const account = current ?? opened;
-  const session = useMemo(() => ({ account, onlyAccountsDown }), [account, onlyAccountsDown]);
+  const actAs = useCallback(
+    async (role: HeldRole) => {
+      try {
+        take({ account: await chooseRole(role), firstAccountNeeded: false });
+        return true;
+      } catch {
+        // The role may just have been taken away, which the next check tells.
+        checkNow();
+        return false;
+      }
+    },
+    [take, checkNow],
+  );
+  const session = useMemo(
+    () => ({ account, onlyAccountsDown, actAs }),
+    [account, onlyAccountsDown, actAs],
+  );
 
   const signedIn = (by: SignedInAccount) => take({ account: by, firstAccountNeeded: false });
 
@@ -66,6 +88,19 @@ function SignedInOnly({ children }: { children: ReactNode }) {
         {unreachable && (
           <p className="session-strip" role="status">
             Thrax can&apos;t check sessions right now. Retrying.
+          </p>
+        )}
+        {rolesChanged && (
+          <p className="session-strip" role="status">
+            Your roles changed.
+            <button
+              type="button"
+              className="notice-close"
+              aria-label="Close"
+              onClick={() => setRolesChanged(false)}
+            >
+              ×
+            </button>
           </p>
         )}
         {children}

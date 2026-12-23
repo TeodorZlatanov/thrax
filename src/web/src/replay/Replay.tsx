@@ -68,6 +68,8 @@ import {
   timelineView,
 } from "./replayView";
 import "./Replay.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
+import { useActsAs } from "../session/roles";
 
 const STRETCHES_POLL_MS = 10_000;
 const FETCH_POLL_MS = 2_000;
@@ -100,6 +102,7 @@ function useWallClock(): number {
 
 /** S16, the Replay screen: real spacecraft's recorded telemetry, read-only. */
 export function Replay() {
+  const isOperator = useActsAs("operator");
   const [deletions, setDeletions] = useState(0);
   const progress = usePoll(`${REPLAY_URL}/fetch`, FETCH_POLL_MS, parseFetchProgress);
   // A fetch that ends adds a stretch, and a deletion removes one: either reads the list again.
@@ -157,6 +160,7 @@ export function Replay() {
         </div>
         <NotesButton screen="replay" className="screen-notes-button" />
       </header>
+      <RoleReason role="operator" />
       <div className="replay-layout">
         <div className="replay-column">
           <SourcesCard
@@ -226,7 +230,7 @@ export function Replay() {
                   category: each.category,
                 }))}
                 onMarked={
-                  week === null || revealed
+                  week === null || revealed || !isOperator
                     ? undefined
                     : (interval, channel) =>
                         setDraft({ id: null, ...interval, channel, plotChannel: channel, note: "" })
@@ -248,6 +252,8 @@ type TimelineCardProps = {
 };
 
 function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCardProps) {
+  // The playhead is one for everybody watching, so only an Operator moves it.
+  const isOperator = useActsAs("operator");
   const timeline = usePoll(replay.timelineUrl, STRETCHES_POLL_MS, parseTimeline);
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
@@ -282,7 +288,7 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
   // Dragging moves the line under the pointer, and seeks once, where it is let go; a click on a
   // bar, with no drag, jumps to the start of that Pass.
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (head === null) return;
+    if (head === null || !isOperator) return;
     pressedBar.current = (event.target as HTMLElement).dataset.start ?? null;
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(fractionAt(event.clientX));
@@ -302,7 +308,7 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
     }
   };
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (head === null) return;
+    if (head === null || !isOperator) return;
     const step = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP }[event.key];
     if (step !== undefined) seekTo(head.fraction + step);
     else if (event.key === "Home") seekTo(0);
@@ -341,64 +347,66 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
       ) : (
         <>
           <div className="replay-controls">
-            <button
-              type="button"
-              className="icon-button replay-play"
-              aria-label={head?.playing ? "Pause" : "Play"}
-              disabled={head === null}
-              onClick={() => void change({ playing: !head?.playing })}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            <OnlyFor role="operator">
+              <button
+                type="button"
+                className="icon-button replay-play"
+                aria-label={head?.playing ? "Pause" : "Play"}
+                disabled={head === null}
+                onClick={() => void change({ playing: !head?.playing })}
               >
-                {head?.playing ? (
-                  <>
-                    <rect x="14" y="4" width="4" height="16" rx="1" />
-                    <rect x="6" y="4" width="4" height="16" rx="1" />
-                  </>
-                ) : (
-                  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
-                )}
-              </svg>
-            </button>
-            <div className="replay-speeds" role="group" aria-label="Speed">
-              {SPEEDS.map((speed) => (
-                <button
-                  key={speed}
-                  type="button"
-                  className={`chip toggle${playhead?.speed === speed ? " info" : ""}`}
-                  aria-pressed={playhead?.speed === speed}
-                  disabled={head === null}
-                  onClick={() => void change({ speed })}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
                 >
-                  {speed}×
+                  {head?.playing ? (
+                    <>
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                    </>
+                  ) : (
+                    <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+                  )}
+                </svg>
+              </button>
+              <div className="replay-speeds" role="group" aria-label="Speed">
+                {SPEEDS.map((speed) => (
+                  <button
+                    key={speed}
+                    type="button"
+                    className={`chip toggle${playhead?.speed === speed ? " info" : ""}`}
+                    aria-pressed={playhead?.speed === speed}
+                    disabled={head === null}
+                    onClick={() => void change({ speed })}
+                  >
+                    {speed}×
+                  </button>
+                ))}
+              </div>
+              {replay.kind === "catsat" && (
+                <button
+                  type="button"
+                  className="button small"
+                  disabled={next === null}
+                  onClick={() => next !== null && void change({ at: next })}
+                >
+                  Next Pass
                 </button>
-              ))}
-            </div>
-            {replay.kind === "catsat" && (
+              )}
               <button
                 type="button"
                 className="button small"
-                disabled={next === null}
-                onClick={() => next !== null && void change({ at: next })}
+                disabled={head === null}
+                onClick={() => seekTo(0)}
               >
-                Next Pass
+                Jump to start
               </button>
-            )}
-            <button
-              type="button"
-              className="button small"
-              disabled={head === null}
-              onClick={() => seekTo(0)}
-            >
-              Jump to start
-            </button>
+            </OnlyFor>
             {head !== null && (
               <span className="replay-playhead-time mono" role="status">
                 {dragging === null ? `${head.time} · ${head.status}` : lineTime}
@@ -433,6 +441,7 @@ function TimelineCard({ replay, playhead, playheadLost, onChanged }: TimelineCar
                 role="slider"
                 tabIndex={0}
                 aria-label="Playhead"
+                aria-disabled={!isOperator}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(lineAt * 100)}
@@ -615,45 +624,47 @@ function MarksCard({
             void save(draft);
           }}
         >
-          <p className="mono replay-mark-interval">
-            {intervalText(
-              new Date(draft.startMs).toISOString(),
-              new Date(draft.endMs).toISOString(),
-            )}
-          </p>
-          <Select
-            label="Channel"
-            value={String(draft.channel ?? "any")}
-            options={[
-              { value: "any", label: "Any channel" },
-              ...channels
-                .filter((each): each is number => each !== null)
-                .map((each) => ({ value: String(each), label: channelText(each) })),
-            ]}
-            onChange={(value) =>
-              onDraft({ ...draft, channel: value === "any" ? null : Number(value) })
-            }
-          />
-          <label htmlFor={noteId} className="field-label">
-            Note
-          </label>
-          <textarea
-            id={noteId}
-            className="field-input"
-            rows={2}
-            value={draft.note}
-            maxLength={2000}
-            placeholder="What looks wrong here?"
-            onChange={(event) => onDraft({ ...draft, note: event.target.value })}
-          />
-          <div className="replay-mark-actions">
-            <button type="submit" className="button primary small">
-              Save
-            </button>
-            <button type="button" className="button small" onClick={() => onDraft(null)}>
-              Cancel
-            </button>
-          </div>
+          <OnlyFor role="operator">
+            <p className="mono replay-mark-interval">
+              {intervalText(
+                new Date(draft.startMs).toISOString(),
+                new Date(draft.endMs).toISOString(),
+              )}
+            </p>
+            <Select
+              label="Channel"
+              value={String(draft.channel ?? "any")}
+              options={[
+                { value: "any", label: "Any channel" },
+                ...channels
+                  .filter((each): each is number => each !== null)
+                  .map((each) => ({ value: String(each), label: channelText(each) })),
+              ]}
+              onChange={(value) =>
+                onDraft({ ...draft, channel: value === "any" ? null : Number(value) })
+              }
+            />
+            <label htmlFor={noteId} className="field-label">
+              Note
+            </label>
+            <textarea
+              id={noteId}
+              className="field-input"
+              rows={2}
+              value={draft.note}
+              maxLength={2000}
+              placeholder="What looks wrong here?"
+              onChange={(event) => onDraft({ ...draft, note: event.target.value })}
+            />
+            <div className="replay-mark-actions">
+              <button type="submit" className="button primary small">
+                Save
+              </button>
+              <button type="button" className="button small" onClick={() => onDraft(null)}>
+                Cancel
+              </button>
+            </div>
+          </OnlyFor>
         </form>
       )}
       {marks.length === 0 ? (
@@ -676,31 +687,33 @@ function MarksCard({
                 );
               })()}
               {!revealed && (
-                <span className="replay-stretch-actions">
-                  <button
-                    type="button"
-                    className="button small"
-                    onClick={() =>
-                      onDraft({
-                        id: each.id,
-                        startMs: Date.parse(each.start),
-                        endMs: Date.parse(each.end),
-                        channel: each.channel,
-                        plotChannel: each.channel,
-                        note: each.note,
-                      })
-                    }
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="button small"
-                    onClick={() => void run(() => removeMark(week, each.id))}
-                  >
-                    Remove
-                  </button>
-                </span>
+                <OnlyFor role="operator">
+                  <span className="replay-stretch-actions">
+                    <button
+                      type="button"
+                      className="button small"
+                      onClick={() =>
+                        onDraft({
+                          id: each.id,
+                          startMs: Date.parse(each.start),
+                          endMs: Date.parse(each.end),
+                          channel: each.channel,
+                          plotChannel: each.channel,
+                          note: each.note,
+                        })
+                      }
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="button small"
+                      onClick={() => void run(() => removeMark(week, each.id))}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </OnlyFor>
               )}
             </li>
           ))}
@@ -708,9 +721,11 @@ function MarksCard({
       )}
       {!revealed && (
         <div className="replay-reveal">
-          <button type="button" className="button" onClick={() => setConfirming(true)}>
-            Reveal
-          </button>
+          <OnlyFor role="operator">
+            <button type="button" className="button" onClick={() => setConfirming(true)}>
+              Reveal
+            </button>
+          </OnlyFor>
         </div>
       )}
       {problem !== null && <p className="replay-reason">{problem}</p>}
@@ -858,15 +873,17 @@ function EsaSection({ open }: { open: OpenProgress | null }) {
                 options={weekOptions(weeks, summaries.latest ?? [])}
                 onChange={setChosen}
               />
-              <button
-                type="button"
-                className="button small"
-                disabled={opening}
-                aria-pressed={isOpen}
-                onClick={() => void openNow()}
-              >
-                {isOpen ? "Open again" : "Open"}
-              </button>
+              <OnlyFor role="operator">
+                <button
+                  type="button"
+                  className="button small"
+                  disabled={opening}
+                  aria-pressed={isOpen}
+                  onClick={() => void openNow()}
+                >
+                  {isOpen ? "Open again" : "Open"}
+                </button>
+              </OnlyFor>
             </div>
           )}
           {problem !== null && <p className="replay-reason">{problem}</p>}
@@ -946,47 +963,51 @@ function SourcesCard({ stretches, progress, open, onDeleted }: SourcesCardProps)
                   </span>
                   {row.partial !== null && <span className="replay-partial">{row.partial}</span>}
                 </div>
-                <span className="replay-stretch-actions">
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={opening}
-                    aria-pressed={
-                      open?.kind === "catsat" &&
+                <OnlyFor role="operator">
+                  <span className="replay-stretch-actions">
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={opening}
+                      aria-pressed={
+                        open?.kind === "catsat" &&
+                        open.replay_id === stretch.id &&
+                        open.state === "open"
+                      }
+                      onClick={() => void openNow(stretch)}
+                    >
+                      {open?.kind === "catsat" &&
                       open.replay_id === stretch.id &&
                       open.state === "open"
-                    }
-                    onClick={() => void openNow(stretch)}
-                  >
-                    {open?.kind === "catsat" &&
-                    open.replay_id === stretch.id &&
-                    open.state === "open"
-                      ? "Open again"
-                      : "Open"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={opening && open?.replay_id === stretch.id}
-                    onClick={() => setDeleting(stretch)}
-                  >
-                    Delete
-                  </button>
-                </span>
+                        ? "Open again"
+                        : "Open"}
+                    </button>
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={opening && open?.replay_id === stretch.id}
+                      onClick={() => setDeleting(stretch)}
+                    >
+                      Delete
+                    </button>
+                  </span>
+                </OnlyFor>
               </li>
             );
           })}
         </ul>
       )}
       <div className="replay-fetch">
-        <button
-          type="button"
-          className="button primary"
-          disabled={noToken || fetching || status.latest === null}
-          onClick={() => void fetchNow()}
-        >
-          Fetch the last 2 weeks of CatSat
-        </button>
+        <OnlyFor role="operator">
+          <button
+            type="button"
+            className="button primary"
+            disabled={noToken || fetching || status.latest === null}
+            onClick={() => void fetchNow()}
+          >
+            Fetch the last 2 weeks of CatSat
+          </button>
+        </OnlyFor>
         {noToken && (
           <p className="replay-reason">
             Add your SatNOGS DB token to .env as THRAX_SATNOGS_TOKEN, then restart replay.

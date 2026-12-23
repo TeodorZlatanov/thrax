@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useMissionAddresses } from "../mission/useMissionAddresses";
 import { openAnomaly } from "./anomaliesApi";
 import type { AnomalyStart } from "./anomaliesView";
+import { useActsAs } from "../session/roles";
 
 type OpenAnomalyButtonProps = {
   /** The Anomaly to open, worked out when clicked. */
@@ -16,6 +17,7 @@ type OpenAnomalyButtonProps = {
 /** Open Anomaly, on S9's rows and S11's entries: opens one prefilled, then S12 on it. */
 export function OpenAnomalyButton({ start, subject, disabled, onOpened }: OpenAnomalyButtonProps) {
   const addresses = useMissionAddresses();
+  const isOperator = useActsAs("operator");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   return (
@@ -23,7 +25,7 @@ export function OpenAnomalyButton({ start, subject, disabled, onOpened }: OpenAn
       <button
         type="button"
         className="button small row-action"
-        disabled={disabled || sending}
+        disabled={disabled || sending || !isOperator}
         aria-label={`Open an Anomaly from ${subject}`}
         onClick={() => {
           const { title, links, views } = start();

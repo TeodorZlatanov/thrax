@@ -26,6 +26,7 @@ import {
 } from "./alarmsView";
 import { type ActiveAlarms, type MissionAlarm, unheardNames } from "./useAlarms";
 import "./Alarms.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // The history gains an alarm only when one ends, and is read again then, or when Yamcs is back.
 const HISTORY_POLL_MS = 300_000;
@@ -125,83 +126,91 @@ function OpenAlarm({
           {row.shelvedUntil && <span className="muted shelved-until"> {row.shelvedUntil}</span>}
         </td>
         <td className="row-actions">
-          {row.state === "UNACKNOWLEDGED" && opened !== "acknowledge" && (
-            <button
-              type="button"
-              className="button small row-action"
+          <OnlyFor role="operator">
+            {row.state === "UNACKNOWLEDGED" && opened !== "acknowledge" && (
+              <button
+                type="button"
+                className="button small row-action"
+                disabled={lost}
+                aria-label={`Acknowledge ${row.subject}`}
+                onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
+              >
+                Acknowledge
+              </button>
+            )}
+            {row.state === "SHELVED" ? (
+              <button
+                type="button"
+                className="button small row-action"
+                disabled={lost}
+                aria-label={`Unshelve ${row.subject}`}
+                onClick={() => change(unshelveAlarm(addresses, alarm))}
+              >
+                Unshelve
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button small row-action"
+                disabled={lost}
+                aria-expanded={opened === "shelve"}
+                aria-label={`Shelve ${row.subject}`}
+                onClick={() =>
+                  onPanel(opened === "shelve" ? null : { key: row.key, kind: "shelve" })
+                }
+              >
+                Shelve
+              </button>
+            )}
+            <OpenAnomalyButton
+              start={() => anomalyFromAlarm(alarm, nowMs)}
+              subject={row.subject}
               disabled={lost}
-              aria-label={`Acknowledge ${row.subject}`}
-              onClick={() => onPanel({ key: row.key, kind: "acknowledge" })}
-            >
-              Acknowledge
-            </button>
-          )}
-          {row.state === "SHELVED" ? (
-            <button
-              type="button"
-              className="button small row-action"
-              disabled={lost}
-              aria-label={`Unshelve ${row.subject}`}
-              onClick={() => change(unshelveAlarm(addresses, alarm))}
-            >
-              Unshelve
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button small row-action"
-              disabled={lost}
-              aria-expanded={opened === "shelve"}
-              aria-label={`Shelve ${row.subject}`}
-              onClick={() => onPanel(opened === "shelve" ? null : { key: row.key, kind: "shelve" })}
-            >
-              Shelve
-            </button>
-          )}
-          <OpenAnomalyButton
-            start={() => anomalyFromAlarm(alarm, nowMs)}
-            subject={row.subject}
-            disabled={lost}
-            onOpened={onOpenAnomaly}
-          />
+              onOpened={onOpenAnomaly}
+            />
+          </OnlyFor>
         </td>
       </tr>
       {opened === "acknowledge" && (
         <tr className="acknowledge-row">
           <td colSpan={8}>
-            <AcknowledgeForm
-              alarm={alarm}
-              disabled={lost}
-              onAcknowledged={() => onPanel(null)}
-              onCancel={() => onPanel(null)}
-            />
+            <OnlyFor role="operator">
+              <AcknowledgeForm
+                alarm={alarm}
+                disabled={lost}
+                onAcknowledged={() => onPanel(null)}
+                onCancel={() => onPanel(null)}
+              />
+            </OnlyFor>
           </td>
         </tr>
       )}
       {opened === "shelve" && (
         <tr className="acknowledge-row">
           <td colSpan={8}>
-            <div className="shelve-choices" role="group" aria-label={`Shelve ${row.subject}`}>
-              <span className="muted">Shelve for</span>
-              {choices.map((choice) => (
-                <button
-                  key={choice.label}
-                  type="button"
-                  className="button small"
-                  disabled={lost || choice.durationMs === null}
-                  title={choice.durationMs === null ? "No Pass predicted yet" : undefined}
-                  onClick={() =>
-                    choice.durationMs !== null &&
-                    change(shelveAlarm(addresses, alarm, choice.durationMs))
-                  }
-                >
-                  {choice.label}
+            <OnlyFor role="operator">
+              <div className="shelve-choices" role="group" aria-label={`Shelve ${row.subject}`}>
+                <span className="muted">Shelve for</span>
+                {choices.map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    className="button small"
+                    disabled={lost || choice.durationMs === null}
+                    title={choice.durationMs === null ? "No Pass predicted yet" : undefined}
+                    onClick={() =>
+                      choice.durationMs !== null &&
+                      change(shelveAlarm(addresses, alarm, choice.durationMs))
+                    }
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+                <button type="button" className="button small" onClick={() => onPanel(null)}>
+                  Cancel
                 </button>
-              ))}
-              <button type="button" className="button small" onClick={() => onPanel(null)}>
-                Cancel
-              </button>
-            </div>
+              </div>
+            </OnlyFor>
           </td>
         </tr>
       )}
@@ -357,6 +366,7 @@ export function Alarms({ active, passes, nowMs, onOpenParameter, onOpenAnomaly }
           <NotesButton screen="alarms" className="screen-notes-button" />
         </div>
       </header>
+      <RoleReason role="operator" />
       {active.lost && (
         <p className="alarms-retrying" role="status">
           Yamcs isn&apos;t responding. Retrying.

@@ -26,6 +26,7 @@ import {
 import { handoverDraft, joinReports, reportSections } from "./handoverDraft";
 import "../notes/NotesDrawer.css";
 import "./HandoverPanel.css";
+import { OnlyFor, RoleReason } from "../session/OnlyFor";
 
 // The draft is rebuilt on each answer until it is signed.
 const DRAFT_POLL_MS = 10_000;
@@ -205,41 +206,44 @@ function Draft({ nowMs, alarms, onSigned }: DraftProps) {
             .finally(() => setSigning(false));
         }}
       >
-        <label className="field-label" htmlFor={summaryId}>
-          Summary
-        </label>
-        <textarea
-          id={summaryId}
-          className="field-input"
-          value={summary}
-          placeholder="What the next shift needs to know first."
-          onChange={(event) => setSummary(event.target.value)}
-        />
-        <div className="form-buttons">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={summary.trim() === "" || signing || lost}
-            aria-describedby={summary.trim() === "" ? `${summaryId}-why` : undefined}
-          >
-            Sign handover
-          </button>
-          {summary.trim() === "" && (
-            <span id={`${summaryId}-why`} className="muted">
-              Write a summary first
-            </span>
+        <RoleReason role="operator" />
+        <OnlyFor role="operator">
+          <label className="field-label" htmlFor={summaryId}>
+            Summary
+          </label>
+          <textarea
+            id={summaryId}
+            className="field-input"
+            value={summary}
+            placeholder="What the next shift needs to know first."
+            onChange={(event) => setSummary(event.target.value)}
+          />
+          <div className="form-buttons">
+            <button
+              type="submit"
+              className="button primary"
+              disabled={summary.trim() === "" || signing || lost}
+              aria-describedby={summary.trim() === "" ? `${summaryId}-why` : undefined}
+            >
+              Sign handover
+            </button>
+            {summary.trim() === "" && (
+              <span id={`${summaryId}-why`} className="muted">
+                Write a summary first
+              </span>
+            )}
+          </div>
+          {lost && (
+            <p className="handover-retrying" role="status">
+              A service isn&apos;t responding. Retrying.
+            </p>
           )}
-        </div>
-        {lost && (
-          <p className="handover-retrying" role="status">
-            A service isn&apos;t responding. Retrying.
-          </p>
-        )}
-        {problem && (
-          <p className="field-problem" role="alert">
-            {problem}
-          </p>
-        )}
+          {problem && (
+            <p className="field-problem" role="alert">
+              {problem}
+            </p>
+          )}
+        </OnlyFor>
       </form>
       <ReportSections report={report} nowMs={nowMs} />
     </>

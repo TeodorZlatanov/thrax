@@ -23,10 +23,11 @@ from thrax.accounts.accounts import (
     username_problem,
     write_change,
 )
-from thrax.accounts.gate import READING, from_elsewhere, verdict
+from thrax.accounts.gate import from_elsewhere
 from thrax.accounts.password_links import LinkEnded, PasswordLinks, PasswordRefused
 from thrax.accounts.passwords import Passwords, password_problem
-from thrax.accounts.sessions import LASTS, Sessions, browser_name
+from thrax.accounts.rules import READING, Role, refusal
+from thrax.accounts.sessions import LASTS, Sessions, SignedIn, acting_role, browser_name
 from thrax.accounts.sign_in_tries import AT_MOST, SignInTries
 from thrax.postgres import create_missing_database, upgrade_schema
 
@@ -52,6 +53,9 @@ class SignedInAccount(BaseModel):
     id: str
     name: str
     username: str
+    roles: list[Role]
+    """Those it holds beside Viewer, which everyone is."""
+    acting_as: Role
 
 
 class SessionState(BaseModel):
@@ -74,6 +78,12 @@ class NewAccount(Credentials):
     name: Typed
 
 
+class ActingAs(BaseModel):
+    """The role to act as."""
+
+    role: Role
+
+
 class LinkToken(BaseModel):
     """The secret at the end of a link."""
 
@@ -92,10 +102,22 @@ class LinkedAccount(BaseModel):
     username: str
 
 
-def _signed_in(account: Account) -> SessionState:
+def _state(signed_in: SignedIn) -> SessionState:
+    account = signed_in.account
     return SessionState(
-        account=SignedInAccount(id=str(account.id), name=account.name, username=account.username)
+        account=SignedInAccount(
+            id=str(account.id),
+            name=account.name,
+            username=account.username,
+            roles=account.roles,
+            acting_as=signed_in.role,
+        )
     )
+
+
+def _new_session(account: Account) -> SessionState:
+    """The state of a session just started, which acts as the first role its account holds."""
+    return _state(SignedIn(account, acting_role(account, None)))
 
 
 def _refuse_field(field: str, problem: str) -> NoReturn:
@@ -182,27 +204,32 @@ def create_app(
     ) -> Response:
         """Answer the proxy, which asks before it passes a request on to any other service.
 
-        204 lets it through, with the account in a header for the service. Anything else goes
-        back to the browser instead: someone opening a page signed out is sent to sign in.
+        204 lets it through, with the account and its role in headers for the service. Anything
+        else goes back to the browser instead: someone opening a page signed out is sent to sign in.
         """
-        account = sessions.account_of(thrax_session, now())
-        match verdict(x_forwarded_method, origin, own_addresses, signed_in=account is not None):
-            case "from elsewhere":
-                raise HTTPException(403, FROM_ELSEWHERE)
-            case "sign in first":
-                if x_forwarded_method in READING and "text/html" in accept:
-                    return RedirectResponse(f"/?then={quote(x_forwarded_uri, safe='')}", 303)
-                raise HTTPException(401, "Sign in to Thrax first.")
-            case "let through":
-                assert account is not None
-                return Response(status_code=204, headers={"X-Thrax-Account": str(account.id)})
+        if from_elsewhere(x_forwarded_method, origin, own_addresses):
+            raise HTTPException(403, FROM_ELSEWHERE)
+        signed_in = sessions.signed_in(thrax_session, now())
+        if signed_in is None:
+            if x_forwarded_method in READING and "text/html" in accept:
+                return RedirectResponse(f"/?then={quote(x_forwarded_uri, safe='')}", 303)
+            raise HTTPException(401, "Sign in to Thrax first.")
+        if refused := refusal(signed_in.role, x_forwarded_method, x_forwarded_uri):
+            raise HTTPException(403, {"problem": refused.problem, "needs": refused.needs})
+        return Response(
+            status_code=204,
+            headers={
+                "X-Thrax-Account": str(signed_in.account.id),
+                "X-Thrax-Role": signed_in.role,
+            },
+        )
 
     @app.get("/session")
     def read_session(thrax_session: SessionCookie = None) -> SessionState:
         """Say who this browser is signed in as, or whether the first account is still to make."""
-        account = sessions.account_of(thrax_session, now())
-        if account is not None:
-            return _signed_in(account)
+        signed_in = sessions.signed_in(thrax_session, now())
+        if signed_in is not None:
+            return _state(signed_in)
         return SessionState(account=None, first_account_needed=not accounts.any())
 
     @app.post(
@@ -237,7 +264,22 @@ def create_app(
         if thrax_session:
             sessions.end(thrax_session, at)
         give_cookie(response, sessions.start(found[0].id, browser_name(user_agent), at))
-        return _signed_in(found[0])
+        return _new_session(found[0])
+
+    @app.put(
+        "/session/role",
+        dependencies=from_own_page,
+        responses={401: {"description": "No session"}, 403: {"description": "Not held"}},
+    )
+    def act_as(chosen: ActingAs, thrax_session: SessionCookie = None) -> SessionState:
+        """Act as another role the account holds, in every window of this browser."""
+        signed_in = sessions.signed_in(thrax_session, now())
+        if signed_in is None or thrax_session is None:
+            raise HTTPException(401, "Sign in to Thrax first.")
+        if chosen.role not in signed_in.account.roles:
+            raise HTTPException(403, f"This account isn't an {chosen.role.capitalize()}.")
+        sessions.act_as(thrax_session, chosen.role)
+        return _state(SignedIn(signed_in.account, chosen.role))
 
     @app.delete("/session", status_code=204, dependencies=from_own_page)
     def sign_out(response: Response, thrax_session: SessionCookie = None) -> None:
@@ -273,7 +315,7 @@ def create_app(
         except FirstAccountExists:
             raise HTTPException(409, "The first account exists now.") from None
         give_cookie(response, sessions.start(account.id, browser_name(user_agent), at))
-        return _signed_in(account)
+        return _new_session(account)
 
     @app.post(
         "/links/look",
@@ -310,7 +352,7 @@ def create_app(
             _refuse_field("password", str(refused))
         tries.forget(account.username)
         give_cookie(response, token)
-        return _signed_in(account)
+        return _new_session(account)
 
     return app
 

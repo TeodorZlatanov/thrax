@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from "react";
 
 import { ConfirmDialog } from "../controls/ConfirmDialog";
 import { useDismissal } from "../controls/useDismissal";
+import { type HeldRole, ROLE_NAMES } from "./roles";
 import { signOut } from "./sessionApi";
 import { useSession } from "./useSession";
 import { forgetSignedIn } from "./wasSignedIn";
@@ -12,9 +13,14 @@ function somethingUnsent(): boolean {
   return [...document.querySelectorAll("textarea")].some((field) => field.value.trim() !== "");
 }
 
-/** The foot of the rail: who is signed in, and a menu above it to sign out. */
-export function AccountMenu() {
-  const { account } = useSession();
+type AccountMenuProps = {
+  /** The role was changed here, so the screen can follow it. */
+  onActing: (role: HeldRole) => void;
+};
+
+/** The foot of the rail: who is signed in and as what, and a menu above it to change either. */
+export function AccountMenu({ onActing }: AccountMenuProps) {
+  const { account, actAs } = useSession();
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -24,6 +30,16 @@ export function AccountMenu() {
   const close = useCallback(() => setOpen(false), []);
   useDismissal(open && !asking, close, root, button);
   if (account === null) return null;
+
+  const change = async (role: HeldRole) => {
+    setFailed(false);
+    if (!(await actAs(role))) {
+      setFailed(true);
+      return;
+    }
+    setOpen(false);
+    onActing(role);
+  };
 
   const leave = async () => {
     setAsking(false);
@@ -71,9 +87,19 @@ export function AccountMenu() {
         <div id={menuId} className="account-menu" role="group" aria-label="Your account">
           <p>
             {account.name}
-            <small>{account.username}</small>
+            <small>
+              {account.username} · {ROLE_NAMES[account.actingAs]}
+            </small>
           </p>
           <hr />
+          {account.roles.length > 1 &&
+            account.roles
+              .filter((role) => role !== account.actingAs)
+              .map((role) => (
+                <button key={role} type="button" onClick={() => void change(role)}>
+                  Act as {ROLE_NAMES[role]}
+                </button>
+              ))}
           <button
             type="button"
             onClick={() => (somethingUnsent() ? setAsking(true) : void leave())}

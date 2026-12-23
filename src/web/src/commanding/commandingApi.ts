@@ -1,6 +1,6 @@
 import { parseTimeText } from "../clock/timeText";
 import type { SpacecraftIdentity } from "../mission/fleetApi";
-import type { MissionAddresses } from "../mission/missionAddresses";
+import { type MissionAddresses, opsMissionUrl } from "../mission/missionAddresses";
 import { isRecord } from "../telemetry/yamcsApi";
 import type { YamcsInstance, YamcsRecord } from "../yamcsFeed/useYamcsRecord";
 import { askThrax } from "../session/askThrax";
@@ -440,68 +440,56 @@ export const NEXT_PASS_QUEUE: YamcsRecord<QueuedCommand[]> = {
   change: withQueueEvent,
 };
 
-async function yamcsReason(response: Response): Promise<string> {
+const COMMANDS_URL = "/api/ops/commands";
+
+/** Why ops didn't do it: Yamcs's own reason when Yamcs refused. */
+async function reason(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);
-  return isRecord(body) && typeof body.msg === "string"
-    ? body.msg
-    : `Yamcs refused (HTTP ${response.status}).`;
+  return isRecord(body) && typeof body.detail === "string"
+    ? body.detail
+    : `The Command was refused (HTTP ${response.status}).`;
 }
 
-/**
- * Release a held Command (accept) or take it out of the queue (reject); Yamcs records a rejected
- * one as never released. Rejects with Yamcs's reason when it refuses.
- */
-export async function releaseCommand(
+/** Ask ops for a change to the mission's queue; the browser itself only reads Yamcs. */
+async function changeQueue(
   addresses: MissionAddresses,
-  id: string,
-  action: "accept" | "reject",
-): Promise<void> {
-  const response = await askThrax(`${queueUrl(addresses)}/${encodeURIComponent(id)}:${action}`, {
-    method: "POST",
-  });
-  if (!response.ok) throw new Error(await yamcsReason(response));
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  const response = await askThrax(opsMissionUrl(addresses, `${COMMANDS_URL}${path}`), init);
+  if (!response.ok) throw new Error(await reason(response));
+  return response;
 }
 
-let sequenceNumber = Date.now() % 1_000_000_000;
+/** Send a Command held in the next-pass queue. Rejects with the reason when it can't be. */
+export async function releaseCommand(addresses: MissionAddresses, id: string): Promise<void> {
+  await changeQueue(addresses, `/${encodeURIComponent(id)}/release`, { method: "POST" });
+}
 
-/** The next Command's sequence number: counting up from the page's load, so two tabs rarely meet. */
-function nextSequenceNumber(): number {
-  sequenceNumber = (sequenceNumber + 1) % 2_000_000_000;
-  return sequenceNumber;
+/** Take a held Command out of the queue; Yamcs records it as never released. */
+export async function removeCommand(addresses: MissionAddresses, id: string): Promise<void> {
+  await changeQueue(addresses, `/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /**
- * Issue a Command through Yamcs's realtime processor, where it waits in the next-pass queue;
- * resolves with its command id. Rejects with Yamcs's own reason when it refuses the Command.
+ * Put a Command in the next-pass queue, to run as it arrives or, with `runAtMs`, by the Onboard
+ * Schedule; resolves with its command id. Rejects with Yamcs's own reason when it refuses it.
  */
 export async function issueCommand(
   addresses: MissionAddresses,
-  command: Pick<LibraryCommand, "qualifiedName" | "arguments">,
+  command: Pick<LibraryCommand, "name" | "arguments">,
   values: Readonly<Record<string, string>>,
   runAtMs: number | null = null,
 ): Promise<string> {
-  // Yamcs names a Command by its generation time, origin and sequence number. A paused Scenario
-  // clock gives Commands sent together one time, so each takes its own number from here.
-  const request: Record<string, unknown> = {
-    args: commandArgs(command, values),
-    sequenceNumber: nextSequenceNumber(),
-  };
-  // Yamcs wraps a Command with this option in a TC[11,4] insert for the Onboard Schedule. A
-  // TIMESTAMP value would be Yamcs's own time, 37 leap seconds off, so the time goes as UTC text.
-  if (runAtMs !== null) {
-    request.extra = {
-      pus11ScheduleAt: { type: "STRING", stringValue: new Date(runAtMs).toISOString() },
-    };
-  }
-  const response = await askThrax(
-    `${YAMCS_API}/processors/${addresses.yamcsInstance}/realtime/commands${command.qualifiedName}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    },
-  );
-  if (!response.ok) throw new Error(await yamcsReason(response));
+  const response = await changeQueue(addresses, "", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: command.name,
+      arguments: commandArgs(command, values),
+      run_at: runAtMs === null ? null : new Date(runAtMs).toISOString(),
+    }),
+  });
   const body: unknown = await response.json().catch(() => null);
   if (!isRecord(body) || typeof body.id !== "string") fail("answer to a sent Command");
   return body.id;

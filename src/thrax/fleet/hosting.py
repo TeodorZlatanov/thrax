@@ -151,6 +151,8 @@ def fleet_app(
             await host.stop_all()
 
     app = FastAPI(title=title, lifespan=lifespan)
+    # Its spacecraft's apps are hosted only while it runs; this is how to see one without that.
+    app.state.build = build
 
     @app.get("/health")
     def health() -> dict[str, str]:

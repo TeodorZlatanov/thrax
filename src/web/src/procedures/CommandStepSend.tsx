@@ -64,7 +64,7 @@ export function CommandStepSend({
       if (id === null) {
         // Every Command waits in the next-pass queue first; Send releases its own at once.
         id = await issueCommand(addresses, command, values);
-        await releaseCommand(addresses, id, "accept");
+        await releaseCommand(addresses, id);
       }
       onChanged(await recordStepCommand(addresses, run, index, id));
       setUnrecorded(null);
