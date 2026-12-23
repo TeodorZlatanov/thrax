@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import math
 import os
 import random
 from collections.abc import AsyncGenerator, Callable
@@ -10,12 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 from xml.etree import ElementTree
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel
 
 from thrax.fleet.registry import BALKAN_2, MOST_FLYING, FleetSpacecraft, first_fleet, flying
 from thrax.ground_stations.catalogue import load_station_catalogue
@@ -56,37 +55,26 @@ from thrax.ops.fleet_client import FleetClient, FleetSource, KnownFleet
 from thrax.ops.fleet_entries import FleetSettingWatcher
 from thrax.ops.fleet_watchers import FleetWatchers, InstanceStatus
 from thrax.ops.flight_dynamics_client import FlightDynamicsClient, FlightDynamicsSource
-from thrax.ops.ground_pictures import GIBS_URL, GibsClient, GroundPictures, Tile
+from thrax.ops.ground_pictures import GIBS_URL, GibsClient, GroundPictures
 from thrax.ops.handover_routes import add_handover_routes
 from thrax.ops.handovers import Handovers
-from thrax.ops.images import LOOK_BACK as IMAGES_LOOK_BACK
+from thrax.ops.image_routes import add_image_routes
 from thrax.ops.images import (
     DownlinkResumer,
-    FileDownlink,
-    Image,
     Images,
     ImageWatcher,
-    PayloadStore,
-    file_downlinks,
-    of_mission,
-    payload_store,
 )
+from thrax.ops.imaging_plan_routes import add_imaging_plan_routes
 from thrax.ops.imaging_plans import (
     CaptureWatcher,
-    DraftPlan,
-    ImagingPlans,
     ImagingPlanStore,
-    plan_commands,
-    plan_problems,
-    store_bytes,
 )
-from thrax.ops.kept_views import CataloguedImage, SentinelViews, ViewReader, ViewWatcher
+from thrax.ops.kept_views import SentinelViews, ViewReader, ViewWatcher
 from thrax.ops.live_start import LiveStart, live_start
 from thrax.ops.logbook import LIVE, Logbook
 from thrax.ops.logbook_routes import add_logbook_routes
 from thrax.ops.mdb import MdbNames, read_mdb_names
 from thrax.ops.missions import (
-    Mission,
     MissionRecords,
     Missions,
     SpacecraftServices,
@@ -182,25 +170,6 @@ class _OnlyTheFirst:
 
     def read(self) -> list[FleetSpacecraft]:
         return first_fleet(datetime.now(UTC))[:1]
-
-
-class NewCapture(BaseModel):
-    """An Imaging Opportunity to capture, by its id, and the bands to take."""
-
-    opportunity_id: str
-    bands: Literal["PAN", "ALL"]
-
-
-class DraftEnding(BaseModel):
-    """The ADCS mode the Draft plan leaves BALKAN-2-SIM in."""
-
-    ending_adcs_mode: Literal["NADIR", "SUN"]
-
-
-class UplinkedCommands(BaseModel):
-    """The ids Yamcs gave the Draft's Commands, in the order the Draft listed them."""
-
-    command_ids: list[Annotated[str, StringConstraints(min_length=1)]]
 
 
 class NewReflection(BaseModel):
@@ -963,189 +932,14 @@ def create_app(
 
     add_handover_routes(app, handovers=handovers, now=now)
 
-    @app.get("/images")
-    def list_images(mission: Mission = LIVE) -> list[CataloguedImage]:
-        """Return the mission's Image catalogue, newest first."""
-        views = sentinel_views.of_mission(mission)
-        return [
-            CataloguedImage(
-                **image.model_dump(exclude=set(Image.model_computed_fields)),
-                sentinel_view=views.get(image.number),
-            )
-            for image in Images(pool, mission).all()
-        ]
-
-    @app.get(
-        "/images/{number}/sentinel-view",
-        response_class=Response,
-        responses={
-            200: {"content": {"image/webp": {}}},
-            404: {"description": "No View of this Image"},
-        },
+    add_image_routes(
+        app,
+        pool=pool,
+        missions=missions,
+        sentinel_views=sentinel_views,
+        ground_pictures=ground_pictures,
     )
-    def read_sentinel_view(number: int, mission: Mission = LIVE) -> Response:
-        """Return the picture of an Image's Sentinel-2 View."""
-        picture = sentinel_views.picture(mission, number)
-        if picture is None:
-            raise HTTPException(404, f"Image {number} has no Sentinel-2 View")
-        return Response(picture, media_type="image/webp")
-
-    @app.get(
-        "/ground-pictures/{level:int}/{row:int}/{column:int}",
-        response_class=Response,
-        responses={
-            200: {"content": {"image/jpeg": {}}},
-            404: {"description": "Not a tile of the map"},
-            503: {"description": "Not kept, and NASA GIBS isn't answering"},
-        },
-    )
-    async def read_ground_picture(level: int, row: int, column: int) -> Response:
-        """Return one tile of NASA's Blue Marble, the ground under the imager."""
-        tile = Tile(level, row, column)
-        if not tile.on_the_map:
-            raise HTTPException(404, "The map has no such tile")
-        picture = None if ground_pictures is None else await ground_pictures.picture(tile)
-        if picture is None:
-            rests = timedelta() if ground_pictures is None else ground_pictures.rests_for()
-            raise HTTPException(
-                503,
-                "NASA GIBS isn't answering.",
-                headers={"Retry-After": str(math.ceil(rests.total_seconds()))},
-            )
-        return Response(
-            picture,
-            media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=31536000, immutable"},
-        )
-
-    @app.get("/file-downlinks")
-    def list_file_downlinks(mission: Mission = LIVE) -> list[FileDownlink]:
-        """Return the mission's File Downlinks of the last 7 days, newest first."""
-        records = missions.of(mission)
-        since = records.now() - IMAGES_LOOK_BACK
-        transfers = records.yamcs.file_transfers(since)
-        if transfers is None:
-            raise HTTPException(503, "Yamcs isn't responding.")
-        return file_downlinks(
-            of_mission(transfers, mission),
-            records.yamcs.commands_since(since) or [],
-            Images(pool, mission).all(),
-        )
-
-    @app.get("/payload-store")
-    def read_payload_store(mission: Mission = LIVE) -> PayloadStore:
-        """Return the mission's Payload Store, as its newest live Housekeeping gives it."""
-        return payload_store(
-            missions.of(mission).yamcs, Images(pool, mission).newest_file_list_at()
-        )
-
-    def imaging_plans(mission: str) -> ImagingPlans:
-        """The mission's Draft, with its Commands and problems as of now, and its uplinked plans."""
-        records = missions.of(mission)
-        now = records.now()
-        draft, uplinked = ImagingPlanStore(pool, mission, records.model).plans(now)
-        store = payload_store(records.yamcs, None)
-        entries = records.yamcs.received_value("SCHEDULE_COUNT")
-        opportunities = (
-            None
-            if records.flight_dynamics is None
-            else records.flight_dynamics.imaging_opportunities()
-        )
-        free = (
-            None
-            if store.used_mb is None
-            else store_bytes(records.model) - store.used_mb * 1_000_000
-        )
-        return ImagingPlans(
-            draft=DraftPlan(
-                **draft.model_dump(),
-                total_bytes=sum(capture.size_bytes for capture in draft.captures),
-                free_bytes=free,
-                commands=plan_commands(list(draft.captures), draft.ending_adcs_mode),
-                problems=plan_problems(
-                    list(draft.captures),
-                    now=now,
-                    opportunities=opportunities,
-                    free_bytes=free,
-                    schedule_entries=(
-                        None
-                        if entries is None or isinstance(entries.value, str)
-                        else int(entries.value)
-                    ),
-                    model=records.model,
-                ),
-            ),
-            uplinked=uplinked,
-        )
-
-    @app.get("/imaging-plans")
-    def list_imaging_plans(mission: Mission = LIVE) -> ImagingPlans:
-        """Return the mission's Draft, with its Commands and problems, and its uplinked plans."""
-        return imaging_plans(mission)
-
-    @app.post(
-        "/imaging-plans/draft/captures",
-        status_code=201,
-        responses={
-            404: {"description": "No such opportunity"},
-            409: {"description": "The spacecraft carries no imager"},
-            503: {"description": "No FD"},
-        },
-    )
-    def add_capture(request: NewCapture, mission: Mission = LIVE) -> ImagingPlans:
-        """Add a capture of an Imaging Opportunity at its best moment to the Draft."""
-        records = missions.of(mission, writing=True)
-        if not records.has_imager:
-            raise HTTPException(409, "This spacecraft carries no imager.")
-        source = records.flight_dynamics
-        opportunities = None if source is None else source.imaging_opportunities()
-        areas = None if source is None else source.areas_of_interest()
-        if opportunities is None or areas is None:
-            raise HTTPException(503, "Flight Dynamics isn't responding.")
-        opportunity = next(
-            (each for each in opportunities if each.id == request.opportunity_id), None
-        )
-        area = (
-            None
-            if opportunity is None
-            else next((each for each in areas if each.id == opportunity.area_id), None)
-        )
-        if opportunity is None or area is None:
-            raise HTTPException(404, "That Imaging Opportunity has ended or moved.")
-        ImagingPlanStore(pool, mission).add_capture(records.now(), area, opportunity, request.bands)
-        return imaging_plans(mission)
-
-    @app.delete(
-        "/imaging-plans/draft/captures/{capture_id}",
-        responses={404: {"description": "Not in the Draft"}},
-    )
-    def remove_capture(capture_id: int, mission: Mission = LIVE) -> ImagingPlans:
-        """Take a capture out of the Draft."""
-        records = missions.of(mission, writing=True)
-        if not ImagingPlanStore(pool, mission).remove_capture(records.now(), capture_id):
-            raise HTTPException(404, "The Draft has no such capture.")
-        return imaging_plans(mission)
-
-    @app.put("/imaging-plans/draft")
-    def set_draft_ending(request: DraftEnding, mission: Mission = LIVE) -> ImagingPlans:
-        """Set the ADCS mode the Draft ends in."""
-        records = missions.of(mission, writing=True)
-        ImagingPlanStore(pool, mission).set_ending(records.now(), request.ending_adcs_mode)
-        return imaging_plans(mission)
-
-    @app.post(
-        "/imaging-plans/draft/uplinked",
-        responses={409: {"description": "The ids don't match the Draft's Commands"}},
-    )
-    def record_uplink(request: UplinkedCommands, mission: Mission = LIVE) -> ImagingPlans:
-        """Record the Draft's Commands as sent, by their Yamcs ids; a new empty Draft follows."""
-        records = missions.of(mission, writing=True)
-        commands = imaging_plans(mission).draft.commands
-        if not commands or len(commands) != len(request.command_ids):
-            raise HTTPException(409, f"The Draft has {len(commands)} Commands to record.")
-        ImagingPlanStore(pool, mission).uplink(records.now(), commands, request.command_ids)
-        return imaging_plans(mission)
-
+    add_imaging_plan_routes(app, pool=pool, missions=missions)
     add_anomaly_routes(app, missions=missions, names=names)
 
     return app
