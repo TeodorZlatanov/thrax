@@ -1,8 +1,16 @@
-/* The sign-in page: the form at the left, and the Thrax mark drawn as a real globe. */
+/* The sign-in page: the form at the left, and Orbit Tracking's globe in its space at the right. */
 .sign-in-page {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(488px, 38%) minmax(0, 1fr);
   min-height: max(100vh, 720px);
+  /* Orbit Tracking's space, faded out before it reaches the form. */
+  background: radial-gradient(
+    ellipse 38% 75% at 69% 50%,
+    #0c2a5a 0%,
+    #071530 50%,
+    var(--background) 100%
+  );
 }
 
 .sign-in-page main {
@@ -56,14 +64,22 @@
 }
 
 .sign-in-globe {
-  display: grid;
-  place-items: center;
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-/* 94% of the window with the globe's own margin in the picture: 88% of it across. */
-.sign-in-globe img {
-  height: min(94vh, 1040px);
-  aspect-ratio: 1;
+/* Its own size is in the screen's pixels, more than the page's on a scaled display. */
+.sign-in-globe canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The stars thin out towards the form, as the space behind them does. */
+.sign-in-globe canvas:first-child {
+  mask-image: linear-gradient(to right, transparent, black 30%);
 }
 
 .account-form {

@@ -45,6 +45,14 @@ beforeEach(() => {
   replace.mockClear();
   localStorage.clear();
   openAt("/commanding");
+  // jsdom lays nothing out, so the globe never learns its size and draws nothing.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   // jsdom has no modal dialogs, so these stand in for the browser's.
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
     this.open = true;

@@ -9,7 +9,12 @@ import type { LayerSettings } from "../layers";
 import { SPACECRAFT_COLOURS } from "../../mission/fleetApi";
 import type { StationStatusKind } from "../../stations/stationStatus";
 import { COUNTRY_BORDERS, COUNTRY_LABEL_POINTS } from "./countries";
-import { type CountryLabelCandidate, type ScreenBox, chooseCountryLabels } from "./countryLabels";
+import {
+  type CountryLabelCandidate,
+  type ScreenBox,
+  chooseCountryLabels,
+  roomyCountryNames,
+} from "./countryLabels";
 import { type GlobeView, projectAboveEarth } from "./projection";
 import type { Ring, SplitTrack, TrackRun } from "./track";
 
@@ -33,6 +38,8 @@ const STATION_MIN_FACING = 0.05;
 const STATION_NAME_MIN_FACING = 0.25;
 // Country names near the limb would crowd together as the land foreshortens.
 const COUNTRY_NAME_MIN_FACING = 0.25;
+// Names fixed to a turning globe fade in between these, before the land foreshortens too much.
+const STEADY_NAME_FACING = { from: 0.4, to: 0.65 };
 const STALE_COLOUR = "#ffc155";
 // The other spacecraft's footprints are this much fainter than the Active one's.
 const OTHER_FOOTPRINT_STRENGTH = 0.45;
@@ -49,7 +56,8 @@ function channels(hex: string): string {
 
 /** The spacecraft as the globe draws it. */
 export type GlobeSpacecraft = {
-  name: string;
+  /** Its name tag; null draws none. */
+  name: string | null;
   /** Its colour as "#rrggbb", which its marker, tag and orbit share. */
   colour: string;
   longitudeDeg: number;
@@ -85,6 +93,11 @@ export type GlobeScene = {
   /** Each station's Station status by id; a station missing from it is drawn as unknown. */
   stationStatuses: ReadonlyMap<string, StationStatusKind>;
   layers: LayerSettings;
+  /**
+   * Draw only the country names with room for themselves, each fixed to its land, for a globe that
+   * keeps turning. Otherwise more are drawn, each moved aside as the view needs, which would jump.
+   */
+  steadyCountryNames?: boolean;
   /** The ids of the stations in a pass right now. */
   contacts: readonly string[];
   /** The pass expanded in the pass panel: its station and its ground track from AOS to LOS. */
@@ -323,7 +336,11 @@ function drawSurface(context: CanvasRenderingContext2D, view: GlobeView, scene: 
 }
 
 /** Where the spacecraft and its name tag land on the canvas, when the viewer can see it. */
-type SpacecraftPlacement = { x: number; y: number; label: string; tag: ScreenBox };
+type SpacecraftPlacement = {
+  x: number;
+  y: number;
+  named: { label: string; tag: ScreenBox } | null;
+};
 
 function placeSpacecraft(
   context: CanvasRenderingContext2D,
@@ -338,6 +355,7 @@ function placeSpacecraft(
     view,
   );
   if (!point.visible) return null;
+  if (spacecraft.name === null) return { x: point.x, y: point.y, named: null };
   const label = spacecraft.stale ? `${spacecraft.name} · stale` : spacecraft.name;
   context.font = LABEL_FONT;
   const left = point.x + 14;
@@ -346,8 +364,7 @@ function placeSpacecraft(
   return {
     x: point.x,
     y: point.y,
-    label,
-    tag: { left, top, right: left + width, bottom: top + 20 },
+    named: { label, tag: { left, top, right: left + width, bottom: top + 20 } },
   };
 }
 
@@ -391,7 +408,7 @@ function drawSpacecraft(
   context.beginPath();
   context.arc(point.x, point.y, size === "active" ? 4.5 : 3, 0, 2 * Math.PI);
   context.fill();
-  drawTag(context, point.tag, point.label, spacecraft);
+  if (point.named) drawTag(context, point.named.tag, point.named.label, spacecraft);
 }
 
 function drawRing(
@@ -585,6 +602,24 @@ function drawCountryNames(
   context.restore();
 }
 
+/** Draw the country names that never touch another, wherever the globe has turned to. */
+function drawSteadyCountryNames(context: CanvasRenderingContext2D, view: GlobeView) {
+  context.save();
+  context.font = COUNTRY_LABEL_FONT;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  const widthOf = (name: string) => context.measureText(name).width;
+  for (const country of roomyCountryNames(COUNTRY_LABEL_POINTS, view.radius, widthOf)) {
+    const point = projectAboveEarth(country.longitudeDeg, country.latitudeDeg, 1, view);
+    const { from, to } = STEADY_NAME_FACING;
+    const shown = Math.min((point.facing - from) / (to - from), 1);
+    if (shown <= 0) continue;
+    context.fillStyle = `rgba(225, 242, 255, ${0.55 * shown})`;
+    context.fillText(country.name, point.x, point.y);
+  }
+  context.restore();
+}
+
 /** A solid green line from each station in contact to the spacecraft, when both are in view. */
 function drawContactLines(context: CanvasRenderingContext2D, view: GlobeView, scene: GlobeScene) {
   const { spacecraft } = scene;
@@ -634,13 +669,15 @@ export function drawGlobe(
     ...each,
     placed: placeSpacecraft(context, view, each.spacecraft),
   }));
-  if (layers.countryNames) {
+  if (layers.countryNames && scene.steadyCountryNames) drawSteadyCountryNames(context, view);
+  else if (layers.countryNames) {
     const blocked: ScreenBox[] = stations.flatMap((station) => [
       boxAround(station.x, station.y, 8),
       ...(station.name ? [station.name.box] : []),
     ]);
     for (const placed of [spacecraft, ...others.map((each) => each.placed)]) {
-      if (placed) blocked.push(boxAround(placed.x, placed.y, 8), placed.tag);
+      if (placed) blocked.push(boxAround(placed.x, placed.y, 8));
+      if (placed?.named) blocked.push(placed.named.tag);
     }
     drawCountryNames(context, view, blocked);
   }

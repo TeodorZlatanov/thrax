@@ -76,3 +76,32 @@ export function chooseCountryLabels(
   }
   return kept;
 }
+
+const RADIANS = Math.PI / 180;
+/** A country name's height on the globe, in CSS pixels, with a little air. */
+const NAME_HEIGHT = 14;
+/** How much more room a name gets than it needs face on, as the globe's edge squeezes the land. */
+const ROOM = 1.6;
+
+/**
+ * The countries whose names never touch another's while the globe turns, the largest first. It
+ * depends only on the globe's size, so the same names stay on however far it has turned.
+ */
+export function roomyCountryNames<
+  Country extends { name: string; longitudeDeg: number; latitudeDeg: number },
+>(largestFirst: readonly Country[], radius: number, widthOf: (name: string) => number): Country[] {
+  const kept: { country: Country; width: number }[] = [];
+  for (const country of largestFirst) {
+    const width = widthOf(country.name);
+    const touches = kept.some(({ country: other, width: otherWidth }) => {
+      const eastDeg = ((country.longitudeDeg - other.longitudeDeg + 540) % 360) - 180;
+      const northDeg = country.latitudeDeg - other.latitudeDeg;
+      const middle = ((country.latitudeDeg + other.latitudeDeg) / 2) * RADIANS;
+      const east = Math.abs(eastDeg) * RADIANS * Math.cos(middle) * radius;
+      const north = Math.abs(northDeg) * RADIANS * radius;
+      return east < ((width + otherWidth) / 2) * ROOM && north < NAME_HEIGHT * ROOM;
+    });
+    if (!touches) kept.push({ country, width });
+  }
+  return kept.map(({ country }) => country);
+}

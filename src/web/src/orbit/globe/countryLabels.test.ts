@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { type CountryLabelCandidate, boxesOverlap, chooseCountryLabels } from "./countryLabels";
+import {
+  type CountryLabelCandidate,
+  boxesOverlap,
+  chooseCountryLabels,
+  roomyCountryNames,
+} from "./countryLabels";
 
 function candidate(name: string, left: number, top: number, areaSteradians: number) {
   return {
@@ -123,5 +128,42 @@ describe("chooseCountryLabels", () => {
     expect(placed(chooseCountryLabels(candidates, []))).toEqual(
       placed(chooseCountryLabels([...candidates].reverse(), [])),
     );
+  });
+});
+
+describe("roomyCountryNames", () => {
+  const at = (name: string, longitudeDeg: number, latitudeDeg: number) => ({
+    name,
+    longitudeDeg,
+    latitudeDeg,
+  });
+  const names = (countries: ReturnType<typeof at>[], radius = 300) =>
+    roomyCountryNames(countries, radius, () => 50).map((country) => country.name);
+
+  it("leaves out a smaller country's name with no room beside a larger one's", () => {
+    // 10 degrees on a 300 px globe are 52 px; two 50 px names need 80.
+    expect(names([at("Large", 0, 0), at("Beside", 10, 0), at("Further", 16, 0)])).toEqual([
+      "Large",
+      "Further",
+    ]);
+  });
+
+  it("keeps a name a few lines above or below another", () => {
+    // 5 degrees are 26 px, and a line needs 22.
+    expect(names([at("Large", 0, 0), at("Above", 0, 5), at("Below", 0, -4)])).toEqual([
+      "Large",
+      "Above",
+    ]);
+  });
+
+  it("finds a neighbour across the 180th meridian", () => {
+    expect(names([at("West", 178, 0), at("East", -178, 0)])).toEqual(["West"]);
+  });
+
+  it("has room for more names on a larger globe", () => {
+    const pair = [at("Large", 0, 0), at("Beside", 10, 0)];
+
+    expect(names(pair, 300)).toHaveLength(1);
+    expect(names(pair, 600)).toHaveLength(2);
   });
 });

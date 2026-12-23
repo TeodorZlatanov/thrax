@@ -4,7 +4,7 @@ import { screenForPath } from "../shell/screens";
 import { ThraxMark } from "../shell/ThraxMark";
 import { AccountForm } from "./AccountForm";
 import { FIELDS } from "./accountFields";
-import globe from "./globe.svg";
+import { OrbitsGlobe } from "./OrbitsGlobe";
 import {
   choosePassword,
   createFirstAccount,
@@ -44,7 +44,7 @@ export function SignInForm({
   );
 }
 
-/** The page around each of its forms: the Thrax mark, and the same mark drawn as a real globe. */
+/** The page around each of its forms: the Thrax mark, and a globe with spacecraft in orbit. */
 function Page({ children }: { children: ReactNode }) {
   return (
     <div className="sign-in-page">
@@ -56,9 +56,7 @@ function Page({ children }: { children: ReactNode }) {
         <div className="sign-in-form">{children}</div>
         <p className="muted">Simulated spacecraft on real orbits. Nothing is transmitted.</p>
       </main>
-      <div className="sign-in-globe">
-        <img src={globe} alt="" />
-      </div>
+      <OrbitsGlobe />
     </div>
   );
 }

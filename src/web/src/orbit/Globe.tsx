@@ -14,6 +14,7 @@ import {
   stationIsShown,
 } from "./globe/drawGlobe";
 import { type GlobeView, projectAboveEarth } from "./globe/projection";
+import { sharpCanvas } from "./globe/sharpCanvas";
 import type { Ring, SplitTrack } from "./globe/track";
 import type { LayerSettings } from "./layers";
 import { StationCard } from "./StationCard";
@@ -86,19 +87,6 @@ function globeViewFor(size: { width: number; height: number }, view: ViewState):
     centreLongitude: view.centreLongitude,
     centreLatitude: view.centreLatitude,
   };
-}
-
-function sharpCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
-  // Draw at device resolution, capped at 2x as in the mock, so lines stay crisp.
-  const scale = Math.min(window.devicePixelRatio || 1, 2);
-  const pixelsWide = Math.round(width * scale);
-  const pixelsHigh = Math.round(height * scale);
-  // Setting a canvas's size throws its memory away, even when the size is the same.
-  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
-  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
-  const context = canvas.getContext("2d");
-  context?.setTransform(scale, 0, 0, scale, 0, 0);
-  return context;
 }
 
 /** The Earth in the mock's style, with the fleet on it, which the operator can turn and zoom. */
